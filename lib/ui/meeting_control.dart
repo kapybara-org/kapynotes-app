@@ -218,6 +218,7 @@ class MeetingControlView extends StatelessWidget {
     required this.onOpenNote,
     required this.increaseContrast,
     required this.contrastChanges,
+    required this.onShareNote,
     this.onLanguageSettings,
   });
 
@@ -232,6 +233,9 @@ class MeetingControlView extends StatelessWidget {
 
   /// Brings the window forward with a note in it.
   final ValueChanged<String> onOpenNote;
+
+  /// Brings the window forward with a note in it and its Share open.
+  final ValueChanged<String> onShareNote;
 
   /// Opens Settings › Voice at the language meetings are written down in.
   final VoidCallback? onLanguageSettings;
@@ -283,6 +287,7 @@ class MeetingControlView extends StatelessWidget {
                         onMicrophoneSettings: onMicrophoneSettings,
                         onLanguageSettings: onLanguageSettings,
                         onOpenNote: onOpenNote,
+                        onShareNote: onShareNote,
                       ),
                     ),
                   ),
@@ -412,6 +417,7 @@ class MeetingControlFace extends StatelessWidget {
     required this.onMicrophoneSettings,
     this.onLanguageSettings,
     this.onOpenNote,
+    this.onShareNote,
   });
 
   final ControlFace face;
@@ -430,6 +436,10 @@ class MeetingControlFace extends StatelessWidget {
 
   /// Brings the window forward with a note in it: Notes are ready's Open.
   final ValueChanged<String>? onOpenNote;
+
+  /// Brings the window forward with a note in it and its Share open: Notes
+  /// are ready's Share.
+  final ValueChanged<String>? onShareNote;
 
   static const double width = 520;
 
@@ -624,6 +634,17 @@ class MeetingControlFace extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 12),
+        if (onShareNote case final share?) ...[
+          _Button(
+            'Share',
+            key: const ValueKey('meeting-ready-share'),
+            onPressed: () {
+              control.closeReady();
+              share(notes.noteId);
+            },
+          ),
+          const SizedBox(width: 6),
+        ],
         _Button(
           'Open',
           key: const ValueKey('meeting-ready-open'),

@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart' as hashes;
 import 'package:flutter/foundation.dart';
 
 import '../data/note.dart';
+import '../data/notes_store.dart';
 import '../sync/sync_api.dart';
 import '../sync/vault.dart';
 import 'page_box.dart';
@@ -174,7 +175,10 @@ class PageTooBig extends PageRefusal {
 /// The page went while this was under way: switched off, taken down, or its
 /// note deleted.
 class PageGone extends PageRefusal {
-  const PageGone();
+  const PageGone({this.removed = false});
+
+  /// Taken down after a report, rather than switched off or never there.
+  final bool removed;
 }
 
 /// How a note is turned into a page: Share hands this the reading it already
@@ -329,15 +333,26 @@ class NotePages extends ChangeNotifier {
     final record = page?.record;
     if (page == null || record == null) throw const PageGone();
     if (note.isHidden || note.isTrashed) throw const PageGone();
-    final next = await _put(
-      id: page.id,
-      noteId: note.id,
-      key: record.key,
-      update: record.update + 1,
-      parts: parts ?? record.parts,
-      draft: draft,
-      before: record.pictures,
-    );
+    final PageRecord next;
+    try {
+      next = await _put(
+        id: page.id,
+        noteId: note.id,
+        key: record.key,
+        update: record.update + 1,
+        parts: parts ?? record.parts,
+        draft: draft,
+        before: record.pictures,
+      );
+    } on PageGone {
+      // Off already, from another device or a takedown: the next press
+      // makes a new page.
+      if (identical(_byNote[note.id], page)) {
+        _byNote.remove(note.id);
+        notifyListeners();
+      }
+      rethrow;
+    }
     _byNote[note.id] = LivePage(
       id: page.id,
       noteId: note.id,
@@ -448,22 +463,87 @@ class NotePages extends ChangeNotifier {
     unawaited(_refreshLimitsQuietly());
   }
 
-  /// The safety net, after a sync: every page whose note [noteOf] finds
-  /// hidden, in the trash, gone, or someone else's is switched off. Answers
-  /// what went off, and why, for Share to say once.
+  /// The safety net, after a sync: every page whose note [notes] holds
+  /// hidden or in the trash, or holds a tombstone for, is switched off.
+  /// Answers what went off, and why, for Share to say once.
+  ///
+  /// A note [notes] knows nothing of is left alone: a device that hasn't
+  /// pulled it yet must not take it as deleted.
+  ///
+  /// One pass at a time: a call while one runs waits for it, then looks
+  /// again, and every call that comes meanwhile shares that one look, so a
+  /// burst of changes while offline doesn't pile passes up.
   Future<List<(String noteId, PageOffReason reason)>> switchOffStray(
-    Note? Function(String noteId) noteOf,
+    NotesStore notes,
+  ) {
+    if (_strayAgain case final queued?) return queued;
+    final running = _straying;
+    if (running == null) return _strayPass(notes);
+    return _strayAgain = () async {
+      try {
+        await running;
+      } on Object {
+        // Its own caller hears of it; this pass looks again regardless.
+      }
+      _strayAgain = null;
+      return _strayPass(notes);
+    }();
+  }
+
+  Future<List<(String, PageOffReason)>> _strayPass(NotesStore notes) async {
+    final pass = _switchOffStray(notes);
+    _straying = pass;
+    try {
+      final went = await pass;
+      if (went.isNotEmpty) _wentOff.add(went);
+      return went;
+    } finally {
+      if (identical(_straying, pass)) _straying = null;
+    }
+  }
+
+  Future<List<(String, PageOffReason)>>? _straying;
+
+  /// Notes with a page that this device hid, put in the trash or deleted,
+  /// saying so as it did: the safety net doesn't say it again.
+  final _saidHere = <String>{};
+
+  /// [noteId]'s page going off is being said here, as its note leaves.
+  void saidHere(String noteId) {
+    if (pageOf(noteId) != null) _saidHere.add(noteId);
+  }
+
+  /// Whether [noteId]'s page going off was said here already; asked once.
+  bool takeSaidHere(String noteId) => _saidHere.remove(noteId);
+  Future<List<(String, PageOffReason)>>? _strayAgain;
+  final _wentOff = StreamController<List<(String, PageOffReason)>>.broadcast();
+
+  /// Each time the safety net switched pages off, which and why, for the
+  /// app to say once.
+  Stream<List<(String noteId, PageOffReason reason)>> get wentOff =>
+      _wentOff.stream;
+
+  /// Whether a page still waits to go off because its note is hidden, in the
+  /// trash or gone, and this device was offline when it tried.
+  bool strayOf(NotesStore notes) =>
+      _byNote.values.any((page) => _reasonFor(notes, page.noteId) != null);
+
+  static PageOffReason? _reasonFor(NotesStore notes, String noteId) =>
+      switch (notes.byId(noteId)) {
+        Note(isHidden: true) => PageOffReason.hidden,
+        Note(isTrashed: true) => PageOffReason.trashed,
+        Note() => null,
+        null when notes.tombstones.any((stone) => stone.id == noteId) =>
+          PageOffReason.deleted,
+        null => null,
+      };
+
+  Future<List<(String, PageOffReason)>> _switchOffStray(
+    NotesStore notes,
   ) async {
     final went = <(String, PageOffReason)>[];
     for (final page in [..._byNote.values]) {
-      final note = noteOf(page.noteId);
-      final reason = note == null
-          ? PageOffReason.deleted
-          : note.isHidden
-          ? PageOffReason.hidden
-          : note.isTrashed
-          ? PageOffReason.trashed
-          : null;
+      final reason = _reasonFor(notes, page.noteId);
       if (reason == null) continue;
       try {
         await switchOff(page.noteId);
@@ -473,6 +553,12 @@ class NotePages extends ChangeNotifier {
       }
     }
     return went;
+  }
+
+  @override
+  void dispose() {
+    unawaited(_wentOff.close());
+    super.dispose();
   }
 
   Future<void> _refreshLimitsQuietly({WirePageLimits? failing}) async {
@@ -504,10 +590,36 @@ class NotePages extends ChangeNotifier {
         );
     }
     if (error.status == 402) return const PagesNeedPro();
-    if (error.status == 404 || error.status == 410) return const PageGone();
+    if (error.status == 404 || error.status == 410) {
+      return PageGone(removed: body['state'] == 'removed');
+    }
     throw error;
   }
 }
 
 /// Why the safety net switched a page off.
 enum PageOffReason { hidden, trashed, deleted }
+
+/// What hiding or deleting [notes] notes adds when [pages] of them had a
+/// page: said at that moment, because the page goes off at once and an Undo
+/// brings the note back without it. [offline]: it goes off once the device
+/// is online. Null when none had a page.
+String? pagesOffLine({
+  required int notes,
+  required int pages,
+  required bool offline,
+}) => switch (pages) {
+  0 => null,
+  _ when notes == 1 =>
+    offline
+        ? 'Its page goes off as soon as you’re online.'
+        : 'Its page is off now.',
+  1 =>
+    offline
+        ? '1 page goes off as soon as you’re online.'
+        : '1 page is off now.',
+  _ =>
+    offline
+        ? '$pages pages go off as soon as you’re online.'
+        : '$pages pages are off now.',
+};

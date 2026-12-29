@@ -6,6 +6,7 @@ import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/ui/checklist_pie.dart';
 import 'package:kapy_notes/ui/notes_list.dart';
+import 'package:kapy_notes/ui/shared_sign.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'kapy_icon_finder.dart';
@@ -49,7 +50,9 @@ void main() {
                 live: live,
                 viewOnly: viewOnly,
                 locked: locked,
-                shared: shared,
+                shared: shared
+                    ? const SharedSign(page: false, withPeople: true)
+                    : null,
                 touch: true,
               ),
             ],
@@ -283,6 +286,34 @@ void main() {
       findsOne,
     );
     expect(findKapyIcon(KapyIcons.groupOutlined), findsNothing);
+  });
+
+  testWidgets('a note out as a page carries the shared sign last on its '
+      'holds line, which says so', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.dark(),
+        home: Scaffold(
+          body: NoteListRowFace(
+            note: morningPages(),
+            glance: NoteGlance.of(morningPages(), null),
+            date: '09:12',
+            selected: false,
+            hovering: false,
+            locked: true,
+            shared: const SharedSign(page: true, withPeople: false),
+            touch: true,
+          ),
+        ),
+      ),
+    );
+    final page = find.byKey(const ValueKey('note-row-page'));
+    expect(find.descendant(of: holds, matching: page), findsOne);
+    expect(
+      tester.getRect(page).left,
+      greaterThan(tester.getRect(findKapyIcon(KapyIcons.lockRounded)).right),
+    );
+    expect(find.bySemanticsLabel('Shared · a page'), findsOne);
   });
 
   testWidgets('a shared note with nobody to show carries no shared mark: '

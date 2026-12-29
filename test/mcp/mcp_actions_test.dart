@@ -159,6 +159,52 @@ void main() {
       expect(result.undo!.possible(), isFalse);
     });
 
+    test('a note with a page says its page is off, in the same line', () async {
+      final paged = McpTools(
+        McpLibrary(
+          notes: f.notes,
+          engine: () => f.engine,
+          hiddenReady: () async => true,
+          pageOffLine: (note) =>
+              note.id == f.plain ? 'Its page is off now.' : null,
+        ),
+      );
+      final deleted = await paged.call('delete_note', {
+        'id': f.plain,
+      }, level: McpLevel.change);
+      expect(
+        deleted.activity,
+        'Moved “Trip budget” to Recently deleted. Its page is off now.',
+      );
+      expect(deleted.output!['pageOff'], 'Its page is off now.');
+      deleted.undo!.run();
+      final hidden = await paged.call('hide_note', {
+        'id': f.plain,
+      }, level: McpLevel.change);
+      expect(
+        hidden.activity,
+        'Moved “Trip budget” to Hidden Notes. Its page is off now.',
+      );
+    });
+
+    test('a hide that is refused takes back that its page went', () async {
+      final unsaid = <String>[];
+      final paged = McpTools(
+        McpLibrary(
+          notes: f.notes,
+          engine: () => f.engine,
+          hiddenReady: () async => false,
+          pageOffLine: (_) => 'Its page is off now.',
+          pageOffUnsaid: (note) => unsaid.add(note.id),
+        ),
+      );
+      final hidden = await paged.call('hide_note', {
+        'id': f.plain,
+      }, level: McpLevel.change);
+      expect(hidden.error, isNotNull);
+      expect(unsaid, [f.plain]);
+    });
+
     test('restore puts a note back, and its undo deletes it again', () async {
       await ok('delete_note', {'id': f.plain});
       final result = await call('restore_note', {'id': f.plain});

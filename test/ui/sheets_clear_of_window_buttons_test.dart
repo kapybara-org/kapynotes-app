@@ -351,7 +351,11 @@ void main() {
       await tester.pumpWidget(
         JoiningScope.value(
           joining: joiningOver(FakeSend()),
-          child: opener(sanjay.notes.byId(note.id)!, sanjay.sharing),
+          child: opener(
+            sanjay.notes.byId(note.id)!,
+            sanjay.sharing,
+            pages: sanjay.pages,
+          ),
         ),
       );
       await tester.tap(find.text('open'));

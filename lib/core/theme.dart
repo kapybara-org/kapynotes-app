@@ -995,6 +995,10 @@ class EditorMetrics {
   /// and on the page a 24 chip. A phone's meta row is measured, line and all.
   static const double meetingGap = 8;
   static const double meetingRoom = meetingGap + 24;
+
+  /// The shared sign under them, when anything of the note is out: the same
+  /// gap above it, and its 26 pill.
+  static const double sharedSignRoom = meetingGap + 26;
   static const double phoneMetaRow = 16;
 
   /// While the page's days have the bar's top left, a filed note's folders

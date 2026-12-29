@@ -41,6 +41,21 @@ void main() {
     expect(event.sharedId, '040000008200E00074C5B7101A82E00800000000ABC');
   });
 
+  test('Apple Calendar marks a room booked for the meeting', () {
+    final event = appleEvent({
+      'id': 'A-1',
+      'calendar': 'c',
+      'title': 'Standup',
+      'start': '2026-12-10T03:30:00Z',
+      'end': '2026-12-10T04:00:00Z',
+      'attendees': [
+        {'name': 'Arjun', 'email': 'arjun@x.com', 'status': 'accepted'},
+        {'name': 'Room 2', 'email': 'room2@x.com', 'room': true},
+      ],
+    })!;
+    expect([for (final p in event.attendees) p.room], [false, true]);
+  });
+
   test("Apple Calendar's external id, and its Exchange calendars", () {
     final event = appleEvent({
       'id': 'A-1',

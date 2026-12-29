@@ -59,6 +59,7 @@ CalendarEvent? appleEvent(Map<String, Object?> json) {
       _ => CalendarResponse.none,
     },
     self: who['self'] == true,
+    room: who['room'] == true,
   );
   final attendees = [
     for (final who in appleMaps(json['attendees'])) person(who),

@@ -65,6 +65,22 @@ void main() {
       );
     });
 
+    test('leaves a room booked for the meeting out of its people', () {
+      final link = meetingCopyOf(
+        meeting(
+          people: const [
+            CalendarPerson(name: 'Arjun Mehta', email: 'arjun@example.com'),
+            CalendarPerson(
+              name: 'Room 2',
+              email: 'room2@example.com',
+              room: true,
+            ),
+          ],
+        ),
+      )!;
+      expect([for (final p in link.people) p.name], ['Arjun Mehta']);
+    });
+
     test('copies at most 8 people, and the note\'s words name no more', () {
       final twelve = [
         for (var i = 1; i <= 12; i++)

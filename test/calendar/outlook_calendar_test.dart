@@ -32,6 +32,28 @@ Map<String, Object?> _event(
 
 void main() {
   group('parsing', () {
+    test('a room booked for the meeting is marked as one', () {
+      final event = outlookEvent(
+        _event(
+          'e1',
+          extra: {
+            'attendees': [
+              {
+                'emailAddress': {'name': 'Sam', 'address': 'sam@acme.com'},
+                'type': 'required',
+              },
+              {
+                'emailAddress': {'name': 'Room 2', 'address': 'room2@acme.com'},
+                'type': 'resource',
+              },
+            ],
+          },
+        ),
+        _team,
+      )!;
+      expect([for (final p in event.attendees) p.room], [false, true]);
+    });
+
     test('a timed event in UTC, with Graph\'s seven-digit fractions', () {
       final event = outlookEvent(
         _event(

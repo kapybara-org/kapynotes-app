@@ -63,6 +63,18 @@ void main() {
   });
 
   group('instances', () {
+    test('a room booked for the meeting is marked as one', () {
+      final event = androidEvent(
+        instance({
+          'attendees': [
+            {'name': 'Arjun Mehta', 'email': 'arjun@x.com', 'type': 1},
+            {'name': 'Room 2', 'email': 'room2@x.com', 'type': 3},
+          ],
+        }),
+      )!;
+      expect([for (final p in event.attendees) p.room], [false, true]);
+    });
+
     test('a timed meeting keeps its instants, place, call and people', () {
       final event = androidEvent(
         instance({

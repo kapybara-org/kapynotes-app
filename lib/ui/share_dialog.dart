@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../billing/billing.dart';
 import '../core/haptics.dart';
@@ -14,12 +15,17 @@ import '../core/theme.dart';
 import '../core/toast.dart';
 import '../data/note.dart';
 import '../images/image_clipboard.dart';
+import '../pages/note_pages.dart';
+import '../pages/page_builder.dart';
+import '../pages/page_document.dart';
+import '../pages/page_email.dart';
 import '../sync/joining.dart';
 import '../sync/presence.dart';
 import '../sync/safety.dart';
 import '../sync/sharing.dart';
 import '../sync/spaces.dart';
-import '../sync/sync_api.dart' show SyncRefusedException;
+import '../sync/sync_api.dart'
+    show SyncRefusedException, SyncTransientException;
 import 'account/encryption_pane.dart' show changeDate;
 import 'billing/pro_sheet.dart';
 import 'control_surface.dart';
@@ -33,6 +39,7 @@ import 'join/space_link_panel.dart';
 import 'profile_avatar.dart';
 import 'safety_dialogs.dart';
 import 'sharing_sheet.dart';
+import 'shared_sign.dart' show pageAsItWas;
 import 'tonal_button.dart';
 
 /// What leaves the app from Share beside the people: the thing as text for a
@@ -43,7 +50,12 @@ class ShareOut {
     this.saveAsFile,
     this.makePost,
     this.postSpendsCredit = false,
+    this.page,
   });
+
+  /// The note as a page anyone with the link can open. Null where the thing
+  /// can't be a page.
+  final SharePage? page;
 
   /// The thing as plain text, for Copy as text and Other apps….
   final Future<String> Function() text;
@@ -60,6 +72,53 @@ class ShareOut {
   final bool postSpendsCredit;
 }
 
+/// How a note becomes a page: the draft made when Copy link or Update is
+/// pressed, never when Share opens, and what would stay out of it.
+class SharePage {
+  const SharePage({
+    required this.kind,
+    required this.draft,
+    this.leftOut = PageLeftOut.none,
+    this.guests = const [],
+    this.declined = const [],
+    this.guestsCut = false,
+    this.stillWriting,
+  });
+
+  final PageKind kind;
+
+  /// Whether a meeting's notes are still being written into the note, so
+  /// the page waits for them.
+  final bool Function()? stillWriting;
+
+  /// A meeting's guests from its calendar event, filled in as chips: never
+  /// this account, a room, or a guest who said no.
+  final List<ShareGuest> guests;
+
+  /// Guests who said no to the call: the first suggestions, not filled in.
+  final List<ShareGuest> declined;
+
+  /// The note kept only its first guests and the event isn't on this
+  /// device, so some may be missing.
+  final bool guestsCut;
+
+  /// The note as it is when pressed, with a meeting's [MeetingParts].
+  final PageDraftMaker Function(MeetingParts? parts) draft;
+
+  /// What stays in the note, as far as is known before its pictures are
+  /// read.
+  final PageLeftOut leftOut;
+}
+
+/// Somebody on a meeting's calendar event: the name the calendar gives,
+/// where it gives one.
+class ShareGuest {
+  const ShareGuest({required this.email, this.name});
+
+  final String email;
+  final String? name;
+}
+
 /// Whether Make a post stands in Share. Off until Kapy AI's post draft is in
 /// (KAP-1079).
 const bool makeAPostReady = false;
@@ -69,6 +128,19 @@ const bool makeAPostReady = false;
 bool debugMakeAPost = false;
 
 bool get _postShown => makeAPostReady || debugMakeAPost;
+
+/// Opens an email in the person's own mail app, and says whether one
+/// opened. Tests stand in for the mail app here.
+@visibleForTesting
+Future<bool> Function(PageEmail email) debugOpenMailApp = _openMailApp;
+
+Future<bool> _openMailApp(PageEmail email) async {
+  try {
+    return await launchUrl(email.mailto);
+  } on Object {
+    return false;
+  }
+}
 
 /// The one Share, for a note: who can see it and what each of them may do,
 /// its link, and every other way the note leaves the app.
@@ -88,6 +160,7 @@ Future<void> showShareDialog(
   required Sharing? sharing,
   required ShareOut out,
   Billing? billing,
+  NotePages? pages,
   String? subtitle,
   bool myDay = false,
   VoidCallback? onSignIn,
@@ -99,6 +172,7 @@ Future<void> showShareDialog(
       note: note,
       sharing: sharing,
       billing: billing,
+      pages: pages,
       out: out,
       subtitle: subtitle,
       myDay: myDay,
@@ -181,6 +255,7 @@ class _NoteShareSheet extends StatefulWidget {
     required this.note,
     required this.sharing,
     required this.billing,
+    required this.pages,
     required this.out,
     required this.subtitle,
     required this.myDay,
@@ -189,6 +264,10 @@ class _NoteShareSheet extends StatefulWidget {
   });
 
   final Note note;
+
+  /// The account's pages. Null, or off on the server, leaves the page out
+  /// of the sheet.
+  final NotePages? pages;
 
   /// Null while signed out: the sheet then offers Sign in in place of the
   /// people and the link, and everything else works as it does signed in.
@@ -218,7 +297,26 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
   _Audience _audience = _Audience.thisNote;
   bool _busy = false;
   bool _proAsked = false;
+  bool _pagesProAsked = false;
   String? _error;
+
+  /// What stayed out of the page this sheet last made or updated, exactly:
+  /// before that, [SharePage.leftOut]'s guess.
+  PageLeftOut? _leftOut;
+
+  /// The email no mail app took, for the sheet to offer to copy.
+  PageEmail? _noMailApp;
+
+  /// What of a meeting goes on its page and in the email.
+  late MeetingParts _parts =
+      widget.pages?.pageOf(widget.note.id)?.record?.parts ??
+      const MeetingParts();
+
+  /// Whether Change is open, under the button.
+  bool _changingParts = false;
+
+  /// Whether a meeting's guests have been filled in, once.
+  bool _guestsIn = false;
   String? _notice;
   String? _loadedLinkOf;
 
@@ -245,15 +343,31 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
     super.initState();
     widget.sharing?.addListener(_changed);
     widget.sharing?.presenceChanges.addListener(_changed);
+    widget.pages?.addListener(_changed);
     _focus.addListener(_changed);
     _rows.addListener(_changed);
     if (widget.sharing != null) unawaited(_refreshQuietly());
+    if (widget.pages case final pages? when !pages.loaded) {
+      unawaited(pages.refresh().catchError((Object _) {}));
+    }
+    _fillInGuests();
+  }
+
+  /// A meeting's guests as chips, once pages are known to be on: only then
+  /// does Can view email them a page rather than invite them.
+  void _fillInGuests() {
+    final page = widget.out.page;
+    if (_guestsIn || page == null || !_pageShown || widget.myDay) return;
+    _guestsIn = true;
+    if (_chips.isNotEmpty || _email.text.isNotEmpty) return;
+    _chips.addAll({for (final guest in page.guests) guest.email.toLowerCase()});
   }
 
   @override
   void dispose() {
     widget.sharing?.removeListener(_changed);
     widget.sharing?.presenceChanges.removeListener(_changed);
+    widget.pages?.removeListener(_changed);
     _focus.removeListener(_changed);
     _rows.removeListener(_changed);
     _focus.dispose();
@@ -269,7 +383,8 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
   }
 
   void _changed() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(_fillInGuests);
   }
 
   Future<void> _refreshQuietly() async {
@@ -307,7 +422,13 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
       }
       if (mounted && notice != null) setState(() => _notice = notice);
     } catch (error) {
-      if (mounted) setState(() => _error = describeSharingError(error));
+      if (!mounted) return;
+      setState(
+        () => _error = switch (error) {
+          _PageWords(:final words) => words,
+          _ => describeSharingError(error),
+        },
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -404,13 +525,27 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
         invite.email.toLowerCase(),
     };
     final query = _email.text.trim().toLowerCase();
+    bool wanted(String name, String email) =>
+        !taken.contains(email) &&
+        !_chips.contains(email) &&
+        (query.isEmpty ||
+            name.toLowerCase().contains(query) ||
+            email.contains(query));
+    final declined = [
+      for (final guest in widget.out.page?.declined ?? const <ShareGuest>[])
+        if (_pageShown && wanted(guest.name ?? '', guest.email.toLowerCase()))
+          SharePerson(
+            email: guest.email.toLowerCase(),
+            name: guest.name?.trim().isNotEmpty ?? false
+                ? guest.name!.trim()
+                : guest.email,
+          ),
+    ];
     return [
+      ...declined,
       for (final person in _sharing.people)
-        if (!taken.contains(person.email) &&
-            !_chips.contains(person.email) &&
-            (query.isEmpty ||
-                person.name.toLowerCase().contains(query) ||
-                person.email.contains(query)))
+        if (!declined.any((said) => said.email == person.email) &&
+            wanted(person.name, person.email))
           person,
     ].take(4).toList();
   }
@@ -429,6 +564,10 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
       setState(() => _error = _notAnEmail);
       return;
     }
+    if (_emailing) {
+      await _emailPeople(addresses);
+      return;
+    }
     // Without Pro the button shows what Pro adds, in the sheet, and sends
     // nothing.
     if (_outOfPro) {
@@ -439,10 +578,35 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
     // Several people on a note nobody else is on go into one space made for
     // them, rather than one person's space with everybody else invited after.
     final group = _space == null && addresses.length > 1;
+    // The note moves into a space of its own, and its page can't go with it.
+    final pages = widget.pages;
+    final paged = _space == null && pages?.pageOf(_note.id) != null;
+    if (paged) {
+      final ok = await askFirst(
+        context,
+        title: 'Share this note to edit together?',
+        body:
+            'Its page goes off, because the note moves. You can make a new '
+            'one after.',
+        action: 'Invite',
+      );
+      if (ok != true || !mounted) return;
+    }
     await _run(() async {
       if (_note.isHidden) {
         throw const SyncRefusedException(409, 'hidden-note', {});
       }
+      // As late as the move allows, so a refusal before it leaves the page
+      // on; the server switches it off with the move in any case.
+      Future<void> pageOff() async {
+        if (!paged) return;
+        try {
+          await pages!.switchOff(_note.id);
+        } on PageRefusal {
+          // Already off: the move goes ahead.
+        }
+      }
+
       if (group) {
         final made = await _sharing.createSpace(groupSpaceName(addresses));
         try {
@@ -453,8 +617,10 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
           await _endQuietly(made.id);
           rethrow;
         }
+        await pageOff();
         await _sharing.shareNote(_note.id, spaceId: made.id);
       } else {
+        await pageOff();
         for (final address in addresses) {
           await _sharing.addPerson(
             _note.id,
@@ -723,29 +889,6 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
     }
   }
 
-  /// Copy link: the link that's out already, or a new one made for this
-  /// press, copied either way. Nothing is made by opening the sheet.
-  Future<void> _copyOrMakeLink(Joining joining) async {
-    final space = _space;
-    final made = space == null ? null : joining.linkOf(space.id);
-    if (made != null) {
-      await _copyLinkOf(made);
-      return;
-    }
-    final host = context;
-    await _run(() async {
-      final link = space == null
-          ? await _makeLinkFor(joining)
-          : await joining.makeLink(
-              space.id,
-              role: SpaceRole.viewer,
-              approval: false,
-            );
-      await Clipboard.setData(ClipboardData(text: link.url.toString()));
-      if (host.mounted) Toast.show(host, 'Link copied');
-    });
-  }
-
   /// Switch off, asked first: everyone who has the link loses it, and a new
   /// one is a new link.
   Future<void> _switchOffLink(Joining joining) async {
@@ -767,27 +910,6 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
       Haptics.switched();
       if (host.mounted) Toast.show(host, 'The link is off');
     });
-  }
-
-  /// A note shared by link: a space of its own, its link, then the note, so
-  /// the link opens this note and nothing shared before it.
-  Future<JoinLink> _makeLinkFor(Joining joining) async {
-    if (_note.isHidden) {
-      throw const SyncRefusedException(409, 'hidden-note', {});
-    }
-    final space = await _sharing.createSpace(kLinkSpaceName);
-    try {
-      final link = await joining.makeLink(
-        space.id,
-        role: SpaceRole.viewer,
-        approval: false,
-      );
-      await _sharing.shareNote(_note.id, spaceId: space.id);
-      return link;
-    } catch (_) {
-      await _endQuietly(space.id);
-      rethrow;
-    }
   }
 
   /// Ends a space this sheet just made for nobody. Best effort: if it cannot
@@ -903,7 +1025,7 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
     bool enabled,
   ) {
     final others = _otherNotes;
-    final questionsScope = space != null && others.length > 1;
+    final questionsScope = space != null && others.length > 1 && !_emailing;
     final someone = _someoneIn;
     return [
       if (_sharing.isOffline) ...[
@@ -943,7 +1065,11 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
         button: someone
             ? _MainButton(
                 key: const ValueKey('share-submit-Invite'),
-                label: _busy ? 'Sharing…' : 'Invite',
+                label: _busy
+                    ? 'Sharing…'
+                    : _emailing
+                    ? _emailLabel
+                    : 'Invite',
                 onPressed: enabled ? _share : null,
               )
             : null,
@@ -963,12 +1089,68 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
                   child: const Text('See Pro'),
                 ),
               )
+            : _emailing
+            ? switch (_emailLine(context)) {
+                null => null,
+                final line => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    line,
+                    if (_meetingParts != null && _changingParts)
+                      _PartsChoice(
+                        parts: _parts,
+                        enabled: enabled,
+                        onChanged: (parts) => setState(() => _parts = parts),
+                      ),
+                  ],
+                ),
+              }
             : Text(
                 'They get an email and see it in Shared.',
                 key: const ValueKey('share-line'),
                 style: TextRole.meta.inColor(context.palette.textTertiary),
               ),
       ),
+      if (_pageShown &&
+          (widget.out.page?.guestsCut ?? false) &&
+          _chips.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+            'Only the first 8 guests are kept with the note. Add anyone '
+            'missing.',
+            key: const ValueKey('share-guests-cut'),
+            style: TextRole.meta.inColor(context.palette.textSecondary),
+          ),
+        ),
+      if (_noMailApp case final email?)
+        _StatePanel(
+          key: const ValueKey('share-no-mail-app'),
+          icon: KapyIcons.mailOutlined,
+          title: 'No mail app opened',
+          body:
+              'Copy the message and the addresses, and paste them into an '
+              'email.',
+          action: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton(
+                key: const ValueKey('share-copy-message'),
+                onPressed: () =>
+                    _copyMailPart('${email.subject}\n\n${email.body}'),
+                child: const Text('Copy message'),
+              ),
+              TonalButton(
+                weight: _buttonWeight,
+                key: const ValueKey('share-copy-addresses'),
+                neutral: true,
+                onPressed: () => _copyMailPart(email.to.join(', ')),
+                label: 'Copy addresses',
+              ),
+            ],
+          ),
+        ),
       if (_focus.hasFocus || _rows.hasFocus || _email.text.isNotEmpty)
         // The field's own: they show only while it has focus, so a press on
         // one must not take that focus away before it lifts.
@@ -982,6 +1164,7 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
                   _SuggestionRow(
                     key: ValueKey('share-suggest-${person.email}'),
                     person: person,
+                    note: _saidNo(person.email) ? 'said no to the call' : null,
                     onTap: enabled ? () => _addChip(person.email) : null,
                   ),
               ],
@@ -1034,20 +1217,295 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
           onCancelInvite: (invite) => _cancelInvite(space, invite),
         ),
       ],
-      if (joining != null) ...[
+      if (_joinLink(space, joining) case final link?) ...[
         const _OrDivider(),
         _LinkRow(
-          link: space == null ? null : joining.linkOf(space.id),
+          link: link,
           enabled: enabled,
           opensMore: (space?.liveNotes ?? 0) > 1
               ? 'The link opens ${_notesPhrase(space!.liveNotes)} here, not '
                     'only this one.'
               : null,
-          onCopy: () => _copyOrMakeLink(joining),
-          onSwitchOff: () => _switchOffLink(joining),
+          onCopy: () => _copyLinkOf(link),
+          onSwitchOff: () => _switchOffLink(joining!),
         ),
+      ] else if (_pageShown) ...[
+        const _OrDivider(),
+        _PageRow(
+          page: widget.pages!.pageOf(_note.id),
+          changed: _changedSincePage,
+          enabled: !_busy,
+          leftOut: (_leftOut ?? widget.out.page!.leftOut).line,
+          onCopy: _copyPageLink,
+          onUpdate: _updatePage,
+          onSwitchOff: _switchOffPage,
+        ),
+        if (_pagesProAsked) ...[
+          const SizedBox(height: 12),
+          _StatePanel(
+            key: const ValueKey('share-pages-pro'),
+            icon: KapyIcons.linkRounded,
+            title: 'Pages are part of Pro',
+            body:
+                'Make a page of any note that anyone can open, without the '
+                'app.',
+            action: FilledButton(
+              onPressed: () => showProSheet(context, billing: widget.billing!),
+              child: const Text('See Pro'),
+            ),
+          ),
+        ],
       ],
     ];
+  }
+
+  // -------------------------------------------------------------------------
+  // The page
+  // -------------------------------------------------------------------------
+
+  /// A link made before pages, on the space the note is shared in: it keeps
+  /// its row, with Switch off, and is the only link the sheet shows.
+  JoinLink? _joinLink(Space? space, Joining? joining) =>
+      space == null || joining == null ? null : joining.linkOf(space.id);
+
+  /// Whether the sheet offers the note as a page: the server has pages on,
+  /// the note can be one, and it is this account's to publish.
+  bool get _pageShown => _pageOfferable && _isOwner;
+
+  /// Somebody else's note, which only they may make a page of: the sheet
+  /// says so where the link would be.
+  bool get _pageOfferedToOwner => _pageOfferable && !_isOwner;
+
+  bool get _pageOfferable =>
+      (widget.pages?.on ?? false) && widget.out.page != null && !_note.isHidden;
+
+  /// Can view, where the note can be a page: the button fills an email in
+  /// the person's own mail app with the page's link, and nobody is added
+  /// to a space.
+  bool get _emailing => _role == SpaceRole.viewer && _pageShown;
+
+  /// "Email 2 people", "Email 1 person": who gets it.
+  String get _emailLabel {
+    final count = _addresses.length;
+    return count == 1 ? 'Email 1 person' : 'Email $count people';
+  }
+
+  /// A meeting's notes still being written: the page waits, and says so.
+  bool _waitsForNotes() {
+    if (!(widget.out.page?.stillWriting?.call() ?? false)) return false;
+    Toast.show(
+      context,
+      'The notes are still being written. You can share them when they’re '
+      'ready.',
+    );
+    return true;
+  }
+
+  /// Email N people: the page, made on this press when it isn't out yet and
+  /// put again first when it is older than the note, so the mail and the
+  /// page say one thing; then the email in the person's own mail app. A
+  /// page that can't be put opens no mail. Kapy Notes sends nothing.
+  Future<void> _emailPeople(List<String> addresses) async {
+    final pages = widget.pages!;
+    final page = widget.out.page!;
+    final host = context;
+    if (_waitsForNotes()) return;
+    final names = [
+      for (final address in addresses)
+        switch (_chipLabel(address)) {
+          final label when label != address => label,
+          _ => null,
+        },
+    ];
+    setState(() => _noMailApp = null);
+    final older = _pageOlder;
+    await _runPage(() async {
+      PageDraft? made;
+      PageDraftMaker keeping(MeetingParts? parts) {
+        final drafted = _drafting(parts);
+        return ({required id, required update}) async =>
+            made = await drafted(id: id, update: update);
+      }
+
+      final keep = keeping(_meetingParts);
+      final live = pages.pageOf(_note.id);
+      final Uri link;
+      if (live?.link case final out?) {
+        link = out;
+        final parts = _meetingParts ?? live!.record?.parts;
+        if (older) {
+          await pages.update(_note, draft: keeping(parts), parts: parts);
+        } else {
+          made = await page.draft(live!.record?.parts ?? _meetingParts)(
+            id: live.id,
+            update: live.record?.update ?? 0,
+          );
+        }
+      } else {
+        link = await pages.make(
+          _note,
+          kind: page.kind,
+          draft: keep,
+          parts: _meetingParts,
+        );
+      }
+      final short = AppPlatform.isWindows || AppPlatform.isLinux;
+      final sender = switch (made?.document.sender) {
+        final String name when name.trim().isNotEmpty => name,
+        _ => null,
+      };
+      final email = switch (made?.document.meeting) {
+        final meeting? => meetingEmail(
+          to: addresses,
+          names: names,
+          meeting: meeting,
+          link: link,
+          sender: sender,
+          now: DateTime.now(),
+          short: short,
+        ),
+        null => noteEmail(
+          to: addresses,
+          names: names,
+          title: _note.title,
+          text: _withoutTitle(await widget.out.text()),
+          link: link,
+          sender: sender,
+          short: short,
+        ),
+      };
+      final opened = await debugOpenMailApp(email);
+      if (!mounted) return;
+      if (!opened) {
+        setState(() => _noMailApp = email);
+        return;
+      }
+      setState(() {
+        _chips.clear();
+        _email.clear();
+      });
+      Haptics.succeeded();
+      if (host.mounted) Toast.show(host, 'The email is ready in your mail app');
+    }, doing: older ? 'The page can be updated' : 'The page can be made');
+  }
+
+  /// Copy as text's form without its first line where that is the title,
+  /// which the email's subject already is.
+  String _withoutTitle(String text) {
+    final title = _note.title.trim();
+    final lines = text.split('\n');
+    if (title.isEmpty || lines.first.trim() != title) return text.trim();
+    return lines.skip(1).join('\n').trim();
+  }
+
+  Future<void> _copyMailPart(String text) =>
+      Clipboard.setData(ClipboardData(text: text));
+
+  /// Whether a page is out whose link this device holds, and it is older
+  /// than the note: Email N people puts the note as it is now first.
+  bool get _pageOlder =>
+      widget.pages?.pageOf(_note.id)?.link != null && _changedSincePage;
+
+  /// Whether the note changed after its page was last put, or a meeting's
+  /// parts were changed since.
+  bool get _changedSincePage {
+    final page = widget.pages?.pageOf(_note.id);
+    final at = page?.updatedAt;
+    if (at == null) return false;
+    final parts = _meetingParts;
+    final was = page?.record?.parts;
+    return _note.updatedAt.isAfter(at) ||
+        (parts != null && was != null && parts != was);
+  }
+
+  /// The draft maker [SharePage] gives, keeping what it says stayed out.
+  PageDraftMaker _drafting(MeetingParts? parts) {
+    final make = widget.out.page!.draft(parts);
+    return ({required id, required update}) async {
+      final draft = await make(id: id, update: update);
+      if (mounted) setState(() => _leftOut = draft.leftOut);
+      return draft;
+    };
+  }
+
+  /// Copy link: the page's link when it's out, or a page made for this
+  /// press. Nothing is made by opening the sheet.
+  Future<void> _copyPageLink() async {
+    final pages = widget.pages!;
+    final host = context;
+    if (pages.pageOf(_note.id)?.link case final link?) {
+      await Clipboard.setData(ClipboardData(text: link.toString()));
+      if (host.mounted) Toast.show(host, 'Link copied');
+      return;
+    }
+    if (_waitsForNotes()) return;
+    await _runPage(() async {
+      final link = await pages.make(
+        _note,
+        kind: widget.out.page!.kind,
+        draft: _drafting(_meetingParts),
+        parts: _meetingParts,
+      );
+      await Clipboard.setData(ClipboardData(text: link.toString()));
+      if (host.mounted) Toast.show(host, 'Link copied');
+    });
+  }
+
+  /// Update: the note as it is now, behind the same link.
+  Future<void> _updatePage() async {
+    final pages = widget.pages!;
+    final host = context;
+    final parts = _meetingParts ?? pages.pageOf(_note.id)?.record?.parts;
+    if (_waitsForNotes()) return;
+    await _runPage(() async {
+      await pages.update(_note, draft: _drafting(parts), parts: parts);
+      if (!host.mounted) return;
+      Toast.show(host, 'The page shows the note as it is now');
+    }, doing: 'The page can be updated');
+  }
+
+  /// Switch off, asked first: the link stops opening for everyone, and a
+  /// new one is a new link.
+  Future<void> _switchOffPage() async {
+    final ok = await askFirst(
+      context,
+      title: 'Switch off the link?',
+      body:
+          'The page stops opening for everyone who has the link. Switching '
+          'it on again makes a new link.',
+      action: 'Switch off',
+      cancel: 'Keep it on',
+    );
+    if (ok != true || !mounted) return;
+    final host = context;
+    await _runPage(() async {
+      await widget.pages!.switchOff(_note.id);
+      Haptics.switched();
+      if (host.mounted) Toast.show(host, 'The link is off');
+    }, doing: 'The link can be switched off');
+  }
+
+  /// One page action, through [_run] for the sharing terms, with what the
+  /// server refused said in the sheet's own words, and offline what [doing]
+  /// waits for: the page made, updated, or the link switched off.
+  Future<void> _runPage(
+    Future<void> Function() action, {
+    String doing = 'The page can be made',
+  }) async {
+    setState(() => _pagesProAsked = false);
+    await _run(() async {
+      try {
+        await action();
+      } on PagesNeedPro {
+        if (mounted) setState(() => _pagesProAsked = true);
+      } on PagesOff {
+        // The row has gone with the server's answer: nothing to say.
+      } on PageRefusal catch (refusal) {
+        throw _PageWords(_pageRefusalWords(refusal));
+      } on SyncTransientException {
+        throw _PageWords('You’re offline. $doing once you’re back online.');
+      }
+    });
   }
 
   /// What a chip says: the person's name where this account knows it.
@@ -1055,8 +1513,69 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
     for (final person in _sharing.people) {
       if (person.email == email) return person.name;
     }
+    final page = widget.out.page;
+    for (final guest in [...?page?.guests, ...?page?.declined]) {
+      final name = guest.name?.trim() ?? '';
+      if (guest.email.toLowerCase() == email && name.isNotEmpty) return name;
+    }
     return email;
   }
+
+  /// Under Email 2 people, for a meeting: what goes, and Change; on
+  /// Windows and Linux, what the shorter email holds. For any other note,
+  /// nothing, as the mail app shows the message, unless its page is older
+  /// than the note, which the press updates first: said here before it.
+  Widget? _emailLine(BuildContext context) {
+    final quiet = TextRole.meta.inColor(context.palette.textTertiary);
+    final older = _pageOlder;
+    if (_meetingParts == null) {
+      return older
+          ? Text(
+              'The note as it is now',
+              key: const ValueKey('share-line'),
+              style: quiet,
+            )
+          : null;
+    }
+    final now = older ? ', as they are now' : '';
+    return Column(
+      key: const ValueKey('share-line'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text('${_partsPhrase(_parts)}$now · ', style: quiet),
+            _InlineAction(
+              key: const ValueKey('share-parts-change'),
+              label: 'Change',
+              onTap: () => setState(() => _changingParts = !_changingParts),
+            ),
+          ],
+        ),
+        if (AppPlatform.isWindows || AppPlatform.isLinux)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              'Your mail app gets the summary and the link. The decisions '
+              'and to-dos are on the page.',
+              key: const ValueKey('share-line-short'),
+              style: quiet,
+            ),
+          ),
+      ],
+    );
+  }
+
+  bool _saidNo(String email) =>
+      widget.out.page?.declined.any(
+        (guest) => guest.email.toLowerCase() == email,
+      ) ??
+      false;
+
+  /// A meeting's parts, where the note is a meeting; null for any other.
+  MeetingParts? get _meetingParts =>
+      widget.out.page?.kind == PageKind.meeting ? _parts : null;
 
   Future<void> _copyLinkOf(JoinLink link) async {
     final host = context;
@@ -1109,8 +1628,12 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
       ),
       const SizedBox(height: 10),
       Text(
-        'Only ${space.shortNameOf(space.ownerId)} can add people or change '
-        'access.',
+        _pageOfferedToOwner
+            ? 'Only ${space.shortNameOf(space.ownerId)} can add people, '
+                  'change access or make a page of it.'
+            : 'Only ${space.shortNameOf(space.ownerId)} can add people or '
+                  'change access.',
+        key: const ValueKey('share-owner-only'),
         style: chromeStyle(
           size: AppTypeScale.caption,
           line: AppTypeScale.caption * 1.4,
@@ -1670,7 +2193,7 @@ class _SheetScaffold extends StatelessWidget {
           minimumSize: Size(0, phone ? 44 : 28),
           padding: const EdgeInsets.symmetric(horizontal: 8),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          textStyle: TextRole.body.inColor(color),
+          textStyle: TextRole.body.inColor(color, weight: AppWeight.medium),
         );
         return Column(
           mainAxisSize: MainAxisSize.min,
@@ -1808,7 +2331,7 @@ class _SheetScaffold extends StatelessWidget {
           label: title,
           child: SizedBox(
             key: const ValueKey('share-dialog'),
-            width: 480,
+            width: 500,
             child: content,
           ),
         ),
@@ -2376,10 +2899,14 @@ class _RowMenu extends StatelessWidget {
 /// What a person row's menu opens from: their access, or that they are
 /// invited, with a chevron while it can be changed.
 class _AccessButton extends StatelessWidget {
-  const _AccessButton(this.label, {required this.chevron});
+  const _AccessButton(this.label, {required this.chevron, this.small = false});
 
   final String label;
   final bool chevron;
+
+  /// In the people field on a Mac or a PC, at the chips' size, so two
+  /// names, the + and this stand in one row.
+  final bool small;
 
   @override
   Widget build(BuildContext context) {
@@ -2392,7 +2919,12 @@ class _AccessButton extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(label, style: TextRole.body.inColor(palette.textSecondary)),
+            Text(
+              label,
+              style: (small && !phone ? TextRole.label : TextRole.body).inColor(
+                palette.textSecondary,
+              ),
+            ),
             if (chevron) ...[
               const SizedBox(width: 4),
               KapyIcon(
@@ -2538,10 +3070,18 @@ class _AccessSegments extends StatelessWidget {
 }
 
 class _SuggestionRow extends StatelessWidget {
-  const _SuggestionRow({super.key, required this.person, required this.onTap});
+  const _SuggestionRow({
+    super.key,
+    required this.person,
+    required this.onTap,
+    this.note,
+  });
 
   final SharePerson person;
   final VoidCallback? onTap;
+
+  /// What the calendar says of them, after their name: said no to the call.
+  final String? note;
 
   @override
   Widget build(BuildContext context) {
@@ -2560,7 +3100,7 @@ class _SuggestionRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    person.name,
+                    note == null ? person.name : '${person.name} · $note',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: chromeStyle(
@@ -2830,7 +3370,6 @@ class _PeopleRow extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(child: field),
             if (button != null) ...[const SizedBox(width: 8), button],
@@ -2873,7 +3412,7 @@ class _RoleChoice extends StatelessWidget {
           child: _Ticked(_accessLabel(choice), ticked: choice == role),
         ),
     ],
-    child: _AccessButton(_accessLabel(role), chevron: true),
+    child: _AccessButton(_accessLabel(role), chevron: true, small: true),
   );
 }
 
@@ -2918,6 +3457,10 @@ class _MainButton extends StatelessWidget {
         minimumSize: Size(0, phone ? 44 : 32),
         padding: EdgeInsets.symmetric(horizontal: phone ? 16 : 14),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        textStyle: TextRole.control.style(
+          context.palette,
+          weight: AppWeight.medium,
+        ),
       ),
       child: Text(label),
     );
@@ -3096,7 +3639,7 @@ class _WhoField extends StatelessWidget {
                 child: LayoutBuilder(
                   builder: (context, box) => Wrap(
                     key: const ValueKey('share-chips'),
-                    spacing: 6,
+                    spacing: 4,
                     runSpacing: 4,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
@@ -3181,7 +3724,7 @@ class _Chip extends StatelessWidget {
       label: label == email ? email : '$label, $email',
       excludeSemantics: true,
       child: Container(
-        padding: EdgeInsets.fromLTRB(phone ? 12 : 9, 2, 2, 2),
+        padding: EdgeInsets.fromLTRB(phone ? 12 : 8, 2, phone ? 4 : 3, 2),
         decoration: BoxDecoration(
           color: palette.controlBackground,
           borderRadius: BorderRadius.circular(AppRadii.pill),
@@ -3195,10 +3738,14 @@ class _Chip extends StatelessWidget {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextRole.body.style(palette),
+                style: (phone ? TextRole.body : TextRole.label).style(
+                  palette,
+                  color: palette.textPrimary,
+                  weight: AppWeight.medium,
+                ),
               ),
             ),
-            const SizedBox(width: 2),
+            SizedBox(width: phone ? 6 : 4),
             Tooltip(
               message: 'Remove $label',
               child: InkWell(
@@ -3206,11 +3753,20 @@ class _Chip extends StatelessWidget {
                 onTap: onRemove,
                 customBorder: const CircleBorder(),
                 child: Padding(
-                  padding: EdgeInsets.all(phone ? 6 : 4),
-                  child: KapyIcon(
-                    KapyIcons.closeRounded,
-                    size: AppControlMetrics.iconInline,
-                    color: palette.textTertiary,
+                  padding: EdgeInsets.all(phone ? 4 : 1),
+                  child: Container(
+                    width: phone ? 20 : 16,
+                    height: phone ? 20 : 16,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: palette.textPrimary.withValues(alpha: 0.06),
+                    ),
+                    child: KapyIcon(
+                      KapyIcons.closeRounded,
+                      size: phone ? 12 : 10,
+                      color: palette.textSecondary,
+                    ),
                   ),
                 ),
               ),
@@ -3282,7 +3838,13 @@ class _IconRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: TextRole.body.style(palette)),
+                  Text(
+                    title,
+                    style: TextRole.body.style(
+                      palette,
+                      weight: AppWeight.medium,
+                    ),
+                  ),
                   if (detail case final detail?) ...[
                     const SizedBox(height: 1),
                     DefaultTextStyle.merge(
@@ -3305,8 +3867,8 @@ class _IconRow extends StatelessWidget {
   }
 }
 
-/// The link, in its one form: who can open it, and Copy link. Once it's
-/// out, the same row switches it off.
+/// A link made before pages, to the space the note is shared in: who can
+/// open it, Switch off and Copy link, as it stood before.
 class _LinkRow extends StatelessWidget {
   const _LinkRow({
     required this.link,
@@ -3316,8 +3878,7 @@ class _LinkRow extends StatelessWidget {
     this.opensMore,
   });
 
-  /// The link that's out, or null before Copy link makes one.
-  final JoinLink? link;
+  final JoinLink link;
   final bool enabled;
   final VoidCallback onCopy;
   final VoidCallback onSwitchOff;
@@ -3335,31 +3896,24 @@ class _LinkRow extends StatelessWidget {
       children: [
         _IconRow(
           icon: KapyIcons.linkRounded,
-          title: link?.role == SpaceRole.member
+          title: link.role == SpaceRole.member
               ? 'Anyone with the link can edit'
               : 'Anyone with the link can view',
-          detail: link == null
-              ? const Text(
-                  'Opens in any browser, no app needed',
-                  key: ValueKey('share-link-detail'),
-                )
-              : Wrap(
-                  key: const ValueKey('share-link-detail'),
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (link.approval)
-                      Text(
-                        'They ask to join, and you let them in · ',
-                        style: quiet,
-                      ),
-                    _InlineAction(
-                      key: const ValueKey('share-link-off'),
-                      label: 'Switch off',
-                      onTap: enabled ? onSwitchOff : null,
-                    ),
-                  ],
-                ),
+          detail: Wrap(
+            key: const ValueKey('share-link-detail'),
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (link.approval)
+                Text('They ask to join, and you let them in · ', style: quiet),
+              _InlineAction(
+                key: const ValueKey('share-link-off'),
+                label: 'Switch off',
+                onTap: enabled ? onSwitchOff : null,
+              ),
+            ],
+          ),
           trailing: TonalButton(
+            weight: _buttonWeight,
             key: const ValueKey('share-link-copy'),
             neutral: true,
             onPressed: enabled ? onCopy : null,
@@ -3391,6 +3945,271 @@ class _LinkRow extends StatelessWidget {
     );
   }
 }
+
+/// What of a meeting goes, as the quiet line says it: "Summary, decisions
+/// and to-dos".
+String _partsPhrase(MeetingParts parts) {
+  final chosen = [
+    if (parts.summary) 'summary',
+    if (parts.decisions) 'decisions',
+    if (parts.todos) 'to-dos',
+    if (parts.said) 'what was said',
+  ];
+  if (chosen.isEmpty) return '';
+  final list = chosen.length == 1
+      ? chosen.single
+      : '${chosen.take(chosen.length - 1).join(', ')} and ${chosen.last}';
+  return '${list[0].toUpperCase()}${list.substring(1)}';
+}
+
+/// Change, in the sheet: which of a meeting's parts go on its page. One
+/// stays chosen at least.
+class _PartsChoice extends StatelessWidget {
+  const _PartsChoice({
+    required this.parts,
+    required this.enabled,
+    required this.onChanged,
+  });
+
+  final MeetingParts parts;
+  final bool enabled;
+  final ValueChanged<MeetingParts> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final quiet = TextRole.meta.inColor(palette.textSecondary);
+    final chosen = [
+      parts.summary,
+      parts.decisions,
+      parts.todos,
+      parts.said,
+    ].where((on) => on).length;
+    Widget part(
+      String key,
+      String label,
+      bool on,
+      MeetingParts Function(bool on) toggled, {
+      String? detail,
+    }) => CheckboxListTile(
+      key: ValueKey('share-part-$key'),
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      controlAffinity: ListTileControlAffinity.leading,
+      // The sheet's one orange is its button: the ticks are ink.
+      activeColor: palette.textPrimary,
+      checkColor: palette.surfaceBackground,
+      value: on,
+      onChanged: !enabled || (on && chosen == 1)
+          ? null
+          : (value) => onChanged(toggled(value ?? false)),
+      title: Text(label),
+      subtitle: detail == null ? null : Text(detail, style: quiet),
+    );
+    // The phone's sheet paints its own ground, so the rows' ink needs a
+    // surface of their own to show on.
+    return Material(
+      key: const ValueKey('share-parts'),
+      type: MaterialType.transparency,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            part(
+              'summary',
+              'Summary',
+              parts.summary,
+              (on) => parts.copyWith(summary: on),
+            ),
+            part(
+              'decisions',
+              'Decisions',
+              parts.decisions,
+              (on) => parts.copyWith(decisions: on),
+            ),
+            part(
+              'todos',
+              'To-dos, by person',
+              parts.todos,
+              (on) => parts.copyWith(todos: on),
+            ),
+            part(
+              'said',
+              'What was said',
+              parts.said,
+              (on) => parts.copyWith(said: on),
+              detail: 'Everything said in the call, written down.',
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'The recording itself is never shared.',
+              key: const ValueKey('share-parts-recording'),
+              style: quiet,
+            ),
+            if (parts.said)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  'Everything said goes on the page, marked as you or the '
+                  'others.',
+                  key: const ValueKey('share-parts-said'),
+                  style: quiet,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// What the sheet says when the server refused a page, in words.md's words.
+String _pageRefusalWords(PageRefusal refusal) => switch (refusal) {
+  PageLimitReached(:final limit, :final max) => switch (limit) {
+    'live' =>
+      'You have $max pages switched on. Switch one off to make another.',
+    'new-per-day' => 'That’s $max new pages today. You can make more tomorrow.',
+    'pictures' =>
+      'Your pages hold a lot of pictures already. Switch off a page with '
+          'pictures to make room.',
+    'updates-per-day' =>
+      'That’s $max updates today. You can update it again tomorrow.',
+    _ =>
+      'This note is too big for a page. Fewer or smaller pictures would fit.',
+  },
+  PageTooBig() =>
+    'This note is too big for a page. Fewer or smaller pictures would fit.',
+  PagesBlocked() =>
+    'You can’t make pages on this account. Write to hello@kapynotes.com if '
+        'you think this is wrong.',
+  PageGone(removed: true) => 'This page was taken down after a report.',
+  PageGone() => 'This page is off now. Copy link makes a new one.',
+  PagesNeedPro() || PagesOff() => 'That did not work.',
+};
+
+/// A page refusal in its words, through the sheet's one place for errors.
+class _PageWords implements Exception {
+  const _PageWords(this.words);
+
+  final String words;
+}
+
+/// The note as a page: who can open it, and Copy link. Once it's out, when
+/// it was put, Update when the note has changed since, and Switch off.
+class _PageRow extends StatelessWidget {
+  const _PageRow({
+    required this.page,
+    required this.changed,
+    required this.enabled,
+    required this.leftOut,
+    required this.onCopy,
+    required this.onUpdate,
+    required this.onSwitchOff,
+  });
+
+  /// The page that's out, or null before Copy link makes one.
+  final LivePage? page;
+  final bool changed;
+  final bool enabled;
+
+  /// What stays in the note, in one sentence; null when nothing does.
+  final String? leftOut;
+  final VoidCallback onCopy;
+  final VoidCallback onUpdate;
+  final VoidCallback onSwitchOff;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final page = this.page;
+    final phone = _OnPhone.of(context);
+    final quiet = TextRole.meta.inColor(palette.textSecondary);
+    final off = _InlineAction(
+      key: const ValueKey('share-link-off'),
+      label: 'Switch off',
+      onTap: enabled ? onSwitchOff : null,
+    );
+    final at = page?.updatedAt;
+    return Column(
+      key: const ValueKey('share-link'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _IconRow(
+          icon: KapyIcons.linkRounded,
+          title: 'Anyone with the link can view',
+          detail: page == null
+              ? const Text(
+                  'Opens in any browser, no app needed',
+                  key: ValueKey('share-link-detail'),
+                )
+              : Wrap(
+                  key: const ValueKey('share-link-detail'),
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (changed && page.link != null && at != null) ...[
+                      Text(
+                        '${pageAsItWas(at.toLocal(), now: DateTime.now())} · ',
+                        style: quiet,
+                      ),
+                      // Update and Switch off wrap together, never apart.
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _InlineAction(
+                            key: const ValueKey('share-link-update'),
+                            label: 'Update',
+                            onTap: enabled ? onUpdate : null,
+                          ),
+                          Text(' · ', style: quiet),
+                          off,
+                        ],
+                      ),
+                    ] else
+                      off,
+                  ],
+                ),
+          // A page whose key this device can't open can only go off.
+          trailing: page != null && page.link == null
+              ? null
+              : TonalButton(
+                  weight: _buttonWeight,
+                  key: const ValueKey('share-link-copy'),
+                  neutral: true,
+                  onPressed: enabled ? onCopy : null,
+                  label: 'Copy link',
+                ),
+        ),
+        if (leftOut case final leftOut?)
+          Padding(
+            padding: EdgeInsets.only(top: phone ? 2 : 4),
+            child: Row(
+              children: [
+                KapyIcon(
+                  KapyIcons.infoOutlined,
+                  size: phone ? 16 : 14,
+                  color: palette.textSecondary,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    leftOut,
+                    key: const ValueKey('share-link-left-out'),
+                    style: TextRole.meta.inColor(palette.textSecondary),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Share's buttons are medium on a Mac or a PC, as on the board; a phone's
+/// keep the regular weight that lets its row of three fit.
+double get _buttonWeight =>
+    AppPlatform.hasPointer ? AppWeight.medium : AppWeight.regular;
 
 /// A few underlined words in a row's small line that do something: Switch
 /// off, Update, Change.
@@ -3457,6 +4276,7 @@ class _SignInLine extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           TonalButton(
+            weight: _buttonWeight,
             key: const ValueKey('share-sign-in-button'),
             onPressed: onSignIn,
             label: 'Sign in',
@@ -3561,6 +4381,7 @@ class _SendLine extends StatelessWidget {
         for (final button in standing)
           Builder(
             builder: (context) => TonalButton(
+              weight: _buttonWeight,
               key: button.key,
               neutral: true,
               icon: phone ? null : button.icon,
@@ -3624,6 +4445,7 @@ class _MoreOut extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Builder(
     builder: (context) => TonalButton(
+      weight: _buttonWeight,
       key: const ValueKey('share-out-more'),
       neutral: true,
       opensMenu: true,
@@ -3655,6 +4477,7 @@ class _PostRow extends StatelessWidget {
       title: 'For LinkedIn or X$credit',
       trailing: quiet
           ? TonalButton(
+              weight: _buttonWeight,
               key: const ValueKey('share-post-button'),
               neutral: true,
               onPressed: post,
@@ -3743,6 +4566,7 @@ class _PictureRows extends StatelessWidget {
         Row(
           children: [
             TonalButton(
+              weight: _buttonWeight,
               key: const ValueKey('share-save-picture'),
               neutral: true,
               icon: KapyIcons.downloadRounded,
@@ -3751,6 +4575,7 @@ class _PictureRows extends StatelessWidget {
             ),
             const Spacer(),
             TonalButton(
+              weight: _buttonWeight,
               key: const ValueKey('share-copy-picture'),
               icon: KapyIcons.copyRounded,
               label: 'Copy picture',
@@ -3764,6 +4589,7 @@ class _PictureRows extends StatelessWidget {
             alignment: Alignment.centerLeft,
             child: Builder(
               builder: (button) => TonalButton(
+                weight: _buttonWeight,
                 key: const ValueKey('share-other-apps'),
                 neutral: true,
                 icon: KapyIcons.shareRounded,
