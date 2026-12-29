@@ -24,6 +24,7 @@ Future<bool> askToAddTodos(
     body: 'From a link: ${addLinkHeading(todos.from)}',
     details: _TodoList(todos.items, now: now ?? DateTime.now()),
     action: count == 1 ? 'Add 1 to-do' : 'Add $count to-dos',
+    main: true,
   );
   return ok == true;
 }
