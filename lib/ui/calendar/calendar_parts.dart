@@ -1022,6 +1022,21 @@ int calendarLines(
   return math.max(1, lines);
 }
 
+/// How many lines [text] takes in [style] wrapped at [width] with every
+/// word whole: one, cut with an ellipsis, where a word alone is wider than
+/// [width], so a narrow lane never breaks a word in two.
+int calendarWholeLines(
+  BuildContext context,
+  String text,
+  TextStyle style,
+  double width,
+) {
+  final broken = text
+      .split(RegExp(r'\s+'))
+      .any((word) => !calendarFits(context, word, style, width));
+  return broken ? 1 : calendarLines(context, text, style, width);
+}
+
 /// Whether [text] in [style] fits [width] whole at the reader's text size.
 bool calendarFits(
   BuildContext context,

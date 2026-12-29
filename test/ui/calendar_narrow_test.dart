@@ -379,6 +379,38 @@ void main() {
       }
     }, variant: onMac);
 
+    testWidgets('400 wide, a title too narrow for one of its words keeps it '
+        'whole on one line, cut with an ellipsis, and no line of a meeting '
+        'breaks inside a word', (tester) async {
+      await narrow(tester, 400, view: CalendarView.week);
+      final design = tester.renderObject<RenderParagraph>(
+        find.text('Design review: Calendar'),
+      );
+      expect(design.maxLines, 1, reason: '"Desi" / "gn" before');
+      for (final element in find.byType(Text).evaluate()) {
+        final text = element.widget as Text;
+        final words = text.data;
+        if (words == null || !words.contains(' ')) continue;
+        final paragraph = element.renderObject! as RenderParagraph;
+        if ((paragraph.maxLines ?? 2) < 2) continue;
+        final boxes = paragraph.getBoxesForSelection(
+          TextSelection(baseOffset: 0, extentOffset: words.length),
+        );
+        final tops = {for (final box in boxes) box.top}.toList()..sort();
+        for (final top in tops.skip(1)) {
+          final start = paragraph
+              .getPositionForOffset(Offset(0, top + 1))
+              .offset;
+          if (start <= 0 || start >= words.length) continue;
+          expect(
+            words[start - 1] == ' ' || words[start] == ' ',
+            isTrue,
+            reason: '"$words" breaks at $start',
+          );
+        }
+      }
+    }, variant: onMac);
+
     testWidgets('at the largest text, 400 and 500 wide show three days with '
         'every heading and the row whole', (tester) async {
       tester.platformDispatcher.textScaleFactorTestValue = 2;
