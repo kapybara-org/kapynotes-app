@@ -371,4 +371,100 @@ void main() {
       expect(long.length, 'Kapy AI answered:\n'.length + earlierChars);
     });
   });
+
+  group('what a card says', () {
+    List<AnswerBlock> blocks(String body) =>
+        _page(':::page Draft {#k7f2}\n$body\n:::').blocks;
+
+    test('a draft of to-dos and a table, by what it holds', () {
+      final packing = _page(keptDrafts(_packing()));
+      expect(draftSize(packing.blocks), '7 to-dos');
+      expect(draftKind(packing.blocks), KapyDraftKind.checklist);
+      final mixed = blocks(
+        '### Friday\n- [ ] Land at 11:40\n- [ ] Check in\n'
+        '### Costs\n| Item | Cost |\n|---|---|\n| Flights | €412 |',
+      );
+      expect(draftSize(mixed), '2 to-dos and a table');
+      expect(draftKind(mixed), KapyDraftKind.document);
+      expect(draftSize(blocks('- [ ] One')), '1 to-do');
+    });
+
+    test('a table alone, code and words each read as what they are', () {
+      final table = blocks('| A | B |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |');
+      expect(draftKind(table), KapyDraftKind.table);
+      expect(draftSize(table), 'a table');
+      final code = blocks('Run it:\n\n```\na = 1\nb = 2\nprint(a + b)\n```');
+      expect(draftKind(code), KapyDraftKind.code);
+      expect(draftSize(code), '3 lines of code');
+      final letter = blocks('Dear Mr. Kulkarni,\n\nThe tap still leaks.');
+      expect(draftKind(letter), KapyDraftKind.document);
+      expect(draftSize(letter), '7 words');
+      final many = blocks(
+        '- [ ] a\n- b\n| A | B |\n|---|---|\n| 1 | 2 |\n'
+        ':::calc\nFlights: 412\nTotal\n:::\n![receipt](kapy:m1)',
+      );
+      expect(draftSize(many), '1 to-do, 1 item and a table');
+    });
+
+    test('lines so far count what a draft holds as it is written', () {
+      final page = answerBlocks(
+        ':::page Packing list\n### Clothes\n- [ ] Jacket\n- [ ] Shoes\n- [ ] Ha',
+        streaming: true,
+      ).whereType<AnswerPage>().single;
+      // The heading, two to-dos and the one on its way, as far as it goes.
+      expect(draftLineCount(page.blocks), 4);
+      expect(draftLineCount(const []), 0);
+    });
+
+    test('the draft an answer still being written holds', () {
+      expect(draftBeingWritten('Here it is.\n\n:::page Packing li'), isNull);
+      expect(draftBeingWritten('No draft here.\n'), isNull);
+      final page = draftBeingWritten(
+        'Here it is.\n\n:::page Packing list\n### Clothes\n- [ ] Jac',
+      );
+      expect(page?.title, 'Packing list');
+      expect(page?.text, '### Clothes\n- [ ] Jac');
+    });
+  });
+
+  group('a change by hand', () {
+    test('is told by its question and the edited draft that follows it', () {
+      final kept = _answer('a1', keptDrafts(_packing()));
+      final draft = draftsIn([kept]).single;
+      final edited = _answer('a2', editedDraft(draft, '- [ ] Umbrella'));
+      final question = _asked('q2', draftEditedQuestion(draft.title));
+      expect(draftEditedIn(question, edited)?.messageId, 'a2');
+      expect(draftEditedIn(question, null), isNull);
+      expect(draftEditedIn(question, kept), isNull);
+      expect(draftEditedIn(_asked('q3', 'Shorter'), edited), isNull);
+      expect(draftEditedIn(edited, edited), isNull);
+    });
+  });
+
+  group('marker lines', () {
+    test('a search or a lookup reads a draft by its title, without its '
+        'marks or its id', () {
+      final kept = keptDrafts(_packing());
+      expect(kept, contains('{#'));
+      final words = withoutDraftMarks(kept);
+      expect(words, isNot(contains(':::')));
+      expect(words, isNot(contains('{#')));
+      expect(words, contains('Packing list for Lisbon\n### Clothes'));
+      expect(words, contains('Here is your list.'));
+      expect(words, endsWith('Travel insurance and the hotel booking'));
+    });
+
+    test('charts and sums lose their marks, other words stay as they are', () {
+      const text =
+          ':::chart bar Spending\n| Month | € |\n|---|---|\n| Jan | 4 |\n:::\n'
+          ':::calc\nFlights: 412\nTotal\n:::\n'
+          ':::note not ours\nA line in `code`:\n```\n:::page Not one\n```';
+      final words = withoutDraftMarks(text);
+      expect(words, isNot(contains(':::chart')));
+      expect(words, isNot(contains(':::calc')));
+      expect(words, contains(':::note not ours'));
+      expect(words, contains(':::page Not one'));
+      expect(withoutDraftMarks('Just words.'), 'Just words.');
+    });
+  });
 }

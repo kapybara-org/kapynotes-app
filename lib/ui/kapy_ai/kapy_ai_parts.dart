@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../ai/kapy_ai.dart';
+import '../../ai/kapy_pages.dart' show withoutDraftMarks;
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../sync/device_name.dart';
@@ -106,7 +107,8 @@ List<KapyChat> kapyChatsMatching(List<KapyChat> chats, String query) {
   bool holds(KapyChat chat) {
     final title = chat.title.toLowerCase();
     final said = [
-      for (final message in chat.messages) message.text.toLowerCase(),
+      for (final message in chat.messages)
+        withoutDraftMarks(message.text).toLowerCase(),
     ];
     return words.every(
       (word) => title.contains(word) || said.any((text) => text.contains(word)),
@@ -126,7 +128,8 @@ String? kapyChatMatchLine(KapyChat chat, String query) {
   final title = chat.title.toLowerCase();
   if (words.every(title.contains)) return null;
   for (final message in chat.messages) {
-    final text = message.text
+    // A draft's marker lines say nothing a person wrote or read.
+    final text = withoutDraftMarks(message.text)
         .replaceAllMapped(RegExp(r'\[([^\]]*)\]\([^)]*\)'), (link) => link[1]!)
         .replaceAll(RegExp(r'^\s*(?:[-+]|\d+[.)])\s+', multiLine: true), '')
         .replaceAll(RegExp(r'[*_#>`|]+'), '')

@@ -21,6 +21,7 @@ import '../calc/engine.dart';
 import '../data/note.dart';
 import '../data/shown_results.dart';
 import '../data/note_attachment.dart';
+import '../data/note_format.dart' show NoteFormatRange;
 import '../data/notes_store.dart';
 import '../files/file_opener.dart'
     show FileHandoffOutcome, canOpenAttachmentFiles, openAttachmentFile;
@@ -1343,6 +1344,111 @@ class KapyAiController extends KapyAi {
     return true;
   }
 
+  @override
+  bool get canKeepDrafts => _library != null;
+
+  @override
+  KapyDraftKept saveDraftAsNote(
+    KapyChat chat,
+    String draftId,
+    String messageId,
+  ) {
+    final library = _library;
+    final kept = _keptDraft(chat, draftId, messageId);
+    if (library == null || kept == null) {
+      return (noteId: null, refused: null, undo: null);
+    }
+    final (:draft, :made) = kept;
+    if (made.text.length > McpLibrary.maxNoteText) {
+      return (noteId: null, refused: _draftTooLongForNote, undo: null);
+    }
+    try {
+      final note = library.create(
+        title: noteTitleOf(draft.title.isEmpty ? chat.title : draft.title),
+        body: made.text,
+        formats: made.formats,
+      );
+      return (
+        noteId: note.id,
+        refused: null,
+        undo: _undoing(library.createdUndo(note)),
+      );
+    } on McpRefusal catch (refusal) {
+      return (noteId: null, refused: refusal.message, undo: null);
+    }
+  }
+
+  @override
+  KapyDraftKept addDraftToNote(
+    KapyChat chat,
+    String draftId,
+    String messageId,
+    String noteId,
+  ) {
+    final library = _library;
+    final kept = _keptDraft(chat, draftId, messageId);
+    if (library == null || kept == null) {
+      return (noteId: null, refused: null, undo: null);
+    }
+    final made = kept.made;
+    if (made.text.trim().isEmpty) {
+      return (noteId: null, refused: null, undo: null);
+    }
+    try {
+      final written = library.edit(noteId, [
+        McpInsert(text: made.text, formats: made.formats),
+      ], maxText: draftMaxChars);
+      ChangeWash.show(written.note.id, written.note.body, [
+        for (final range in written.changed)
+          TextRange(start: range.start, end: range.end),
+      ]);
+      return (
+        noteId: noteId,
+        refused: null,
+        undo: switch (written.undo) {
+          final undo? => _undoing(undo),
+          null => null,
+        },
+      );
+    } on McpRefusal catch (refusal) {
+      return (noteId: null, refused: refusal.message, undo: null);
+    }
+  }
+
+  /// The version of [draftId] in [chat]'s answer [messageId], as this
+  /// device holds it, and its words as a note keeps them: each picture and
+  /// note link as its words, and no link the notes it read lack.
+  ({KapyDraft draft, ({String text, List<NoteFormatRange> formats}) made})?
+  _keptDraft(KapyChat chat, String draftId, String messageId) {
+    final open = _chat(chat.id);
+    if (open == null) return null;
+    final answer = open.messages
+        .where((message) => message.id == messageId)
+        .firstOrNull;
+    final draft = answer == null
+        ? null
+        : draftsIn([answer]).where((draft) => draft.id == draftId).firstOrNull;
+    if (answer == null || draft == null) return null;
+    return (
+      draft: draft,
+      made: noteTextOf(
+        keepLinks(
+          AnswerHandles.words(draft.text),
+          linksIn(linkSources(open, answer)),
+        ),
+        markdownNote: _markdownNote(),
+      ),
+    );
+  }
+
+  /// [undo] as a draft kept in a note takes it back: false, and nothing
+  /// done, once the note has changed since.
+  bool Function() _undoing(McpUndo undo) => () {
+    if (!undo.possible()) return false;
+    undo.run();
+    return true;
+  };
+
   /// [linkSources] and [readWhole] by answer id, until a note changes.
   final _linkSources = <String, String>{};
   final _readWhole = <String, bool>{};
@@ -2474,6 +2580,9 @@ class KapyAiController extends KapyAi {
   static const _draftTooLong =
       'This draft is too long to change with Kapy AI on this device. Pick '
       'Kapy AI Cloud to change it.';
+
+  /// Said when a draft is too long to keep as a note.
+  static const _draftTooLongForNote = 'This draft is too long for a note.';
 
   /// Said for a question to change a draft that came from a note Kapy AI
   /// may not read now.

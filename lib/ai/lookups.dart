@@ -7,6 +7,7 @@ import '../mcp/mcp_library.dart';
 import '../mcp/mcp_tools.dart';
 import 'answer_handles.dart';
 import 'kapy_ai.dart';
+import 'kapy_pages.dart' show withoutDraftMarks;
 import 'retrieval.dart';
 
 /// One lookup Kapy AI Cloud's model asked the device for: [arguments] is a
@@ -422,7 +423,8 @@ class KapyLookups {
       if (pick.isEmpty) continue;
       final said = [
         for (final index in (pick.toList()..sort()).take(12))
-          if (AnswerHandles.forModel(messages[index].text) case final text)
+          if (AnswerHandles.forModel(withoutDraftMarks(messages[index].text))
+              case final text)
             {
               'role': messages[index].role.name,
               'text': text.length > 800 ? '${text.substring(0, 800)}…' : text,

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show Uint8List;
 import 'package:kapy_notes/ai/kapy_actions.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_memory.dart';
+import 'package:kapy_notes/ai/kapy_pages.dart';
 import 'package:kapy_notes/ai/meeting_brief.dart';
 import 'package:kapy_notes/ai/talk/kapy_talk.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
@@ -176,6 +177,95 @@ class FakeKapyAi extends KapyAi {
   ) {
     calls.add('saveAsNote:${answer.id}');
     return saved;
+  }
+
+  /// Whether [saveDraftEdit] keeps an edit, as the engine does: a question
+  /// saying so and an answer holding the whole draft.
+  bool draftEdits = true;
+
+  @override
+  Future<void> askAboutDraft(
+    KapyChat chat,
+    String draftId,
+    String words,
+  ) async => calls.add('askAboutDraft:${chat.id}:$draftId:$words');
+
+  @override
+  bool saveDraftEdit(KapyChat chat, String draftId, String text) {
+    calls.add('saveDraftEdit:${chat.id}:$draftId:$text');
+    final draft = latestDraft(chat.messages, draftId);
+    if (!draftEdits || draft == null) return false;
+    final at = DateTime(2026, 11, 17, 12, 30);
+    final count = chat.messages.length;
+    _current = KapyChat(
+      id: chat.id,
+      title: chat.title,
+      createdAt: chat.createdAt,
+      updatedAt: at,
+      model: chat.model,
+      messages: [
+        ...chat.messages,
+        KapyMessage(
+          id: 'edit-q$count',
+          role: KapyRole.user,
+          text: draftEditedQuestion(draft.title),
+          at: at,
+        ),
+        KapyMessage(
+          id: 'edit-a$count',
+          role: KapyRole.assistant,
+          text: editedDraft(draft, text),
+          at: at,
+        ),
+      ],
+    );
+    notifyListeners();
+    return true;
+  }
+
+  /// Whether a draft can be kept in a note, what keeping one gives, and
+  /// what its Undo says, with how many times it was asked.
+  bool keepsDrafts = true;
+  ({String? noteId, String? refused}) draftKept = (
+    noteId: 'kept',
+    refused: null,
+  );
+  bool draftUndoWorks = true;
+  int draftUndos = 0;
+
+  @override
+  bool get canKeepDrafts => keepsDrafts;
+
+  KapyDraftKept _kept() => (
+    noteId: draftKept.noteId,
+    refused: draftKept.refused,
+    undo: draftKept.noteId == null
+        ? null
+        : () {
+            draftUndos++;
+            return draftUndoWorks;
+          },
+  );
+
+  @override
+  KapyDraftKept saveDraftAsNote(
+    KapyChat chat,
+    String draftId,
+    String messageId,
+  ) {
+    calls.add('saveDraftAsNote:$draftId:$messageId');
+    return _kept();
+  }
+
+  @override
+  KapyDraftKept addDraftToNote(
+    KapyChat chat,
+    String draftId,
+    String messageId,
+    String noteId,
+  ) {
+    calls.add('addDraftToNote:$draftId:$messageId:$noteId');
+    return _kept();
   }
 
   /// Answers that offer Try again.

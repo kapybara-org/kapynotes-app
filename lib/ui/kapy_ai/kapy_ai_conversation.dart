@@ -11,6 +11,7 @@ import '../../ai/answer_markdown.dart';
 import '../../ai/follow_ups.dart';
 import '../../ai/kapy_ai.dart';
 import '../../ai/kapy_chat_records.dart' show chatLeftOutMax;
+import '../../ai/kapy_pages.dart' show KapyDraft, draftEditedIn, draftVersions;
 import '../../ai/period_scope.dart';
 import '../../core/mobile_data.dart';
 import '../../core/phone_keyboard.dart';
@@ -30,6 +31,7 @@ import '../store_rating_scope.dart';
 import 'kapy_ai_attach.dart' show KapyAttachedChip;
 import '../billing/talk_time_format.dart';
 import 'kapy_ai_change.dart';
+import 'kapy_ai_draft.dart';
 import 'kapy_ai_links.dart';
 import 'kapy_ai_markdown.dart';
 import 'kapy_ai_memory.dart';
@@ -509,9 +511,18 @@ class KapyAiConversation extends StatefulWidget {
     this.onFollowUp,
     this.note,
     this.compact = false,
+    this.onOpenDraft,
+    this.shownDraft,
   });
 
   final bool compact;
+
+  /// Opens a draft an answer holds, from its card or the line a change by
+  /// hand leaves; null leaves the cards closed.
+  final KapyOpenDraft? onOpenDraft;
+
+  /// The draft open beside the chat, whose card says so.
+  final String? shownDraft;
 
   /// Asks a next step offered under the latest answer; null offers none.
   final ValueChanged<String>? onFollowUp;
@@ -571,7 +582,10 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
     if (latest == _heard) return;
     _heard = latest;
     if (old.chat.id != chat.id || latest == null) return;
-    final answer = chat.messages.lastWhere((message) => message.id == latest);
+    final at = chat.messages.indexWhere((message) => message.id == latest);
+    final answer = chat.messages[at];
+    // A draft changed by hand is the person's own, and nothing Kapy AI said.
+    if (at > 0 && draftEditedIn(chat.messages[at - 1], answer) != null) return;
     unawaited(
       SemanticsService.sendAnnouncement(
         View.of(context),
@@ -645,6 +659,8 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
           now: widget.now,
           compact: compact,
           actions: actions,
+          onOpenDraft: widget.onOpenDraft,
+          shownDraft: widget.shownDraft,
           talked: switch (chat.talked) {
             final talked? when message.id == chat.messages.last.id =>
               'Talked · ${talkTimeLength(talked)}',
@@ -672,9 +688,30 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
     bool unanswered(int i) => i == messages.length - 1
         ? pending == null && !kapyAi.answering
         : messages[i + 1].role == KapyRole.user;
+    // A draft changed by hand: one line for its question and its answer.
+    final edits = <int, KapyDraft>{
+      for (final (i, message) in messages.indexed)
+        if (i + 1 < messages.length)
+          i: ?draftEditedIn(message, messages[i + 1]),
+    };
     final children = [
       for (final (i, message) in messages.indexed)
-        if (message.role == KapyRole.user)
+        if (edits[i] case final draft?)
+          KapyDraftEditedLine(
+            key: ValueKey('kapy-ai-draft-edited-${draft.messageId}'),
+            title: draft.title,
+            version:
+                draftVersions(
+                  messages,
+                  draft.id,
+                ).indexWhere((one) => one.messageId == draft.messageId) +
+                1,
+            onOpen: switch (widget.onOpenDraft) {
+              final open? => () => open(draft.id, version: draft.messageId),
+              null => null,
+            },
+          )
+        else if (message.role == KapyRole.user)
           switch (kapyAi.memoryNote(message.id)) {
             final memory? => Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -704,7 +741,8 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
           }
         // Answers written again follow the first, and show as one answer
         // with its versions.
-        else if (i == 0 || messages[i - 1].role == KapyRole.user)
+        else if (!edits.containsKey(i - 1) &&
+            (i == 0 || messages[i - 1].role == KapyRole.user))
           Semantics(
             container: true,
             label: 'Kapy AI answered',
@@ -733,6 +771,7 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
       if (written != null && written.isNotEmpty && pending == null)
         _Writing(
           written,
+          touch: compact ? true : null,
           style: compact
               ? TextRole.body.inColor(
                   context.palette.textPrimary,
@@ -1103,11 +1142,19 @@ class _Answer extends StatelessWidget {
     required this.compact,
     this.actions = const [],
     this.talked,
+    this.onOpenDraft,
+    this.shownDraft,
   });
 
   final KapyAi kapyAi;
   final KapyMessage message;
   final String sources;
+
+  /// Opens the draft the answer holds, from its card.
+  final KapyOpenDraft? onOpenDraft;
+
+  /// The draft open beside the chat.
+  final String? shownDraft;
 
   /// Under a talk's last answer, that it was a talk and how long it went.
   final String? talked;
@@ -1270,6 +1317,20 @@ class _Answer extends StatelessWidget {
             noteTitle: kapyAi.linkedNote,
             onOpenNote: onOpenNote,
             picture: kapyAi.answerPicture,
+            // A draft the app kept, with its id, is a card that opens it;
+            // one without is what it holds, as it was before drafts.
+            page: (page) => switch (page.id) {
+              final id? => KapyDraftCard(
+                page: page,
+                shown: id == shownDraft,
+                touch: compact ? true : null,
+                onOpen: switch (onOpenDraft) {
+                  final open? => () => open(id, version: message.id),
+                  null => null,
+                },
+              ),
+              null => null,
+            },
           ),
         if (message.act == null && KapyWebFooter.shows(kapyAi, message)) ...[
           SizedBox(height: said ? 12 : 0),
@@ -1805,10 +1866,13 @@ class _NoteRow extends StatelessWidget {
 /// frames, faster the more is waiting, so the words flow on rather than
 /// jump. Whatever has not closed yet waits ([KapyAiMarkdown.streaming]).
 class _Writing extends StatefulWidget {
-  const _Writing(this.text, {this.style});
+  const _Writing(this.text, {this.style, this.touch});
 
   final String text;
   final TextStyle? style;
+
+  /// The phone's sizes for a draft's card; null takes the device's.
+  final bool? touch;
 
   @override
   State<_Writing> createState() => _WritingState();
@@ -1870,6 +1934,10 @@ class _WritingState extends State<_Writing>
       sources: '',
       streaming: true,
       style: widget.style,
+      // A draft streams beside the chat, or once opened: here it is a card
+      // of one height, so the words before it stay where they are.
+      page: (page) =>
+          KapyDraftCard(page: page, writing: true, touch: widget.touch),
     ),
   );
 }
