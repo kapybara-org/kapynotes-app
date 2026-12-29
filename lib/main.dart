@@ -416,9 +416,9 @@ Future<void> _configureWindow(
 
   await windowManager.waitUntilReadyToShow(options);
   StartupLog.mark('window-ready');
-  // Before the window is seen: the runner starts it on Windows' own light or
-  // dark and on Linux's light paper, and the first frame should already wear
-  // the app's.
+  // Before the window is seen: the runner starts it with Windows' own light or
+  // dark title bar, on white on Windows and on a light paper on Linux, and the
+  // window should already wear the app's look.
   await WindowMaterial.setTitleBar(titleBar);
   await WindowMaterial.setPaper(paper);
   await placeInitialDesktopWindow(prefs);
