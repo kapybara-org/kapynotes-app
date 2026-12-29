@@ -65,6 +65,11 @@ TAB7 = {
 # of cut off at the bottom.
 WHOLE = {"phone-notebooks", "phone-kapy-ai"}
 
+# iPad boards whose frame starts higher than the rest, so the foot doesn't
+# cut through a button: Kapy AI's answer, one line longer since 1.39.2, ends
+# on Open note.
+IPAD_TOP = {"ios-ipad-05": 511}
+
 BOARDS = {}
 for i, name in enumerate(PLAY_PHONE, 1):
     BOARDS[f"play-phone-{i:02d}"] = ("play-store/phone", f"{i:02d}", "phone", (1080, 1920), SHOTS[name])
@@ -239,6 +244,7 @@ def compose(key):
                 framed(board, image, (at(left), top + at(drop), at(left) + width, top + at(drop) + height),
                        at(48), at(45))
         elif layout == "ipad":
+            top = IPAD_TOP.get(key, top)
             margin = round(size[0] * (0.06 if size[0] > size[1] else 0.102))
             framed(board, shot, (margin, top, size[0] - margin, size[1] + 400), 44, at(45, t))
         elif capture in WHOLE:
