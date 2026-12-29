@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Store boards for 1.36.0 (KAPY-264): puts a device capture under its eyebrow
+"""Store boards for 1.37.0 (KAPY-301): puts a device capture under its eyebrow
 and headline, as the approved Paper boards in packaging/store-assets draw
 them: a #0D0D0D ground, a Geist eyebrow in #E8772D, a Shantell Sans headline,
 and the capture in a thin rounded frame with a faint warm glow, cut off at
@@ -32,7 +32,7 @@ SHOTS = {
     "meeting": ("Meeting notes", "A note for every meeting, in one tap", "phone-meeting-note", False),
     "tasks": ("Tasks", "Every to-do, from every note", "phone-tasks", False),
     "daily": ("Daily notes", "A page for every day", "phone-notes", False),
-    "reminders": ("Reminders", "Give any to-do a time", "phone-when", False),
+    "notebooks": ("Notebooks", "A notebook for every project", "phone-notebooks", False),
     "kapy-ai": ("Kapy AI", "Ready for every meeting", "phone-kapy-ai", False),
     "voice": ("Voice notes", "Say it, and it's written down", "phone-voice", False),
     "calculator": ("Live calculator", "Lines that add up as you type", "phone-calculator", False),
@@ -40,37 +40,43 @@ SHOTS = {
                ("phone-recap-month", "phone-recap-year"), True),
 }
 # Calendar, notes and to-dos first, as the store's first three pictures are
-# all that search shows. Google Play takes 8 phone pictures, Apple 10, and
-# each set ends on the sign-off.
-PLAY_PHONE = ["calendar", "meeting", "tasks", "daily", "kapy-ai", "voice", "calculator"]
-IPHONE = ["calendar", "meeting", "tasks", "daily", "reminders", "kapy-ai", "voice", "calculator", "recaps"]
+# all that search shows, then the notes by day and by notebook. Google Play
+# takes 8 phone pictures, Apple 10, and each set ends on the sign-off.
+PLAY_PHONE = ["calendar", "meeting", "tasks", "daily", "notebooks", "kapy-ai", "voice"]
+IPHONE = ["calendar", "meeting", "tasks", "daily", "notebooks", "kapy-ai", "voice", "calculator", "recaps"]
 TABLET = {
     "01": ("Calendar", "Notes, to-dos and your calendar, in one app", "tab10-calendar", False),
     "02": ("Meeting notes", "Your day beside your writing", "tab10-meeting-note", False),
     "03": ("Tasks", "Every to-do, from every note", "tab10-tasks", False),
-    "04": ("Kapy AI", "Ready for every meeting", "tab10-kapy-ai", False),
-    "05": ("Live calculator", "Lines that add up as you type", "tab10-calculator", False),
+    "04": ("Notebooks", "A notebook for every project", "tab10-notebooks", False),
+    "05": ("Kapy AI", "Ready for every meeting", "tab10-kapy-ai", False),
 }
 # The 7" has no calendar panel and no Tasks board: its shot 2 is its notes
 # beside the meeting note.
 TAB7 = {
     "01": ("Calendar", "Notes, to-dos and your calendar, in one app", "tab7-calendar", False),
     "02": ("Daily notes", "A page for every day", "tab7-meeting-note", False),
-    "03": ("Kapy AI", "Ready for every meeting", "tab7-kapy-ai", False),
-    "04": ("Live calculator", "Lines that add up as you type", "tab7-calculator", False),
+    "03": ("Notebooks", "A notebook for every project", "tab7-notebooks", False),
+    "04": ("Kapy AI", "Ready for every meeting", "tab7-kapy-ai", False),
 }
 
-# Captures whose point is at the foot of the screen (a sheet, a chat), shown
-# as the whole phone, smaller, instead of cut off at the bottom.
-WHOLE = {"phone-when", "phone-kapy-ai"}
+# Captures whose point reaches the foot of the screen (a chat, the notebooks
+# sidebar down to New notebook), shown as the whole phone, smaller, instead
+# of cut off at the bottom.
+WHOLE = {"phone-notebooks", "phone-kapy-ai"}
+
+# iPad boards whose frame starts higher than the rest, so the foot doesn't
+# cut through a button: Kapy AI's answer, one line longer since 1.39.2, ends
+# on Open note.
+IPAD_TOP = {"ios-ipad-05": 511}
 
 BOARDS = {}
 for i, name in enumerate(PLAY_PHONE, 1):
     BOARDS[f"play-phone-{i:02d}"] = ("play-store/phone", f"{i:02d}", "phone", (1080, 1920), SHOTS[name])
 for i, name in enumerate(IPHONE, 1):
     BOARDS[f"ios-iphone-{i:02d}"] = ("app-store/iphone-6.9", f"{i:02d}", "iphone", (1320, 2868), SHOTS[name])
-# The iPad's own five, in the order the Captain set: Tasks third. On its
-# side, as the tablets' are, so the panels sit beside the note.
+# The iPad's own five: Tasks third, Notebooks fourth. On its side, as the
+# tablets' are, so the panels sit beside the note.
 for n, (eyebrow, headline, capture, pro) in TABLET.items():
     BOARDS[f"ios-ipad-{n}"] = ("app-store/ipad-13", n, "ipad", (2752, 2064),
                                (eyebrow, headline, capture, pro))
@@ -137,9 +143,40 @@ def rounded_mask(size, radius):
     return mask
 
 
+def edges_clear(image, label):
+    """Stops when a run of pure black, or of clear pixels, lies along any
+    edge of [image]: what a capture reads where its window reached past
+    every screen, or where nothing was painted. A window's rounded corners
+    are clear, so a clear run that starts at a corner may reach 64 px."""
+    rgba = image.convert("RGBA")
+    w, h = rgba.size
+    px = rgba.load()
+    edges = {"top": [[(x, y) for x in range(w)] for y in (0, 1)],
+             "bottom": [[(x, y) for x in range(w)] for y in (h - 2, h - 1)],
+             "left": [[(x, y) for y in range(h)] for x in (0, 1)],
+             "right": [[(x, y) for y in range(h)] for x in (w - 2, w - 1)]}
+    for edge, lines in edges.items():
+        for points in lines:
+            for kind, hit in (("pure black", lambda p: p[3] and p[:3] == (0, 0, 0)),
+                              ("clear", lambda p: p[3] == 0)):
+                runs, start = [], None
+                for i, point in enumerate(points + [None]):
+                    if point is not None and hit(px[point]):
+                        start = i if start is None else start
+                    elif start is not None:
+                        runs.append((start, i))
+                        start = None
+                for a, b in runs:
+                    corner = kind == "clear" and (a == 0 or b == len(points))
+                    if b - a >= (65 if corner else 8):
+                        raise SystemExit(f"{label}: {kind} along its {edge} edge, "
+                                         f"{b - a} px from {points[a]}")
+
+
 def framed(board, capture, box, radius, glow):
     """[capture] scaled to the frame's inside width, in a frame at [box]
     (left, top, right, bottom; bottom past the board cuts it off)."""
+    edges_clear(capture, "a capture")
     left, top, right, bottom = box
     halo = Image.new("RGB", board.size, (0, 0, 0))
     ImageDraw.Draw(halo).rounded_rectangle(box, radius, fill=(32, 18, 7))
@@ -207,6 +244,7 @@ def compose(key):
                 framed(board, image, (at(left), top + at(drop), at(left) + width, top + at(drop) + height),
                        at(48), at(45))
         elif layout == "ipad":
+            top = IPAD_TOP.get(key, top)
             margin = round(size[0] * (0.06 if size[0] > size[1] else 0.102))
             framed(board, shot, (margin, top, size[0] - margin, size[1] + 400), 44, at(45, t))
         elif capture in WHOLE:
@@ -221,6 +259,9 @@ def compose(key):
             margin = at(40)
             framed(board, shot, (margin, top, size[0] - margin, size[1] + 400), at(64), at(45))
         else:
+            # Low enough that the cut falls above the Ask Kapy bar, which
+            # would otherwise be cut in half at the board's foot.
+            top = max(top, 505)
             framed(board, shot, (at(148), top, at(931), size[1] + 200), at(64), at(45))
     else:
         brow = font("Geist-Variable.ttf", 31, 500)
@@ -275,13 +316,14 @@ def signoff(key):
               fill=QUIET, anchor="mt")
     top = y + at(110)
     window = Image.open(desk / f"{computer}-device.png").convert("RGBA")
+    if computer == "windows-calendar":
+        # Less the window's 2 px border at 150%, which the board's frame
+        # draws instead.
+        window = window.crop((2, 2, window.width - 2, window.height - 2))
+    edges_clear(window, f"{computer}-device.png")
     # The window's own rounded corners are clear: on the board's ground.
     ground = Image.new("RGBA", window.size, (*GROUND, 255))
     window = Image.alpha_composite(ground, window).convert("RGB")
-    if computer == "windows-calendar":
-        # DWM's frame bounds at 150% reach 2 px past the window's sides and
-        # foot, onto the desktop, and 6 px over its top, past the screen.
-        window = window.crop((2, 6, window.width - 2, window.height - 2))
     hand = Image.open(shots / f"{phone}-device.png").convert("RGB")
     width = at(1000)
     height = round(window.height * (width - 4) / window.width) + 4
@@ -338,13 +380,37 @@ def feature():
     print(out.relative_to(ROOT))
 
 
+# The Microsoft Store's nine: the Windows window itself, 1920 x 1080, in the
+# order handoffs/microsoft-store/listing.md uploads them.
+MS_STORE = ["1-calendar", "2-meeting-note", "3-notes", "4-tasks", "5-voice",
+            "6-kapy-ai", "7-notebooks", "8-notes-dark", "9-ai-apps"]
+
+
+def ms_store(key):
+    """The 1920 x 1080 screen at 150%, as the driver read it with the window
+    over all of it, its border just past the screen's edges."""
+    name = key.removeprefix("ms-store-")
+    window = Image.open(ROOT / "build" / "screenshots" / "windows" / f"windows-store-{name}-device.png")
+    if window.size != (1920, 1080):
+        raise SystemExit(f"{key}: the screen is {window.width} x {window.height}, not 1920 x 1080")
+    window = window.convert("RGB")
+    edges_clear(window, key)
+    out = ROOT / "build" / "store-assets" / "microsoft-store" / f"{name}.png"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    window.save(out, optimize=True)
+    print(out.relative_to(ROOT))
+
+
 def main(args):
     if not args or args == ["--list"]:
-        print("\n".join(sorted([*BOARDS, *SIGNOFF, "play-feature"])))
+        print("\n".join(sorted([*BOARDS, *SIGNOFF, "play-feature",
+                                 *(f"ms-store-{name}" for name in MS_STORE)])))
         return
     for key in args:
         if key == "play-feature":
             feature()
+        elif key.startswith("ms-store-"):
+            ms_store(key)
         elif key in SIGNOFF:
             signoff(key)
         else:

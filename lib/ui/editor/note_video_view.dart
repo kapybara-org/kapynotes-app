@@ -16,6 +16,7 @@ import '../../images/note_image_provider.dart';
 import '../phone_upright.dart';
 import '../settings_rows.dart';
 import 'card_mover.dart';
+import 'full_screen_media.dart';
 import 'note_image_layout.dart';
 import 'placeholder_scale.dart';
 
@@ -642,7 +643,8 @@ class NoteVideoViewer extends StatefulWidget {
       await _openInVideoPlayer(context, ref: ref, store: store, fetch: fetch);
       return null;
     }
-    return Navigator.of(context).push(
+    return FullScreenMedia.push(
+      context,
       PageRouteBuilder<Duration>(
         opaque: true,
         pageBuilder: (context, animation, secondary) => FadeTransition(
