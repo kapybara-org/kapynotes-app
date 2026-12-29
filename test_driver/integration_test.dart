@@ -1171,19 +1171,25 @@ Future<String?> _shareFromSafari(
   Future<String> screen() async =>
       '${(await Process.run('axe', ['describe-ui', '--udid', device])).stdout}';
 
-  Future<String?> step(String what, Future<String?> Function() act) async {
-    for (var attempt = 0; attempt < 5; attempt++) {
+  Future<String?> step(
+    String what,
+    Future<String?> Function() act, {
+    int attempts = 5,
+  }) async {
+    String? error;
+    for (var attempt = 0; attempt < attempts; attempt++) {
       await _refusePhotosNotifications(device);
-      if (await act() == null) {
-        await Future<void>.delayed(const Duration(seconds: 2));
-        return null;
-      }
+      error = await act();
       await Future<void>.delayed(const Duration(seconds: 2));
+      if (error == null) return null;
     }
     final labels = RegExp(
       r'"AXLabel" : "([^"]*)"',
     ).allMatches(await screen()).map((label) => label[1]).toSet();
-    stderr.writeln('The screen when $what failed: ${labels.join(' | ')}');
+    stderr.writeln(
+      'The screen when $what failed ($error): ${labels.join(' | ')}',
+    );
+    await _readScreen(device, 'share-sheet-safari-failed');
     return 'could not $what';
   }
 
@@ -1207,12 +1213,11 @@ Future<String?> _shareFromSafari(
         return answer('Share');
       }) ??
       await step('choose Kapy Notes', () async {
-        if (await answer('Kapy Notes') == null) return null;
-        // Past the apps in the row, under More at its end.
-        await answer('More');
-        await Future<void>.delayed(const Duration(seconds: 2));
-        return answer('Kapy Notes');
-      }) ??
+        final named = await answer('Kapy Notes');
+        if (named == null) return null;
+        final felt = await _tapByFeel(device, 'Kapy Notes');
+        return felt == null ? null : '$named; $felt';
+      }, attempts: 1) ??
       await Future<void>.delayed(
         const Duration(seconds: 4),
       ).then((_) => _readScreen(device, shot)) ??
@@ -1221,6 +1226,41 @@ Future<String?> _shareFromSafari(
   if (error == null) return null;
   await _shareExtensionLog(device);
   return await xcrun(['simctl', 'launch', device, _app]) ?? error;
+}
+
+/// Taps what is labelled [label] on simulator [device], found by asking AXe
+/// what is at one point after another down the lower half of the screen.
+/// AXe's read of Safari's tree has left Safari's share sheet out while it was
+/// up, so a label tap could not find anything on it.
+Future<String?> _tapByFeel(String device, String label) async {
+  final wanted = RegExp(
+    '"AXLabel"\\s*:\\s*${RegExp.escape(jsonEncode(label))}',
+  );
+  final until = DateTime.now().add(const Duration(seconds: 90));
+  for (var y = 400; y <= 850; y += 30) {
+    for (var x = 40; x <= 360; x += 80) {
+      if (DateTime.now().isAfter(until)) return 'no $label by feel in 90 s';
+      final there = await _axeWithin([
+        'describe-ui',
+        '--point',
+        '$x,$y',
+        '--udid',
+        device,
+      ]);
+      if (there == null || !wanted.hasMatch(there)) continue;
+      final tapped = await Process.run('axe', [
+        'tap',
+        '-x',
+        '$x',
+        '-y',
+        '$y',
+        '--udid',
+        device,
+      ]);
+      return tapped.exitCode == 0 ? null : 'axe tap: ${tapped.stderr}'.trim();
+    }
+  }
+  return 'no $label by feel';
 }
 
 /// Answers Photos' question about sending notifications on simulator
