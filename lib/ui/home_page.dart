@@ -10334,6 +10334,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                 agenda: agenda,
                                 actions: _calendarActions,
                                 now: widget.notes.now,
+                                tasks: switch (_taskController) {
+                                  final controller? => CalendarSidebarTasks(
+                                    controller: controller,
+                                    today: taskToday,
+                                    labelOf: _taskNoteLabel,
+                                    folds: _taskFolds,
+                                    onNoteMenu: _showTaskNoteMenu,
+                                  ),
+                                  null => null,
+                                },
                                 windowBar: SidebarWindowBar(
                                   title: LibrarySpace.calendar.title,
                                   count: agenda.toPlan(_todayShown).length,

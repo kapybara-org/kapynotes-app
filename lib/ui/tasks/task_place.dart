@@ -160,7 +160,15 @@ void putTaskOnDay(
   TaskItem item,
   DateTime? day,
 ) {
-  if (day == null) return removeTaskFromCalendar(context, tasks, item);
+  if (day == null) {
+    return placeTask(
+      context,
+      tasks,
+      item,
+      message: 'Moved to To plan',
+      change: () => tasks.setDay(item, null),
+    );
+  }
   final date = dateOnlyOf(day);
   final entry = tasks.index.byId(item.id);
   if (entry?.placedDay == date) {
@@ -229,7 +237,7 @@ Future<void> editTaskWhen(
     set: (choice) {
       tasks.setWhen(
         item,
-        TaskTime(choice.day, choice.minute, alert: choice.alert),
+        TaskTime(choice.day, choice.minute!, alert: choice.alert),
         repeat: choice.repeat,
       );
       return true;

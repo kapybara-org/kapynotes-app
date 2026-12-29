@@ -172,4 +172,63 @@ void main() {
     expect(limits, 1);
     expect(find.text(noteDayCapMessage), findsNothing);
   });
+
+  group('a day with no hour, from All day or a day of Month', () {
+    testWidgets('opens on Task with the cursor in the title, so typing and '
+        'Enter add a task on that day with no time and no reminder', (
+      tester,
+    ) async {
+      await open(tester, WhenForNew(today, null));
+      final title = find.descendant(
+        of: find.byKey(const ValueKey('when-title')),
+        matching: find.byType(TextField),
+      );
+      expect(
+        tester
+            .widget<EditableText>(
+              find.descendant(of: title, matching: find.byType(EditableText)),
+            )
+            .focusNode
+            .hasFocus,
+        isTrue,
+      );
+      expect(find.text('No time'), findsOneWidget, reason: 'the field says so');
+      expect(find.byKey(const ValueKey('when-remind')), findsNothing);
+      await tester.enterText(title, 'Water the plants');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(added.single, (
+        kind: WhenFor.task,
+        day: today,
+        minute: null,
+        alert: false,
+        title: 'Water the plants',
+        repeat: null,
+      ));
+    });
+
+    testWidgets('takes an hour where one is typed, reminding as an hour\'s '
+        'does', (tester) async {
+      await open(tester, WhenForNew(today, null));
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(const ValueKey('when-title')),
+          matching: find.byType(TextField),
+        ),
+        'Water the plants',
+      );
+      await tester.tap(find.byKey(const ValueKey('when-time-900')));
+      await tester.pump();
+      await save(tester);
+      expect(added.single.minute, 900);
+      expect(added.single.day, today);
+    });
+
+    testWidgets('waits for a title before it adds', (tester) async {
+      await open(tester, WhenForNew(today, null));
+      await save(tester);
+      expect(added, isEmpty);
+      expect(find.byKey(const ValueKey('when-save')), findsOneWidget);
+    });
+  });
 }

@@ -238,13 +238,79 @@ Color calendarChipFill(CalcPalette palette) =>
     ? palette.trackBackground
     : palette.controlBackground;
 
-/// A meeting's fill: the calendar's colour, fainter once it's over.
-Color eventFill(Color color, Brightness brightness, {bool past = false}) =>
-    color.withAlpha(
-      brightness == Brightness.dark
-          ? (past ? 0x14 : 0x33)
-          : (past ? 0x10 : 0x26),
-    );
+/// A meeting's fill: a light tint of its calendar's own colour, or a deep
+/// one in dark, opaque so no line shows through it; once it's over, the
+/// past's grey, [DeskRoles.pastWash], so only what is over fades.
+Color eventFill(Color color, CalcPalette palette, {bool past = false}) {
+  if (past) return palette.desk.pastWash;
+  final (_, chroma, hue) = _lchOf(color);
+  final dark = palette.brightness == Brightness.dark;
+  return _fromLch(dark ? 0.32 : 0.92, math.min(chroma, 0.05), hue);
+}
+
+/// A meeting's words, its time and its place: a deep shade of its
+/// calendar's own colour, or a pale one in dark, at [eventInkRatio] or
+/// better on its [eventFill]; once it's over, [DeskRoles.past].
+Color eventInk(Color color, CalcPalette palette, {bool past = false}) {
+  if (past) return palette.desk.past;
+  final fill = eventFill(color, palette).computeLuminance();
+  final (_, chroma, hue) = _lchOf(color);
+  final dark = palette.brightness == Brightness.dark;
+  final step = dark ? 0.02 : -0.02;
+  for (var lightness = dark ? 0.88 : 0.40; ; lightness += step) {
+    final ink = _fromLch(lightness, math.min(chroma * 0.75, 0.12), hue);
+    final mine = ink.computeLuminance();
+    final ratio = (math.max(mine, fill) + 0.05) / (math.min(mine, fill) + 0.05);
+    if (ratio >= eventInkRatio || lightness <= 0 || lightness >= 1) {
+      return ink;
+    }
+  }
+}
+
+/// How far a meeting's words stand from its fill: the board's least.
+const double eventInkRatio = 7.34;
+
+/// [color] in Oklch: its lightness, chroma and hue in degrees.
+(double, double, double) _lchOf(Color color) {
+  double linear(double v) =>
+      v <= 0.04045 ? v / 12.92 : math.pow((v + 0.055) / 1.055, 2.4).toDouble();
+  final r = linear(color.r), g = linear(color.g), b = linear(color.b);
+  final l = _cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  final m = _cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  final s = _cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  final a = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s;
+  final bb = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
+  return (
+    0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+    math.sqrt(a * a + bb * bb),
+    math.atan2(bb, a),
+  );
+}
+
+double _cbrt(double v) =>
+    v < 0 ? -math.pow(-v, 1 / 3).toDouble() : math.pow(v, 1 / 3).toDouble();
+
+/// The colour of [lightness], [chroma] and [hue] (in radians) in Oklch,
+/// its chroma lowered as far as it takes to show on a screen.
+Color _fromLch(double lightness, double chroma, double hue) {
+  double gamma(double v) =>
+      v <= 0.0031308 ? 12.92 * v : 1.055 * math.pow(v, 1 / 2.4) - 0.055;
+  for (var c = chroma; ; c = math.max(0, c - 0.004)) {
+    final a = c * math.cos(hue), b = c * math.sin(hue);
+    final l = math.pow(lightness + 0.3963377774 * a + 0.2158037573 * b, 3);
+    final m = math.pow(lightness - 0.1055613458 * a - 0.0638541728 * b, 3);
+    final s = math.pow(lightness - 0.0894841775 * a - 1.2914855480 * b, 3);
+    final rgb = [
+      4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+      -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+      -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s,
+    ];
+    if (c == 0 || rgb.every((v) => v >= -0.0005 && v <= 1.0005)) {
+      final [r, g, b2] = [for (final v in rgb) gamma(v.clamp(0, 1))];
+      return Color.from(alpha: 1, red: r, green: g, blue: b2);
+    }
+  }
+}
 
 /// The events of [from] to [to], read while this is on screen.
 ///
@@ -904,6 +970,24 @@ TextScaler calendarFitted(
   final scaler = MediaQuery.textScalerOf(context);
   if (widest == 0) return scaler;
   return scaler.clamp(maxScaleFactor: math.max(1, column / widest));
+}
+
+/// How many lines [text] takes in [style] wrapped at [width], at the
+/// reader's text size.
+int calendarLines(
+  BuildContext context,
+  String text,
+  TextStyle style,
+  double width,
+) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: style),
+    textDirection: TextDirection.ltr,
+    textScaler: MediaQuery.textScalerOf(context),
+  )..layout(maxWidth: math.max(1, width));
+  final lines = painter.computeLineMetrics().length;
+  painter.dispose();
+  return math.max(1, lines);
 }
 
 /// Whether [text] in [style] fits [width] whole at the reader's text size.

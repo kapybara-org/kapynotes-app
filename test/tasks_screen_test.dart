@@ -3561,14 +3561,24 @@ void main() {
               isNull,
               reason: reason,
             );
+            // With it off, the add row keeps its thin line, drawn over it
+            // as the contrast line is, so nothing moves between them.
+            final thin = key == 'tasks-add-row' && !increaseContrast;
             expect(
               (box.foregroundDecoration as BoxDecoration?)?.border,
-              increaseContrast ? Border.all(color: line) : isNull,
+              increaseContrast
+                  ? Border.all(color: line)
+                  : thin
+                  ? Border.all(
+                      color: theme.extension<CalcPalette>()!.separator,
+                      width: 1 / tester.view.devicePixelRatio,
+                    )
+                  : isNull,
               reason: reason,
             );
             expect(
               (box.foregroundDecoration as BoxDecoration?)?.borderRadius,
-              increaseContrast
+              increaseContrast || thin
                   ? (box.decoration as BoxDecoration?)?.borderRadius
                   : isNull,
               reason: reason,
