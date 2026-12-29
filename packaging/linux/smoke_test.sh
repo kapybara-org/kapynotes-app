@@ -32,6 +32,8 @@
 #   - run its libexec/ffmpeg, which voice notes depend on,
 #   - log no MissingPluginException, no "not found" and no library that failed
 #     to load,
+#   - say that sign-in isn't kept after quit: nothing on the private bus keeps
+#     secrets,
 #   - exit 0 within 5 seconds of being asked to quit, half the runner's own
 #     deadline, so an app that never answered does not pass: the tarball by
 #     closing its window, the way a user does, the .deb by SIGTERM, the way
@@ -41,6 +43,11 @@
 # app must hold the logout with an inhibitor until it has saved and go on
 # running, then go on running when it is cancelled, and leave when the session
 # does end.
+# Each package then runs a second time as <kind>-keyring-refused, with
+# secrets_service.py beside this script owning org.freedesktop.secrets and
+# answering every call with AccessDenied, as a sandbox's policy or a broken
+# wallet does: the same checks apply, so it must start, stay up and say that
+# sign-in isn't kept, not abort.
 # A screenshot of the screen goes to <out-dir>/<kind>.png, through
 # xwd2png.py beside this script, the app's output to <out-dir>/<kind>.log.
 #
@@ -253,6 +260,14 @@ run_app() {
     expect_session ready
   fi
 
+  if [[ "$kind" == *-keyring-refused ]]; then
+    DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus" python3 "$here/secrets_service.py" >"$out/$kind.secrets.log" 2>&1 &
+    started+=("$!")
+    for _ in $(seq 50); do grep -qx ready "$out/$kind.secrets.log" && break; sleep 0.1; done
+    grep -qx ready "$out/$kind.secrets.log" || { cat "$out/$kind.secrets.log" >&2; fail "$kind: the refusing keyring did not start"; }
+    echo "  org.freedesktop.secrets refuses every call"
+  fi
+
   say "$kind: starting $*"
   env CI=true HOME="$home" XDG_RUNTIME_DIR="$runtime" XDG_CONFIG_HOME="$home/.config" \
     XDG_DATA_HOME="$home/.local/share" XDG_CACHE_HOME="$home/.cache" \
@@ -336,6 +351,10 @@ run_app() {
   wait "$bus" "$xvfb" 2>/dev/null || true
   rm -rf "$home" "$runtime"
 
+  grep -qF "sign-in and sync will not be kept after quit" "$log" ||
+    { cat "$log" >&2; fail "$kind never said that sign-in isn't kept, with no keyring to keep it in"; }
+  echo "  said that sign-in isn't kept"
+
   if grep -nE 'MissingPluginException|not found|Failed to load dynamic library' "$log" >&2; then
     fail "$kind logged a missing plugin or library (above; full log in $log)"
   fi
@@ -349,6 +368,7 @@ smoke_deb() {
   DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "$deb"
   [[ -x /usr/bin/kapynotes ]] || fail "/usr/bin/kapynotes missing after install"
   run_app deb "$out" /usr/lib/kapynotes /usr/bin/kapynotes
+  run_app deb-keyring-refused "$out" /usr/lib/kapynotes /usr/bin/kapynotes
   DEBIAN_FRONTEND=noninteractive apt-get remove -y -q kapynotes >/dev/null
 }
 
@@ -357,6 +377,7 @@ smoke_tar() {
   dir="$(mktemp -d)"
   tar -xzf "$1" -C "$dir"
   run_app tar "$2" "$dir/kapynotes" "$dir/kapynotes/kapynotes"
+  run_app tar-keyring-refused "$2" "$dir/kapynotes" "$dir/kapynotes/kapynotes"
   rm -rf "$dir"
 }
 
@@ -369,8 +390,10 @@ smoke_appimage() {
   if [[ "${SMOKE_FUSE:-0}" == 1 ]]; then
     kind=appimage-fuse
     run_app "$kind" "$2" "$dir/squashfs-root/usr/lib/kapynotes" "$image"
+    run_app "$kind-keyring-refused" "$2" "$dir/squashfs-root/usr/lib/kapynotes" "$image"
   else
     run_app "$kind" "$2" "$dir/squashfs-root/usr/lib/kapynotes" env APPIMAGE_EXTRACT_AND_RUN=1 "$image"
+    run_app "$kind-keyring-refused" "$2" "$dir/squashfs-root/usr/lib/kapynotes" env APPIMAGE_EXTRACT_AND_RUN=1 "$image"
   fi
   rm -rf "$dir"
 }
