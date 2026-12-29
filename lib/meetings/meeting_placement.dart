@@ -1,0 +1,65 @@
+import '../data/note_attachment.dart';
+import '../data/note_format.dart';
+
+/// [body] with [ref] on a line of its own under the title, its first line,
+/// and [existing] moved along to make room: where a meeting's note shows
+/// what the meeting came to, above what the person wrote. The next part of
+/// a meeting recorded in parts goes under the part before.
+///
+/// A note that already holds [ref]'s meeting is left as it is.
+({
+  String body,
+  List<NoteAttachmentRef> attachments,
+  List<NoteFormatRange> formats,
+})
+placeMeetingInBody({
+  required String body,
+  required List<NoteAttachmentRef> existing,
+  required NoteMeetingRef ref,
+  List<NoteFormatRange> formats = const [],
+}) {
+  if (existing.any((held) => held.hash == ref.hash)) {
+    return (body: body, attachments: existing, formats: formats);
+  }
+  final parts = existing.whereType<NoteMeetingRef>();
+  final after = parts.isEmpty
+      ? 0
+      : parts.map((part) => part.offset).reduce((a, b) => a > b ? a : b);
+  final end = body.indexOf('\n', after);
+  final String next;
+  final int at;
+  final String inserted;
+  if (end < 0) {
+    at = body.length;
+    inserted = '\n${NoteAttachmentRef.placeholder}\n';
+  } else {
+    at = end + 1;
+    inserted = '${NoteAttachmentRef.placeholder}\n';
+  }
+  next = body.substring(0, at) + inserted + body.substring(at);
+  final offset = at + inserted.indexOf(NoteAttachmentRef.placeholder);
+  return (
+    body: next,
+    attachments: [
+      for (final held in existing)
+        if (held.offset < at)
+          held
+        else
+          held.copyWith(offset: held.offset + inserted.length),
+      ref.copyWith(offset: offset),
+    ]..sort((a, b) => a.offset.compareTo(b.offset)),
+    formats: [
+      for (final range in formats)
+        if (range.end <= at)
+          range
+        else
+          NoteFormatRange(
+            start: range.start >= at
+                ? range.start + inserted.length
+                : range.start,
+            end: range.end + inserted.length,
+            format: range.format,
+          ),
+    ],
+  );
+}

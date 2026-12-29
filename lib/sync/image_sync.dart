@@ -301,7 +301,7 @@ class ImageSync {
     final ids = <String>{
       for (final note in notes)
         for (final ref in note.attachments)
-          if (ref is! NoteUnknownRef) ...[
+          if (ref is! NoteUnknownRef && ref is! NoteMeetingRef) ...[
             ?ref.attachmentId,
             if (ref is NoteImageRef) ?ref.thumbId,
           ],
@@ -329,7 +329,7 @@ class ImageSync {
     var unrecoverable = 0;
     for (final note in notes) {
       for (final ref in note.attachments) {
-        if (ref is NoteUnknownRef) continue;
+        if (ref is NoteUnknownRef || ref is NoteMeetingRef) continue;
         final id = ref.attachmentId;
         final (thumbId, thumbHash) = ref is NoteImageRef
             ? (ref.thumbId, ref.thumbHash)

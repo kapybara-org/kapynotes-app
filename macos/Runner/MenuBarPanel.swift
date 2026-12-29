@@ -61,7 +61,9 @@ final class MenuBarPanel: NSObject, NSWindowDelegate {
     return batch.load(fromByteOffset: offset, as: Int64.self)
   }
 
-  private static let views = NSMapTable<NSNumber, FlutterViewController>.strongToWeakObjects()
+  /// Every Flutter view outside the window, by id: the panel's, and the
+  /// meeting control's (MeetingControlPanel.swift).
+  static let views = NSMapTable<NSNumber, FlutterViewController>.strongToWeakObjects()
 
   private let engine: FlutterEngine
   private let channel: FlutterMethodChannel

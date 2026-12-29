@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 import 'package:file_selector/file_selector.dart' show XFile;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart' show GestureBinding;
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
@@ -38,6 +40,15 @@ import '../billing/trial_notice.dart';
 import '../calc/engine.dart' show LineResult;
 import '../crdt/text_diff.dart';
 import '../data/voice_prefs.dart';
+import '../meetings/meeting_prefs.dart';
+import '../meetings/meeting_audio.dart' show MeetingAudioException;
+import '../meetings/meeting_control.dart';
+import '../meetings/meeting_recorder.dart' show InProgress, OffTheRecord;
+import '../meetings/meeting_notes.dart';
+import '../meetings/meeting_player.dart';
+import '../audio/linux_voice_player.dart';
+import 'meetings/meeting_block.dart';
+import 'meetings/meeting_transcript.dart';
 import '../export/note_export.dart';
 import '../speech/cloud_access.dart';
 import '../speech/local_model_store.dart';
@@ -297,6 +308,13 @@ class HomePage extends StatefulWidget {
     this.player,
     this.transcriptions,
     this.voicePrefs,
+    this.meetingPrefs,
+    this.meetingAppIcon,
+    this.meetingLineEdits,
+    this.meetingNotesToRead,
+    this.meetingControl,
+    this.meetingNotes,
+    this.meetingKeptDays,
     this.cloudAccess,
     this.localModels,
     this.deviceSummarizer,
@@ -377,6 +395,31 @@ class HomePage extends StatefulWidget {
   final TranscriptionQueue? transcriptions;
 
   final VoicePrefs? voicePrefs;
+
+  /// The person's choices about meetings, on a computer that records them.
+  final MeetingPrefs? meetingPrefs;
+
+  /// An app's own icon by its id, for Settings › Meetings.
+  final Future<Uint8List?> Function(String appId)? meetingAppIcon;
+
+  /// Each event asks for Settings › Meetings at the chat line: Edit the line
+  /// on the live control.
+  final Stream<void>? meetingLineEdits;
+
+  /// Each event is a meeting note to open from its title, there to be read:
+  /// Open on Notes are ready.
+  final Stream<String>? meetingNotesToRead;
+
+  /// The meeting recording the live control shows, on a computer that
+  /// records meetings: a meeting note offers Record beside its meeting.
+  final MeetingControl? meetingControl;
+
+  /// Writes up each kept meeting recording into the meeting's note, on a
+  /// computer that records meetings.
+  final MeetingNotes? meetingNotes;
+
+  /// How many days this computer keeps a meeting's sound, null for always.
+  final int? Function()? meetingKeptDays;
   final CloudAccess? cloudAccess;
 
   /// The speech models this device has downloaded, for the voice pane of
@@ -458,6 +501,8 @@ Duration untilNextDay(DateTime now) =>
     const Duration(seconds: 1);
 
 class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
+  StreamSubscription<void>? _meetingLineEdits;
+  StreamSubscription<String>? _meetingNotesToRead;
   static const String _pendingImageNoteKey = 'pendingImageNote.v1';
 
   final FocusScopeNode _desktopShortcutFocus = FocusScopeNode(
@@ -528,6 +573,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _pinnedOnly && !_specialMode && widget.notes.pinnedNoteIds.isNotEmpty;
 
   bool _openSessionScheduled = false;
+
+  /// The meeting note Open brought forward to be read: coming back to the
+  /// app leaves it as it is, with no caret put in it, until it takes the
+  /// keyboard or another note is opened.
+  String? _readingNoteId;
 
   /// Whether a phone shows the note's page over the list. A launch opens the
   /// note the opening-note setting chooses, ready to type, with the list
@@ -870,7 +920,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _layoutWas = _windowLayout;
+    _meetingLineEdits = widget.meetingLineEdits?.listen(
+      (_) => _showSettings(
+        section: SettingsSection.meetings,
+        reveal: 'meeting-edit-line',
+      ),
+    );
+    _meetingNotesToRead = widget.meetingNotesToRead?.listen(_readMeetingNote);
     FocusManager.instance.addListener(_syncStatusBar);
+    FocusManager.instance.addListener(_endReading);
+    _wireMeetings();
     NoteDraggable.carrying.addListener(_onCarrying);
     CalendarDraggable.carrying.addListener(_onCalendarCarrying);
     if (_taskController != null) unawaited(_loadTaskFolds());
@@ -995,6 +1054,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       find: () => unawaited(_openCommandMenu()),
       newTask: _newTask,
       openSettings: _showSettings,
+      openSpeechLanguage: () => _showSettings(
+        section: SettingsSection.voice,
+        reveal: 'voice-language-row',
+      ),
       openKeepRunning: () => _showSettings(
         section: SettingsSection.general,
         reveal: 'keep-running-toggle',
@@ -1029,18 +1092,33 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   @override
+  void didUpdateWidget(HomePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.meetingNotes != widget.meetingNotes ||
+        oldWidget.meetingControl != widget.meetingControl) {
+      _unwireMeetings(oldWidget);
+      _wireMeetings();
+    }
+  }
+
+  @override
   void dispose() {
     _placesWatch?.stop();
     widget.account?.billing?.removeListener(_onDeviceWaiting);
     NoteDraggable.carrying.removeListener(_onCarrying);
     CalendarDraggable.carrying.removeListener(_onCalendarCarrying);
     widget.reminderTaps?.removeListener(_openReminderTap);
+    unawaited(_meetingLineEdits?.cancel());
+    unawaited(_meetingNotesToRead?.cancel());
+    _unwireMeetings(widget);
+    _meetingTranscript.dispose();
     _tasksScroll.dispose();
     _writingBack?.cancel();
     widget.account?.sync?.leaveNote(_selectedId);
     _namer?.dispose();
     _saveStatus.dispose();
     FocusManager.instance.removeListener(_syncStatusBar);
+    FocusManager.instance.removeListener(_endReading);
     WindowChrome.fullScreen.removeListener(_onFullScreen);
     if (_statusBarHidden) unawaited(StatusBar.setHidden(false));
     WidgetsBinding.instance.removeObserver(this);
@@ -1428,6 +1506,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       final focus = FocusManager.instance.primaryFocus;
       if (focus != null && focus is! FocusScopeNode) return;
       if (_selectedId != null && _selectedId == _untouchedWelcomeId) return;
+      if (_selectedId != null && _selectedId == _readingNoteId) return;
       if (!_readyToTypeOnOpen ||
           _readingDay ||
           _editorFocusSuppressed ||
@@ -1446,6 +1525,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // the opposite of that, and on a phone it would raise a keyboard over
       // the half that explains itself.
       if (_selectedId != null && _selectedId == _untouchedWelcomeId) return;
+      if (_selectedId != null && _selectedId == _readingNoteId) return;
       if (!_readyToTypeOnOpen ||
           _readingDay ||
           _editorFocusSuppressed ||
@@ -1464,6 +1544,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         // Coming back to the app on the same day is coming back to the middle
         // of something. Take the focus, and leave the caret where it is.
         final id = _selectedId;
+        if (id != null && id == _readingNoteId) return;
         if (id != null && widget.prefs.caretIn(id) != null) {
           _selectedEditor?.focusHere();
           return;
@@ -3258,6 +3339,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final paneBefore = _workspace.activePane;
     if (!selectionPreview) _readingDay = toRead && _onPhone;
     if (id != _typeAsked) _typeAsked = null;
+    if (id != _readingNoteId) _readingNoteId = null;
     setState(() {
       _setSelectedId(id, selectionPreview: selectionPreview);
       if (!selectionPreview) _phonePageOpen = true;
@@ -4180,7 +4262,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// Opens a task's note where it lives, leaving Tasks.
-  void _openTaskNote(String id) {
+  void _openTaskNote(String id, {bool focusEditor = true}) {
     _listReveal = id;
     final note = widget.notes.byId(id);
     final sharing = widget.account?.sharing;
@@ -4188,7 +4270,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // A phone opens it over the list it was asked from, Tasks included, so
     // Back comes back to that list as it was left.
     if (_onPhone) _typeAsked = id;
-    if (_touchLayout && _shownNote(id) != null) return _openFromPage(id);
+    if (_touchLayout && _shownNote(id) != null) {
+      return _openFromPage(id, focusEditor: focusEditor);
+    }
     // A computer's list keeps its filter, Pinned and When for a note the
     // space on screen already holds (KAP-1049).
     if (AppPlatform.isDesktop &&
@@ -4196,14 +4280,35 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         !_calendarMode &&
         !_specialMode &&
         _shownNote(id) != null) {
-      return _select(id);
+      return _select(id, focusEditor: focusEditor);
     }
     _showSpace(
       sharing != null && sidebarTabOf(note, sharing) == SidebarTab.shared
           ? LibrarySpace.shared
           : LibrarySpace.notes,
     );
-    _select(id);
+    _select(id, focusEditor: focusEditor);
+  }
+
+  /// A meeting note opened after its call, when people come to read it: from
+  /// its title, with no caret put in it. Every other way in opens a note as
+  /// [_openTaskNote] does.
+  void _readMeetingNote(String id) {
+    if (widget.notes.byId(id) == null) return;
+    _scrolled.remove(id);
+    _readingNoteId = id;
+    _openTaskNote(id, focusEditor: false);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _mountedEditorFor(id)?.showFromTop();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  void _endReading() {
+    final id = _readingNoteId;
+    if (id != null && (_mountedEditorFor(id)?.hasKeyboard ?? false)) {
+      _readingNoteId = null;
+    }
   }
 
   /// On a computer, opens [id] with its caret at [at], brought to the middle
@@ -5091,62 +5196,66 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     required String body,
     required String action,
     bool canStopAsking = false,
+    ValueListenable<bool>? stillAsked,
   }) async {
     var stopAsking = false;
     final answer = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 380),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                body,
-                style: TextStyle(
-                  fontSize: AppTypeScale.control,
-                  color: context.palette.textPrimary,
-                  height: 1.4,
+      builder: (context) => _ClosesWhenMoot(
+        stillAsked: stillAsked,
+        child: AlertDialog(
+          title: Text(title),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 380),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  body,
+                  style: TextStyle(
+                    fontSize: AppTypeScale.control,
+                    color: context.palette.textPrimary,
+                    height: 1.4,
+                  ),
                 ),
-              ),
-              if (canStopAsking) ...[
-                const SizedBox(height: 10),
-                StatefulBuilder(
-                  builder: (context, setState) => CheckboxListTile(
-                    key: const ValueKey('delete-stop-asking'),
-                    value: stopAsking,
-                    onChanged: (value) =>
-                        setState(() => stopAsking = value ?? false),
-                    controlAffinity: ListTileControlAffinity.leading,
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    title: Text(
-                      'Don’t ask again',
-                      style: TextStyle(
-                        fontSize: AppTypeScale.control,
-                        color: context.palette.textPrimary,
+                if (canStopAsking) ...[
+                  const SizedBox(height: 10),
+                  StatefulBuilder(
+                    builder: (context, setState) => CheckboxListTile(
+                      key: const ValueKey('delete-stop-asking'),
+                      value: stopAsking,
+                      onChanged: (value) =>
+                          setState(() => stopAsking = value ?? false),
+                      controlAffinity: ListTileControlAffinity.leading,
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: Text(
+                        'Don’t ask again',
+                        style: TextStyle(
+                          fontSize: AppTypeScale.control,
+                          color: context.palette.textPrimary,
+                        ),
                       ),
                     ),
                   ),
-                ),
+                ],
               ],
-            ],
+            ),
           ),
+          actions: [
+            QuietTextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const ValueKey('confirm-delete'),
+              onPressed: () => Navigator.of(context).pop(true),
+              style: KapyTheme.destructiveButton(context),
+              child: Text(action),
+            ),
+          ],
         ),
-        actions: [
-          QuietTextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            key: const ValueKey('confirm-delete'),
-            onPressed: () => Navigator.of(context).pop(true),
-            style: KapyTheme.destructiveButton(context),
-            child: Text(action),
-          ),
-        ],
       ),
     );
     final confirmed = answer ?? false;
@@ -6731,7 +6840,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Over it, the panel steps aside for a note it opens, as a phone's sheet
   /// does.
   Widget _withKapyAi(Widget body) {
-    final page = _withCalendarPanel(body);
+    final page = _withMeetingTranscript(_withCalendarPanel(body));
     final ai = _kapyAi;
     if (ai == null) return page;
     return KapyAiDock(
@@ -6767,13 +6876,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               !cramped &&
               !_kapyPanel.isOpen &&
               box.maxWidth - start - aside >= KapyPageBar.leastWidth;
+          final suggestions = shown
+              ? _barSuggestions
+              : const <KapyPageSuggestion>[];
           return Stack(
             children: [
               Positioned.fill(
                 child: KapyBarScope(
                   asides: _barAsides,
                   child: KapyBarRoom(
-                    room: shown ? KapyPageBar.roomOf(context) : 0,
+                    room: shown
+                        ? KapyPageBar.roomOf(context) +
+                              (suggestions.isEmpty
+                                  ? 0
+                                  : KapyBarSuggestions.roomOf(context))
+                        : 0,
                     child: page,
                   ),
                 ),
@@ -6797,15 +6914,28 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         maxWidth: KapyPageBar.maxWidth,
                       ),
                       child: ToastClearance(
-                        child: KapyPageBar(
-                          key: _pageBar,
-                          asks: _kapyAiOn,
-                          shortcut: AppPlatform.hasPointer
-                              ? widget.shortcuts
-                                    .hintFor(ShortcutAction.findNotes)
-                                    ?.keycapLabel
-                              : null,
-                          onOpen: () => unawaited(_openCommandMenu()),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          spacing: KapyBarSuggestions.gap,
+                          children: [
+                            if (suggestions.isNotEmpty)
+                              KapyBarSuggestions(
+                                suggestions: suggestions,
+                                onPick: (suggestion) =>
+                                    _openKapyAi(question: suggestion.text),
+                              ),
+                            KapyPageBar(
+                              key: _pageBar,
+                              asks: _kapyAiOn,
+                              shortcut: AppPlatform.hasPointer
+                                  ? widget.shortcuts
+                                        .hintFor(ShortcutAction.findNotes)
+                                        ?.keycapLabel
+                                  : null,
+                              onOpen: () => unawaited(_openCommandMenu()),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -6817,6 +6947,35 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ),
     );
   }
+
+  /// What the bar offers to ask above itself: on a meeting's note once what
+  /// was said is written down, while Kapy AI can answer and may read that
+  /// note, so never on a Hidden one. Only a chip pressed is asked.
+  List<KapyPageSuggestion> get _barSuggestions {
+    final ai = _kapyAi;
+    final id = _kapyNoteOnScreen;
+    if (!_kapyAiOn || ai == null || id == null) return const [];
+    final note = widget.notes.byId(id);
+    return note != null && _meetingWritten(note) && kapyAnyoneAnswers(ai)
+        ? kapyMeetingSuggestions(person: _meetingPerson(id))
+        : const [];
+  }
+
+  /// Whether [note] holds a meeting's recording with what was said written
+  /// down.
+  static bool _meetingWritten(Note note) => note.attachments.any(
+    (ref) =>
+        ref is NoteMeetingRef && (ref.transcript?.segments.isNotEmpty ?? false),
+  );
+
+  /// The first person a meeting's note names, by first name, for what is
+  /// suggested about it.
+  String? _meetingPerson(String noteId) => widget.days
+      ?.meetingOf(noteId)
+      ?.people
+      .map((person) => person.name.trim().split(' ').first)
+      .where((name) => name.isNotEmpty)
+      .firstOrNull;
 
   /// What stands at the page's right over its foot, such as a notebook's
   /// Add notes, which the bar keeps left of.
@@ -6877,6 +7036,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     meetingNote: _meetingNote,
     meetingNoteOf: _meetingNoteOf,
     earlierNoteOf: _earlierNoteOf,
+    meetingPrefs: widget.meetingControl == null ? null : widget.meetingPrefs,
     taskPane: _calendarTaskPane,
     taskSheet: _calendarTaskSheet,
     taskMenu: _calendarTaskMenu,
@@ -7100,13 +7260,32 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// [child] with meeting notes' lines leading to their meetings, in a
   /// build that has calendars.
-  Widget _withMeetingLines(Widget child) => _calendars == null
-      ? child
-      : MeetingLineScope(
-          open: _openNoteMeeting,
-          colorOf: _meetingColor,
-          child: _withKapyLinks(child),
-        );
+  Widget _withMeetingLines(Widget child) => MeetingNoteScope(
+    openTranscript: _openMeetingTranscript,
+    addTodos: _addMeetingTodos,
+    thisDevice: () => widget.meetingNotes?.device() ?? '',
+    displayTime: widget.prefs.displayTime,
+    setUpSpeech: widget.meetingNotes == null
+        ? null
+        : () => _showSettings(section: SettingsSection.voice),
+    chooseLanguage: widget.meetingNotes == null
+        ? null
+        : () => _showSettings(
+            section: SettingsSection.voice,
+            reveal: 'voice-language-row',
+          ),
+    languageGap: widget.meetingNotes?.language?.gap,
+    writeAgain: widget.meetingNotes?.writeAgain,
+    hasSound: widget.meetingNotes?.hasSound,
+    child: _calendars == null
+        ? child
+        : MeetingLineScope(
+            open: _openNoteMeeting,
+            colorOf: _meetingColor,
+            recording: widget.meetingControl,
+            child: _withKapyLinks(child),
+          ),
+  );
 
   /// [child] with a meeting answer's names opening what they name.
   Widget _withKapyLinks(Widget child) => _calendars == null
@@ -7264,6 +7443,183 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// A note's meeting line: the meeting's Details, in the panel on a
   /// computer and as a sheet on a phone, from the calendar where this device
   /// has it and from the note's copy where it doesn't.
+  /// Hands the meeting recorder what only the window knows: how to say
+  /// there is no room for a note, and the editor a note may be open in.
+  void _wireMeetings() {
+    if (widget.meetingNotes case final writer?) {
+      writer
+        ..noRoom = _explainMeetingLimit
+        ..intoEditor = _meetingIntoEditor
+        ..inFront = _meetingInFront;
+    }
+    if (widget.meetingControl case final control?) {
+      control.noRoom = _explainMeetingLimit;
+    }
+  }
+
+  void _unwireMeetings(HomePage old) {
+    if (old.meetingNotes case final writer?
+        when writer.intoEditor == _meetingIntoEditor) {
+      writer
+        ..noRoom = null
+        ..intoEditor = null
+        ..inFront = null;
+    }
+    if (old.meetingControl case final control?
+        when control.noRoom == _explainMeetingLimit) {
+      control.noRoom = null;
+    }
+  }
+
+  void _explainMeetingLimit() => unawaited(_explainNoteLimit(creating: true));
+
+  /// Whether [noteId] is open here while this window is the one in front.
+  bool _meetingInFront(String noteId) =>
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+      _mountedEditorFor(noteId) != null;
+
+  /// Puts a meeting's recording into [noteId]'s editor while it is open in
+  /// one, where the person may be typing; false when it isn't.
+  bool _meetingIntoEditor(String noteId, NoteMeetingRef ref) {
+    final editor = _mountedEditorFor(noteId);
+    if (editor == null) return false;
+    editor.insertMeeting(ref);
+    return true;
+  }
+
+  /// The meeting whose words the Transcript panel shows, and where.
+  final ValueNotifier<({String noteId, String hash, int? atMs})?>
+  _meetingTranscript = ValueNotifier(null);
+
+  void _openMeetingTranscript(String noteId, NoteMeetingRef ref, {int? atMs}) {
+    if (_touchLayout) {
+      unawaited(
+        showModalBottomSheet<void>(
+          context: context,
+          isScrollControlled: true,
+          useSafeArea: true,
+          builder: (context) => FractionallySizedBox(
+            heightFactor: 0.85,
+            child: _meetingTranscriptOf((
+              noteId: noteId,
+              hash: ref.hash,
+              atMs: atMs,
+            ), onClose: () => Navigator.of(context).pop()),
+          ),
+        ),
+      );
+      return;
+    }
+    _calendarMemory.setPanelOpen(false);
+    _meetingTranscript.value = (noteId: noteId, hash: ref.hash, atMs: atMs);
+  }
+
+  /// The words of the meeting [at] names, kept up to date as they are
+  /// written; nothing once the note or its recording is gone.
+  Widget _meetingTranscriptOf(
+    ({String noteId, String hash, int? atMs}) at, {
+    required VoidCallback onClose,
+  }) => ListenableBuilder(
+    listenable: widget.notes,
+    builder: (context, _) {
+      final ref = widget.notes
+          .byId(at.noteId)
+          ?.attachments
+          .whereType<NoteMeetingRef>()
+          .where((ref) => ref.hash == at.hash)
+          .firstOrNull;
+      if (ref == null) return const SizedBox.shrink();
+      final writer = widget.meetingNotes;
+      return MeetingTranscript(
+        key: ValueKey('meeting-transcript-${at.hash}'),
+        ref: ref,
+        atMs: at.atMs,
+        thisDevice: writer?.device() ?? '',
+        sound: (ref) async => writer?.soundOf(ref),
+        player: () => MeetingPlayer(
+          backend: () => AppPlatform.isLinux
+              ? LinuxVoicePlayerBackend()
+              : JustAudioBackend(),
+        ),
+        keptDays: widget.meetingKeptDays?.call(),
+        displayTime: widget.prefs.displayTime,
+        onClose: onClose,
+      );
+    },
+  );
+
+  /// The page with the Transcript panel beside it, while a meeting's words
+  /// are open.
+  Widget _withMeetingTranscript(Widget page) =>
+      ValueListenableBuilder<({String noteId, String hash, int? atMs})?>(
+        valueListenable: _meetingTranscript,
+        builder: (context, at, _) {
+          final beside = MediaQuery.sizeOf(context).width >= kapyAiOverlayBelow;
+          void close() => _meetingTranscript.value = null;
+          return SidePanelDock(
+            beside: beside,
+            width: meetingTranscriptWidth,
+            overlayKey: const ValueKey('meeting-transcript-overlay'),
+            onDismiss: beside ? null : close,
+            panel: at == null || _touchLayout
+                ? null
+                : _meetingTranscriptOf(at, onClose: close),
+            child: page,
+          );
+        },
+      );
+
+  /// Adds the to-dos at [indices] of [ref] to Tasks, each on its day, and
+  /// marks them added in the note.
+  Future<void> _addMeetingTodos(
+    String noteId,
+    NoteMeetingRef ref,
+    List<int> indices,
+  ) async {
+    final tasks = _taskController;
+    final outline = ref.outline;
+    if (tasks == null || outline == null) return;
+    final added = <int, String>{};
+    for (final index in indices) {
+      if (index < 0 || index >= outline.todos.length) continue;
+      final todo = outline.todos[index];
+      if (todo.task != null) continue;
+      final due = todo.due == null ? null : DateTime.tryParse(todo.due!);
+      final id = await tasks.add(
+        todo.t,
+        time: due == null
+            ? null
+            : TaskTime(
+                DateTime(due.year, due.month, due.day),
+                9 * 60,
+                alert: false,
+              ),
+      );
+      if (id != null) added[index] = id;
+    }
+    if (added.isEmpty) return;
+    widget.notes.updateAttachment(noteId, ref.hash, (current) {
+      if (current is! NoteMeetingRef) return current;
+      final now = current.outline;
+      if (now == null) return current;
+      return current.copyWith(
+        outline: now.withTodos([
+          for (var i = 0; i < now.todos.length; i++)
+            if (added[i] case final id?)
+              now.todos[i].added(id)
+            else
+              now.todos[i],
+        ]),
+      );
+    }, touch: true);
+    if (mounted) {
+      Toast.show(
+        context,
+        added.length == 1 ? 'Added to Tasks' : 'Added ${added.length} to Tasks',
+      );
+    }
+  }
+
   void _openNoteMeeting(String noteId, NoteMeeting meeting) {
     final source = _calendars;
     final event = meetingEventOf(meeting, source);
@@ -7436,6 +7792,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         storeUpdates: widget.storeUpdates,
         desktopIntegration: widget.desktopIntegration,
         voicePrefs: widget.voicePrefs,
+        meetingPrefs: widget.meetingPrefs,
+        meetingAppIcon: widget.meetingAppIcon,
         localModels: widget.localModels,
         deviceSummarizer: widget.deviceSummarizer,
         deviceTranscriber: widget.deviceTranscriber,
@@ -7758,6 +8116,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     storeUpdates: widget.storeUpdates,
     desktopIntegration: widget.desktopIntegration,
     voicePrefs: widget.voicePrefs,
+    meetingPrefs: widget.meetingPrefs,
+    meetingAppIcon: widget.meetingAppIcon,
     localModels: widget.localModels,
     deviceSummarizer: widget.deviceSummarizer,
     deviceTranscriber: widget.deviceTranscriber,
@@ -8855,7 +9215,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             onNewKapyChat: _kapyAi == null ? null : _newKapyChat,
             child: AppPlatform.isMacOS
                 ? ListenableBuilder(
-                    listenable: _menuBarSources,
+                    listenable: _menuBarListenable,
                     builder: (context, child) => MacMenuBar(
                       shortcuts: widget.shortcuts,
                       menus: _macMenus(),
@@ -9910,6 +10270,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _kapyPanel,
   ]);
 
+  /// [_menuBarSources] and the meeting control, which the page is handed
+  /// once there is one: a recording changes the Note menu's last group.
+  Listenable get _menuBarListenable {
+    final control = widget.meetingControl;
+    if (_menuBarListening == null || _menuBarControl != control) {
+      _menuBarControl = control;
+      _menuBarListening = Listenable.merge([_menuBarSources, ?control]);
+    }
+    return _menuBarListening!;
+  }
+
+  Listenable? _menuBarListening;
+  MeetingControl? _menuBarControl;
+
   /// The Mac's menu bar (KAP-1035): every command the page's bar and its
   /// More offer, in the menus a Mac person looks in, by the app's own names
   /// and with the keys Settings gives them. What is switched off is left
@@ -10104,7 +10478,100 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               ),
           ],
         ],
+      if (widget.meetingControl case final control?) _recordingMenuBar(control),
     ];
+  }
+
+  /// The Note menu's recording group, while meeting notes are on: the
+  /// live control's commands, without keys. Record Meeting starts one now;
+  /// the rest act on the recording under way and are greyed without one.
+  List<MacMenuItem> _recordingMenuBar(MeetingControl control) {
+    final state = control.recorder.value;
+    final recording = state is InProgress;
+    return [
+      MacMenuItem(
+        'recordMeeting',
+        'Record Meeting',
+        onChoose: recording ? null : () => unawaited(control.record()),
+      ),
+      MacMenuItem(
+        'offTheRecord',
+        'Off the Record',
+        onChoose: !recording
+            ? null
+            : state is OffTheRecord
+            ? () => unawaited(control.resume())
+            : () => unawaited(control.offTheRecord()),
+        checked: state is OffTheRecord,
+      ),
+      MacMenuItem(
+        'stopRecording',
+        'Stop Recording',
+        onChoose: recording ? () => unawaited(control.stop()) : null,
+      ),
+      MacMenuItem(
+        'splitRecording',
+        'Split Here',
+        onChoose: recording
+            ? () => unawaited(_splitFromMenuBar(control))
+            : null,
+      ),
+      MacMenuItem(
+        'copyChatLine',
+        'Copy a Line for the Chat',
+        onChoose: recording ? () => unawaited(control.copyLine()) : null,
+      ),
+      MacMenuItem(
+        'stopAndDeleteRecording',
+        'Stop and Delete…',
+        onChoose: recording
+            ? () => unawaited(_stopAndDeleteFromMenuBar(control))
+            : null,
+      ),
+    ];
+  }
+
+  /// Split Here from the menu bar: a recording that can't go on says so on
+  /// the control, as it does from the control's own menu.
+  Future<void> _splitFromMenuBar(MeetingControl control) async {
+    try {
+      await control.split();
+    } on MeetingAudioException {
+      return;
+    }
+  }
+
+  /// Stop and Delete… asks first: a menu is chosen in passing more easily
+  /// than the control's own button is pressed. It asks about the recording
+  /// under way and deletes only that one: once it has ended the question
+  /// closes by itself, and one started since stays.
+  Future<void> _stopAndDeleteFromMenuBar(MeetingControl control) async {
+    final recorder = control.recorder;
+    DateTime? startedAt() => switch (recorder.value) {
+      InProgress(:final startedAt) => startedAt,
+      _ => null,
+    };
+    final asked = startedAt();
+    if (asked == null) return;
+    final stillAsked = ValueNotifier(true);
+    void check() => stillAsked.value = startedAt() == asked;
+    recorder.addListener(check);
+    try {
+      final sure = await _confirmDelete(
+        title: 'Stop and delete this recording?',
+        body:
+            'Recording stops, and what was recorded so far is deleted. No '
+            'notes are written from it, and your own notes stay.',
+        action: 'Stop and delete',
+        stillAsked: stillAsked,
+      );
+      if (sure && mounted && startedAt() == asked) {
+        await control.stopAndDelete();
+      }
+    } finally {
+      recorder.removeListener(check);
+      stillAsked.dispose();
+    }
   }
 
   /// Where a list the menu bar opens goes, as one from ⌘K does: across the
@@ -11385,7 +11852,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Opens [id] from the note on a phone's page, on a page of its own in
   /// that note's place: a phone's notes sit one level over their list, so
   /// Back from it still goes to the list, never to the note it replaced.
-  void _openFromPage(String id) => _select(id);
+  void _openFromPage(String id, {bool focusEditor = true}) =>
+      _select(id, focusEditor: focusEditor);
 
   /// The editor for [id] on a phone's page: the one a day's turn drew it
   /// with, else a new one.
@@ -11539,14 +12007,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     FocusManager.instance.primaryFocus?.unfocus();
     final ai = _kapyAiOn ? _kapyAi : null;
-    final person = note == null
-        ? null
-        : widget.days
-              ?.meetingOf(note.id)
-              ?.people
-              .map((person) => person.name.trim().split(' ').first)
-              .where((name) => name.isNotEmpty)
-              .firstOrNull;
+    final person = note == null ? null : _meetingPerson(note.id);
     final page = switch (_phoneTab) {
       PhoneTab.tasks => KapyPage.tasks,
       PhoneTab.calendar => KapyPage.calendar,
@@ -11559,6 +12020,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         kapyAi: ai,
         suggestions: ai == null || period != null || !kapyAnyoneAnswers(ai)
             ? const []
+            : note != null && _meetingWritten(note)
+            ? kapyMeetingSuggestions(person: person)
             : note != null
             ? kapyNoteSuggestions(person: person)
             : kapyPageSuggestions(page, _pageFacts(ai)),
@@ -14007,3 +14470,41 @@ class _HomeKapyHost implements KapyHost {
 
 /// A note made to record into, and the tab in front it was made from.
 typedef _MadeToRecordInto = ({String noteId, String? tabId});
+
+/// A question that closes by itself, as Cancel does, once what it asks
+/// about is gone: [stillAsked] turned false. Without one it stays.
+class _ClosesWhenMoot extends StatefulWidget {
+  const _ClosesWhenMoot({required this.stillAsked, required this.child});
+
+  final ValueListenable<bool>? stillAsked;
+  final Widget child;
+
+  @override
+  State<_ClosesWhenMoot> createState() => _ClosesWhenMootState();
+}
+
+class _ClosesWhenMootState extends State<_ClosesWhenMoot> {
+  bool _closed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.stillAsked?.addListener(_check);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _check());
+  }
+
+  @override
+  void dispose() {
+    widget.stillAsked?.removeListener(_check);
+    super.dispose();
+  }
+
+  void _check() {
+    if (_closed || !mounted || (widget.stillAsked?.value ?? true)) return;
+    _closed = true;
+    Navigator.of(context).pop(false);
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}

@@ -6,6 +6,7 @@ import 'package:archive/archive.dart';
 import '../data/note.dart';
 import '../data/note_attachment.dart';
 import '../data/note_format.dart';
+import '../meetings/meeting_timeline.dart';
 import '../sync/aead.dart' show randomKey;
 import 'manifest.dart';
 import 'markdown.dart';
@@ -56,7 +57,7 @@ String extensionForImageMime(String mime) => switch (mime) {
 /// downloaded — is dropped rather than written out. U+FFFC must never reach
 /// the file: it is invisible in every editor, so it would read as a stray
 /// character nobody can see, delete, or explain.
-String withImageLinks(String markdown, List<ExportedAttachment?> images) {
+String withImageLinks(String markdown, List<Object?> images) {
   if (!markdown.contains(NoteAttachmentRef.placeholder)) return markdown;
   final buffer = StringBuffer();
   var next = 0;
@@ -67,6 +68,13 @@ String withImageLinks(String markdown, List<ExportedAttachment?> images) {
         // device, so every later placeholder still gets its own link.
         final attachment = images[next++];
         if (attachment == null) continue;
+        // What stands in the place of something with no file of its own,
+        // a meeting's words, is written as it is.
+        if (attachment is String) {
+          buffer.write(attachment);
+          continue;
+        }
+        attachment as ExportedAttachment;
         // Moving media is a plain link, not an image link: `![]()` on audio or
         // video renders as a broken picture in ordinary markdown editors.
         buffer.write(
@@ -234,9 +242,15 @@ Uint8List buildExportArchive({
   final images = <ExportedAttachment>[];
   // One entry per placeholder, in order, with a gap where nothing could be
   // written; [images] is the same list without the gaps.
-  final linked = <ExportedAttachment?>[];
+  final linked = <Object?>[];
   for (final ref in note.attachments) {
     final before = images.length;
+    // A meeting's sound never leaves the computer that recorded it; what it
+    // came to and its words are in the note, and go in as text.
+    if (ref is NoteMeetingRef) {
+      linked.add(meetingMarkdown(ref));
+      continue;
+    }
     // Only what this device actually holds the bytes for. A placeholder with
     // nothing behind it is dropped rather than written out.
     if (!imageBytes.containsKey(ref.hash)) {

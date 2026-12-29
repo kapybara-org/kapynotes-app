@@ -167,7 +167,11 @@ class PlatformDeviceModel extends DeviceModel {
     try {
       return state.model == appleIntelligence
           ? await _apple.answer(instructions: instructions, prompt: prompt)
-          : await _gemma.answer(instructions: instructions, prompt: prompt);
+          : await _gemma.answer(
+              instructions: instructions,
+              prompt: prompt,
+              maxTokens: request.answerTokens,
+            );
     } on SummarizerUnavailable catch (error) {
       throw AnswerFailed(error.message);
     }

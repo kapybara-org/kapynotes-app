@@ -324,6 +324,13 @@ class PrintAttachment extends PrintBlock {
       'Video · ${_length(durationMs)}',
     ),
     NoteFileRef(:final name) => PrintAttachment(name),
+    NoteMeetingRef(:final durationMs, :final transcript) => PrintAttachment(
+      'Meeting recording · ${_length(durationMs)}',
+      words: switch (transcript?.text.trim()) {
+        final String words when words.isNotEmpty => words,
+        _ => null,
+      },
+    ),
     NoteImageRef() || NoteUnknownRef() => null,
   };
 

@@ -391,6 +391,41 @@ void main() {
       expect(f.notes.notes.length, before);
     });
 
+    test('a note with a meeting is copied with its words, though the '
+        'sound stays on the computer that recorded it', () async {
+      final id = f.notes.create(body: 'Sync', authored: false).id;
+      const body = 'Sync\n\uFFFC';
+      f.notes.updateForAssistant(
+        id,
+        body,
+        diffTexts('Sync', body),
+        attachments: [
+          NoteMeetingRef(
+            offset: 5,
+            hash: '${NoteMeetingRef.hashPrefix}20270108T101500-a9ee088e',
+            key: Uint8List(32),
+            startedAt: 1799000000000,
+            durationMs: 4000,
+            stage: MeetingNoteStage.done,
+            transcript: VoiceTranscript(
+              lang: 'en',
+              engine: 'on-device',
+              at: 1799000100000,
+              segments: const [
+                TranscriptSegment(s: 0, e: 2000, t: 'Launch moves.'),
+              ],
+            ),
+          ),
+        ],
+      );
+      final copy = (await ok('duplicate_note', {'id': id}))['note']! as Map;
+      final ref =
+          f.notes.byId(copy['id']! as String)!.attachments.single
+              as NoteMeetingRef;
+      expect(ref.transcript!.segments.single.t, 'Launch moves.');
+      expect(ref.isUploaded, isTrue);
+    });
+
     test('a shared note is copied as the person’s own', () async {
       final copy =
           (await ok('duplicate_note', {'id': f.shared}))['note']! as Map;

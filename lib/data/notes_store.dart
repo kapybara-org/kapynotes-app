@@ -643,17 +643,67 @@ class NotesStore extends ChangeNotifier {
   /// this device merely could not draw.
   Set<String> get liveBlobHashes => {
     for (final note in _notes)
-      for (final ref in note.attachments) ...[
-        ref.hash,
-        if (ref is NoteImageRef && ref.thumbHash != null) ref.thumbHash!,
-      ],
+      for (final ref in note.attachments)
+        if (ref is! NoteMeetingRef) ...[
+          ref.hash,
+          if (ref is NoteImageRef && ref.thumbHash != null) ref.thumbHash!,
+        ],
   };
+
+  /// The meetings recorded on this computer that notes hold, by folder,
+  /// Recently deleted's included.
+  Set<String> get liveMeetingFolders => {
+    for (final note in _notes)
+      for (final ref in note.attachments)
+        if (ref is NoteMeetingRef) ref.folder,
+  };
+
+  /// Removes the meetings recorded here that no note holds any more, given
+  /// [liveMeetingFolders], at once for those in the second set, which notes
+  /// deleted for good held: the app's, which knows where they are. Run by
+  /// [sweepMeetingFolders].
+  Future<void> Function(Set<String> live, Set<String> released)? sweepMeetings;
+
+  /// The finished recordings whose notes were deleted for good since the
+  /// last sweep, by folder: Delete forever, or a note leaving Recently
+  /// deleted after its 30 days. The sweep takes them at once rather than
+  /// after its half hour, which stays for a recording that is live, being
+  /// written down, or not yet in a note.
+  Set<String> _releasedMeetings = const {};
+
+  void _release(Iterable<Note> going) {
+    _releasedMeetings = {
+      ..._releasedMeetings,
+      for (final note in going)
+        for (final ref in note.attachments)
+          if (ref is NoteMeetingRef &&
+              ref.stage != MeetingNoteStage.words &&
+              ref.stage != MeetingNoteStage.outline)
+            ref.folder,
+    };
+  }
+
+  /// Runs [sweepMeetings] once the notes are read, never before: an empty
+  /// set would take every recording. [sweepBlobs] runs it too, at the same
+  /// safe moments.
+  Future<void> sweepMeetingFolders() async {
+    if (!_loaded) return;
+    final released = _releasedMeetings;
+    try {
+      await sweepMeetings?.call(liveMeetingFolders, released);
+      _releasedMeetings = _releasedMeetings.difference(released);
+    } catch (error) {
+      debugPrint('KapyNotes: meetings not swept: $error');
+    }
+  }
 
   /// Deletes attachment bytes no note refers to any more, and the cleaned
   /// copies of recordings that went with them, and reports the bytes
-  /// reclaimed. Safe to call at any time; it reads the live set fresh.
+  /// reclaimed. Safe to call at any time; it reads the live set fresh. A
+  /// meeting's recording goes the same way: see [sweepMeetings].
   Future<int> sweepBlobs() async {
     if (!_loaded) return 0;
+    await sweepMeetingFolders();
     final live = liveBlobHashes;
     return await blobs.sweep(live) + await cleanCopies.sweep(live);
   }
@@ -666,6 +716,7 @@ class NotesStore extends ChangeNotifier {
     final note = _notes[index];
     _notes = List<Note>.of(_notes)..removeAt(index);
     _encoded.remove(id);
+    _release([note]);
     _tombstones = List.unmodifiable([
       ..._tombstones.where(
         (stone) => !(stone.id == id && stone.spaceId == note.spaceId),
@@ -714,6 +765,7 @@ class NotesStore extends ChangeNotifier {
     if (going.isEmpty) return 0;
 
     final goingIds = going.map((note) => note.id).toSet();
+    _release(going);
     _notes = List.unmodifiable(
       _notes.where((note) => !goingIds.contains(note.id)),
     );
