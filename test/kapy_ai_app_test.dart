@@ -2564,10 +2564,22 @@ void main() {
       expect(shortcutLabel('Search or ask Kapy'), findsNothing);
     });
     testWidgets('Kapy AI Cloud keeps its name, and every line naming it '
-        'fits, at 400 wide and the largest text', (tester) async {
+        'fits, at 400 wide and the largest text, as does the on-device row '
+        'with its size under its button', (tester) async {
       tester.platformDispatcher.textScaleFactorTestValue = 3.1;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       const ready = DeviceModelState(status: DeviceModelStatus.builtIn);
+      const downloaded = DeviceModelState(
+        status: DeviceModelStatus.ready,
+        model: FakeKapyAi.gemma,
+        totalBytes: 2600000000,
+        receivedBytes: 2600000000,
+      );
+      const notDownloaded = DeviceModelState(
+        status: DeviceModelStatus.notDownloaded,
+        model: FakeKapyAi.gemma,
+        totalBytes: 2600000000,
+      );
       for (final (pro, device, lines) in [
         (
           true,
@@ -2595,6 +2607,8 @@ void main() {
                 'so does an account you add.',
           ],
         ),
+        (false, downloaded, ['2.6 GB', 'Remove']),
+        (false, notDownloaded, ['2.6 GB', 'Download']),
       ]) {
         final kapy = FakeKapyAi(pro: pro, deviceState: device);
         if (pro) kapy.set(model: KapyModel.cloud);
@@ -2619,6 +2633,16 @@ void main() {
             lessThanOrEqualTo(400),
             reason: line,
           );
+        }
+        if (device.model != null) {
+          final button = tester.getRect(
+            find.ancestor(
+              of: find.text(lines.last),
+              matching: find.byType(SettingsRowButton),
+            ),
+          );
+          final size = tester.getRect(find.text('2.6 GB'));
+          expect(size.top, greaterThanOrEqualTo(button.bottom));
         }
         expect(tester.takeException(), isNull);
         expect(find.textContaining('Kapy AI online'), findsNothing);
