@@ -155,6 +155,23 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  // KAP-1052: a note whose first line held a picture with words beside it
+  // drew no date line at all.
+  for (final platform in [TargetPlatform.android, TargetPlatform.macOS]) {
+    testWidgets('on ${platform.name}, a note that starts with a picture and '
+        'words on its first line has its date line at the top', (tester) async {
+      const body = '$_p Lisbon, the view from the castle\nAfter';
+      await pumpNote(tester, platform, 1, body: body, attachments: [image(0)]);
+      final date = find.byKey(const ValueKey('note-edited'));
+      expect(date, findsOneWidget);
+      expect(
+        tester.getRect(date).bottom,
+        lessThanOrEqualTo(tester.getRect(find.byType(NoteImageView)).top),
+        reason: 'above the picture',
+      );
+    });
+  }
+
   /// Words inside each kind of chip, and the chip they are in.
   final words = <String, Type>{
     '42': ResultChip,
