@@ -1,0 +1,99 @@
+# Kapy Notes for the Snap Store, made from the portable tarball that
+# packaging/linux/package.sh builds, so it runs the same release build,
+# bundled libraries and ffmpeg as the tar.gz, .deb, AppImage and Flatpak.
+# build.sh beside this file fills in the version and packs it; README.md
+# covers what the confinement allows and what the store has to grant.
+name: kapy-notes
+title: Kapy Notes
+version: '@VERSION@'
+summary: Notes, to-dos and your calendar, in one app
+description: |
+  @DESCRIPTION@
+website: https://kapynotes.com
+source-code: https://github.com/kapybara-org/kapynotes-app
+contact: mailto:hello@kapynotes.com
+issues: https://github.com/kapybara-org/kapynotes-app/issues
+# As the tarball's share/doc/kapynotes/SOURCE says: the bundled tray
+# libraries are GPL-3, so the whole is distributed under the GPL version 3,
+# while Kapy Notes' own code stays Apache-2.0.
+license: GPL-3.0-only
+icon: icon.png
+base: core24
+grade: stable
+confinement: strict
+platforms:
+  '@SNAPARCH@':
+
+# The app is a unique GApplication, com.kapybara.kapynotes: a second launch,
+# a kapynotes:// link or `kapy-notes --new-note` hands its arguments to the
+# copy already running, over the session bus. A strict snap may own that name
+# only through this slot.
+# The notes the .deb, the tarball and the AppImage keep. Connected, the snap
+# opens the same notes as they do, as the Microsoft Store's copy shares its
+# notes with setup.exe's (lib/core/one_copy.dart keeps it to one copy at a
+# time); unconnected, the snap keeps notes of its own. The store has to
+# grant this plug its auto-connection.
+plugs:
+  kapynotes-data:
+    interface: personal-files
+    write:
+      - $HOME/.local/share/com.kapybara.kapynotes
+
+slots:
+  kapynotes-dbus:
+    interface: dbus
+    bus: session
+    name: com.kapybara.kapynotes
+
+apps:
+  kapy-notes:
+    command: lib/kapynotes/kapynotes
+    extensions: [gnome]
+    desktop: lib/kapynotes/share/applications/com.kapybara.kapynotes.desktop
+    common-id: com.kapybara.kapynotes
+    # Open at login: the app writes this entry in its own config folder
+    # (lib/core/linux_autostart.dart), and snapd's session agent starts the
+    # snap from it at login.
+    autostart: com.kapybara.kapynotes.desktop
+    # Points the snap's notes folder at kapynotes-data's on the first start
+    # that finds it connected, when the snap has no notes of its own.
+    command-chain: [bin/shared-notes]
+    environment:
+      # libsecret keeps the session and sync keys in a file of the snap's
+      # own, keyed through the Secret portal. The store never connects
+      # password-manager-service, so the Secret Service itself is out of
+      # reach, and this also tells the secure storage plugin not to ask it.
+      SECRET_BACKEND: file
+    plugs:
+      # Files dragged in from the home folder. Choosing and saving files
+      # goes through the file chooser portal.
+      - home
+      # Sync, Kapy AI, and the server on 127.0.0.1 that apps on this
+      # computer reach for their notes (Settings, Connected apps).
+      - network
+      - network-bind
+      # Voice notes: playing them back, and recording, which the store or
+      # the person has to allow.
+      - audio-playback
+      - audio-record
+      # The tray icon, through the StatusNotifierItem host.
+      - unity7
+      - kapynotes-data
+
+parts:
+  kapynotes:
+    plugin: nil
+    source: kapynotes-linux.tar.gz
+    # The bundle as built, in lib/kapynotes, as the .deb lays it out. The
+    # binary finds data/, lib/ and libexec/ beside itself. Its desktop entry
+    # names its icon by path, since the host's icon theme can't see inside
+    # the snap.
+    override-build: |
+      mkdir -p "$CRAFT_PART_INSTALL/lib/kapynotes"
+      cp -a . "$CRAFT_PART_INSTALL/lib/kapynotes/"
+      sed -i 's|^Icon=.*|Icon=${SNAP}/lib/kapynotes/share/icons/hicolor/256x256/apps/com.kapybara.kapynotes.png|' \
+        "$CRAFT_PART_INSTALL/lib/kapynotes/share/applications/com.kapybara.kapynotes.desktop"
+
+  shared-notes:
+    plugin: dump
+    source: launcher

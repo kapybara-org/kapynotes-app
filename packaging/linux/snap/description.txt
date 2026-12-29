@@ -1,0 +1,45 @@
+Kapy Notes puts your notes, to-dos and the day's events in one app. Every day gets its own page, so today's notes, lists and voice notes sit together, and what you wrote last Tuesday is one click away.
+
+Write it down, say it out loud, or ask Kapy AI. Your notes come with you on Linux, Windows, Mac, iPhone, iPad and Android.
+
+**Notes by day**
+
+* A page for every day, with that day's notes, to-dos and events side by side
+* Folders for your projects, and pinned notes for the ones you open most
+* Headings, lists, tables and links format as you type
+* Checklists from every note gather in one Tasks list, with reminders
+* Lines with numbers add up as you type: budgets, splits, currencies and units
+
+**Your calendar**
+
+* See the day's events from Google Calendar or Outlook next to your notes
+* Start a meeting note from an event in one click
+
+**Kapy AI**
+
+* Ask about anything you've written, and the answer comes from your own notes
+* Ask it to tidy a note, sum up a call or turn your notes into a plan
+* Other AI apps on your computer can read your notes when you connect them in Settings
+
+**Voice notes**
+
+* Record a voice note and read it back as text, with a summary
+* On Free, voice notes are written down on your computer, so the recording stays there
+
+**On every device**
+
+* With Pro, sync keeps every device up to date, end-to-end encrypted
+* With Pro, share a note with the people you invite
+* Drawings, photos and files in any note
+* Opens at login and waits in the tray, if you like
+
+**Private by default**
+
+* Works offline, with no account needed
+* Your notes leave your computer only for what you turn on or ask for, like sync or Kapy AI online
+* Hide notes behind a PIN
+* No ads
+
+**Free, or pay once**
+
+Free covers every writing and calculation feature for up to 20 notes. Pro Lifetime is one purchase, not a subscription: unlimited notes, sync and sharing, Kapy AI online and more. If you go back to Free, nothing is deleted.

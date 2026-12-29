@@ -948,3 +948,62 @@ jobs:
             --file=latest-linux.json --remote \
             --content-type=application/json \
             --cache-control='public, max-age=300'
+
+  # The Snap Store's package, packed from the tarballs this release built
+  # (packaging/linux/snap), checked as snap.yml checks it, and uploaded to
+  # the store's edge channel, from which stable is promoted by hand in the
+  # store's dashboard. Off: the name kapy-notes is not registered, and
+  # SNAPCRAFT_STORE_CREDENTIALS (`snapcraft export-login --snaps=kapy-notes
+  # --acls=package_upload -`) does not exist yet. Turning it on is replacing
+  # `false` below with `!inputs.beta`, once both do.
+  snap-publish:
+    needs: [verify, linux, linux-publish]
+    if: ${{ false }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            snaparch: amd64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            snaparch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    environment: release
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-${{ matrix.arch }}
+          path: dist
+
+      - name: Install snapcraft and the check's tools
+        run: |
+          sudo sh .github/apt-mirrors.sh
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb x11-utils x11-apps dbus python3
+          sudo snap install snapcraft --classic
+
+      - name: Pack and check
+        env:
+          SNAPCRAFT_BUILD_ENVIRONMENT: host
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          sudo -E packaging/linux/snap/build.sh "dist/KapyNotes-$VERSION-linux-${{ matrix.arch }}.tar.gz" snap
+          sudo chown -R "$(id -u):$(id -g)" snap build
+          packaging/linux/snap/check.sh "snap/kapy-notes_${VERSION}_${{ matrix.snaparch }}.snap" check-out
+
+      - name: Upload to the edge channel
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SNAPCRAFT_STORE_CREDENTIALS:-}" ]; then
+            echo "::error::SNAPCRAFT_STORE_CREDENTIALS is not set"
+            exit 1
+          fi
+          snapcraft upload --release=edge "snap/kapy-notes_${VERSION}_${{ matrix.snaparch }}.snap"
