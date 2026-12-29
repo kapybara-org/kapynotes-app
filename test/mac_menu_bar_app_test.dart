@@ -352,6 +352,26 @@ void main() {
     expect(itemsOf(MacMenuName.view)['kapyAiLargeView']!['checked'], false);
   });
 
+  testWidgets('in a window too narrow for the large view, Large View opens '
+      'the panel and is never checked', (tester) async {
+    notes.create(body: 'alpha');
+    await pump(tester, kapyAi: true);
+    await open(tester, 'alpha');
+    tester.view.physicalSize = const Size(500, 800);
+    await tester.pumpAndSettle();
+    final large = find.byKey(const ValueKey('kapy-ai-large'));
+    await choose(tester, 'kapyAiLargeView');
+    expect(large, findsNothing);
+    expect(find.byKey(const ValueKey('kapy-ai-panel')), findsOneWidget);
+    expect(itemsOf(MacMenuName.view)['kapyAiLargeView']!['checked'], false);
+
+    tester.view.physicalSize = const Size(1200, 800);
+    await tester.pumpAndSettle();
+    await choose(tester, 'kapyAiLargeView');
+    expect(large, findsOneWidget);
+    expect(itemsOf(MacMenuName.view)['kapyAiLargeView']!['checked'], true);
+  });
+
   testWidgets('the keys shown are the ones Settings gives now', (tester) async {
     await pump(tester);
     expect(itemsOf(MacMenuName.window)['toggleAlwaysOnTop']!['key'], 't');

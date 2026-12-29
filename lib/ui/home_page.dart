@@ -2628,6 +2628,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
 
     if (_mountedEditorFor(at.noteId) != null) return run();
+    // On a phone, a recording from Kapy AI's answer is in a note under its
+    // sheet: the sheet goes first, so the note opens where it is seen.
+    if (_kapySheet case final sheet? when sheet.isActive) {
+      sheet.navigator?.removeRoute(sheet);
+    }
     _openFromPanel(at.noteId);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) run();
@@ -6532,6 +6537,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (ai == null || !ai.enabled) return;
     if (_windowLayout == WindowLayout.phone) return _toggleKapyAi();
     if (_kapyPanel.isLarge) return _kapyPanel.leaveLarge();
+    if (!_kapyAiLargeFits) {
+      if (!_kapyPanel.isOpen) _openKapyAi(fromNote: true);
+      return;
+    }
     if (_kapyPanel.isOpen) {
       _kapyPanel.enlarge();
     } else {
@@ -6545,6 +6554,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       }
     });
   }
+
+  /// Whether the large view is drawn here: always on a tablet, where it
+  /// takes the list's and the note's place; on a computer, while the
+  /// window is wide enough for its sheet. A narrower one keeps the panel.
+  bool get _kapyAiLargeFits =>
+      _windowLayout == WindowLayout.regular || kapyAiLargeFits(context);
 
   /// ⇧⌘J: a new chat from the note on screen, the panel or sheet open and
   /// its field ready to type in.
@@ -10724,7 +10739,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               'Large View',
               keys: ShortcutAction.kapyAiLargeView,
               onChoose: _toggleKapyAiLarge,
-              checked: _kapyPanel.isLarge,
+              checked: _kapyPanel.isLarge && _kapyAiLargeFits,
             ),
         ],
         [

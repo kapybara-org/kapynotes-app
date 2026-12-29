@@ -2,7 +2,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/answer_markdown.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
-import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_draft.dart';
@@ -14,9 +13,10 @@ import 'fake_kapy_ai.dart';
 import 'test_fonts.dart';
 
 /// Drafts beside the chat (KAP-1068): the card in the chat, fixed while it
-/// streams; the draft in the chat's place in the panel and over everything
-/// on a phone; its versions, the person's own changes, a change asked
-/// for, Save as a note with Undo, Esc, and Hidden Notes.
+/// streams; the draft in the chat's place in the panel; its versions, the
+/// person's own changes, a change asked for, Save as a note with Undo, Esc,
+/// and Hidden Notes. On a phone, where it opens over everything, they are
+/// in kapy_ai_phone_test.dart.
 
 final _now = DateTime(2026, 11, 17, 12);
 
@@ -484,6 +484,13 @@ void main() {
       await tester.enterText(_key('kapy-ai-field'), 'Add an umbrella');
       await tester.pump();
       await tester.tap(_key('kapy-ai-send'));
+      // As the app does: the question shows in the chat first, and then the
+      // notice holds its answer up.
+      ai.set(
+        current: _chat([..._oneVersion, _question('q2', 'Add an umbrella')]),
+      );
+      await tester.pump();
+      expect(_draft, findsOneWidget);
       ai.set(pending: const KapyCloudConsent());
       await tester.pumpAndSettle();
       expect(_draft, findsNothing);
@@ -675,45 +682,6 @@ void main() {
     });
   });
 
-  group('on a phone', () {
-    testWidgets(
-      'a draft opens over everything, asks to change it, and '
-      'Chat goes back',
-      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-      (tester) async {
-        AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
-        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
-        final ai = _ai(_oneVersion);
-        final controller = _controller();
-        await tester.pumpWidget(
-          _app(_panel(ai, controller, inSheet: true), width: 390),
-        );
-        expect(tester.getSize(_card).height, KapyDraftCard.touchHeight);
-        await _open(tester);
-        expect(_key('kapy-ai-draft-screen'), findsOneWidget);
-        expect(find.text('Version 1 of 1'), findsOneWidget);
-        final field = _key('kapy-ai-draft-field');
-        expect(
-          tester.widget<TextField>(field).decoration?.hintText,
-          kapyAiHintOnDraft,
-        );
-        // The panel behind keeps its chat: on a phone the draft lies over it.
-        expect(controller.shownDraft('c1'), isNull);
-
-        await tester.enterText(field, 'Shorter');
-        await tester.pump();
-        await tester.tap(_key('kapy-ai-draft-send'));
-        await tester.pump();
-        expect(ai.calls.last, 'askAboutDraft:c1:k7f2:Shorter');
-
-        await tester.tap(_key('kapy-ai-draft-back'));
-        await tester.pumpAndSettle();
-        expect(_key('kapy-ai-draft-screen'), findsNothing);
-        expect(_card, findsOneWidget);
-      },
-    );
-  });
-
   group('the chats’ search', () {
     test('a match in a draft reads without its marks or its id', () {
       final chat = _chat(_oneVersion);
@@ -842,27 +810,21 @@ void main() {
             );
           });
         }
-        testWidgets('the draft open, $where', (tester) async {
-          final ai = _ai(_twoVersions);
-          final controller = _controller()..showDraft('c1', 'k7f2');
-          await shoot(
-            tester,
-            'panel_$where',
-            (context) => phone
-                ? KapyDraftView(
-                    kapyAi: ai,
-                    chatId: 'c1',
-                    draftId: 'k7f2',
-                    layout: KapyDraftLayout.screen,
-                    onClose: () {},
-                    onOpenNote: (_) {},
-                    now: () => _now,
-                  )
-                : _panel(ai, controller),
-            brightness: brightness,
-            phone: phone,
-          );
-        });
+        // On a phone the draft opens over everything: its pictures are
+        // kapy_ai_phone_draft_*, in kapy_ai_phone_test.dart.
+        if (!phone) {
+          testWidgets('the draft open, $where', (tester) async {
+            final ai = _ai(_twoVersions);
+            final controller = _controller()..showDraft('c1', 'k7f2');
+            await shoot(
+              tester,
+              'panel_$where',
+              (context) => _panel(ai, controller),
+              brightness: brightness,
+              phone: false,
+            );
+          });
+        }
       }
     }
   });

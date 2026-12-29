@@ -318,6 +318,37 @@ void main() {
       },
     );
 
+    testWidgets('a window too narrow for it keeps the panel, and widened '
+        'again it draws, opened before or after', (tester) async {
+      _window(tester, size: const Size(400, 800));
+      final controller = _controller(large: false);
+      await tester.pumpWidget(_app(_ai(), controller));
+      expect(_key('kapy-ai-large-view'), findsNothing);
+      controller.enlarge();
+      await tester.pumpAndSettle();
+      expect(_large, findsNothing);
+      expect(find.byKey(const ValueKey('kapy-ai-panel')), findsOneWidget);
+      controller.leaveLarge();
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(1100, 800);
+      await tester.pumpAndSettle();
+      controller.enlarge();
+      await tester.pumpAndSettle();
+      expect(_large, findsOneWidget);
+      expect(tester.getRect(_large).width, 1100 - 48);
+
+      tester.view.physicalSize = const Size(400, 800);
+      await tester.pumpAndSettle();
+      expect(_large, findsNothing);
+      expect(find.byKey(const ValueKey('kapy-ai-panel')), findsOneWidget);
+      expect(controller.isLarge, isTrue);
+      tester.view.physicalSize = const Size(1100, 800);
+      await tester.pumpAndSettle();
+      expect(_large, findsOneWidget);
+      expect(tester.getRect(_large).width, 1100 - 48);
+      expect(_key('kapy-ai-large-view'), findsNothing);
+    });
+
     testWidgets('a click on the dimmed app goes back to the panel', (
       tester,
     ) async {

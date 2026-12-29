@@ -4,6 +4,7 @@ import 'dart:io' show File;
 import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/foundation.dart' show Uint8List;
 import 'package:kapy_notes/ai/answer_calc.dart';
+import 'package:kapy_notes/ai/answer_handles.dart' show AnswerMediaShown;
 import 'package:kapy_notes/ai/answer_markdown.dart' show AnswerCalc;
 import 'package:kapy_notes/ai/kapy_actions.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
@@ -41,6 +42,13 @@ class FakeKapyAi extends KapyAi {
 
   @override
   String? linkedNote(String noteId) => linkedNoteOf?.call(noteId);
+
+  /// What [answerMedia] shows for a handle in an answer: nothing, so a
+  /// video, recording or file is its words, unless a test says.
+  AnswerMediaShown? Function(String handle)? mediaFor;
+
+  @override
+  AnswerMediaShown? answerMedia(String handle) => mediaFor?.call(handle);
 
   /// The calculator a sum in an answer is worked out with: none, so a sum
   /// is its lines, unless a test gives one.
