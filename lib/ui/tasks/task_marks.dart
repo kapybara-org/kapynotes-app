@@ -4,6 +4,7 @@ import '../../core/theme.dart';
 import '../../data/note.dart';
 import '../../data/task_board.dart';
 import '../../data/task_repeat.dart';
+import '../checklist_pie.dart';
 import '../reminders/reminder_notices.dart';
 import '../../sync/spaces.dart';
 import '../tag_colours.dart';
@@ -202,6 +203,67 @@ class NoteSwatch extends StatelessWidget {
             ? null
             : Border.all(color: palette.textPrimary.withAlpha(0x24)),
         borderRadius: BorderRadius.circular(radius),
+      ),
+    );
+  }
+}
+
+/// A note's one mark (KAP-1067): a small round dot in its first tag's
+/// colour, grey with no coloured tag, which becomes a pie in that colour
+/// once one of its to-dos is done, [done] of [total]. A dashed ring stands
+/// for no note. It takes a 10 px slot, the dot [DeskRoles.tagDot] in it.
+class NoteDot extends StatelessWidget {
+  const NoteDot({super.key, required this.note, this.done = 0, this.total = 0});
+
+  final Note? note;
+  final int done;
+  final int total;
+
+  static const double slot = 10;
+
+  /// The colour [note]'s mark takes: its first tag's, or grey.
+  static Color colourOf(BuildContext context, Note note) {
+    final palette = context.palette;
+    return TagMarks.of(context, note.id).firstOrNull?.colour?.dot(palette) ??
+        palette.checkboxBorder;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final note = this.note;
+    final Widget mark;
+    if (note == null) {
+      mark = CustomPaint(
+        size: const Size.square(DeskRoles.tagDot + 1),
+        painter: _DashedSquare(
+          context.palette.textTertiary,
+          (DeskRoles.tagDot + 1) / 2,
+        ),
+      );
+    } else if (done > 0 && total > 0) {
+      final colour = colourOf(context, note);
+      mark = ClockPie(
+        key: const ValueKey('note-dot-pie'),
+        share: done / total,
+        fill: colour,
+        track: colour,
+        size: slot,
+      );
+    } else {
+      mark = Container(
+        key: const ValueKey('note-dot'),
+        width: DeskRoles.tagDot,
+        height: DeskRoles.tagDot,
+        decoration: BoxDecoration(
+          color: colourOf(context, note),
+          shape: BoxShape.circle,
+        ),
+      );
+    }
+    return ExcludeSemantics(
+      child: SizedBox.square(
+        dimension: slot,
+        child: Center(child: mark),
       ),
     );
   }

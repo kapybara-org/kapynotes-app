@@ -1,19 +1,61 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../calendar/calendar_agenda.dart';
 import '../../calendar/calendar_region.dart';
 import '../../calendar/calendar_source.dart';
+import '../../calendar/calendar_times.dart' show calendarTimeStart;
 import '../../core/theme.dart';
-import '../notes_list.dart' show NoteListRowFace, NotesGroupHeading;
+import '../../core/toast.dart';
+import '../../data/note.dart';
+import '../../data/task_board.dart';
+import '../../data/task_folds.dart';
+import '../../data/task_index.dart' show TaskTime;
+import '../../data/task_repeat.dart';
+import '../notes_list.dart' show NoteListRowFace;
+import '../reminders/when_picker.dart' show WhenFor;
+import '../reminders/when_route.dart';
+import '../tasks/task_composer.dart';
+import '../tasks/task_marks.dart';
+import '../tasks/tasks_controller.dart';
 import 'calendar_memory.dart';
 import 'calendar_page.dart';
 import 'calendar_parts.dart';
 
-/// The Calendar page's sidebar (V05 to V07): a small month, Connect a
-/// calendar under it while none is connected, and To plan, the open tasks
-/// with no time from other days, which hides when there's nothing to plan.
-/// Which calendars show is chosen in Settings, Calendars.
-class CalendarSidebar extends StatelessWidget {
+/// What the Calendar's sidebar lists of the tasks, from the Tasks page's
+/// own controller, so both pages read the same live tasks.
+class CalendarSidebarTasks {
+  const CalendarSidebarTasks({
+    required this.controller,
+    required this.today,
+    required this.labelOf,
+    this.folds,
+    this.onNoteMenu,
+  });
+
+  final TasksController controller;
+
+  /// Tasks' own Today, the same list and count as the Tasks page's.
+  final List<TaskItem> today;
+
+  /// A note's name as Tasks writes it.
+  final String Function(Note note) labelOf;
+
+  /// Which groups are folded, on this device only.
+  final TaskFolds? folds;
+
+  /// A group's note menu, as Tasks' From notes rows have it.
+  final void Function(BuildContext context, Note note, Offset at)? onNoteMenu;
+}
+
+/// The Calendar page's sidebar (KAP-1067): the small month, Connect a
+/// calendar under it while none is connected, then Today, To plan and
+/// Done, Add a task…, and the chosen list's tasks grouped under their
+/// notes, scrolling on their own. Which calendars show is chosen in
+/// Settings, Calendars.
+class CalendarSidebar extends StatefulWidget {
   const CalendarSidebar({
     super.key,
     required this.memory,
@@ -22,6 +64,7 @@ class CalendarSidebar extends StatelessWidget {
     required this.actions,
     required this.now,
     required this.windowBar,
+    this.tasks,
   });
 
   final CalendarMemory memory;
@@ -33,69 +76,124 @@ class CalendarSidebar extends StatelessWidget {
   /// The list's bar: the page's name, and the way to hide the sidebar.
   final Widget windowBar;
 
+  /// The tasks, where this build has Tasks; without them the sidebar lists
+  /// the agenda's To plan alone, with no Add.
+  final CalendarSidebarTasks? tasks;
+
+  @override
+  State<CalendarSidebar> createState() => _CalendarSidebarState();
+}
+
+class _CalendarSidebarState extends State<CalendarSidebar> {
+  final _top = GlobalKey();
+
+  /// The height the parts over the groups took last, to tell whether the
+  /// groups still have room to scroll under them.
+  double? _topHeight;
+
+  /// How many rows the groups keep at least before the whole sidebar
+  /// scrolls instead.
+  static const int _leastRows = 3;
+
+  void _measure() {
+    if (!mounted) return;
+    final height = _top.currentContext?.size?.height;
+    if (height != null && height != _topHeight) {
+      setState(() => _topHeight = height);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final source = this.source;
-    final today = dateOf(now());
-    final toPlan = agenda.toPlan(today);
+    final source = widget.source;
+    final today = dateOf(widget.now());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+    final top = Column(
+      key: _top,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _SmallMonth(memory: widget.memory, today: today),
+        if (source == null)
+          _Connect(onConnect: widget.actions.connect)
+        else
+          ListenableBuilder(
+            listenable: source,
+            builder: (context, _) => calendarConnected(source)
+                ? const SizedBox.shrink()
+                : _Connect(onConnect: widget.actions.connect),
+          ),
+        const SizedBox(height: AppSpace.s12),
+        ListenableBuilder(
+          listenable: widget.memory,
+          builder: (context, _) => _Tabs(
+            memory: widget.memory,
+            counts: {
+              for (final list in CalendarTaskList.values)
+                list: _items(list, today).length,
+            },
+          ),
+        ),
+        if (widget.tasks case final tasks?) ...[
+          const SizedBox(height: AppSpace.s8),
+          _AddTask(tasks: tasks, memory: widget.memory, today: today),
+        ],
+        const SizedBox(height: AppSpace.s8),
+      ],
+    );
     return SafeArea(
       right: false,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          windowBar,
+          widget.windowBar,
           Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _SmallMonth(memory: memory, today: today),
-                  if (source == null)
-                    _Connect(onConnect: actions.connect)
-                  else
-                    ListenableBuilder(
-                      listenable: source,
-                      builder: (context, _) => calendarConnected(source)
-                          ? const SizedBox.shrink()
-                          : _Connect(onConnect: actions.connect),
-                    ),
-                  if (toPlan.isNotEmpty)
-                    DragTarget<CalendarDrag>(
-                      key: const ValueKey('calendar-to-plan'),
-                      onWillAcceptWithDetails: (details) =>
-                          details.data is TaskDrag && actions.taskOnDay != null,
-                      onAcceptWithDetails: (details) => switch (details.data) {
-                        TaskDrag(:final task) => actions.taskOnDay?.call(
-                          context,
-                          task,
-                          null,
-                        ),
-                        _ => null,
-                      },
-                      builder: (context, candidates, _) => DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: candidates.isEmpty
-                              ? null
-                              : context.palette.hover.withAlpha(0x80),
-                          borderRadius: BorderRadius.circular(AppRadii.control),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _heading('To plan', detail: '${toPlan.length}'),
-                            for (final task in toPlan)
-                              _PlanRow(
-                                task: task,
-                                actions: actions,
-                                memory: memory,
-                                today: today,
-                              ),
-                          ],
-                        ),
+            child: _DropToPlan(
+              actions: widget.actions,
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  final row = MediaQuery.textScalerOf(
+                    context,
+                  ).scale(NoteListRowFace.rowHeight);
+                  final roomy =
+                      _topHeight == null ||
+                      box.maxHeight - _topHeight! >= _leastRows * row;
+                  final groups = ListenableBuilder(
+                    listenable: widget.memory,
+                    builder: (context, _) => _Groups(
+                      key: ValueKey(
+                        'calendar-groups-${widget.memory.taskList.name}',
                       ),
+                      list: widget.memory.taskList,
+                      tasks: _items(widget.memory.taskList, today),
+                      board: widget.tasks?.controller.read(),
+                      sidebar: widget,
+                      today: today,
+                      scrolls: roomy,
                     ),
-                ],
+                  );
+                  if (roomy) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: top,
+                        ),
+                        Expanded(child: groups),
+                      ],
+                    );
+                  }
+                  // Too low for the groups to scroll under the rest: the
+                  // whole sidebar scrolls, so everything stays in reach.
+                  return SingleChildScrollView(
+                    key: const ValueKey('calendar-sidebar-scrolls'),
+                    padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [top, groups],
+                    ),
+                  );
+                },
               ),
             ),
           ),
@@ -103,30 +201,717 @@ class CalendarSidebar extends StatelessWidget {
       ),
     );
   }
+
+  /// The tasks [list] holds, as the calendar knows them: Today is Tasks'
+  /// own, To plan the agenda's, Done Tasks' own.
+  List<AgendaTask> _items(CalendarTaskList list, DateTime today) {
+    final agenda = widget.agenda;
+    final tasks = widget.tasks;
+    AgendaTask of(TaskItem item) =>
+        agenda.task(item.id) ??
+        AgendaTask(item, time: null, done: item.line.done);
+    return switch (list) {
+      CalendarTaskList.today => [
+        for (final item in tasks?.today ?? const <TaskItem>[]) of(item),
+      ],
+      CalendarTaskList.toPlan => agenda.toPlan(today),
+      CalendarTaskList.done => [
+        for (final item in tasks?.controller.read().done ?? const <TaskItem>[])
+          of(item),
+      ],
+    };
+  }
 }
 
-/// A heading over a part of the sidebar, 16 under what is over it: a
-/// [section]'s at medium, and an account's over its calendars a step quieter.
-Widget _heading(
-  String label, {
-  String? detail,
-  double above = 16,
-  bool section = true,
-}) => Padding(
-  padding: EdgeInsets.only(top: above, bottom: AppSpace.s4),
-  child: NotesGroupHeading(label: label, detail: detail, section: section),
-);
+/// Today, To plan and Done, one group of tabs, each with its count. While
+/// one has the keyboard, ← and → move between them, not the days.
+class _Tabs extends StatelessWidget {
+  const _Tabs({required this.memory, required this.counts});
+
+  final CalendarMemory memory;
+  final Map<CalendarTaskList, int> counts;
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final by = switch (event.logicalKey) {
+      LogicalKeyboardKey.arrowLeft => -1,
+      LogicalKeyboardKey.arrowRight => 1,
+      _ => 0,
+    };
+    if (by == 0) return KeyEventResult.ignored;
+    const lists = CalendarTaskList.values;
+    final at = (memory.taskList.index + by).clamp(0, lists.length - 1);
+    if (at != memory.taskList.index) {
+      memory.showTaskList(lists[at]);
+      FocusManager.instance.primaryFocus?.focusInDirection(
+        by < 0 ? TraversalDirection.left : TraversalDirection.right,
+      );
+    }
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: _onKey,
+      child: Wrap(
+        spacing: AppSpace.s2,
+        runSpacing: AppSpace.s2,
+        children: [
+          for (final list in CalendarTaskList.values)
+            Builder(
+              builder: (context) {
+                final selected = memory.taskList == list;
+                final count = counts[list] ?? 0;
+                return Semantics(
+                  selected: selected,
+                  inMutuallyExclusiveGroup: true,
+                  child: CalendarTap(
+                    key: ValueKey('calendar-list-${list.name}'),
+                    label:
+                        '${list.label}, $count ${count == 1 ? 'task' : 'tasks'}',
+                    radius: AppRadii.pill,
+                    hoverColor: palette.desk.hover,
+                    onTap: () => memory.showTaskList(list),
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 32),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      decoration: BoxDecoration(
+                        color: selected ? palette.desk.selected : null,
+                        borderRadius: BorderRadius.circular(AppRadii.pill),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 6,
+                        children: [
+                          Text(
+                            list.label,
+                            style: TextRole.body.inColor(
+                              selected
+                                  ? palette.textPrimary
+                                  : palette.textSecondary,
+                              weight: selected
+                                  ? AppWeight.medium
+                                  : AppWeight.regular,
+                              touch: false,
+                            ),
+                          ),
+                          Text(
+                            '$count',
+                            style: TextRole.body.inColor(
+                              selected
+                                  ? palette.textSecondary
+                                  : palette.desk.count,
+                              tabular: true,
+                              touch: false,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Where a task dropped takes its date off: back to To plan, with Undo.
+class _DropToPlan extends StatelessWidget {
+  const _DropToPlan({required this.actions, required this.child});
+
+  final CalendarActions actions;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => DragTarget<CalendarDrag>(
+    key: const ValueKey('calendar-to-plan'),
+    onWillAcceptWithDetails: (details) => switch (details.data) {
+      TaskDrag(:final task) =>
+        actions.taskOnDay != null && task.placedDay != null,
+      _ => false,
+    },
+    onAcceptWithDetails: (details) => switch (details.data) {
+      TaskDrag(:final task) => actions.taskOnDay?.call(context, task, null),
+      _ => null,
+    },
+    builder: (context, candidates, _) => DecoratedBox(
+      decoration: BoxDecoration(
+        color: candidates.isEmpty
+            ? null
+            : context.palette.desk.hover.withAlpha(0xB3),
+      ),
+      child: child,
+    ),
+  );
+}
+
+/// One group: a note and the chosen list's tasks in it, in their order.
+/// [note] is null for No note, Tasks' home note.
+typedef _Group = ({Note? note, String noteId, List<AgendaTask> tasks});
+
+/// The chosen list's tasks under their notes: the notes in the order their
+/// first task comes, No note last, each with a chevron that folds it.
+class _Groups extends StatefulWidget {
+  const _Groups({
+    super.key,
+    required this.list,
+    required this.tasks,
+    required this.board,
+    required this.sidebar,
+    required this.today,
+    required this.scrolls,
+  });
+
+  final CalendarTaskList list;
+  final List<AgendaTask> tasks;
+  final TaskBoard? board;
+  final CalendarSidebar sidebar;
+  final DateTime today;
+
+  /// Whether the groups scroll on their own under the sidebar's other
+  /// parts, or are laid out whole in the sidebar's one scroll.
+  final bool scrolls;
+
+  @override
+  State<_Groups> createState() => _GroupsState();
+}
+
+class _GroupsState extends State<_Groups> {
+  /// What a fold is kept under, beside the note: the list it was made in.
+  String get _anchor => 'calendar-${widget.list.name}';
+
+  bool _folded(String noteId) =>
+      widget.sidebar.tasks?.folds?.isFolded(noteId, _anchor, done: false) ??
+      false;
+
+  void _fold(String noteId) {
+    final folds = widget.sidebar.tasks?.folds;
+    if (folds == null) return;
+    setState(() => folds.setFolded(noteId, _anchor, folded: !_folded(noteId)));
+  }
+
+  List<_Group> get _groups {
+    final home = widget.board?.home?.id;
+    final byNote = <String, _Group>{};
+    for (final task in widget.tasks) {
+      final id = task.note.id;
+      (byNote[id] ??= (
+        note: id == home ? null : task.note,
+        noteId: id,
+        tasks: <AgendaTask>[],
+      )).tasks.add(task);
+    }
+    return [
+      for (final group in byNote.values)
+        if (group.noteId != home) group,
+      ?byNote[home],
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final groups = _groups;
+    if (groups.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        child: Text(
+          switch (widget.list) {
+            CalendarTaskList.today => 'No tasks for today',
+            CalendarTaskList.toPlan => 'Nothing to plan',
+            CalendarTaskList.done => 'No finished tasks',
+          },
+          key: const ValueKey('calendar-list-empty'),
+          style: TextRole.secondary.inColor(palette.textTertiary, touch: false),
+        ),
+      );
+    }
+    final children = [
+      for (final (index, group) in groups.indexed) ...[
+        if (index > 0) const SizedBox(height: AppSpace.s4),
+        _GroupHead(
+          group: group,
+          board: widget.board,
+          folded: _folded(group.noteId),
+          labelOf: widget.sidebar.tasks?.labelOf,
+          onFold: () => _fold(group.noteId),
+          onMenu: switch ((group.note, widget.sidebar.tasks?.onNoteMenu)) {
+            (final note?, final menu?) => (at) => menu(context, note, at),
+            _ => null,
+          },
+        ),
+        if (!_folded(group.noteId))
+          for (final task in group.tasks)
+            _TaskRow(
+              key: ValueKey('calendar-side-row-${task.id}'),
+              task: task,
+              sidebar: widget.sidebar,
+              today: widget.today,
+              toPlan: widget.list == CalendarTaskList.toPlan,
+            ),
+      ],
+    ];
+    if (!widget.scrolls) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      );
+    }
+    return ListView(
+      key: const ValueKey('calendar-groups-scroll'),
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+      children: children,
+    );
+  }
+}
+
+/// A group's heading: its chevron, the note's dot or pie, its name and how
+/// many of the list's tasks are in it. A press folds it; a right-click
+/// opens the note's menu.
+class _GroupHead extends StatelessWidget {
+  const _GroupHead({
+    required this.group,
+    required this.board,
+    required this.folded,
+    required this.labelOf,
+    required this.onFold,
+    required this.onMenu,
+  });
+
+  final _Group group;
+  final TaskBoard? board;
+  final bool folded;
+  final String Function(Note note)? labelOf;
+  final VoidCallback onFold;
+  final ValueChanged<Offset>? onMenu;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final note = group.note;
+    final name = switch (note) {
+      null => 'No note',
+      final note => switch (labelOf?.call(note) ?? note.name) {
+        final name when name.trim().isEmpty => 'Untitled note',
+        final name => name,
+      },
+    };
+    final count = group.tasks.length;
+    final board = this.board;
+    int inNote(List<TaskItem> items) =>
+        items.where((item) => item.note.id == group.noteId).length;
+    final done = board == null ? 0 : inNote(board.done);
+    final open = board == null ? 0 : inNote(board.open);
+    return Semantics(
+      expanded: !folded,
+      child: CalendarTap(
+        key: ValueKey('calendar-group-${group.noteId}'),
+        label: '$name, $count ${count == 1 ? 'task' : 'tasks'}',
+        radius: AppRadii.control,
+        hoverColor: palette.desk.hover,
+        onTap: onFold,
+        onMenu: onMenu,
+        child: Container(
+          constraints: BoxConstraints(
+            minHeight: MediaQuery.textScalerOf(
+              context,
+            ).scale(NoteListRowFace.rowHeight),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Row(
+            spacing: 8,
+            children: [
+              KapyIcon(
+                folded
+                    ? KapyIcons.chevronRightRounded
+                    : KapyIcons.chevronDownRounded,
+                size: 14,
+                color: palette.textTertiary,
+              ),
+              NoteDot(note: note, done: done, total: done + open),
+              Flexible(
+                child: Text(
+                  name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: NoteListRowFace.nameStyle(
+                    palette.textPrimary,
+                    open: true,
+                  ),
+                ),
+              ),
+              Text(
+                '$count',
+                style: TextRole.body.inColor(
+                  palette.desk.count,
+                  tabular: true,
+                  touch: false,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A task in a group: its tick (faint and still on a note this person can
+/// only read), its words on up to two lines, and its time or day as the
+/// grid says it. A click opens it in the pane, ringed while it's open
+/// there; in To plan the pointer offers Today in one click; its menu opens
+/// on a right-click or a long press; an open task drags onto a day or an
+/// hour.
+class _TaskRow extends StatefulWidget {
+  const _TaskRow({
+    super.key,
+    required this.task,
+    required this.sidebar,
+    required this.today,
+    required this.toPlan,
+  });
+
+  final AgendaTask task;
+  final CalendarSidebar sidebar;
+  final DateTime today;
+  final bool toPlan;
+
+  @override
+  State<_TaskRow> createState() => _TaskRowState();
+}
+
+class _TaskRowState extends State<_TaskRow> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final memory = widget.sidebar.memory;
+    return ListenableBuilder(
+      listenable: memory,
+      builder: (context, _) =>
+          _row(context, memory.pagePick == TaskPick(widget.task.id)),
+    );
+  }
+
+  /// When the task is, as the grid says it, and whether that has gone by:
+  /// its hour today, a weekday and hour within the week, a date and hour
+  /// further off, a day without an hour by its name; nothing once done.
+  (String, bool)? _when(BuildContext context) {
+    final task = widget.task;
+    if (task.done) return null;
+    final region = CalendarRegion.of(context);
+    final now = widget.sidebar.now();
+    final today = widget.today;
+    if (task.time case final time?) {
+      final day = dateOf(time.day);
+      final days = day.difference(today).inHours ~/ 24;
+      final hour = region.minute(time.minute);
+      final words = switch (days) {
+        0 => hour,
+        > 0 && < 7 => '${shortWeekday(day)} $hour',
+        _ => '${dayAndMonth(day)} $hour',
+      };
+      return (words, calendarTimeStart(time).isBefore(now));
+    }
+    if (task.day case final day?) {
+      return (relativeDay(day, today), dateOf(day).isBefore(today));
+    }
+    return null;
+  }
+
+  Widget _row(BuildContext context, bool selected) {
+    final task = widget.task;
+    final sidebar = widget.sidebar;
+    final actions = sidebar.actions;
+    final memory = sidebar.memory;
+    final palette = context.palette;
+    final tasks = sidebar.tasks;
+    final editable = tasks?.controller.canEdit(task.note) ?? true;
+    void open() => memory.pickOnPage(TaskPick(task.id));
+    final onDay = actions.taskOnDay;
+    final when = _when(context);
+    final Widget? trailing;
+    if (widget.toPlan && _hovered && onDay != null && editable) {
+      trailing = CalendarTap(
+        key: ValueKey('calendar-plan-today-${task.id}'),
+        label: 'Today',
+        radius: AppRadii.small,
+        onTap: () => onDay(context, task, widget.today),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          child: Text(
+            'Today',
+            style: chromeStyle(
+              size: AppTypeScale.caption,
+              line: AppTypeScale.caption + 4,
+              weight: AppWeight.medium,
+              color: palette.accentText,
+            ),
+          ),
+        ),
+      );
+    } else if (when case (final words, final late)) {
+      trailing = Text(
+        words,
+        key: ValueKey('calendar-side-when-${task.id}'),
+        maxLines: 1,
+        style: TextRole.meta.inColor(
+          late
+              ? palette.desk.overdue
+              : selected
+              ? palette.textSecondary
+              : palette.desk.count,
+          tabular: true,
+          touch: false,
+        ),
+      );
+    } else {
+      trailing = null;
+    }
+    final noteName = switch (tasks) {
+      null => null,
+      final tasks when task.note.id == tasks.controller.read().home?.id =>
+        'No note',
+      final tasks => tasks.labelOf(task.note),
+    };
+    final row = CalendarTap(
+      key: ValueKey(
+        widget.toPlan ? 'calendar-plan-${task.id}' : 'calendar-side-${task.id}',
+      ),
+      label: [task.words, ?when?.$1, ?noteName].join(', '),
+      radius: AppRadii.control,
+      hoverColor: palette.desk.hover,
+      onTap: open,
+      onMenu: switch (actions.taskMenu) {
+        final menu? => (at) => menu(context, task, at, open: open),
+        null => null,
+      },
+      child: Container(
+        constraints: BoxConstraints(
+          minHeight: MediaQuery.textScalerOf(
+            context,
+          ).scale(NoteListRowFace.rowHeight),
+        ),
+        padding: const EdgeInsets.fromLTRB(22, 4, 8, 4),
+        child: Row(
+          spacing: NoteListRowFace.gap,
+          children: [
+            Opacity(
+              opacity: editable ? 1 : lockedBoxOpacity,
+              child: CalendarTick(
+                task: task,
+                onChanged: editable ? actions.setDone : null,
+              ),
+            ),
+            Expanded(
+              child: Text(
+                task.words,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: taskWordsStyle(
+                  palette,
+                  done: task.done,
+                  ahead: task.ahead,
+                  size: (14, 19),
+                ),
+              ),
+            ),
+            ?trailing,
+          ],
+        ),
+      ),
+    );
+    final framed = selected
+        ? DecoratedBox(
+            key: const ValueKey('calendar-task-selected'),
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppRadii.control),
+              border: Border.all(color: palette.accentFill, width: 1.5),
+            ),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: palette.desk.selected,
+                borderRadius: BorderRadius.circular(AppRadii.control),
+              ),
+              child: row,
+            ),
+          )
+        : row;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: task.done
+          ? framed
+          : CalendarDraggable(
+              drag: TaskDrag(task),
+              label: task.words,
+              child: framed,
+            ),
+    );
+  }
+}
+
+/// Add a task…: Tasks' own Add row, writing where Tasks' does, No note into
+/// Tasks' home note. A task the list chosen won't show says where it went.
+class _AddTask extends StatefulWidget {
+  const _AddTask({
+    required this.tasks,
+    required this.memory,
+    required this.today,
+  });
+
+  final CalendarSidebarTasks tasks;
+  final CalendarMemory memory;
+  final DateTime today;
+
+  @override
+  State<_AddTask> createState() => _AddTaskState();
+}
+
+class _AddTaskState extends State<_AddTask> {
+  final _words = TextEditingController();
+  final _description = TextEditingController();
+  final _focus = FocusNode();
+  final _descriptionFocus = FocusNode();
+  TaskTime? _time;
+  TaskRepeat? _repeat;
+  String? _target;
+  bool _picking = false;
+
+  TasksController get _controller => widget.tasks.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(_changed);
+    _descriptionFocus.addListener(_changed);
+  }
+
+  void _changed() => setState(() {});
+
+  @override
+  void dispose() {
+    _words.dispose();
+    _description.dispose();
+    _focus.dispose();
+    _descriptionFocus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _add() async {
+    final words = _words.text;
+    if (words.trim().isEmpty) return;
+    final description = _description.text;
+    final time = _time;
+    final repeat = _repeat;
+    _words.clear();
+    _description.clear();
+    setState(() {
+      _time = null;
+      _repeat = null;
+    });
+    if (_descriptionFocus.hasFocus) _focus.requestFocus();
+    final id = await _controller.add(
+      words,
+      noteId: _target,
+      time: time,
+      repeat: repeat,
+      description: description,
+    );
+    if (id == null || !mounted) return;
+    final inToday = _controller.openIn(null).any((item) => item.id == id);
+    if (inToday && widget.memory.taskList == CalendarTaskList.today) return;
+    final where = inToday
+        ? 'Today'
+        : time != null
+        ? relativeDay(time.day, widget.today)
+        : 'Tasks';
+    Toast.show(context, 'Added to $where');
+  }
+
+  Future<void> _pickTime(BuildContext chip) async {
+    final time = _time;
+    final back = _descriptionFocus.hasFocus ? _descriptionFocus : _focus;
+    setState(() => _picking = true);
+    await showWhen(
+      chip,
+      kind: WhenFor.task,
+      now: _controller.now,
+      current: time == null
+          ? null
+          : (day: time.day, minute: time.minute, alert: time.alert),
+      repeat: _repeat,
+      onSave: (choice) => setState(() {
+        _time = TaskTime(choice.day, choice.minute!, alert: choice.alert);
+        _repeat = choice.repeat;
+      }),
+      onRemove: time == null
+          ? null
+          : () => setState(() {
+              _time = null;
+              _repeat = null;
+            }),
+    );
+    if (!mounted) return;
+    setState(() => _picking = false);
+    back.requestFocus();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _controller,
+    builder: (context, _) {
+      final board = _controller.read();
+      final target = switch (_target) {
+        final id? => _controller.notes.byId(id),
+        null => null,
+      };
+      return TaskComposer(
+        phone: false,
+        controller: _words,
+        focus: _focus,
+        description: _description,
+        descriptionFocus: _descriptionFocus,
+        open:
+            _focus.hasFocus ||
+            _descriptionFocus.hasFocus ||
+            _picking ||
+            _description.text.isNotEmpty ||
+            _time != null,
+        time: _time,
+        repeat: _repeat,
+        today: widget.today,
+        shortcut: null,
+        target: target,
+        labelOf: widget.tasks.labelOf,
+        choices: taskPickerNotes(board, canEdit: _controller.canEdit),
+        onChoose: (noteId) => setState(() => _target = noteId),
+        onWhen: _pickTime,
+        onPicking: (picking) => setState(() => _picking = picking),
+        onSubmit: () => unawaited(_add()),
+        onLeave: _focus.unfocus,
+      );
+    },
+  );
+}
 
 /// One line of the sidebar on the notes list's row metrics, its [mark] in
-/// the mark's slot, as a calendar or a day to plan.
+/// the mark's slot.
 class _Line extends StatelessWidget {
-  const _Line({required this.mark, required this.label, this.trailing});
+  const _Line({required this.mark, required this.label});
 
   final Widget mark;
   final String label;
-
-  /// What ends the line, such as a To plan row's Today under the pointer.
-  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -157,115 +942,7 @@ class _Line extends StatelessWidget {
               style: NoteListRowFace.nameStyle(palette.textPrimary),
             ),
           ),
-          ?trailing,
         ],
-      ),
-    );
-  }
-}
-
-/// A task to plan: a click opens it in the pane, tinted orange while it's
-/// open there; under the pointer it offers Today in one click; its menu
-/// opens on a right-click or a long press; it drags onto a day or an hour.
-class _PlanRow extends StatefulWidget {
-  const _PlanRow({
-    required this.task,
-    required this.actions,
-    required this.memory,
-    required this.today,
-  });
-
-  final AgendaTask task;
-  final CalendarActions actions;
-  final CalendarMemory memory;
-  final DateTime today;
-
-  @override
-  State<_PlanRow> createState() => _PlanRowState();
-}
-
-class _PlanRowState extends State<_PlanRow> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final task = widget.task;
-    final memory = widget.memory;
-    return ListenableBuilder(
-      listenable: memory,
-      builder: (context, _) =>
-          _row(context, memory.pagePick == TaskPick(task.id)),
-    );
-  }
-
-  Widget _row(BuildContext context, bool selected) {
-    final task = widget.task;
-    final actions = widget.actions;
-    final memory = widget.memory;
-    final palette = context.palette;
-    void open() => memory.pickOnPage(TaskPick(task.id));
-    final onDay = actions.taskOnDay;
-    final row = CalendarTap(
-      key: ValueKey('calendar-plan-${task.id}'),
-      label: task.words,
-      radius: AppRadii.control,
-      hoverColor: palette.desk.hover,
-      onTap: open,
-      onMenu: switch (actions.taskMenu) {
-        final menu? => (at) => menu(context, task, at, open: open),
-        null => null,
-      },
-      child: _Line(
-        mark: CalendarTick(task: task, onChanged: actions.setDone),
-        label: task.words,
-        trailing: _hovered && onDay != null
-            ? CalendarTap(
-                key: ValueKey('calendar-plan-today-${task.id}'),
-                label: 'Today',
-                radius: AppRadii.small,
-                onTap: () => onDay(context, task, widget.today),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  child: Text(
-                    'Today',
-                    style: chromeStyle(
-                      size: AppTypeScale.caption,
-                      line: AppTypeScale.caption + 4,
-                      weight: AppWeight.medium,
-                      color: palette.accentText,
-                    ),
-                  ),
-                ),
-              )
-            : null,
-      ),
-    );
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: CalendarDraggable(
-        drag: TaskDrag(task),
-        label: task.words,
-        child: selected
-            ? DecoratedBox(
-                key: const ValueKey('calendar-task-selected'),
-                position: DecorationPosition.foreground,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(AppRadii.control),
-                  border: Border.all(color: palette.accentFill, width: 1.5),
-                ),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: palette.accentFill.withAlpha(0x2E),
-                    borderRadius: BorderRadius.circular(AppRadii.control),
-                  ),
-                  child: row,
-                ),
-              )
-            : row,
       ),
     );
   }

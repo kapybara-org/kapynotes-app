@@ -3,6 +3,17 @@ import 'package:flutter/foundation.dart';
 import '../../calendar/calendar_model.dart';
 
 /// The Calendar page's three ways to look at time.
+/// Which of the tasks the Calendar's sidebar lists: Tasks' own Today,
+/// the ones to plan, or Tasks' Done.
+enum CalendarTaskList {
+  today('Today'),
+  toPlan('To plan'),
+  done('Done');
+
+  const CalendarTaskList(this.label);
+  final String label;
+}
+
 enum CalendarView {
   day('Day'),
   week('Week'),
@@ -77,8 +88,19 @@ class CalendarMemory extends ChangeNotifier {
   DateTime? _pickDay;
   double _divider = defaultDivider;
   bool _threeDays = false;
+  CalendarTaskList _taskList = CalendarTaskList.today;
 
   bool get panelOpen => _panelOpen;
+
+  /// The tasks the sidebar lists.
+  CalendarTaskList get taskList => _taskList;
+
+  void showTaskList(CalendarTaskList list) {
+    if (_taskList == list) return;
+    _taskList = list;
+    notifyListeners();
+  }
+
   CalendarPick? get panelPick => _panelPick;
   CalendarView get view => _view;
 

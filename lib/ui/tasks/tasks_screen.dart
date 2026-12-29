@@ -1858,7 +1858,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
           : (day: time.day, minute: time.minute, alert: time.alert),
       repeat: _addRepeat,
       onSave: (choice) => setState(() {
-        _addTime = TaskTime(choice.day, choice.minute, alert: choice.alert);
+        _addTime = TaskTime(choice.day, choice.minute!, alert: choice.alert);
         _addRepeat = choice.repeat;
       }),
       onRemove: time == null
