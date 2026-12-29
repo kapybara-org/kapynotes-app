@@ -6825,7 +6825,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     fetch: widget.account?.imageFetch,
     player: widget.player,
     voiceStateFor: _voiceStateFor,
-    onOpenVoice: (noteId, ref) => unawaited(_openVoiceNote(noteId, ref)),
+    onOpenVoice: _openVoiceNote,
     child: child,
   );
 

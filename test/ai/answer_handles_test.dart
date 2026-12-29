@@ -308,6 +308,14 @@ void main() {
     });
   });
 
+  test('a picture or video whose smaller copy is still being made is not '
+      'offered as media', () {
+    expect(AnswerMediaKind.ofNote(_picture(0, 'shrinking-a')), isNull);
+    expect(AnswerMediaKind.ofNote(_video(0, 'shrinking-b')), isNull);
+    expect(AnswerMediaKind.ofNote(_video(0, 'b')), AnswerMediaKind.video);
+    expect(AnswerMediaKind.ofNote(_voice(0, 'c')), AnswerMediaKind.recording);
+  });
+
   group('refs', () {
     test('without lookups, n1, n2 in the order they are asked for', () {
       final handles = AnswerHandles();

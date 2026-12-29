@@ -28,10 +28,11 @@ enum AnswerMediaKind {
 
   /// What a note's attachment is marked as; null for a meeting, which goes
   /// as its words rather than as media, one this app doesn't know, or a
-  /// picture whose smaller copy is still being made.
+  /// picture or video whose smaller copy is still being made.
   static AnswerMediaKind? ofNote(NoteAttachmentRef ref) => switch (ref) {
     NoteImageRef() when isShrinkingHash(ref.hash) => null,
     NoteImageRef() => picture,
+    NoteVideoRef() when isShrinkingHash(ref.hash) => null,
     NoteVideoRef() => video,
     NoteVoiceRef() => recording,
     NoteFileRef() => file,

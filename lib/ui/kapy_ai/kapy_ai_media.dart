@@ -39,7 +39,7 @@ class KapyAnswerMediaScope extends InheritedWidget {
   final VoiceChipState Function(NoteVoiceRef ref)? voiceStateFor;
 
   /// Opens a recording's summary and transcript, as a note's does.
-  final void Function(String noteId, NoteVoiceRef ref)? onOpenVoice;
+  final Future<void> Function(String noteId, NoteVoiceRef ref)? onOpenVoice;
 
   static KapyAnswerMediaScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<KapyAnswerMediaScope>();
@@ -236,7 +236,7 @@ class _AnswerRecordingState extends State<_AnswerRecording> {
       opening: player?.isOpening(ref.hash) ?? false,
       failure: player?.failureFor(ref.hash),
       onPlayPause: player == null ? null : () => unawaited(_playPause()),
-      onOpen: open == null ? null : () => open(widget.noteId, ref),
+      onOpen: open == null ? null : () => unawaited(open(widget.noteId, ref)),
       onSeekFraction: player == null ? null : (f) => unawaited(_seek(f)),
     );
   }
