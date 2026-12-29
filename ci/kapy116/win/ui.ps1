@@ -24,6 +24,7 @@ public static class KScreen {
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
   [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int ht, bool repaint);
   [DllImport("user32.dll")] static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
   public static void PerMonitorAware() { SetProcessDpiAwarenessContext(new IntPtr(-4)); }
   public static bool Front(IntPtr hwnd) {
@@ -198,6 +199,15 @@ function Skip-Welcome {
     Start-Sleep 2
   }
 }
+# The whole window on the runner's small screen, so nothing to click is off it.
+function Place-Window {
+  $w = Win
+  if ($w -eq [IntPtr]::Zero) { return }
+  $b = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+  [KScreen]::MoveWindow($w, $b.X, $b.Y, $b.Width, $b.Height, $true) | Out-Null
+  Start-Sleep 2
+  Note "window placed: $([KScreen]::Describe($w))"
+}
 function Copies { @(Get-Process kapy_notes -ErrorAction SilentlyContinue) }
 function Version-Of([string] $exe) { $v = (Get-Item $exe -ErrorAction SilentlyContinue).VersionInfo; if ($v) { '{0}.{1}.{2}.{3}' -f $v.FileMajorPart, $v.FileMinorPart, $v.FileBuildPart, $v.FilePrivatePart } }
 $AppExe = Join-Path $env:LOCALAPPDATA 'Programs\Kapy Notes\kapy_notes.exe'
@@ -212,9 +222,15 @@ function Install([string] $exe, [string] $log) {
 # Seconds of sound in an audio file, and its loudness, by ffmpeg.
 function Probe([string] $file) {
   $d = & ffprobe -v error -show_entries format=duration -of csv=p=0 $file 2>$null
+  $seconds = 0.0
+  if (-not [double]::TryParse(("$d").Trim(), [ref] $seconds)) {
+    # No duration in the header: decode it all and take the time reached.
+    $t = & ffmpeg -hide_banner -i $file -f null NUL 2>&1 | Select-String 'time=(\d+):(\d+):([\d.]+)' | Select-Object -Last 1
+    if ($t) { $g = $t.Matches[-1].Groups; $seconds = [int]$g[1].Value * 3600 + [int]$g[2].Value * 60 + [double]$g[3].Value }
+  }
   $v = (& ffmpeg -hide_banner -nostats -i $file -af volumedetect -f null NUL 2>&1 | Select-String 'mean_volume|max_volume' | ForEach-Object { ($_.Line -split '\] ')[-1] }) -join ', '
   $err = (& ffmpeg -v error -i $file -f null NUL 2>&1 | Measure-Object).Count
-  [pscustomobject]@{ File = $file; Seconds = [double]('0' + $d); Volume = $v; DecodeErrors = $err }
+  [pscustomobject]@{ File = $file; Seconds = $seconds; Volume = $v; DecodeErrors = $err }
 }
 
 # Sound the app plays, heard where it goes: the speakers are the cable's input,

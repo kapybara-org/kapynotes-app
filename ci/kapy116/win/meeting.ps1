@@ -34,6 +34,7 @@ Result ($h -ne [IntPtr]::Zero) "started with its window: $([KScreen]::Describe($
 Start-Sleep 8
 Dump 'started'
 Skip-Welcome
+Place-Window
 Start-Sleep 2
 Shot '1-started'
 
@@ -61,7 +62,15 @@ if ($download) {
 Result $started 'Settings › Voice offers the speech model and its Download starts'
 $t = Get-Date
 $ready = $null
-if ($started) { $ready = Find-Name @('Remove') ($ModelMinutes * 60) }
+if ($started) {
+  while (((Get-Date) - $t).TotalMinutes -lt $ModelMinutes) {
+    $ready = Find-Name @('Remove') 10
+    if ($ready) { break }
+    $row = @(Says | Where-Object { $_ -match 'Offline speech|MB|%|Downloading|Couldn|Try again|Wi-Fi' }) -join ' | '
+    if ($row -ne $lastRow) { Note "model: $row"; $lastRow = $row }
+    if ($row -match 'Try again') { Note 'model download failed; Try again once'; Click-Name @('Try again') 2 | Out-Null }
+  }
+}
 Shot '3-model'
 Result ($null -ne $ready) $(if ($ready) { 'the speech model downloaded in {0:0} s (Remove offered)' -f ((Get-Date) - $t).TotalSeconds } else { "the speech model not downloaded within $ModelMinutes min" })
 Dump 'model done'
