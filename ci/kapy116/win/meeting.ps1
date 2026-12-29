@@ -210,6 +210,8 @@ foreach ($x in $others) { Note ("  others {0:P0}: {1}" -f (Heard $x), $x) }
 foreach ($x in $mine) { Note ("  you    {0:P0}: {1}" -f (Heard $x), $x) }
 Result ($othersHeard -ge 3) "the others' words in the note: $othersHeard of 5 sentences"
 Result ($mineHeard -ge 3) "your words in the note: $mineHeard of 5 sentences"
+$sides = @($says | Where-Object { $_ -match '^(The others|You)\b' } | ForEach-Object { ($_ -split ' ')[0..1] -join ' ' } | ForEach-Object { if ($_ -like 'You*') { 'You' } else { 'The others' } } | Select-Object -Unique)
+Info "sides named in the transcript: $($sides -join ', '). The rig has one cable, so both voices reach both tracks: which side a sentence is put under can't be judged here"
 
 # The sound beside it.
 $folder = Get-ChildItem (Join-Path $Support 'meetings') -Directory -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
