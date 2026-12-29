@@ -48,12 +48,24 @@ class OneCopy {
   /// go.
   static RandomAccessFile? _held;
 
+  /// How often a copy that finds the lock taken asks the copy holding it
+  /// whether it is staying.
+  static const Duration askEvery = Duration(seconds: 1);
+
   /// Takes the lock in [directory], waiting up to [wait] for a copy that is
   /// quitting to let go of it.
+  ///
+  /// A copy that is staying says so when asked ([staying], by default
+  /// [askStaying]): asked at once and again each [askEvery], a yes, late or
+  /// not, ends the wait, so a second start doesn't sit out the whole [wait]
+  /// for a copy that will never let go. One that is quitting, or frozen,
+  /// says nothing, and is waited for as before.
   static Future<OneCopyLock> take(
     Directory directory, {
     Duration wait = OneCopy.wait,
     Duration every = const Duration(milliseconds: 200),
+    Duration askEvery = OneCopy.askEvery,
+    Future<bool> Function()? staying,
   }) async {
     if (_held != null) return OneCopyLock.ours;
     final RandomAccessFile file;
@@ -66,7 +78,9 @@ class OneCopy {
       debugPrint('KapyNotes: no lock for one copy at a time: ${error.osError}');
       return OneCopyLock.unavailable;
     }
+    final ask = staying ?? askStaying;
     final waited = Stopwatch()..start();
+    Duration? asked;
     while (true) {
       try {
         await file.lock(FileLock.exclusive);
@@ -79,6 +93,13 @@ class OneCopy {
           );
           await file.close();
           return OneCopyLock.unavailable;
+        }
+        if (asked == null || waited.elapsed - asked >= askEvery) {
+          asked = waited.elapsed;
+          if (await ask()) {
+            await file.close();
+            return OneCopyLock.elsewhere;
+          }
         }
         if (waited.elapsed >= wait) {
           await file.close();
@@ -111,6 +132,34 @@ class OneCopy {
   }
 
   static const MethodChannel _channel = MethodChannel('kapynotes/one_copy');
+
+  /// Asks the other copy of Kapy Notes whether it is staying: true when it
+  /// said so, now or since the last time it was asked. Only a Mac asks; on
+  /// Windows and Linux the system brings an open copy forward before a
+  /// second one starts, and the lock only waits out one that is quitting.
+  static Future<bool> askStaying() async {
+    if (!Platform.isMacOS) return false;
+    try {
+      return await _channel.invokeMethod<bool>('askStaying') ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  /// From the moment a quit begins, this copy stops saying it is staying,
+  /// so a second copy waits for it to let go instead of bringing it forward.
+  static Future<void> quitting([bool value = true]) async {
+    if (!Platform.isMacOS) return;
+    try {
+      await _channel.invokeMethod<void>('quitting', value);
+    } on PlatformException {
+      return;
+    } on MissingPluginException {
+      return;
+    }
+  }
 
   /// Brings the copy that holds the lock to the front, as opening it again
   /// would: true when there was one to bring. Only a Mac can; Windows and

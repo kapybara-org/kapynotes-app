@@ -13,6 +13,12 @@ import FlutterMacOS
 /// earlier copies answer too. This copy then waits to see it in front with a
 /// window on screen before it says so: the caller quits on that answer, and
 /// a request still on its way when the process ends never arrives.
+///
+/// Before that, a copy that finds the lock taken asks the one holding it
+/// whether it is staying (askStaying), and every copy from 1.39.2 answers
+/// from its main thread unless a quit has begun (`quitting`): an answer
+/// ends the second copy's wait for the lock at once, and silence, from a
+/// copy that is quitting or frozen, leaves the wait as it was.
 enum OneCopy {
   static let channelName = "kapynotes/one_copy"
 
@@ -25,17 +31,40 @@ enum OneCopy {
   /// its own "already open" page instead.
   static let patience: TimeInterval = 4
 
+  /// "Are you staying?", its object the process id of the copy asked; and
+  /// the answer, its object the process id of the copy answering.
+  static let askName = Notification.Name("com.kapybara.kapynotes.one-copy.staying-ask")
+  static let stayingName = Notification.Name("com.kapybara.kapynotes.one-copy.staying")
+
+  /// How long one ask waits for its answer. One that comes later still
+  /// counts, at the next ask.
+  static let askPatience: TimeInterval = 0.25
+
+  /// Set where a quit begins: Dart's exit request and the menu bar icon's
+  /// Quit (lib/core/one_copy.dart), and the app's last moment.
+  private static var quitting = false
+
   private static var showObserver: NSObjectProtocol?
+  private static var askObserver: NSObjectProtocol?
+  private static var terminateObserver: NSObjectProtocol?
+  private static var stayingObservers: [pid_t: NSObjectProtocol] = [:]
+  private static var answered: Set<pid_t> = []
 
   static func register(with messenger: FlutterBinaryMessenger) -> FlutterMethodChannel {
     listenForShow()
     let channel = FlutterMethodChannel(name: channelName, binaryMessenger: messenger)
     channel.setMethodCallHandler { call, result in
-      guard call.method == "showOther" else {
+      switch call.method {
+      case "showOther":
+        showOther { result($0) }
+      case "askStaying":
+        askStaying { result($0) }
+      case "quitting":
+        quitting = (call.arguments as? Bool) ?? true
+        result(nil)
+      default:
         result(FlutterMethodNotImplemented)
-        return
       }
-      showOther { result($0) }
     }
     return channel
   }
@@ -53,6 +82,17 @@ enum OneCopy {
   /// screen, as the Dock icon's click (AppDelegate's reopen) brings it.
   private static func listenForShow() {
     guard showObserver == nil else { return }
+    let me = String(ProcessInfo.processInfo.processIdentifier)
+    askObserver = DistributedNotificationCenter.default().addObserver(
+      forName: askName, object: me, queue: .main
+    ) { _ in
+      guard !quitting else { return }
+      DistributedNotificationCenter.default().postNotificationName(
+        stayingName, object: me, userInfo: nil, deliverImmediately: true)
+    }
+    terminateObserver = NotificationCenter.default.addObserver(
+      forName: NSApplication.willTerminateNotification, object: nil, queue: .main
+    ) { _ in quitting = true }
     showObserver = DistributedNotificationCenter.default().addObserver(
       forName: showName,
       object: String(ProcessInfo.processInfo.processIdentifier),
@@ -75,6 +115,35 @@ enum OneCopy {
         window.deminiaturize(nil)
       }
     }
+  }
+
+  /// Answers true when the other copy says it is staying, within
+  /// [askPatience] or since it was last asked; false when there is none or
+  /// it hasn't said so yet.
+  private static func askStaying(_ done: @escaping (Bool) -> Void) {
+    guard let other = otherCopy() else { return done(false) }
+    let pid = other.processIdentifier
+    if stayingObservers[pid] == nil {
+      stayingObservers[pid] = DistributedNotificationCenter.default().addObserver(
+        forName: stayingName, object: String(pid), queue: .main
+      ) { _ in answered.insert(pid) }
+    }
+    if answered.contains(pid) { return done(true) }
+    DistributedNotificationCenter.default().postNotificationName(
+      askName, object: String(pid), userInfo: nil, deliverImmediately: true)
+    let asked = Date()
+    func look() {
+      if answered.contains(pid) {
+        NSLog("KapyNotes: the other copy says it is staying, after %.0f ms",
+          Date().timeIntervalSince(asked) * 1000)
+        return done(true)
+      }
+      if other.isTerminated || Date().timeIntervalSince(asked) >= askPatience {
+        return done(false)
+      }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.02, execute: look)
+    }
+    look()
   }
 
   /// Answers true once the other copy is active with a window on screen,
