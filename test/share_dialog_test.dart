@@ -3596,6 +3596,36 @@ void main() {
       expect(find.byKey(const ValueKey('share-post')), findsOneWidget);
     });
 
+    for (final (platform, size) in [
+      (TargetPlatform.iOS, const Size(393, 852)),
+      (TargetPlatform.macOS, const Size(1100, 720)),
+    ]) {
+      testWidgets("on ${platform.name}, More's menu hangs from More's right "
+          'edge and covers none of the row', (tester) async {
+        await openFoot(tester, platform, size: size);
+        final row = [
+          for (final key in ['share-copy-text', 'share-other-apps'])
+            if (find.byKey(ValueKey(key)).evaluate().isNotEmpty)
+              tester.getRect(find.byKey(ValueKey(key))),
+        ];
+        final button = tester.getRect(more);
+        await tester.tap(more);
+        await tester.pumpAndSettle();
+        final menu = tester.getRect(
+          find.byKey(const ValueKey('kapy-context-menu')),
+        );
+        expect(menu.right, moreOrLessEquals(button.right));
+        expect(
+          menu.top >= button.bottom || menu.bottom <= button.top,
+          isTrue,
+          reason: '$menu over More at $button',
+        );
+        for (final other in [button, ...row]) {
+          expect(menu.overlaps(other), isFalse, reason: '$menu over $other');
+        }
+      });
+    }
+
     testWidgets('a menu of one is no menu: on Linux before posts, Save as a '
         'file stands beside Copy as text', (tester) async {
       await openFoot(tester, TargetPlatform.linux, posts: false);
