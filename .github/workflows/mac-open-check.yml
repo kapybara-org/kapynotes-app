@@ -32,14 +32,14 @@ name: Mac open check
 on:
   push:
     branches:
-      - kapy116/mac-check-1392b
+      - kapy116/mac-check-1392c
 
 permissions:
   actions: read
   contents: read
 
 env:
-  RUN_ID: '52415998463'
+  RUN_ID: 'SET-ME'
   ARTIFACT: macos-dmg-unsigned
   # yes for a release's notarized DMG; no for Desktop CI's macos-dmg-unsigned,
   # which opens without the quarantine mark and skips the control.
@@ -368,7 +368,7 @@ jobs:
           if within 20 /tmp/wins | grep -qE "pid=$pid[[:space:]]+layer=0"; then echo "its window is on screen"; else echo "NO WINDOW of pid $pid on screen"; ok=0; fi
           after=$(reports)
           if [ "$before" != "$after" ]; then echo "NEW CRASH REPORT:"; comm -13 <(echo "$before") <(echo "$after"); ok=0; else echo "no crash report"; fi
-          step "1.39.2 one-copy follow-up: setting up"
+          step "1.39.2 one-copy rerun: setting up"
           after_reports=$(reports)
           r_keycode_2=Tasks; r_keycode_1=Notes
           echo "first open: window $(haswin && echo shown || echo 'NOT SHOWN')" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -487,7 +487,7 @@ jobs:
               endState = state; prev = now
               spin(0.02)
             }
-            let pass = inFrontSince != nil && secondWinMs == 0 && kapy() == [first]
+            let pass = (inFrontSince ?? 99999) <= 2000 && secondWinMs == 0 && kapy() == [first]
             let nothing = inFrontSince.map { String(format: "%.2f s", Double($0) / 1000) } ?? "never in front"
             let sw = secondWinMs == 0 ? "never" : "ON for \(secondWinMs) ms (\(secondFirst!)-\(secondLast!) ms)"
             var gone = "never seen"
@@ -626,6 +626,46 @@ jobs:
           prefs="$HOME/Library/Containers/com.kapybara.kapynotes/Data/Library/Application Support/com.kapybara.kapynotes/kapy-notes.json"
           setontop() { quitall; python3 -c 'import json,sys;p=sys.argv[1];d=json.load(open(p));d["alwaysOnTop.v1"]=(sys.argv[2]=="1");json.dump(d,open(p,"w"))' "$prefs" "$1" && echo "   alwaysOnTop.v1 = $1 in kapy-notes.json" || echo "   COULD NOT SET alwaysOnTop.v1 ($prefs)"; }
 
+
+          step "0. Keep on top by its key, the Window menu and More (1.39.2)"
+          start_plain >/dev/null; ensurewin; front; se 'set position of window 1 to {0, 31}' >/dev/null; sleep 1
+          lay() { kwin $(firstpid); }
+          echo "   the Window menu's item: $(osa 'tell application "System Events" to tell process "Kapy Notes" to get {enabled, value of attribute "AXMenuItemCmdChar", value of attribute "AXMenuItemCmdModifiers"} of menu item "Keep on Top" of menu 1 of menu bar item "Window" of menu bar 1')"
+          echo "   before: $(lay)"
+          /tmp/ax at 300 300; sleep 1
+          keys h "control command down"; sleep 3; h=$(ax find 'Hidden Notes PIN' | head -1); echo "control ⌃⌘H by System Events: $([[ "$h" == found* ]] && echo 'opened the PIN dialog' || echo 'nothing')" | tee -a "$GITHUB_STEP_SUMMARY"; [[ "$h" == found* ]] && { ax exact Cancel >/dev/null && ax press Cancel >/dev/null; sleep 2; }
+          front; /tmp/ax at 300 300; sleep 1
+          keys t "control command down"; sleep 3; l=$(lay); echo "⌃⌘T by System Events: window $l" | tee -a "$GITHUB_STEP_SUMMARY"; shot 53-ctrl-cmd-t-se
+          [[ "$l" == "on layer 0" ]] || { keys t "control command down"; sleep 2; echo "   pressed again: $(lay)"; }
+          front; /tmp/ax at 300 300; sleep 1
+          /tmp/ax key 17 cmd,ctrl; sleep 3; l=$(lay); echo "⌃⌘T by CGEvent: window $l" | tee -a "$GITHUB_STEP_SUMMARY"
+          [[ "$l" == "on layer 0" ]] || { /tmp/ax key 17 cmd,ctrl; sleep 2; echo "   pressed again: $(lay)"; }
+          front; osa 'tell application "System Events" to tell process "Kapy Notes" to click menu item "Keep on Top" of menu 1 of menu bar item "Window" of menu bar 1' >/dev/null; sleep 3; l=$(lay)
+          echo "Window › Keep on Top: window $l" | tee -a "$GITHUB_STEP_SUMMARY"; shot 53-window-menu
+          [[ "$l" == "on layer 0" ]] || { front; keys t "control command down"; sleep 3; echo "   ⌃⌘T while on (should turn it off): $(lay)" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          [[ "$(lay)" == "on layer 0" ]] || { front; osa 'tell application "System Events" to tell process "Kapy Notes" to click menu item "Keep on Top" of menu 1 of menu bar item "Window" of menu bar 1' >/dev/null; sleep 2; }
+          front; m=$(ax find "More" | head -1); echo "   More: $m" | cut -c1-160
+          if [[ "$m" == found* ]]; then ax press "More" >/dev/null; sleep 2; shot 53-more-open; k=$(ax find "Keep on top" | head -1); echo "   in More: $k" | cut -c1-160
+            ax press "Keep on top" >/dev/null; sleep 3; l=$(lay); echo "More › Keep on top: window $l" | tee -a "$GITHUB_STEP_SUMMARY"; shot 53-more-on
+            [[ "$l" == "on layer 0" ]] || { front; ax press "More" >/dev/null; sleep 2; ax press "Stop keeping on top" >/dev/null; sleep 2; echo "   More › Stop keeping on top: $(lay)"; }
+          else echo "More › Keep on top: no More button found" | tee -a "$GITHUB_STEP_SUMMARY"; fi
+          code 53; sleep 1
+
+          step "1a. A second copy, the first copy not translocated (1.39.2)"
+          start_plain
+          for st in open closed hidden min; do for how in Finder open-n; do sc plain $st $how; done; done
+          for how in Finder open-n; do quitall; loginlaunch "p-$how"; sc plain login $how; done
+          sc plain full Finder; ensurewin; front; se 'set value of attribute "AXFullScreen" of window 1 to false' >/dev/null; sleep 4; echo "   full screen off: window $(kwin $(firstpid))"
+
+          step "1b. A second copy, the first copy translocated (1.39.2)"
+          if start_tloc; then
+            echo "translocated first copy started by: $tloc_how" | tee -a "$GITHUB_STEP_SUMMARY"
+            for st in open closed hidden min; do for how in Finder open-n; do sc tloc $st $how; done; done
+            for how in Finder open-n; do quitall; loginlaunch "t-$how"; echo "   login copy: $(paths)"; sc tloc login $how; done
+            sc tloc full Finder; ensurewin; front; se 'set value of attribute "AXFullScreen" of window 1 to false' >/dev/null; sleep 4
+          else echo "NO TRANSLOCATED START on this unsigned build: 1b not run" | tee -a "$GITHUB_STEP_SUMMARY"; ok=0; fi
+          [ "${tloc_how:-}" = gatekeeper-off ] && { sudo spctl --global-enable 2>&1 | head -1; sudo defaults write /var/db/SystemPolicy-prefs enabled -string yes; sudo killall syspolicyd 2>/dev/null; }
+
           step "A. Keep on top on, first copy not translocated (1.39.2)"
           start_plain >/dev/null; sleep 2; setontop 1; start_plain >/dev/null; ensurewin
           l=$(kwin $(firstpid)); echo "Keep on top (plain): first copy's window $l" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -641,6 +681,39 @@ jobs:
           [ "${tloc_how:-}" = gatekeeper-off ] && { sudo spctl --global-enable 2>&1 | head -1; sudo defaults write /var/db/SystemPolicy-prefs enabled -string yes; sudo killall syspolicyd 2>/dev/null; }
           setontop 0
 
+
+          step "E. The first copy quits about 3 s after the second is opened (1.39.2)"
+          quit3() {
+            local tag=$1 stop=$2 first sec page t0 secw=""
+            start_plain >/dev/null; ensurewin; first=$(firstpid); [ "$stop" = 1 ] && kill -STOP $first
+            osa 'tell application "Finder" to activate' >/dev/null; sleep 2
+            caps "54-$tag"; t0=$(perl -MTime::HiRes=time -e 'printf "%.3f", time')
+            osa "tell application \"Finder\" to open POSIX file \"$other\"" >/dev/null
+            perl -MTime::HiRes=time,sleep -e "my \$d=$t0+3-time; sleep(\$d) if \$d>0"
+            kill -TERM $first; [ "$stop" = 1 ] && kill -CONT $first
+            for i in $(seq 1 70); do sec=$(pgrep -x "$exe" | grep -vx "$first" | head -1); [ -z "$secw" ] && [ -n "$sec" ] && [[ "$(kwin $sec)" == on* ]] && secw=$(perl -MTime::HiRes=time -e "printf '%.1f', time-$t0"); sleep 0.2; done
+            wait $capspid 2>/dev/null; sec=$(pgrep -x "$exe" | grep -vx "$first" | head -1)
+            page=$([ -n "$sec" ] && AX_PID=$sec within 30 /tmp/ax find "already open" | head -1)
+            echo "first quits at 3 s ($tag): first $(kill -0 $first 2>/dev/null && echo 'STILL RUNNING' || echo gone) | second '${sec}' own window $([ -n "$secw" ] && echo "on at $secw s" || echo 'NEVER on') | already-open page $([[ "$page" == found* ]] && echo SHOWN || echo none) | running $(pids)" | tee -a "$GITHUB_STEP_SUMMARY"
+            [ "$stop" = 1 ] && { [ -n "$secw" ] && [[ "$page" != found* ]] || ok=0; }
+            echo "   KapyNotes log lines:"; within 60 log show --last 25s --style compact --predicate 'process == "Kapy Notes" AND eventMessage CONTAINS "KapyNotes:"' 2>/dev/null | grep -v '^Timestamp' | tail -8 | cut -c1-220
+            pkill -x "$exe"; sleep 2
+          }
+          quit3 1-live 0
+          quit3 2-busy 1
+
+          step "D. The first copy stopped (kill -STOP), then a second copy: expected its own frozen window in front after the wait (1.39.2)"
+          rm -rf "$app"; m1=$(within 120 hdiutil attach -nobrowse "$dmg" | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1); ditto "$m1/Kapy Notes.app" "$app"; hdiutil detach "$m1" -quiet || true
+          start_plain >/dev/null; ensurewin; first=$(firstpid); kill -STOP $first; echo "first copy $first stopped"
+          osa 'tell application "Finder" to activate' >/dev/null; sleep 2
+          caps 48-stopped; osa "tell application \"Finder\" to open POSIX file \"$other\"" >/dev/null; wait $capspid 2>/dev/null
+          sleep 8; sec=$(pgrep -x "$exe" | grep -vx "$first" | head -1)
+          page=$([ -n "$sec" ] && AX_PID=$sec within 30 /tmp/ax find "already open" | head -1); shot 48-stopped-25s
+          echo "stopped first copy: second copy '${sec}' $([ -n "$sec" ] && kill -0 $sec 2>/dev/null && echo 'still running at 25 s' || echo 'GONE by 25 s'), its window $([ -n "$sec" ] && kwin $sec) | page: $page" | cut -c1-300 | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "   (recorded, not a pass or fail: the Captain expects the frozen window in front after the wait)"
+          echo "   KapyNotes log lines:"; within 60 log show --last 40s --style compact --predicate 'process == "Kapy Notes" AND eventMessage CONTAINS "KapyNotes:"' 2>/dev/null | grep -v '^Timestamp' | tail -8 | cut -c1-220
+          kill -CONT $first; sleep 4; echo "after kill -CONT: running $(pids), first copy's window $(kwin $first)"
+          [ -n "$sec" ] && kill $sec 2>/dev/null; sleep 2
           step "C. Opened from the disk image, window closed, dragged to Applications, opened there (1.39.2)"
           quitall; rm -rf "$app"
           dq=/tmp/k1392.dmg; cp "$dmg" "$dq"; xattr -w com.apple.quarantine "00c3;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$dq"
@@ -659,20 +732,49 @@ jobs:
           echo "   KapyNotes log lines:"; within 60 log show --last 25s --style compact --predicate 'process == "Kapy Notes" AND eventMessage CONTAINS "KapyNotes:"' 2>/dev/null | grep -v '^Timestamp' | tail -8 | cut -c1-220
           paths; quitall; hdiutil detach "$mq" -quiet || true
 
-          step "D. The first copy stopped (kill -STOP), then a second copy (1.39.2)"
-          rm -rf "$app"; m1=$(within 120 hdiutil attach -nobrowse "$dmg" | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1); ditto "$m1/Kapy Notes.app" "$app"; hdiutil detach "$m1" -quiet || true
-          start_plain >/dev/null; ensurewin; first=$(firstpid); kill -STOP $first; echo "first copy $first stopped"
+          step "3a. An ordinary start (1.39.2)"
+          for i in 1 2 3; do quitall; echo "start $i: $(within 40 /tmp/watch open "$app" 30)" | tee -a "$GITHUB_STEP_SUMMARY"; sleep 3; skipwelcome; done
+          for how in open Finder Dock; do quitapp; openby $how 392-$how; done
+
+          step "3b. A start at login (1.39.2)"
+          quitall; loginlaunch l392; iconopen l392
+
+          step "3c. A new copy opened while the old one is still quitting (1.39.2)"
+          takeover() {
+            local tag=$1 how=$2 old t0 gone="" neww="" new
+            start_plain >/dev/null; ensurewin; old=$(firstpid); osa 'tell application "Finder" to activate' >/dev/null; sleep 2
+            t0=$(perl -MTime::HiRes=time -e 'printf "%.3f", time')
+            ( osascript -e 'tell application id "com.kapybara.kapynotes" to quit' >/dev/null 2>&1 & )
+            sleep 0.1; caps "49-$tag"
+            case $how in open-n) open -n "$app" ;; open) open "$app" ;; esac
+            for i in $(seq 1 75); do
+              el=$(perl -MTime::HiRes=time -e "printf '%.1f', time-$t0")
+              [ -z "$gone" ] && ! kill -0 $old 2>/dev/null && gone=$el
+              new=$(pgrep -x "$exe" | grep -vx "$old" | head -1)
+              [ -z "$neww" ] && [ -n "$new" ] && [[ "$(kwin $new)" == on* ]] && neww=$el
+              sleep 0.2
+            done
+            wait $capspid 2>/dev/null; new=$(pgrep -x "$exe" | grep -vx "$old" | head -1)
+            echo "quitting old + $how ($tag): old $old $([ -n "$gone" ] && echo "gone at $gone s" || echo 'STILL RUNNING') | new '${new}' window $([ -n "$neww" ] && echo "on at $neww s" || echo 'NEVER on') | at 16 s: running $(pids), frontmost $([ -n "$new" ] && [ "$(frontpid)" = "$new" ] && echo 'the new copy' || echo "$(frontapp)")" | tee -a "$GITHUB_STEP_SUMMARY"
+            [ -n "$neww" ] && [ -n "$gone" ] || ok=0
+          }
+          takeover 1-open-n open-n
+          takeover 2-open open
+
+          step "3d. 1.39.0 running from elsewhere, then 1.39.2 opened (1.39.2)"
+          quitall; rm -rf ~/Library/Containers/com.kapybara.kapynotes
+          within 300 curl -fsSL -o /tmp/k139.dmg https://dl.kapynotes.com/downloads/KapyNotes-1.39.0.dmg && ls -l /tmp/k139.dmg
+          m0=$(within 120 hdiutil attach -nobrowse /tmp/k139.dmg | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1)
+          old139="$HOME/Desktop/Old139/Kapy Notes.app"; mkdir -p "$HOME/Desktop/Old139"; ditto "$m0/Kapy Notes.app" "$old139"; hdiutil detach "$m0" -quiet || true; xattr -cr "$old139"
+          open "$old139"; winup 40 >/dev/null; sleep 4; front; skipwelcome; v0=$(firstpid); echo "1.39.0 running: $(paths)"
           osa 'tell application "Finder" to activate' >/dev/null; sleep 2
-          caps 48-stopped; osa "tell application \"Finder\" to open POSIX file \"$other\"" >/dev/null; wait $capspid 2>/dev/null
-          sleep 8; sec=$(pgrep -x "$exe" | grep -vx "$first" | head -1)
-          page=$([ -n "$sec" ] && AX_PID=$sec within 30 /tmp/ax find "already open" | head -1); shot 48-stopped-25s
-          echo "stopped first copy: second copy '${sec}' $([ -n "$sec" ] && kill -0 $sec 2>/dev/null && echo 'still running at 25 s' || echo 'GONE by 25 s'), its window $([ -n "$sec" ] && kwin $sec) | page: $page" | cut -c1-300 | tee -a "$GITHUB_STEP_SUMMARY"
-          [[ "$page" == found* ]] || ok=0
-          echo "   KapyNotes log lines:"; within 60 log show --last 40s --style compact --predicate 'process == "Kapy Notes" AND eventMessage CONTAINS "KapyNotes:"' 2>/dev/null | grep -v '^Timestamp' | tail -8 | cut -c1-220
-          kill -CONT $first; sleep 4; echo "after kill -CONT: running $(pids), first copy's window $(kwin $first)"
-          [ -n "$sec" ] && kill $sec 2>/dev/null; sleep 2
+          caps 50-v139-then-v1392; osa "tell application \"Finder\" to open POSIX file \"$app\"" >/dev/null
+          nw=""; for i in $(seq 1 75); do n=$(pgrep -x "$exe" | grep -vx "$v0" | head -1); [ -n "$n" ] && [[ "$(kwin $n)" == on* ]] && { nw=$(( i / 5 )); break; }; sleep 0.2; done
+          wait $capspid 2>/dev/null; n=$(pgrep -x "$exe" | grep -vx "$v0" | head -1)
+          echo "1.39.0 then 1.39.2: 1.39.2 '${n}' window $([ -n "$nw" ] && echo "ON after about $nw s" || echo 'NOT on screen') ($([ -n "$n" ] && kwin $n)), frontmost $([ -n "$n" ] && [ "$(frontpid)" = "$n" ] && echo '1.39.2' || echo "$(frontapp)"), running $(pids)" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ -n "$nw" ] || ok=0
           after=$(reports); [ "$after_reports" != "$after" ] && { echo "CRASH REPORT during the checks:"; comm -13 <(echo "$after_reports") <(echo "$after"); ok=0; }
-          pkill -x "$exe"; rm -rf "$HOME/Desktop/Other"; sleep 3; save_logs; logs_saved=0
+          pkill -x "$exe"; rm -rf "$HOME/Desktop/Other" "$HOME/Desktop/Old139"; sleep 3; save_logs; logs_saved=0
 
           if [ "$SIGNED" = yes ]; then
           step "Control: the same app signed ad hoc with the same entitlements"
