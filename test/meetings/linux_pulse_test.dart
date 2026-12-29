@@ -185,6 +185,7 @@ void main() {
         _output(84, pid: '500', binary: 'firefox', name: 'Firefox'),
         _output(85, pid: '600', binary: 'obs', name: 'OBS'),
         _output(86, pid: '700', binary: 'CiscoCollabHost', name: 'webex'),
+        _output(87, pid: '800', binary: 'mixxx', name: 'Mixxx input deck'),
       ].join('\n');
       final holders = parseMicHolders(listing, _sources, own: (_) => false);
       expect(holders.map((h) => (h.bundleId, h.name)), [
@@ -195,6 +196,7 @@ void main() {
         ('firefox', 'Firefox'),
         ('obs', 'OBS'),
         ('CiscoCollabHost', 'Webex'),
+        ('mixxx', 'Mixxx input deck'),
       ]);
 
       final players = parsePlayers(
