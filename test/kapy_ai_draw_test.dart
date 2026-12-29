@@ -324,6 +324,17 @@ void main() {
   });
 
   group('diagrams', () {
+    testWidgets('two drawings in a row stand apart, so they never read as '
+        'one', (tester) async {
+      await tester.pumpWidget(_app('$_chain\n$_branches'));
+      final diagrams = find.byType(KapyAiDiagram);
+      expect(diagrams, findsNWidgets(2));
+      final gap =
+          tester.getRect(diagrams.at(1)).top -
+          tester.getRect(diagrams.at(0)).bottom;
+      expect(gap, greaterThanOrEqualTo(24));
+    });
+
     testWidgets('steps in order run across, the words on each arrow under '
         'the step it reaches', (tester) async {
       tester.view.physicalSize = const Size(1600, 900);
