@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/rates.dart';
 
@@ -180,6 +181,67 @@ void main() {
       );
     },
   );
+
+  for (final provider in RateProvider.values) {
+    test('after a ${provider.name} fetch that carries coins, the ones named '
+        'after words count only in capitals', () async {
+      const coins = {
+        'BTC': 0.0000105,
+        'DOT': 0.7,
+        'LINK': 0.08,
+        'NEAR': 0.4,
+        'SOL': 0.008,
+      };
+      final repository = RatesRepository(
+        _MemoryStore(),
+        client: MockClient((request) async {
+          final frankfurter =
+              request.url == RatesRepository.frankfurterEndpoint;
+          if (frankfurter != (provider == RateProvider.frankfurter)) {
+            return http.Response('{}', 503);
+          }
+          return http.Response(
+            jsonEncode(
+              frankfurter
+                  ? [
+                      ..._frankfurterResponse(),
+                      for (final MapEntry(:key, :value) in coins.entries)
+                        {
+                          'date': '2026-09-02',
+                          'base': 'USD',
+                          'quote': key,
+                          'rate': value,
+                        },
+                    ]
+                  : {
+                      ..._exchangeRateApiResponse(),
+                      'rates': {..._completeRates(), ...coins},
+                    },
+            ),
+            200,
+          );
+        }),
+      );
+      addTearDown(repository.dispose);
+
+      await repository.refresh();
+
+      expect(repository.provider, provider);
+      final engine = CalcEngine(ratesPerUsd: repository.rates);
+      String? answer(String line) => engine.evaluateDocument(line)[0]?.text;
+
+      // As with no rates at all: the number, and no money.
+      expect(answer('2 link'), '2');
+      expect(answer('2 links'), '2');
+      expect(answer('3 dot'), '3');
+      expect(answer('5 near'), '5');
+      expect(answer('1 sol'), '1');
+      expect(answer('2 LINK'), '2.00 LINK');
+      expect(answer('2 LINK in usd'), '25.00 USD');
+      expect(answer('0.5 btc in usd'), '47,619.05 USD');
+      expect(answer('0.5 BTC'), '0.50 BTC');
+    });
+  }
 
   test('keeps the last good snapshot when both providers fail', () async {
     final store = _MemoryStore();
