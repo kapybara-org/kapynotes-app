@@ -26,7 +26,7 @@ import 'package:kapy_notes/ui/share_dialog.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../test/support/sharing_devices.dart' show Device;
+import '../test/support/sharing_devices.dart' show Device, sharePageOf;
 import '../test/sync/fake_server.dart' show FakeServer;
 import 'offline_binding.dart';
 import 'sharing_support.dart';
@@ -96,8 +96,13 @@ void main() {
       .isNotEmpty;
 
   /// Sam's Shared list, with the note's dialog and its whole share's dialog
-  /// a click away.
-  Future<void> showSam(WidgetTester tester, String noteId) async {
+  /// a click away. With [pages], the note's dialog offers it as a page, as
+  /// the app does where the server has pages on.
+  Future<void> showSam(
+    WidgetTester tester,
+    String noteId, {
+    bool pages = false,
+  }) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: KapyTheme.dark(),
@@ -145,7 +150,13 @@ void main() {
                             context,
                             note: sam.notes.byId(noteId)!,
                             sharing: sam.sharing,
-                            out: ShareOut(text: () async => ''),
+                            pages: pages ? sam.pages : null,
+                            out: ShareOut(
+                              text: () async => '',
+                              page: pages
+                                  ? sharePageOf(sam.notes.byId(noteId)!)
+                                  : null,
+                            ),
                           ),
                         ),
                         child: const Text('Share note'),
@@ -327,7 +338,7 @@ void main() {
       (tester) async {
         await shareAround(tester);
         for (final (noteId, owner) in [(tripId, true), (packingId, false)]) {
-          await showSam(tester, noteId);
+          await showSam(tester, noteId, pages: true);
           await open(tester, 'note');
           final who = owner ? 'owner' : 'viewer';
           expect(tester.getSize(dialog).width, 500, reason: who);
