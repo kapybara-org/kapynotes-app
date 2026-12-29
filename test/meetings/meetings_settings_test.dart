@@ -143,6 +143,24 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('without pactl the page says calls won\'t be noticed and how '
+      'to fix it, and says it no more once they are', (tester) async {
+    prefs.noticesCalls = false;
+    await open(tester);
+    expect(find.text(meetingsNeedPactl), findsOneWidget);
+    expect(
+      find.textContaining('choose differently for a single meeting'),
+      findsNothing,
+    );
+    prefs.noticesCalls = true;
+    await tester.pumpAndSettle();
+    expect(find.text(meetingsNeedPactl), findsNothing);
+    expect(
+      find.textContaining('choose differently for a single meeting'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('choosing when a call starts and where Kapy shows', (
     tester,
   ) async {

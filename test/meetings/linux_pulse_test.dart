@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -83,6 +84,18 @@ String _input(
 
 void main() {
   group('pactl', () {
+    test('installed: false only where there is no pactl to run, not when '
+        'it has no server to ask', () async {
+      Future<ProcessResult> missing(String _, List<String> _) async =>
+          throw const ProcessException('pactl', ['--version']);
+      Future<ProcessResult> noServer(String _, List<String> arguments) async =>
+          ProcessResult(1, arguments.first == '--version' ? 0 : 1, '', '');
+      expect(await Pulse(run: missing).installed(), isFalse);
+      expect(await Pulse(run: missing).defaults(), isNull);
+      expect(await Pulse(run: noServer).installed(), isTrue);
+      expect(await Pulse(run: noServer).defaults(), isNull);
+    });
+
     test('the defaults, and whether the input is a microphone', () {
       final defaults = PulseDefaults.parse(
         'Server String: /run/user/1000/pulse/native\n'

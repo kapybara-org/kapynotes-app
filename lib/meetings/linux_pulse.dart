@@ -226,6 +226,17 @@ class Pulse {
     }
   }
 
+  /// Whether pactl is installed at all, whatever the server says. Without
+  /// it no call is noticed: it comes in pulseaudio-utils.
+  Future<bool> installed() async {
+    try {
+      await _run(pactl, ['--version']);
+      return true;
+    } on ProcessException {
+      return false;
+    }
+  }
+
   /// The defaults, or null when there is no pactl or no server to ask.
   Future<PulseDefaults?> defaults() async {
     final info = await _ask(['info']);

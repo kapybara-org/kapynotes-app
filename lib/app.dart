@@ -1119,6 +1119,11 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   /// them and records as Settings › Meetings says; elsewhere a call only
   /// adds its app there. Watching asks for no permission.
   Future<void> _startMeetings(MeetingPrefs prefs, MeetingAudio audio) async {
+    if (audio is LinuxMeetingAudio) {
+      final notices = await audio.noticesCalls();
+      if (!mounted) return;
+      prefs.noticesCalls = notices;
+    }
     final surface = await meetingSurface(
       panel: MeetingControlPanel.supported,
       notifications: _linuxNotifications(),

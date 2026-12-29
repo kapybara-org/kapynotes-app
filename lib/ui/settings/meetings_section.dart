@@ -1,5 +1,12 @@
 part of '../settings_dialog.dart';
 
+/// Under When a call starts on a Linux computer without pactl, which is how
+/// calls are noticed there.
+const String meetingsNeedPactl =
+    'Kapy Notes can’t notice calls on this computer until pulseaudio-utils '
+    'is installed. Install it, then open Kapy Notes again. You can still '
+    'record from a meeting’s note.';
+
 extension _MeetingsSection on _SettingsDialogState {
   /// Settings › Meetings: when a call starts, where Kapy shows, which calls
   /// count, what happens while recording and after.
@@ -16,9 +23,10 @@ extension _MeetingsSection on _SettingsDialogState {
           for (final start in MeetingStart.values)
             _meetingStartRow(prefs, start),
         ],
-        note:
-            'You can choose differently for a single meeting in Calendar; a '
-            'repeating meeting keeps it.',
+        note: prefs.noticesCalls
+            ? 'You can choose differently for a single meeting in Calendar; a '
+                  'repeating meeting keeps it.'
+            : meetingsNeedPactl,
       ),
       _Group('During a call', [
         _Setting(

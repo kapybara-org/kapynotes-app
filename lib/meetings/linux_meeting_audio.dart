@@ -165,6 +165,9 @@ class LinuxMeetingAudio implements MeetingAudio {
   @override
   late final Stream<CallChange> calls = _pulse.calls();
 
+  /// False where pactl isn't installed, so no call will be noticed.
+  Future<bool> noticesCalls() => _pulse.installed();
+
   @override
   Stream<MeetingAudioEvent> get events => _events.stream;
 
