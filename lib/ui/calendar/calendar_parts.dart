@@ -238,13 +238,26 @@ Color calendarChipFill(CalcPalette palette) =>
     ? palette.trackBackground
     : palette.controlBackground;
 
-/// A meeting's fill: the calendar's colour, fainter once it's over.
-Color eventFill(Color color, Brightness brightness, {bool past = false}) =>
-    color.withAlpha(
-      brightness == Brightness.dark
-          ? (past ? 0x14 : 0x33)
-          : (past ? 0x10 : 0x26),
-    );
+/// A meeting's fill: its calendar's colour laid over the page, opaque, so
+/// no line shows through it; once it's over, a lighter wash of the colour
+/// over [DeskRoles.pastWash], so only what is over fades.
+Color eventFill(Color color, CalcPalette palette, {bool past = false}) {
+  final dark = palette.brightness == Brightness.dark;
+  return past
+      ? Color.alphaBlend(
+          color.withAlpha(dark ? 0x14 : 0x10),
+          palette.desk.pastWash,
+        )
+      : Color.alphaBlend(
+          color.withAlpha(dark ? 0x33 : 0x26),
+          palette.editorBackground,
+        );
+}
+
+/// A meeting's bar at its leading edge: its calendar's colour, softened
+/// once it's over.
+Color eventBar(Color color, CalcPalette palette, {bool past = false}) =>
+    past ? Color.lerp(color, palette.desk.pastWash, 0.5)! : color;
 
 /// The events of [from] to [to], read while this is on screen.
 ///

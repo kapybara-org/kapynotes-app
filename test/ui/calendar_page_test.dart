@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_agenda.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
+import 'package:kapy_notes/core/appearance.dart' show AppTheme;
 import 'package:kapy_notes/core/theme.dart' show KapyTheme;
 import 'package:kapy_notes/core/permissions.dart';
 import 'package:kapy_notes/data/note.dart';
@@ -36,6 +37,100 @@ void main() {
   setUpAll(loadTestFonts);
 
   Finder key(String name) => find.byKey(ValueKey(name));
+
+  group('Week: the present loud, the past quiet (KAP-1067 step 2)', () {
+    testWidgets('the time now stands in the margin, in the accent, where the '
+        'hour it would touch gives way; a faint line crosses the other days '
+        'and the dot and line stay on today', (tester) async {
+      final now = DateTime(2026, 12, 10, 10, 55);
+      await pumpCalendarPage(
+        tester,
+        source: await boardSource(tester),
+        view: CalendarView.week,
+        now: () => now,
+        brightness: Brightness.light,
+      );
+      final time = tester.widget<Text>(
+        find.descendant(
+          of: key('calendar-now-time'),
+          matching: find.byType(Text),
+        ),
+      );
+      final palette = KapyTheme.palette(AppTheme.riverbank, Brightness.light);
+      expect(time.data, '10:55');
+      expect(time.style!.color, palette.accentText);
+      expect(find.text('11:00'), findsNothing);
+      expect(find.text('10:00'), findsOneWidget);
+      expect(key('calendar-page-now'), findsOneWidget);
+      for (final day in [7, 8, 9, 11, 12, 13]) {
+        expect(key('calendar-page-now-faint-$day'), findsOneWidget);
+      }
+      expect(key('calendar-page-now-faint-10'), findsNothing);
+    }, variant: onMac);
+
+    testWidgets('a week without today has no time in the margin and no line', (
+      tester,
+    ) async {
+      await pumpCalendarPage(
+        tester,
+        source: await boardSource(tester),
+        view: CalendarView.week,
+        day: DateTime(2026, 12, 20),
+        brightness: Brightness.light,
+      );
+      expect(key('calendar-now-time'), findsNothing);
+      expect(key('calendar-page-now'), findsNothing);
+      expect(
+        find.byWidgetPredicate(
+          (w) => '${w.key}'.contains('calendar-page-now-faint'),
+        ),
+        findsNothing,
+      );
+      expect(find.text('11:00'), findsOneWidget);
+    }, variant: onMac);
+
+    testWidgets('only what is over fades: an ended meeting\'s words take the '
+        'past ink on its wash, at 4.5:1 or better, and a meeting still to '
+        'come keeps the full ink on an opaque tint', (tester) async {
+      await pumpCalendarPage(
+        tester,
+        source: await boardSource(tester),
+        view: CalendarView.week,
+        brightness: Brightness.light,
+      );
+      final palette = KapyTheme.palette(AppTheme.riverbank, Brightness.light);
+      Color ink(String title) =>
+          tester.widget<Text>(find.text(title)).style!.color!;
+      Color fill(String id) {
+        final box = tester.widget<Container>(
+          find
+              .descendant(
+                of: find.byKey(ValueKey('calendar-meeting-$id')),
+                matching: find.byType(Container),
+              )
+              .first,
+        );
+        return (box.decoration! as BoxDecoration).color!;
+      }
+
+      final standup = boardMeetings()[1].key;
+      final pricing = boardMeetings()[2].key;
+      expect(ink('Standup'), palette.desk.past);
+      expect(ink('Pricing review with Arjun'), palette.textPrimary);
+      expect(fill(standup).a, 1);
+      expect(fill(pricing).a, 1);
+      double contrast(Color a, Color b) {
+        final x = a.computeLuminance(), y = b.computeLuminance();
+        return (math.max(x, y) + 0.05) / (math.min(x, y) + 0.05);
+      }
+
+      expect(
+        contrast(palette.desk.past, fill(standup)),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(fill(standup), isNot(fill(pricing)));
+    }, variant: onMac);
+  });
 
   group('the span a view shows', () {
     test('a week starts on the region\'s first weekday', () {

@@ -1029,6 +1029,17 @@ double _labelsOf(BuildContext context) {
   for (var hour = 1; hour < 24; hour++) {
     widest = math.max(widest, _widthOf(context, region.hour(hour), style));
   }
+  // The time now stands in the same column, in its heavier face.
+  for (final hour in [10, 22]) {
+    widest = math.max(
+      widest,
+      _widthOf(
+        context,
+        region.time(DateTime(2000, 1, 1, hour, 55)),
+        style.copyWith(fontVariations: AppWeight.wght(AppWeight.semibold)),
+      ),
+    );
+  }
   return math.max(70, (widest + 8 + 4).ceilToDouble());
 }
 
@@ -1137,6 +1148,12 @@ class _HoursState extends State<_Hours> {
     final hour = _hourOf(context);
     final grow = _gridGrowth(context);
     final room = KapyBarRoom.of(context);
+    final now = args.now;
+    final nowShown = _hasToday(widget.days);
+    final nowAt = now.hour * 60 + now.minute;
+    // The hour whose label the time now would touch gives it the room.
+    bool nearNow(int at) =>
+        nowShown && (at * 60 - nowAt).abs() / 60 * hour < 15 * grow;
     if (_arrived) {
       _arrived = false;
       final to = _opensAt(height, hour, room);
@@ -1167,13 +1184,29 @@ class _HoursState extends State<_Hours> {
                   clipBehavior: Clip.none,
                   children: [
                     for (var at = 1; at < 24; at++)
+                      if (!nearNow(at))
+                        Positioned(
+                          top: at * hour - 7 * grow,
+                          right: 8,
+                          child: Text(
+                            region.hour(at),
+                            style: TextRole.label.inColor(
+                              palette.textTertiary,
+                              tabular: true,
+                              touch: false,
+                            ),
+                          ),
+                        ),
+                    if (nowShown)
                       Positioned(
-                        top: at * hour - 7 * grow,
+                        key: const ValueKey('calendar-now-time'),
+                        top: nowAt / 60 * hour - 7 * grow,
                         right: 8,
                         child: Text(
-                          region.hour(at),
+                          region.time(now),
                           style: TextRole.label.inColor(
-                            palette.textTertiary,
+                            palette.accentText,
+                            weight: AppWeight.semibold,
                             tabular: true,
                             touch: false,
                           ),
@@ -1282,6 +1315,7 @@ class _DayColumn extends StatelessWidget {
     }
     _layLanes(placed);
     final today = sameDay(day, args.now);
+    final nowShown = args.days.any((day) => sameDay(day, args.now));
     final nowAt = args.now.hour * 60 + args.now.minute;
 
     return DragTarget<CalendarDrag>(
@@ -1328,17 +1362,8 @@ class _DayColumn extends StatelessWidget {
                 Positioned.fill(
                   child: ColoredBox(color: palette.hover.withAlpha(0x80)),
                 ),
-              for (final p in placed)
-                Positioned(
-                  top: p.start / 60 * hour + 1,
-                  height: math.max(
-                    20 * grow,
-                    (p.end - p.start) / 60 * hour - 2,
-                  ),
-                  left: 3 + (box.maxWidth - 6) / p.lanes * p.lane,
-                  width: (box.maxWidth - 6) / p.lanes - (p.lanes > 1 ? 2 : 0),
-                  child: p.child,
-                ),
+              // Now, under what is on the hours: the dot and line on
+              // today, a faint line across the rest of the days.
               if (today)
                 Positioned(
                   key: const ValueKey('calendar-page-now'),
@@ -1356,10 +1381,32 @@ class _DayColumn extends StatelessWidget {
                         ),
                       ),
                       Expanded(
-                        child: Container(height: 1, color: palette.accent),
+                        child: Container(height: 1.5, color: palette.accent),
                       ),
                     ],
                   ),
+                )
+              else if (nowShown)
+                Positioned(
+                  key: ValueKey('calendar-page-now-faint-${day.day}'),
+                  top: nowAt / 60 * hour - 0.5,
+                  left: 0,
+                  right: 0,
+                  child: Container(
+                    height: 1,
+                    color: palette.accent.withAlpha(0x59),
+                  ),
+                ),
+              for (final p in placed)
+                Positioned(
+                  top: p.start / 60 * hour + 1,
+                  height: math.max(
+                    20 * grow,
+                    (p.end - p.start) / 60 * hour - 2,
+                  ),
+                  left: 3 + (box.maxWidth - 6) / p.lanes * p.lane,
+                  width: (box.maxWidth - 6) / p.lanes - (p.lanes > 1 ? 2 : 0),
+                  child: p.child,
                 ),
             ],
           ),
@@ -1408,7 +1455,7 @@ class _GridMeeting extends StatelessWidget {
               box.maxWidth >= _gridRoomy;
           return Container(
             decoration: BoxDecoration(
-              color: eventFill(color, palette.brightness, past: past),
+              color: eventFill(color, palette, past: past),
               borderRadius: BorderRadius.circular(6),
             ),
             clipBehavior: Clip.antiAlias,
@@ -1417,7 +1464,7 @@ class _GridMeeting extends StatelessWidget {
               children: [
                 Container(
                   width: 3,
-                  color: past ? color.withAlpha(0x80) : color,
+                  color: eventBar(color, palette, past: past),
                 ),
                 Expanded(
                   child: Padding(
@@ -1441,7 +1488,7 @@ class _GridMeeting extends StatelessWidget {
                                 overflow: TextOverflow.ellipsis,
                                 style: TextRole.label.inColor(
                                   past
-                                      ? palette.textSecondary
+                                      ? palette.desk.past
                                       : palette.textPrimary,
                                   weight: AppWeight.medium,
                                   line: 15,
@@ -1467,7 +1514,7 @@ class _GridMeeting extends StatelessWidget {
                             region.time(eventStart(event)),
                             maxLines: 1,
                             style: TextRole.label.inColor(
-                              palette.textSecondary,
+                              past ? palette.desk.past : palette.textSecondary,
                               tabular: true,
                               touch: false,
                             ),
@@ -1895,7 +1942,7 @@ class _AllDayBar extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 6),
         alignment: Alignment.centerLeft,
         decoration: BoxDecoration(
-          color: eventFill(color, palette.brightness),
+          color: eventFill(color, palette),
           borderRadius: BorderRadius.circular(5),
           border: Border(left: BorderSide(color: color, width: 2)),
         ),

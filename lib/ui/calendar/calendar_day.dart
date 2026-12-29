@@ -901,7 +901,7 @@ class CalendarDayMeeting extends StatelessWidget {
       hover: false,
       child: Container(
         decoration: BoxDecoration(
-          color: eventFill(color, palette.brightness, past: past),
+          color: eventFill(color, palette, past: past),
           borderRadius: BorderRadius.circular(AppRadii.group),
         ),
         clipBehavior: Clip.antiAlias,
@@ -948,9 +948,7 @@ class CalendarDayMeeting extends StatelessWidget {
                               overflow: style.nameOverflow,
                               style: style.text(
                                 style.title,
-                                past
-                                    ? palette.textSecondary
-                                    : palette.textPrimary,
+                                past ? palette.desk.past : palette.textPrimary,
                                 weight: AppWeight.medium,
                               ),
                             ),
@@ -965,7 +963,7 @@ class CalendarDayMeeting extends StatelessWidget {
                         overflow: style.nameOverflow,
                         style: style.text(
                           style.line,
-                          past ? palette.textTertiary : palette.textSecondary,
+                          past ? palette.desk.past : palette.textSecondary,
                           tabular: true,
                         ),
                       ),
@@ -979,7 +977,7 @@ class CalendarDayMeeting extends StatelessWidget {
               top: 0,
               bottom: 0,
               width: 3,
-              child: ColoredBox(color: past ? color.withAlpha(0x80) : color),
+              child: ColoredBox(color: eventBar(color, palette, past: past)),
             ),
           ],
         ),
