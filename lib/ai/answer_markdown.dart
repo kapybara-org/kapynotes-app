@@ -119,7 +119,10 @@ String answerPlainText(String text) {
               '${line.amount == null ? '' : ': ${line.amount}'}',
             );
           }
-        case AnswerDiagram(:final links):
+        case AnswerDiagram(:final links, :final notes):
+          for (final note in notes.entries) {
+            out.add('$lead${note.key}: ${note.value}');
+          }
           for (final link in links) {
             out.add(
               '$lead${link.from} → ${link.to}'
@@ -403,6 +406,7 @@ class AnswerChart extends AnswerBlock {
     this.labels,
     this.values, {
     this.header = const [],
+    this.written = const [],
     this.open = false,
   });
   final AnswerChartKind kind;
@@ -415,6 +419,10 @@ class AnswerChart extends AnswerBlock {
 
   /// As long as [labels].
   final List<double> values;
+
+  /// Each of [values] as the answer wrote it, with its marks taken off
+  /// ("€896", "41,200", "40%"), or empty where only the numbers are known.
+  final List<String> written;
   final bool open;
 
   @override
@@ -425,6 +433,7 @@ class AnswerChart extends AnswerBlock {
       listEquals(other.header, header) &&
       listEquals(other.labels, labels) &&
       listEquals(other.values, values) &&
+      listEquals(other.written, written) &&
       other.open == open;
 
   @override
@@ -434,12 +443,13 @@ class AnswerChart extends AnswerBlock {
     Object.hashAll(header),
     Object.hashAll(labels),
     Object.hashAll(values),
+    Object.hashAll(written),
     open,
   );
 
   @override
   String toString() =>
-      'AnswerChart($kind, $title, $header, $labels, $values, $open)';
+      'AnswerChart($kind, $title, $header, $labels, $values, $written, $open)';
 }
 
 /// One line of a sum: what it is and its amount as written, or no amount
@@ -507,26 +517,37 @@ class AnswerLink {
   String toString() => '$from -> $to${label == null ? '' : ': $label'}';
 }
 
-/// `:::diagram`, lines of `A -> B` or `A -> B: what joins them`, then
-/// `:::`. A line `A -> B -> C` is two arrows, the words on the last.
+/// `:::diagram`, lines of `A -> B` or `A -> B: what joins them`, and
+/// lines of `A: words about A` for a step's own words, then `:::`. A line
+/// `A -> B -> C` is two arrows, the words on the last.
 class AnswerDiagram extends AnswerBlock {
-  const AnswerDiagram(this.links, {this.open = false});
+  const AnswerDiagram(this.links, {this.notes = const {}, this.open = false});
 
   /// At most [answerDiagramLinksMax].
   final List<AnswerLink> links;
+
+  /// A step's own words, by its name, for steps [links] name.
+  final Map<String, String> notes;
   final bool open;
 
   @override
   bool operator ==(Object other) =>
       other is AnswerDiagram &&
       listEquals(other.links, links) &&
+      mapEquals(other.notes, notes) &&
       other.open == open;
 
   @override
-  int get hashCode => Object.hash(Object.hashAll(links), open);
+  int get hashCode => Object.hash(
+    Object.hashAll(links),
+    Object.hashAll([
+      for (final e in notes.entries) Object.hash(e.key, e.value),
+    ]),
+    open,
+  );
 
   @override
-  String toString() => 'AnswerDiagram($links, $open)';
+  String toString() => 'AnswerDiagram($links, $notes, $open)';
 }
 
 /// The most arrows a diagram draws; the rest are dropped.
@@ -585,7 +606,8 @@ List<AnswerBlock> answerBasicBlocks(
       if (total?.call(block) case final sum?)
         AnswerItem('**${words ?? 'Total'}: $sum**'),
   ],
-  AnswerDiagram(:final links) => [
+  AnswerDiagram(:final links, :final notes) => [
+    for (final note in notes.entries) AnswerItem('${note.key}: ${note.value}'),
     for (final link in links)
       AnswerItem(
         '${link.from} → ${link.to}${link.label == null ? '' : ': ${link.label}'}',
@@ -930,6 +952,10 @@ List<AnswerBlock> _chart(
         ],
         [for (final value in values) ?value],
         header: header,
+        written: [
+          for (final (i, row) in data.indexed)
+            if (values[i] != null) plainInline(row[1]).trim(),
+        ],
         open: true,
       ),
     ];
@@ -942,6 +968,7 @@ List<AnswerBlock> _chart(
         [for (final row in data) row[0]],
         [for (final value in values) value!],
         header: header,
+        written: [for (final row in data) plainInline(row[1]).trim()],
       ),
     ];
   }
@@ -991,12 +1018,19 @@ List<AnswerBlock> _calc(List<String> body, {required bool closed}) {
 List<AnswerBlock> _diagram(List<String> body, {required bool closed}) {
   final links = <AnswerLink>[];
   final words = <String>[];
+  final notes = <String, String>{};
   for (final line in body) {
     var text = line.trim().replaceFirst(RegExp(r'^[-*+•]\s+'), '');
     if (text.isEmpty) continue;
     final parts = text.split(_arrow);
     if (parts.length < 2 || parts.any((part) => part.trim().isEmpty)) {
       words.add(text);
+      final colon = text.indexOf(':');
+      if (colon > 0) {
+        final name = text.substring(0, colon).trim();
+        final note = text.substring(colon + 1).trim();
+        if (name.isNotEmpty && note.isNotEmpty) notes[name] = note;
+      }
       continue;
     }
     String? label;
@@ -1022,8 +1056,19 @@ List<AnswerBlock> _diagram(List<String> body, {required bool closed}) {
         ? [for (final line in words) AnswerParagraph(line)]
         : [AnswerDiagram(const [], open: true)];
   }
+  final kept = links.take(answerDiagramLinksMax).toList();
+  final named = {
+    for (final link in kept) ...[link.from, link.to],
+  };
   return [
-    AnswerDiagram(links.take(answerDiagramLinksMax).toList(), open: !closed),
+    AnswerDiagram(
+      kept,
+      notes: {
+        for (final note in notes.entries)
+          if (named.contains(note.key)) note.key: note.value,
+      },
+      open: !closed,
+    ),
   ];
 }
 

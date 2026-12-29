@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 import 'package:re_highlight/languages/bash.dart';
 import 'package:re_highlight/languages/c.dart';
 import 'package:re_highlight/languages/cpp.dart';
@@ -36,6 +37,7 @@ import 'package:re_highlight/languages/xml.dart';
 import 'package:re_highlight/languages/yaml.dart';
 import 'package:re_highlight/re_highlight.dart';
 
+import '../../core/theme.dart';
 import 'markdown_syntax.dart';
 
 /// What a stretch of code is, as far as colouring it goes.
@@ -105,6 +107,19 @@ class CodeHighlighter {
 
   Map<(String, String), List<CodeToken>> _coloured = const {};
 
+  /// The name [language], as an info string gives it, goes by ("Python"
+  /// for `py`), or null for a language this doesn't colour.
+  static String? languageName(String language) =>
+      _grammars.getLanguage(language.trim())?.name;
+
+  /// [code]'s tokens in [language], a name or an alias, or none when the
+  /// language is not one this colours.
+  static List<CodeToken> tokensOf(String language, String code) {
+    final name = language.trim().toLowerCase();
+    if (name.isEmpty || _grammars.getLanguage(name) == null) return const [];
+    return _highlight(name, code);
+  }
+
   /// Every token of every block in [blocks], in order, in [text]'s offsets.
   List<CodeToken> tokensIn(String text, List<MarkdownCodeBlock> blocks) {
     final coloured = <(String, String), List<CodeToken>>{};
@@ -166,6 +181,30 @@ class CodeHighlighter {
     return tokens.length == code.length ? tokens.tokens : const [];
   }
 }
+
+/// Code coloured from the note's own palette, so that it sits in the note
+/// in light and in dark alike rather than in some editor's theme: Paper's
+/// clay, sage, ochre and teal, with a function's name in the ink, bold.
+TextStyle codeTokenStyle(CalcPalette palette, CodeTokenKind kind) =>
+    switch (kind) {
+      CodeTokenKind.keyword => TextStyle(color: palette.codeKeyword),
+      CodeTokenKind.builtIn => TextStyle(color: palette.codeBuiltIn),
+      CodeTokenKind.string => TextStyle(color: palette.codeString),
+      CodeTokenKind.number => TextStyle(color: palette.codeNumber),
+      CodeTokenKind.comment => TextStyle(
+        color: palette.textTertiary,
+        fontStyle: FontStyle.italic,
+      ),
+      CodeTokenKind.title => TextStyle(
+        color: palette.textPrimary,
+        fontWeight: FontWeight.w500,
+        fontVariations: EditorMetrics.writingWeight(null, FontWeight.w500),
+      ),
+      CodeTokenKind.type ||
+      CodeTokenKind.attribute => TextStyle(color: palette.codeBuiltIn),
+      CodeTokenKind.variable => TextStyle(color: palette.textSubheading),
+      CodeTokenKind.punctuation => TextStyle(color: palette.textTertiary),
+    };
 
 /// Reads highlight.js's tree of scopes into flat tokens, each coloured by the
 /// innermost scope around it that has a colour.

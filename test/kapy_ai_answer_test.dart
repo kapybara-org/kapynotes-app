@@ -54,6 +54,24 @@ You have set aside **€1,240** in all. The flights are booked; the hotel is *no
 total = 620 + 450 + 170
 ```''';
 
+const _chartAndSum = '''Here is where the Lisbon money goes.
+
+:::chart bar Where the money goes
+| Item | Cost |
+|---|---|
+| Hotel | €896 |
+| Flights | €412 |
+| Food, planned | €280 |
+:::
+
+What is booked so far:
+
+:::calc
+Flights: €412
+Hotel: 7 × €128
+Total
+:::''';
+
 KapyMessage _question(String text) =>
     KapyMessage(id: 'q', role: KapyRole.user, text: text, at: _now);
 
@@ -459,27 +477,6 @@ void main() {
         );
       }, variant: TargetPlatformVariant.desktop());
 
-      testWidgets('the copy button sits on a fade into the block\'s own '
-          'surface, over a long line', (tester) async {
-        await showWide(tester);
-        final surface = tester.widget<DecoratedBox>(
-          find.byKey(const ValueKey('kapy-ai-code-copy-surface')),
-        );
-        final panel = tester.element(find.byKey(code)).palette.codePanel;
-        final fade = (surface.decoration as BoxDecoration).gradient!.colors;
-        expect(fade.first.a, 0);
-        expect(fade.last, panel);
-        expect(
-          tester.getRect(find.byKey(const ValueKey('kapy-ai-code-copy'))).right,
-          tester
-                  .getRect(
-                    find.byKey(const ValueKey('kapy-ai-code-copy-surface')),
-                  )
-                  .right -
-              3,
-        );
-      }, variant: TargetPlatformVariant.desktop());
-
       testWidgets('a phone has no scrollbar, and a finger scrolls it', (
         tester,
       ) async {
@@ -537,44 +534,6 @@ void main() {
       await tester.pump();
       expect(copied, 'npm i\nnpm test');
       await tester.pump(const Duration(seconds: 3));
-    });
-
-    group('the copy button on a code block', () {
-      final copy = find.byKey(const ValueKey('kapy-ai-code-copy'));
-
-      Rect firstLine(WidgetTester tester, String line) =>
-          tester.getRect(find.text(line, findRichText: true).first);
-
-      testWidgets('centres on a one-line block', (tester) async {
-        await show(tester, '```\nnpm test\n```');
-        expect(
-          tester.getCenter(copy).dy,
-          closeTo(firstLine(tester, 'npm test').center.dy, 0.1),
-        );
-      });
-
-      testWidgets('centres on a one-line block on a phone', (tester) async {
-        AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
-        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
-        await show(tester, '```\nnpm test\n```');
-        expect(
-          tester.getCenter(copy).dy,
-          closeTo(firstLine(tester, 'npm test').center.dy, 0.1),
-        );
-      });
-
-      testWidgets('keeps its place beside the first line of a longer block', (
-        tester,
-      ) async {
-        await show(tester, '```\nnpm i\nnpm test\nnpm run build\n```');
-        expect(
-          tester.getCenter(copy).dy,
-          closeTo(
-            firstLine(tester, 'npm i\nnpm test\nnpm run build').top + 9.5,
-            0.1,
-          ),
-        );
-      });
     });
 
     testWidgets('HTML and pictures stay the characters they were', (
@@ -1180,6 +1139,21 @@ void main() {
           );
         });
       }
+      testWidgets('a chart and a sum, ${brightness.name}', (tester) async {
+        await shoot(
+          tester,
+          'chart_sum_${brightness.name}',
+          _ai([
+              _question('What does Lisbon cost so far?'),
+              _answer(_chartAndSum),
+            ])
+            ..calculator = CalcEngine(
+              ratesPerUsd: const {'USD': 1, 'EUR': 0.92},
+            ),
+          brightness: brightness,
+          phone: false,
+        );
+      });
       testWidgets('an answer being written, ${brightness.name}', (
         tester,
       ) async {

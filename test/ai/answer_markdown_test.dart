@@ -200,6 +200,7 @@ void main() {
             ['Aug', 'Sep', 'Oct'],
             [41200, 38900, 52300],
             header: ['Month', 'Spent'],
+            written: ['41,200', '₹38,900', '52300'],
           ),
         ],
       );
@@ -213,6 +214,7 @@ void main() {
             'Where it went',
             ['Food', 'Rent'],
             [40, 60],
+            written: ['40%', '60%'],
           ),
         ],
       );
@@ -290,6 +292,30 @@ void main() {
             AnswerLink('Airport', 'Alameda'),
             AnswerLink('Alameda', 'Chiado', 'walk'),
           ]),
+        ],
+      );
+      expect(
+        answerBlocks(
+          ':::diagram\nRossio: 9:11 AM\n- Sintra: 9:50 AM\nRossio -> Sintra\n'
+          'Nowhere: dropped\n:::',
+        ),
+        [
+          const AnswerDiagram(
+            [AnswerLink('Rossio', 'Sintra')],
+            notes: {'Rossio': '9:11 AM', 'Sintra': '9:50 AM'},
+          ),
+        ],
+      );
+      expect(
+        answerBasicBlocks(
+          const AnswerDiagram(
+            [AnswerLink('Rossio', 'Sintra')],
+            notes: {'Rossio': '9:11 AM'},
+          ),
+        ),
+        [
+          const AnswerItem('Rossio: 9:11 AM'),
+          const AnswerItem('Rossio → Sintra'),
         ],
       );
       expect(answerBlocks(':::diagram\nno arrows here\n:::'), [
