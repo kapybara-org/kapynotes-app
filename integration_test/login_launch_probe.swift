@@ -164,6 +164,41 @@ func windowRoles(_ pid: pid_t) -> [String: Int] {
   return roles
 }
 
+/// Presses Allow on macOS's question whether [name] may use the
+/// microphone, in whichever process shows it, and says which process that
+/// was and whether the press took. Reads only the other apps' window texts
+/// and buttons, and only while the call waits for its answer.
+func allowQuestion(about name: String) -> (by: String, pressed: Bool)? {
+  guard mayUseAccessibility else { return nil }
+  for app in NSWorkspace.shared.runningApplications
+  where app.processIdentifier != getpid() && app.bundleIdentifier != bundleID {
+    let owner = AXUIElementCreateApplication(app.processIdentifier)
+    AXUIElementSetMessagingTimeout(owner, 0.5)
+    for window in attribute(owner, kAXWindowsAttribute) as? [AXUIElement] ?? [] {
+      var queue = [window]
+      var visited = 0
+      var mentions = false
+      var allow: AXUIElement?
+      while !queue.isEmpty && visited < 400 {
+        let element = queue.removeFirst()
+        visited += 1
+        let words = [kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute]
+          .compactMap { attribute(element, $0) as? String }
+        if words.contains(where: { $0.contains(name) }) { mentions = true }
+        if attribute(element, kAXRoleAttribute) as? String == kAXButtonRole, words.contains("Allow") {
+          allow = element
+        }
+        queue += attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
+      }
+      if mentions, let allow {
+        let by = app.localizedName ?? app.bundleIdentifier ?? "pid \(app.processIdentifier)"
+        return (by, AXUIElementPerformAction(allow, kAXPressAction as CFString) == .success)
+      }
+    }
+  }
+  return nil
+}
+
 /// Saves a picture of the window, for a person to look at.
 func picture(_ name: String) {
   guard let window = onScreen().first(where: isMainWindow),
@@ -312,10 +347,34 @@ if CommandLine.arguments.count > 2, pid != nil, login.app?.isTerminated == false
   var asked: Int?
   var windowDuringCall = false
   var listening: Int?
-  while Date().timeIntervalSince(start) < 25 {
+  // macOS asks whether the call may use the microphone, and the grant the
+  // script writes doesn't spare it on every runner: Allow is pressed here,
+  // as a person would, and the 25 s for the question count from the moment
+  // the call has the microphone.
+  var allowed: Int?
+  var lastLook = -1000
+  var toldOwners = false
+  var deadline = 25_000
+  while Int(Date().timeIntervalSince(start) * 1000) < deadline {
     let ms = Int(Date().timeIntervalSince(start) * 1000)
     if onScreen().contains(where: isMainWindow) { windowDuringCall = true }
-    if listening == nil && helperSaid().contains("listening and playing") { listening = ms }
+    if listening == nil && helperSaid().contains("listening and playing") {
+      listening = ms
+      deadline = max(deadline, ms + 25_000)
+    }
+    if listening == nil && allowed == nil && ms - lastLook >= 500 {
+      lastLook = ms
+      if let answer = allowQuestion(about: "CallHelper") {
+        say("macOS asked whether the call may use the microphone (shown by \(answer.by)); Allow \(answer.pressed ? "pressed" : "NOT pressed, trying again") at \(ms) ms")
+        if answer.pressed { allowed = ms }
+      } else if !toldOwners && ms > 3000 && helperSaid().contains("started") {
+        toldOwners = true
+        let owners = Set(
+          (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? [])
+            .compactMap { $0[kCGWindowOwnerName as String] as? String })
+        say("no question about the call's microphone found yet; windows on screen belong to: \(owners.sorted().joined(separator: ", "))")
+      }
+    }
     if helperSaid().contains("no input") || helperSaid().contains("couldn't start") { break }
     if panels().count > panelsBefore {
       asked = ms
@@ -343,8 +402,29 @@ if CommandLine.arguments.count > 2, pid != nil, login.app?.isTerminated == false
       say("picture: build/screenshots/login-launch-call-asked.png")
     }
   } else {
+    let waited = Int(Date().timeIntervalSince(start) * 1000)
+    let microphone = listening.map {
+      "the call had the microphone from \($0) ms and was watched \(waited - $0) ms after that"
+    } ?? "the call never had the microphone\(allowed.map { " (Allow pressed at \($0) ms)" } ?? " (no question from macOS found to allow)")"
     fail(
-      "call after the login launch: no question in 25 s; the call said \(said.isEmpty ? "nothing" : said.joined(separator: ", "))")
+      "call after the login launch: no question in \(waited) ms; \(microphone); the call said \(said.isEmpty ? "nothing" : said.joined(separator: ", "))")
+    // What the app and the call logged meanwhile, for whoever looks next.
+    let logs = Process()
+    let pipe = Pipe()
+    logs.executableURL = URL(fileURLWithPath: "/usr/bin/log")
+    logs.arguments = [
+      "show", "--style", "compact", "--last", "\(waited / 1000 + 15)s", "--predicate",
+      "process == \"\(appName)\" OR process == \"CallHelper\"",
+    ]
+    logs.standardOutput = pipe
+    try? logs.run()
+    let text = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    logs.waitUntilExit()
+    let lines = text.split(separator: "\n").filter {
+      $0.contains("KapyNotes") || $0.contains("flutter") || $0.contains("CallHelper") || $0.contains("TCC")
+    }
+    say("the app's and the call's log lines meanwhile: \(lines.count)")
+    for line in lines.suffix(60) { say("  log: \(line)") }
     try? FileManager.default.createDirectory(
       atPath: "build/screenshots", withIntermediateDirectories: true)
     let capture = Process()
