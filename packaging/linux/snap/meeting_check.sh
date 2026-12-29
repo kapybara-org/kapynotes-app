@@ -25,7 +25,7 @@
 #   - record once Record is clicked: the snap's ffmpeg holds the microphone;
 #   - hold sleep off while recording with shutdown and login-session-observe
 #     connected, and record all the same without them, with no hold;
-#   - stop on Stop and keep the recording in the meeting's folder.
+#   - stop when the call ends and keep the recording in the meeting's folder.
 # With audio-record disconnected, Record records nothing and the control says
 # where the microphone is turned on.
 # It also needs the tray item registered, with the platform's tray library.
@@ -153,19 +153,6 @@ press() {
 }
 
 shot() { import -window root "$OUT/$1.png"; }
-open_bar() {
-  local id geometry w h x y
-  read -r id geometry < <(panel) || return 0
-  IFS='x+' read -r w h x y <<<"$geometry"
-  xdotool mousemove 0 899
-  sleep 1
-  xdotool mousemove $((x + w / 2)) $((y + h / 2))
-  sleep 2
-  grab >/dev/null && [[ "$(words | tr '\n' ' ')" == *Stop* ]] && return 0
-  echo "not open under the pointer; clicking it"
-  xdotool click 1
-  sleep 2
-}
 says() { [[ "$(words | tr '\n' ' ')" == *"$1"* ]]; }
 
 round() {
@@ -197,17 +184,14 @@ round() {
   elif [[ "$name" == no-sleep-hold ]]; then
     check "$name: no hold on sleep without the sleep interfaces, and it records anyway" '! held && recording'
   fi
-  if [[ "$name" != without-microphone ]]; then
-    # While recording the control is a small bar that opens to Stop under
-    # the pointer, as on a desktop, or when it is clicked.
-    open_bar
-    shot "$name-2-opened"
-    press Stop || true
-    sleep 5
-    shot "$name-3-stopped"
-    check "$name: Stop stops and keeps the recording" '! recording && written'
-  fi
+  # The call ends: the recording stops by itself a few seconds later.
   kill "$zoom" "$tone" 2>/dev/null || true
+  if [[ "$name" != without-microphone ]]; then
+    for _ in $(seq 30); do recording || break; sleep 0.5; done
+    sleep 2
+    shot "$name-3-stopped"
+    check "$name: the call's end stops it, and the recording is kept" '! recording && written'
+  fi
   sleep 2
   kill "$app" 2>/dev/null || true
   pkill -u "$uid" -f "^/snap/kapy-notes/[^/]+/lib/kapynotes/kapynotes" || true
