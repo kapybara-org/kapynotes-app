@@ -51,7 +51,7 @@ void main() {
           pictures: const [],
         ),
         pictures: [PagePictureBytes(Uint8List.fromList(picture), 8, 8)],
-        leftOut: false,
+        leftOut: PageLeftOut.none,
       );
 
   /// What a reader's browser opens from [link]: the document, under the key

@@ -80,8 +80,95 @@ class PageDraft {
   /// camera data. In the order the document's picture blocks name them.
   final List<PagePictureBytes> pictures;
 
-  /// Videos, files or recordings that stay in the note, which Share says.
-  final bool leftOut;
+  /// What stays in the note, which Share says under the link.
+  final PageLeftOut leftOut;
+}
+
+/// What of a note stays out of its page: pictures past the limit or that
+/// this device can't read, videos, files and recordings.
+class PageLeftOut {
+  const PageLeftOut({
+    this.pictures = 0,
+    this.picturesIn = 0,
+    this.videos = false,
+    this.files = false,
+    this.recordings = false,
+  });
+
+  /// Before the pictures are read: every one past the limit stays out, and
+  /// the rest are taken to go on.
+  factory PageLeftOut.of(NotePrint print) {
+    var pictures = 0;
+    var videos = false;
+    var files = false;
+    var recordings = false;
+    for (final block in print.blocks) {
+      switch (block) {
+        case PrintImage() || PrintDrawing():
+          pictures++;
+        case PrintAttachment(:final kind):
+          switch (kind) {
+            case PrintAttachmentKind.video:
+              videos = true;
+            case PrintAttachmentKind.file:
+              files = true;
+            case PrintAttachmentKind.recording:
+              recordings = true;
+          }
+        case PrintLine() ||
+            PrintTable() ||
+            PrintCode() ||
+            PrintRule() ||
+            PrintFormula():
+          break;
+      }
+    }
+    final kept = pictures.clamp(0, PageLimits.pictures);
+    return PageLeftOut(
+      pictures: pictures - kept,
+      picturesIn: kept,
+      videos: videos,
+      files: files,
+      recordings: recordings,
+    );
+  }
+
+  static const none = PageLeftOut();
+
+  /// Pictures that stay out, and pictures that go on.
+  final int pictures;
+  final int picturesIn;
+  final bool videos;
+  final bool files;
+  final bool recordings;
+
+  /// The one sentence under the link (words.md §2), naming only what stays
+  /// out, in the order pictures, videos, files, recordings. Null when
+  /// everything goes on.
+  String? get line {
+    final picture = pictures == 0
+        ? null
+        : pictures + picturesIn == 1
+        ? 'the picture'
+        : pictures == 1
+        ? 'one picture'
+        : picturesIn > 0
+        ? 'some pictures'
+        : 'pictures';
+    final kinds = [
+      ?picture,
+      if (videos) 'videos',
+      if (files) 'files',
+      if (recordings) 'recordings',
+    ];
+    if (kinds.isEmpty) return null;
+    final list = kinds.length == 1
+        ? kinds.single
+        : '${kinds.take(kinds.length - 1).join(', ')} and ${kinds.last}';
+    final one = kinds.length == 1 && pictures == 1;
+    return '${list[0].toUpperCase()}${list.substring(1)} '
+        '${one ? 'stays' : 'stay'} in the note.';
+  }
 }
 
 class PagePictureBytes {
@@ -124,18 +211,26 @@ Future<PageDraft> buildPageDraft({
         pictures: const [],
       ),
       pictures: const [],
-      leftOut: false,
+      leftOut: PageLeftOut.none,
     );
   }
   final blocks = <PageBlock>[];
   final pictures = <PagePictureBytes>[];
-  var leftOut = false;
-  Future<void> picture(Future<Uint8List?> bytes) async {
-    if (pictures.length >= PageLimits.pictures) return;
-    final read = await bytes;
-    if (read == null) return;
-    final made = await compute(preparePagePicture, read);
-    if (made == null) return;
+  var picturesOut = 0;
+  var videos = false;
+  var files = false;
+  var recordings = false;
+  Future<void> picture(Future<Uint8List?> Function() bytes) async {
+    if (pictures.length >= PageLimits.pictures) {
+      picturesOut++;
+      return;
+    }
+    final read = await bytes();
+    final made = read == null ? null : await compute(preparePagePicture, read);
+    if (made == null) {
+      picturesOut++;
+      return;
+    }
     blocks.add(PagePictureBlock(pictures.length));
     pictures.add(made);
   }
@@ -166,11 +261,18 @@ Future<PageDraft> buildPageDraft({
       case PrintFormula(:final tex):
         blocks.add(PageParagraph([_run(tex)]));
       case PrintImage(:final image):
-        await picture(bytesOf(image.hash));
+        await picture(() => bytesOf(image.hash));
       case PrintDrawing():
-        if (drawing != null) await picture(drawing());
-      case PrintAttachment():
-        leftOut = true;
+        await picture(drawing ?? () async => null);
+      case PrintAttachment(:final kind):
+        switch (kind) {
+          case PrintAttachmentKind.video:
+            videos = true;
+          case PrintAttachmentKind.file:
+            files = true;
+          case PrintAttachmentKind.recording:
+            recordings = true;
+        }
     }
   }
   return PageDraft(
@@ -186,7 +288,13 @@ Future<PageDraft> buildPageDraft({
       pictures: const [],
     ),
     pictures: pictures,
-    leftOut: leftOut,
+    leftOut: PageLeftOut(
+      pictures: picturesOut,
+      picturesIn: pictures.length,
+      videos: videos,
+      files: files,
+      recordings: recordings,
+    ),
   );
 }
 
@@ -325,7 +433,13 @@ const int pagePictureSide = 1600;
 /// leaves its location and camera data behind. Null when it isn't a picture
 /// this can read. Runs off the main isolate.
 PagePictureBytes? preparePagePicture(Uint8List bytes) {
-  final decoded = img.decodeImage(bytes);
+  final img.Image? decoded;
+  try {
+    decoded = img.decodeImage(bytes);
+  } on Object {
+    // A decoder that trips over bytes it half recognises: not a picture.
+    return null;
+  }
   if (decoded == null) return null;
   final longest = math.max(decoded.width, decoded.height);
   var working = decoded;

@@ -101,7 +101,7 @@ class _Device {
           pictures: const [],
         ),
         pictures: const <PagePictureBytes>[],
-        leftOut: false,
+        leftOut: PageLeftOut.none,
       ),
     );
     return pages.pageOf(note.id)!.id;
