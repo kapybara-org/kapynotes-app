@@ -66,8 +66,14 @@ enum OneCopy {
         NSApp.activate(ignoringOtherApps: true)
       }
       let window = NSApp.windows.first(where: { $0 is MainFlutterWindow })
-      _ = NSApp.delegate?.applicationShouldHandleReopen?(
-        NSApp, hasVisibleWindows: window?.isVisible ?? false)
+      let handled =
+        NSApp.delegate?.applicationShouldHandleReopen?(
+          NSApp, hasVisibleWindows: window?.isVisible ?? false) ?? true
+      // What AppKit does after a reopen the delegate lets through: a
+      // minimised window comes back from the Dock.
+      if handled, let window = window, window.isMiniaturized {
+        window.deminiaturize(nil)
+      }
     }
   }
 
