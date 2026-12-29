@@ -1270,6 +1270,8 @@ class _Answer extends StatelessWidget {
             noteTitle: kapyAi.linkedNote,
             onOpenNote: onOpenNote,
             picture: kapyAi.answerPicture,
+            media: kapyAi.answerMedia,
+            calc: kapyAi.answerCalc,
           ),
         if (message.act == null && KapyWebFooter.shows(kapyAi, message)) ...[
           SizedBox(height: said ? 12 : 0),

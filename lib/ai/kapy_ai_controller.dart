@@ -36,8 +36,10 @@ import '../sync/config.dart';
 import '../sync/key_store.dart';
 import '../sync/sync_api.dart' show protocolHeader, protocolVersion;
 import '../ui/editor/change_wash.dart';
+import 'answer_calc.dart';
 import 'answer_engine.dart';
 import 'answer_handles.dart';
+import 'answer_markdown.dart';
 import 'asked_span.dart';
 import 'cloud_client.dart';
 import 'device_model.dart';
@@ -1412,6 +1414,46 @@ class KapyAiController extends KapyAi {
       }
     }
     return null;
+  }
+
+  @override
+  AnswerMediaShown? answerMedia(String handle) {
+    final kept = AnswerKept.parse(handle);
+    if (kept == null || kept.link || kept.drawing) return null;
+    final hash = kept.hash!;
+    final noteId = kept.noteId;
+    if (noteId == null) {
+      for (final chat in _all) {
+        for (final message in chat.messages) {
+          for (final file in message.attached) {
+            if (file.hash == hash && file.kind != KapyAttachmentKind.picture) {
+              return AnswerAttachedMedia(file);
+            }
+          }
+        }
+      }
+      return null;
+    }
+    final note = _readable(noteId);
+    if (note == null) return null;
+    for (final ref in note.attachments) {
+      if (ref.hash != hash) continue;
+      return switch (ref) {
+        NoteVideoRef() || NoteVoiceRef() || NoteFileRef()
+            when !isShrinkingHash(ref.hash) =>
+          AnswerNoteMedia(noteId: noteId, noteTitle: note.name, ref: ref),
+        _ => null,
+      };
+    }
+    return null;
+  }
+
+  @override
+  ({Map<int, LineResult> lines, LineResult? total})? answerCalc(
+    AnswerCalc calc,
+  ) {
+    final engine = _calculator?.call();
+    return engine == null ? null : answerCalcResults(calc, engine);
   }
 
   KapyPeriodReader? _periods;
