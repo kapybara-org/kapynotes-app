@@ -471,13 +471,26 @@ class NotePages extends ChangeNotifier {
   /// pulled it yet must not take it as deleted.
   ///
   /// One pass at a time: a call while one runs waits for it, then looks
-  /// again.
+  /// again, and every call that comes meanwhile shares that one look, so a
+  /// burst of changes while offline doesn't pile passes up.
   Future<List<(String noteId, PageOffReason reason)>> switchOffStray(
     NotesStore notes,
-  ) async {
-    for (var running = _straying; running != null; running = _straying) {
-      await running;
-    }
+  ) {
+    if (_strayAgain case final queued?) return queued;
+    final running = _straying;
+    if (running == null) return _strayPass(notes);
+    return _strayAgain = () async {
+      try {
+        await running;
+      } on Object {
+        // Its own caller hears of it; this pass looks again regardless.
+      }
+      _strayAgain = null;
+      return _strayPass(notes);
+    }();
+  }
+
+  Future<List<(String, PageOffReason)>> _strayPass(NotesStore notes) async {
     final pass = _switchOffStray(notes);
     _straying = pass;
     try {
@@ -490,6 +503,7 @@ class NotePages extends ChangeNotifier {
   }
 
   Future<List<(String, PageOffReason)>>? _straying;
+  Future<List<(String, PageOffReason)>>? _strayAgain;
   final _wentOff = StreamController<List<(String, PageOffReason)>>.broadcast();
 
   /// Each time the safety net switched pages off, which and why, for the

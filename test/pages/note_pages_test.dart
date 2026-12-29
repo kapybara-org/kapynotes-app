@@ -305,6 +305,23 @@ void main() {
     );
   });
 
+  test('calls while a pass runs share one more look', () async {
+    final hidden = alice.notes.create(body: 'Hidden');
+    await alice.pages.make(hidden, kind: PageKind.note, draft: drafted(hidden));
+    alice.notes.hide(hidden.id);
+
+    final first = alice.pages.switchOffStray(alice.notes);
+    final again = [
+      for (var i = 0; i < 5; i++) alice.pages.switchOffStray(alice.notes),
+    ];
+    expect(again.every((call) => identical(call, again.first)), isTrue);
+    expect(identical(first, again.first), isFalse);
+
+    expect(await first, [(hidden.id, PageOffReason.hidden)]);
+    expect(await again.first, isEmpty);
+    expect(alice.pages.pageOf(hidden.id), isNull);
+  });
+
   test(
     'pages switched off for everyone leave nothing made, and say so',
     () async {

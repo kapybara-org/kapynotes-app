@@ -1414,6 +1414,39 @@ void main() {
       });
     }
 
+    testWidgets('a note archived here and trashed elsewhere still says so', (
+      tester,
+    ) async {
+      final trip = await aPage(tester);
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byType(Sidebar),
+              matching: find.text('Lisbon trip'),
+            )
+            .first,
+        buttons: kSecondaryButton,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Archive note'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 6));
+      expect(account.pages!.pageOf(trip.id), isNotNull);
+      await tester.runAsync(() async {
+        notes.trashAll([trip.id]);
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      });
+      await tester.pump();
+      expect(
+        find.text(
+          'The page of “Lisbon trip” is off, because the note is in the '
+          'trash.',
+        ),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(seconds: 6));
+    });
+
     testWidgets('a note this window put in the trash says only that', (
       tester,
     ) async {

@@ -4872,9 +4872,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// Pages a change from another device switched off, said once.
   void _saySwitchedOff(List<(String, PageOffReason)> went) {
+    var said = false;
     for (final (noteId, reason) in went) {
       final title = _pagedTitles.remove(noteId);
       if (_letGoHere.remove(noteId) || title == null || !mounted) continue;
+      if (said) continue;
+      said = true;
       final because = switch (reason) {
         PageOffReason.hidden => 'is hidden',
         PageOffReason.trashed => 'is in the trash',
@@ -4884,7 +4887,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         context,
         'The page of “$title” is off, because the note $because.',
       );
-      return;
     }
   }
 
@@ -5025,7 +5027,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         if (_canEditNote(widget.notes.byId(id))) id,
     ];
     if (going.isEmpty) return;
-    _letGo(going);
+    _letGo(going, pageGoes: false);
     final archivingSelected = going.contains(_selectedId);
     final reopen = archivingSelected ? _selectedId : null;
     final place = reopen == null ? null : _workspace.placeOf(reopen);
@@ -5055,11 +5057,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  /// Forgets what the page kept for notes that are leaving the list.
-  void _letGo(Iterable<String> ids) {
+  /// Forgets what the page kept for notes that are leaving the list. A note
+  /// hidden, put in the trash or deleted takes its page with it ([pageGoes]);
+  /// one archived keeps it.
+  void _letGo(Iterable<String> ids, {bool pageGoes = true}) {
     final pages = widget.account?.pages;
     for (final id in ids) {
-      if (pages?.pageOf(id) != null) _letGoHere.add(id);
+      if (pageGoes && pages?.pageOf(id) != null) _letGoHere.add(id);
       if (id == _untouchedWelcomeId) _untouchedWelcomeId = null;
     }
   }

@@ -596,13 +596,17 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
       if (_note.isHidden) {
         throw const SyncRefusedException(409, 'hidden-note', {});
       }
-      if (paged) {
+      // As late as the move allows, so a refusal before it leaves the page
+      // on; the server switches it off with the move in any case.
+      Future<void> pageOff() async {
+        if (!paged) return;
         try {
           await pages!.switchOff(_note.id);
         } on PageRefusal {
           // Already off: the move goes ahead.
         }
       }
+
       if (group) {
         final made = await _sharing.createSpace(groupSpaceName(addresses));
         try {
@@ -613,8 +617,10 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
           await _endQuietly(made.id);
           rethrow;
         }
+        await pageOff();
         await _sharing.shareNote(_note.id, spaceId: made.id);
       } else {
+        await pageOff();
         for (final address in addresses) {
           await _sharing.addPerson(
             _note.id,

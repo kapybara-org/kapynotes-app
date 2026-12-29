@@ -3075,6 +3075,37 @@ void main() {
       expect(alice.notes.byId(note.id)!.spaceId, isNotNull);
     });
 
+    testWidgets('an invite refused before the move leaves the page on', (
+      tester,
+    ) async {
+      await aNote(tester);
+      await tester.runAsync(
+        () => alice.pages.make(
+          note,
+          kind: PageKind.note,
+          draft: sharePageOf(note).draft(null),
+        ),
+      );
+      final page = server.pages.values.single;
+      await openSheet(tester, note, alice);
+      await tester.enterText(
+        find.byKey(const ValueKey('share-email')),
+        'dan@example.com, eve@example.com',
+      );
+      await tester.pumpAndSettle();
+      await chooseRole(tester, SpaceRole.member);
+      await press(tester, 'share-submit-Invite');
+      server.failAfter = 1;
+      server.failNext = const SyncRefusedException(409, 'the space is full', {
+        'error': 'the space is full',
+      });
+      await press(tester, 'sharing-ask-ok');
+      expect(find.byKey(const ValueKey('share-error')), findsOneWidget);
+      expect(page.off, isFalse);
+      expect(alice.pages.pageOf(note.id), isNotNull);
+      expect(alice.notes.byId(note.id)!.spaceId, isNull);
+    });
+
     testWidgets('a note in a space already moves nowhere, and asks nothing', (
       tester,
     ) async {
