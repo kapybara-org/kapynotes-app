@@ -5602,7 +5602,24 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _backFromShown(previous);
     });
     _followVisit();
+    _hushHidden();
     widget.prefs.lastOpenedNoteId = _selectedId;
+  }
+
+  /// Stops a recording from Hidden Notes as they lock, playing or on its
+  /// way: its note and its panel close then, and what it says must not go
+  /// on aloud either.
+  void _hushHidden() {
+    final player = widget.player;
+    if (player == null) return;
+    final hidden = {
+      for (final note in widget.notes.hiddenNotes)
+        for (final ref in note.attachments)
+          if (ref is NoteVoiceRef) ref.hash,
+    };
+    if (hidden.contains(player.activeHash) || hidden.any(player.isOpening)) {
+      unawaited(player.stop());
+    }
   }
 
   /// The Hidden Notes shortcut: Notes with Hidden chosen, behind its gate,

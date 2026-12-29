@@ -1,3 +1,5 @@
+import 'dart:io';
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show kMiddleMouseButton;
@@ -6,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/app.dart';
+import 'package:kapy_notes/audio/voice_player.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -111,6 +114,7 @@ Future<void> _pump(
   KapyAi? kapyAi,
   bool tasks = false,
   HiddenNotesGate? hiddenNotesGate,
+  VoicePlayer? player,
 }) async {
   AppPlatform.debugTargetPlatformOverride = platform;
   addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -142,9 +146,36 @@ Future<void> _pump(
       kapyAi: kapyAi,
       tasks: library,
       hiddenNotesGate: hiddenNotesGate,
+      player: player,
     ),
   );
   await tester.pumpAndSettle();
+}
+
+/// A sound engine that plays nothing, and counts what it is told.
+class _QuietBackend implements VoicePlayerBackend {
+  final _positions = StreamController<Duration>.broadcast();
+  final _completions = StreamController<void>.broadcast();
+  int stops = 0;
+
+  @override
+  Future<Duration?> load(File file) async => const Duration(minutes: 1);
+  @override
+  Future<void> play() async {}
+  @override
+  Future<void> pause() async {}
+  @override
+  Future<void> seek(Duration position) async {}
+  @override
+  Future<void> setSpeed(double speed) async {}
+  @override
+  Future<void> stop() async => stops++;
+  @override
+  Stream<Duration> get positions => _positions.stream;
+  @override
+  Stream<void> get completions => _completions.stream;
+  @override
+  Future<void> dispose() async {}
 }
 
 /// Hidden Notes that open without asking.
@@ -264,6 +295,59 @@ void main() {
     expect(find.text('Secret'), findsNothing);
     expect(_panel, findsNothing, reason: 'what Hidden Notes hold is put away');
   }, variant: mac);
+
+  for (final panel in [false, true]) {
+    testWidgets('a recording from Hidden Notes, played from '
+        '${panel ? 'the panel beside its note' : 'its note'}, stops '
+        'when they lock', (tester) async {
+      final backend = _QuietBackend();
+      final player = VoicePlayer(
+        backend: backend,
+        files: (_) async => File('recording.m4a'),
+      );
+      notes.updateDocument(notes.create().id, 'Plain', const [], const []);
+      final secret = _noteWithRecording('Secret');
+      notes.hide(secret);
+      await _pump(
+        tester,
+        sidebar: true,
+        hiddenNotesGate: _OpenGate(),
+        player: player,
+      );
+      await _press(tester, ShortcutAction.toggleHiddenFolder);
+      expect(find.text('Secret'), findsWidgets);
+      if (panel) await _openChip(tester);
+      await tester.tap(
+        panel
+            ? find.descendant(of: _panel, matching: find.byTooltip('Play'))
+            : find
+                  .descendant(
+                    of: find.byType(NoteVoiceChip),
+                    matching: find.bySemanticsLabel('Play'),
+                  )
+                  .first,
+      );
+      await tester.pumpAndSettle();
+      expect(player.playing, isTrue);
+      expect(player.activeHash, _hash);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pumpAndSettle();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+
+      // The player lets go of the engine's streams on the real event loop,
+      // which a widget test's clock doesn't turn.
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      expect(find.text('Secret'), findsNothing);
+      expect(player.playing, isFalse, reason: 'it says nothing more aloud');
+      expect(player.activeHash, isNull);
+      expect(backend.stops, greaterThan(0));
+      // Released here: the test binding looks for timers before tearDowns.
+      player.dispose();
+    }, variant: mac);
+  }
 
   testWidgets('opens beside the note, which stays in view and keeps the '
       'keyboard', (tester) async {

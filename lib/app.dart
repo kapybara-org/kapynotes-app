@@ -161,6 +161,7 @@ class KapyNotesApp extends StatefulWidget {
     this.launchTap,
     this.memories,
     this.recording,
+    this.player,
     this.kapyAi,
     this.titleModel,
     this.imageAcquirer,
@@ -231,6 +232,10 @@ class KapyNotesApp extends StatefulWidget {
   /// no microphone behind it — the real one starts a one-second ticker that
   /// `pumpAndSettle` would wait on forever.
   final VoiceRecordingController? recording;
+
+  /// Plays recordings back, for a test to hand over one with no sound
+  /// engine behind it. Left out, the app makes its own.
+  final VoicePlayer? player;
 
   /// Kapy AI, for a test to hand over. Left out, a build that carries it
   /// makes its own.
@@ -328,10 +333,12 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   /// needs one to come down.
   ///
   /// A recording whose noise was removed here plays its clean copy instead.
-  late final VoicePlayer _player = VoicePlayer(
-    files: (hash) async =>
-        await _noise?.playable(hash) ?? await _openRecording(hash),
-  );
+  late final VoicePlayer _player =
+      widget.player ??
+      VoicePlayer(
+        files: (hash) async =>
+            await _noise?.playable(hash) ?? await _openRecording(hash),
+      );
 
   /// A recording as Remove noise shows it outside the app: named as its card
   /// names it, and opened from there in its note. A recording in no note on
@@ -1703,7 +1710,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     _launchController.dispose();
     // Not the injected one: whoever passed it in owns it.
     if (widget.recording == null) _recording.dispose();
-    _player.dispose();
+    if (widget.player == null) _player.dispose();
     _engines?.dispose();
     widget.rates.dispose();
     widget.updates?.dispose();
