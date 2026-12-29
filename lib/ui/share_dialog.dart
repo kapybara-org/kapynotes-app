@@ -122,12 +122,7 @@ Future<void> showShareTextSheet(
       title: 'Share',
       subtitle: subtitle,
       onClose: () => Navigator.of(context).pop(),
-      body: _SendRows(
-        out: out,
-        subject: subtitle,
-        enabled: true,
-        divided: false,
-      ),
+      send: _SendLine(out: out, subject: subtitle),
     ),
   ),
 );
@@ -819,6 +814,11 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
         title: 'Share',
         subtitle: subtitle,
         onClose: () => Navigator.of(context).pop(),
+        send: _SendLine(
+          out: widget.out,
+          subject: _note.title,
+          postInMore: !widget.myDay,
+        ),
         body: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -830,13 +830,7 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
                   signIn();
                 },
               ),
-            _SendRows(
-              out: widget.out,
-              subject: _note.title,
-              enabled: true,
-              postFirst: widget.myDay,
-              divided: widget.onSignIn != null,
-            ),
+            if (widget.myDay) _PostRow(out: widget.out, quiet: false),
           ],
         ),
       );
@@ -872,20 +866,21 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
                   'Hidden notes are never shared. To share this one, take it '
                   'out of Hidden first.',
             )
+          else if (!owner)
+            ..._memberBody(context, space!)
           else ...[
-            if (!owner)
-              ..._memberBody(context, space!)
-            else
-              ..._ownerBody(context, space, joining, enabled),
-            _SendRows(
-              out: owner ? widget.out : _withoutPost(widget.out),
-              subject: _note.title,
-              enabled: true,
-              postFirst: widget.myDay && !_someoneIn,
-            ),
+            ..._ownerBody(context, space, joining, enabled),
+            if (widget.myDay) _PostRow(out: widget.out, quiet: _someoneIn),
           ],
         ],
       ),
+      send: _note.isHidden
+          ? null
+          : _SendLine(
+              out: owner ? widget.out : _withoutPost(widget.out),
+              subject: _note.title,
+              postInMore: !widget.myDay,
+            ),
       actions: _actions(space: space, owner: owner, enabled: enabled),
     );
   }
@@ -925,14 +920,54 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
         ),
         const SizedBox(height: 12),
       ],
-      _WhoField(
-        controller: _email,
-        focus: _focus,
-        chips: [for (final email in _chips) (email, _chipLabel(email))],
-        enabled: enabled,
-        onChanged: _typed,
-        onSubmit: enabled ? _submitted : null,
-        onRemove: enabled ? _removeChip : null,
+      _PeopleRow(
+        field: _WhoField(
+          controller: _email,
+          focus: _focus,
+          chips: [for (final email in _chips) (email, _chipLabel(email))],
+          enabled: enabled,
+          onChanged: _typed,
+          onSubmit: enabled ? _submitted : null,
+          onRemove: enabled ? _removeChip : null,
+          trailing: someone
+              ? _RoleChoice(
+                  role: _role,
+                  enabled: enabled,
+                  onRole: (role) => setState(() {
+                    _role = role;
+                    _proAsked = false;
+                  }),
+                )
+              : null,
+        ),
+        button: someone
+            ? _MainButton(
+                key: const ValueKey('share-submit-Invite'),
+                label: _busy ? 'Sharing…' : 'Invite',
+                onPressed: enabled ? _share : null,
+              )
+            : null,
+        line: !someone
+            ? null
+            : _proAsked
+            ? _StatePanel(
+                key: const ValueKey('share-free'),
+                icon: KapyIcons.groupOutlined,
+                title: 'Editing together is part of Pro',
+                body:
+                    'Share notes with the people you choose and edit together. '
+                    'The people you invite don’t need Pro.',
+                action: FilledButton(
+                  onPressed: () =>
+                      showProSheet(context, billing: widget.billing!),
+                  child: const Text('See Pro'),
+                ),
+              )
+            : Text(
+                'They get an email and see it in Shared.',
+                key: const ValueKey('share-line'),
+                style: TextRole.meta.inColor(context.palette.textTertiary),
+              ),
       ),
       if (_focus.hasFocus || _rows.hasFocus || _email.text.isNotEmpty)
         // The field's own: they show only while it has focus, so a press on
@@ -953,57 +988,18 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
             ),
           ),
         ),
-      if (someone) ...[
-        if (questionsScope) ...[
-          const SizedBox(height: 14),
-          _ScopeChoice(
-            noteId: _note.id,
-            noteTitle: _note.title.trim().isEmpty ? 'This note' : _note.title,
-            who: _addingPhrase,
-            shared: _peoplePhrase(space),
-            notes: others,
-            selected: _audience,
-            enabled: enabled,
-            onChanged: (value) => setState(() => _audience = value),
-          ),
-        ],
-        // A phone's Share keeps a padded tap target, which adds 6 above.
-        SizedBox(height: widget.asSheet ? 6 : 10),
-        _AccessAndShare(
-          role: _role,
+      if (someone && questionsScope) ...[
+        const SizedBox(height: 14),
+        _ScopeChoice(
+          noteId: _note.id,
+          noteTitle: _note.title.trim().isEmpty ? 'This note' : _note.title,
+          who: _addingPhrase,
+          shared: _peoplePhrase(space),
+          notes: others,
+          selected: _audience,
           enabled: enabled,
-          busy: _busy,
-          onRole: (role) => setState(() {
-            _role = role;
-            _proAsked = false;
-          }),
-          onShare: _share,
+          onChanged: (value) => setState(() => _audience = value),
         ),
-        const SizedBox(height: 8),
-        if (_proAsked)
-          _StatePanel(
-            key: const ValueKey('share-free'),
-            icon: KapyIcons.groupOutlined,
-            title: 'Editing together is part of Pro',
-            body:
-                'Share notes with the people you choose and edit together. '
-                'The people you invite don’t need Pro.',
-            action: FilledButton(
-              onPressed: () => showProSheet(context, billing: widget.billing!),
-              child: const Text('See Pro'),
-            ),
-          )
-        else
-          Text(
-            'They get an email and see it in Shared.',
-            key: const ValueKey('share-line'),
-            style: chromeStyle(
-              size: AppTypeScale.caption,
-              line: AppTypeScale.caption * 1.4,
-              weight: AppWeight.regular,
-              color: context.palette.textTertiary,
-            ),
-          ),
       ],
       if (_notice case final notice?) ...[
         const SizedBox(height: 12),
@@ -1039,7 +1035,7 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
         ),
       ],
       if (joining != null) ...[
-        const _Divider(),
+        const _OrDivider(),
         _LinkRow(
           link: space == null ? null : joining.linkOf(space.id),
           enabled: enabled,
@@ -1643,20 +1639,25 @@ class _SheetScaffold extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.onClose,
-    required this.body,
+    this.body,
     this.actions = const [],
     this.more,
+    this.send,
   });
 
   final bool asSheet;
   final String title;
   final String subtitle;
   final VoidCallback onClose;
-  final Widget body;
+  final Widget? body;
   final List<_FooterAction> actions;
 
   /// The quiet menu beside close, for what is rare enough not to earn a row.
   final Widget? more;
+
+  /// Copy as text and More: on a computer at the left of Done, on a phone
+  /// the last line of the body.
+  final Widget? send;
 
   @override
   Widget build(BuildContext context) {
@@ -1685,7 +1686,17 @@ class _SheetScaffold extends StatelessWidget {
               child: FadingScroll(
                 fadeKey: const ValueKey('share-fade'),
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-                child: body,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ?body,
+                    if (send case final send? when phone) ...[
+                      if (body != null) const _Divider(),
+                      send,
+                    ],
+                  ],
+                ),
               ),
             ),
             DecoratedBox(
@@ -1704,29 +1715,70 @@ class _SheetScaffold extends StatelessWidget {
                   12,
                   phone ? 0 : 8,
                 ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Wrap(
-                        crossAxisAlignment: WrapCrossAlignment.center,
+                child: Builder(
+                  builder: (context) {
+                    final words = Wrap(
+                      alignment: WrapAlignment.end,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        for (final action in actions)
+                          TextButton(
+                            key: action.key,
+                            onPressed: action.onPressed,
+                            style: text(palette.textSecondary),
+                            child: Text(action.label),
+                          ),
+                        TextButton(
+                          key: const ValueKey('share-done'),
+                          onPressed: onClose,
+                          style: text(palette.textPrimary),
+                          child: const Text('Done'),
+                        ),
+                      ],
+                    );
+                    final send = this.send;
+                    if (send == null || phone) {
+                      return Row(
                         children: [
-                          for (final action in actions)
-                            TextButton(
-                              key: action.key,
-                              onPressed: action.onPressed,
-                              style: text(palette.textSecondary),
-                              child: Text(action.label),
+                          Expanded(
+                            child: Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                for (final action in actions)
+                                  TextButton(
+                                    key: action.key,
+                                    onPressed: action.onPressed,
+                                    style: text(palette.textSecondary),
+                                    child: Text(action.label),
+                                  ),
+                              ],
                             ),
+                          ),
+                          TextButton(
+                            key: const ValueKey('share-done'),
+                            onPressed: onClose,
+                            style: text(palette.textPrimary),
+                            child: const Text('Done'),
+                          ),
                         ],
-                      ),
-                    ),
-                    TextButton(
-                      key: const ValueKey('share-done'),
-                      onPressed: onClose,
-                      style: text(palette.textPrimary),
-                      child: const Text('Done'),
-                    ),
-                  ],
+                      );
+                    }
+                    // Side by side while they fit, else the ways out over
+                    // the words, which keep to the right.
+                    return OverflowBar(
+                      alignment: MainAxisAlignment.spaceBetween,
+                      overflowAlignment: OverflowBarAlignment.end,
+                      overflowSpacing: 4,
+                      spacing: 8,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(left: 8),
+                          child: send,
+                        ),
+                        words,
+                      ],
+                    );
+                  },
                 ),
               ),
             ),
@@ -2749,8 +2801,166 @@ class _AccessAndShare extends StatelessWidget {
   }
 }
 
+/// The first line of Share: the field, and with the first person in it the
+/// one button beside it, and a quiet line under them. On a phone the button
+/// runs across the sheet, under the line.
+class _PeopleRow extends StatelessWidget {
+  const _PeopleRow({required this.field, this.button, this.line});
+
+  final Widget field;
+  final Widget? button;
+  final Widget? line;
+
+  @override
+  Widget build(BuildContext context) {
+    final phone = _OnPhone.of(context);
+    final button = this.button;
+    final line = this.line;
+    if (phone) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          field,
+          if (line != null) ...[const SizedBox(height: 10), line],
+          if (button != null) ...[const SizedBox(height: 12), button],
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: field),
+            if (button != null) ...[const SizedBox(width: 8), button],
+          ],
+        ),
+        if (line != null) ...[const SizedBox(height: 8), line],
+      ],
+    );
+  }
+}
+
+/// What somebody new may do, quietly at the field's end: Can view ⌄.
+class _RoleChoice extends StatelessWidget {
+  const _RoleChoice({
+    required this.role,
+    required this.enabled,
+    required this.onRole,
+  });
+
+  final SpaceRole role;
+  final bool enabled;
+  final ValueChanged<SpaceRole> onRole;
+
+  @override
+  Widget build(BuildContext context) => _RowMenu(
+    key: const ValueKey('share-role'),
+    enabled: enabled,
+    tooltip: 'What they can do',
+    onSelected: (value) =>
+        onRole(value == 'edit' ? SpaceRole.member : SpaceRole.viewer),
+    items: [
+      for (final (value, choice) in const [
+        ('view', SpaceRole.viewer),
+        ('edit', SpaceRole.member),
+      ])
+        PopupMenuItem(
+          key: ValueKey('share-role-${choice.name}'),
+          value: value,
+          height: _menuRow,
+          child: _Ticked(_accessLabel(choice), ticked: choice == role),
+        ),
+    ],
+    child: _AccessButton(_accessLabel(role), chevron: true),
+  );
+}
+
+/// A menu line with a tick at its end when it's the one chosen.
+class _Ticked extends StatelessWidget {
+  const _Ticked(this.label, {required this.ticked});
+
+  final String label;
+  final bool ticked;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    selected: ticked,
+    child: Row(
+      children: [
+        Expanded(child: Text(label)),
+        if (ticked)
+          KapyIcon(
+            KapyIcons.checkRounded,
+            size: 14,
+            color: context.palette.textSecondary,
+          ),
+      ],
+    ),
+  );
+}
+
+/// The sheet's one main button, beside the field: as tall as the field on a
+/// computer, across the sheet on a phone.
+class _MainButton extends StatelessWidget {
+  const _MainButton({super.key, required this.label, required this.onPressed});
+
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final phone = _OnPhone.of(context);
+    return FilledButton(
+      onPressed: onPressed,
+      style: FilledButton.styleFrom(
+        minimumSize: Size(0, phone ? 44 : 32),
+        padding: EdgeInsets.symmetric(horizontal: phone ? 16 : 14),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      child: Text(label),
+    );
+  }
+}
+
+/// "or", small, between the people and the link: the link is the other way.
+class _OrDivider extends StatelessWidget {
+  const _OrDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    Widget line() => Expanded(
+      child: Container(
+        height: AppHairline.of(context),
+        color: palette.textPrimary.withValues(alpha: 0.06),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          line(),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Text(
+              'or',
+              key: const ValueKey('share-or'),
+              style: TextRole.meta.inColor(palette.textTertiary),
+            ),
+          ),
+          line(),
+        ],
+      ),
+    );
+  }
+}
+
 /// The people in the field, as chips, and the address being typed, all in
-/// one box: the first row of Share.
+/// one box, with what they may do at its end once somebody is in it. On a
+/// computer, once the field holds people and is left, a + stands in for the
+/// empty space to type in.
 class _WhoField extends StatelessWidget {
   const _WhoField({
     required this.controller,
@@ -2760,6 +2970,7 @@ class _WhoField extends StatelessWidget {
     required this.onChanged,
     required this.onSubmit,
     required this.onRemove,
+    this.trailing,
   });
 
   final TextEditingController controller;
@@ -2771,6 +2982,9 @@ class _WhoField extends StatelessWidget {
   final ValueChanged<String> onChanged;
   final VoidCallback? onSubmit;
   final ValueChanged<String>? onRemove;
+
+  /// Can view ⌄, with the first person.
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -2797,65 +3011,148 @@ class _WhoField extends StatelessWidget {
         hintText: chips.isEmpty ? 'Add people by email' : 'Add someone',
         hintStyle: text.copyWith(color: palette.textTertiary),
         isCollapsed: true,
+        filled: false,
         border: InputBorder.none,
         constraints: BoxConstraints(minHeight: phone ? 32 : 24),
         contentPadding: EdgeInsets.symmetric(vertical: phone ? 6 : 3),
       ),
     );
+    final chipViews = [
+      for (final (email, label) in chips)
+        _Chip(
+          key: ValueKey('share-chip-$email'),
+          email: email,
+          label: label,
+          onRemove: onRemove == null ? null : () => onRemove!(email),
+        ),
+    ];
+    final trailing = this.trailing;
     return ListenableBuilder(
-      listenable: focus,
-      builder: (context, _) => GestureDetector(
-        onTap: enabled ? focus.requestFocus : null,
-        behavior: HitTestBehavior.opaque,
-        child: Container(
-          key: const ValueKey('share-who'),
-          constraints: BoxConstraints(minHeight: phone ? 44 : 32),
-          padding: EdgeInsets.symmetric(
-            horizontal: chips.isEmpty ? (phone ? 12 : 10) : 4,
-            vertical: chips.isEmpty ? (phone ? 5 : 3) : 3,
-          ),
-          decoration: BoxDecoration(
-            color: palette.textPrimary.withValues(alpha: 0.04),
-            borderRadius: radius,
-            border: Border.fromBorderSide(
-              focus.hasFocus
-                  ? palette.focusEdge
-                  : const BorderSide(color: Colors.transparent),
+      listenable: Listenable.merge([focus, controller]),
+      builder: (context, _) {
+        final folded =
+            !phone &&
+            chips.isNotEmpty &&
+            !focus.hasFocus &&
+            controller.text.isEmpty;
+        final typing = folded
+            ? Offstage(child: field)
+            : Padding(
+                padding: EdgeInsets.only(left: chips.isEmpty || phone ? 0 : 6),
+                child: field,
+              );
+        final plus = Tooltip(
+          message: 'Add someone',
+          child: InkWell(
+            key: const ValueKey('share-add'),
+            onTap: enabled ? focus.requestFocus : null,
+            canRequestFocus: false,
+            customBorder: const CircleBorder(),
+            child: Container(
+              width: 24,
+              height: 24,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: palette.controlBorder),
+                color: palette.controlBackground,
+              ),
+              child: KapyIcon(
+                KapyIcons.addRounded,
+                size: 14,
+                color: palette.textSecondary,
+              ),
             ),
           ),
-          child: LayoutBuilder(
-            builder: (context, box) => Wrap(
-              key: const ValueKey('share-chips'),
-              spacing: 6,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                for (final (email, label) in chips)
-                  _Chip(
-                    key: ValueKey('share-chip-$email'),
-                    email: email,
-                    label: label,
-                    onRemove: onRemove == null ? null : () => onRemove!(email),
-                  ),
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                    minWidth: chips.isEmpty
-                        ? box.maxWidth
-                        : (box.maxWidth / 2).clamp(0, 140),
-                    maxWidth: box.maxWidth,
-                  ),
-                  child: IntrinsicWidth(
-                    child: Padding(
-                      padding: EdgeInsets.only(left: chips.isEmpty ? 0 : 6),
-                      child: field,
-                    ),
+        );
+        final Widget inside;
+        if (phone) {
+          inside = Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (chipViews.isNotEmpty) ...[
+                Wrap(
+                  key: const ValueKey('share-chips'),
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: chipViews,
+                ),
+                const SizedBox(height: 4),
+              ],
+              Row(
+                children: [
+                  Expanded(child: typing),
+                  if (trailing != null) SizedBox(height: 32, child: trailing),
+                ],
+              ),
+            ],
+          );
+        } else {
+          inside = Row(
+            children: [
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, box) => Wrap(
+                    key: const ValueKey('share-chips'),
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      ...chipViews,
+                      if (folded) ...[
+                        plus,
+                        typing,
+                      ] else
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minWidth: chips.isEmpty
+                                ? box.maxWidth
+                                : (box.maxWidth / 2).clamp(0, 140),
+                            maxWidth: box.maxWidth,
+                          ),
+                          child: IntrinsicWidth(child: typing),
+                        ),
+                    ],
                   ),
                 ),
+              ),
+              if (trailing != null) ...[
+                Container(
+                  width: AppHairline.of(context),
+                  height: 16,
+                  margin: const EdgeInsets.only(left: 6),
+                  color: palette.textPrimary.withValues(alpha: 0.12),
+                ),
+                SizedBox(height: 24, child: trailing),
               ],
+            ],
+          );
+        }
+        return GestureDetector(
+          onTap: enabled ? focus.requestFocus : null,
+          behavior: HitTestBehavior.opaque,
+          child: Container(
+            key: const ValueKey('share-who'),
+            constraints: BoxConstraints(minHeight: phone ? 44 : 32),
+            padding: EdgeInsets.fromLTRB(
+              chips.isEmpty ? (phone ? 12 : 10) : 4,
+              chips.isEmpty ? (phone ? 5 : 3) : 3,
+              trailing == null ? (phone ? 12 : 10) : 0,
+              chips.isEmpty ? (phone ? 5 : 3) : 3,
             ),
+            decoration: BoxDecoration(
+              color: palette.textPrimary.withValues(alpha: 0.04),
+              borderRadius: radius,
+              border: Border.fromBorderSide(
+                focus.hasFocus
+                    ? palette.focusEdge
+                    : const BorderSide(color: Colors.transparent),
+              ),
+            ),
+            child: inside,
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -2938,7 +3235,7 @@ class _Divider extends StatelessWidget {
 }
 
 /// A row of Share with its round icon, its words, and what it does at the
-/// end: the link, and Make a post.
+/// end: the link, and My day's Make a post.
 class _IconRow extends StatelessWidget {
   const _IconRow({
     super.key,
@@ -2946,16 +3243,12 @@ class _IconRow extends StatelessWidget {
     required this.title,
     this.detail,
     this.trailing,
-    this.onTap,
   });
 
   final KapyIconData icon;
   final String title;
   final Widget? detail;
   final Widget? trailing;
-
-  /// The whole row presses, as Make a post's does.
-  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -3006,15 +3299,7 @@ class _IconRow extends StatelessWidget {
         ),
       ),
     );
-    if (onTap == null) return row;
-    return Semantics(
-      button: true,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppRadii.control),
-        child: row,
-      ),
-    );
+    return row;
   }
 }
 
@@ -3180,29 +3465,24 @@ class _SignInLine extends StatelessWidget {
   }
 }
 
-/// Make a post, then Copy as text, Save as a file and Other apps…: every
-/// way the thing leaves the app that isn't to a person or by the link.
-class _SendRows extends StatelessWidget {
-  const _SendRows({
+/// Copy as text, and More with whatever else there is: every way the thing
+/// leaves the app that isn't to a person or by the link. On a phone Other
+/// apps… stands beside Copy as text, for that is WhatsApp and Messages. A
+/// menu of one is no menu: that one stands there itself.
+class _SendLine extends StatelessWidget {
+  const _SendLine({
     required this.out,
     required this.subject,
-    required this.enabled,
-    this.postFirst = false,
-    this.divided = true,
+    this.postInMore = true,
   });
 
   final ShareOut out;
 
   /// What the thing is called, for the system's sheet.
   final String subject;
-  final bool enabled;
 
-  /// My day while nobody is in the field: Make a post is the sheet's main
-  /// button.
-  final bool postFirst;
-
-  /// A line over the buttons, under whatever stands above them.
-  final bool divided;
+  /// My day keeps Make a post in a row of its own instead.
+  final bool postInMore;
 
   Future<void> _copy(BuildContext context) async {
     final text = await out.text();
@@ -3229,65 +3509,61 @@ class _SendRows extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final post = _postShown ? out.makePost : null;
-    final credit = out.postSpendsCredit ? ' · 1 credit' : '';
+    final phone = _OnPhone.of(context);
+    final post = postInMore && _postShown ? out.makePost : null;
     final save = out.saveAsFile;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (post != null)
-          if (postFirst)
-            _IconRow(
-              key: const ValueKey('share-post'),
-              icon: KapyIcons.quillWriteOutlined,
-              title: 'For LinkedIn or X$credit',
-              trailing: TonalButton(
-                key: const ValueKey('share-post-button'),
-                onPressed: enabled ? post : null,
-                label: 'Make a post',
-              ),
-            )
-          else
-            _IconRow(
-              key: const ValueKey('share-post'),
-              icon: KapyIcons.quillWriteOutlined,
-              title: 'Make a post',
-              detail: Text('For LinkedIn or X$credit'),
-              onTap: enabled ? post : null,
-              trailing: KapyIcon(
-                KapyIcons.chevronRightRounded,
-                size: 16,
-                color: context.palette.textTertiary,
-              ),
-            ),
-        if (divided || post != null) const _Divider(),
-        _OutButtons(
-          buttons: [
-            (
-              key: const ValueKey('share-copy-text'),
-              icon: KapyIcons.copyRounded,
-              label: 'Copy as text',
-              onPressed: enabled ? (_) => _copy(context) : null,
-            ),
-            if (save != null)
-              (
-                key: const ValueKey('share-save-file'),
-                icon: KapyIcons.downloadRounded,
-                label: 'Save as a file',
-                onPressed: enabled ? (_) => save() : null,
-              ),
-            if (SystemShare.isOffered)
-              (
-                key: const ValueKey('share-other-apps'),
-                icon: KapyIcons.shareRounded,
-                label: 'Other apps…',
-                onPressed: enabled
-                    ? (button) => _otherApps(context, button)
-                    : null,
-              ),
-          ],
+    final credit = out.postSpendsCredit ? ' · 1 credit' : '';
+    final _OutButton? other = SystemShare.isOffered
+        ? (
+            key: const ValueKey('share-other-apps'),
+            icon: KapyIcons.shareRounded,
+            label: 'Other apps…',
+            onPressed: (button) => _otherApps(context, button),
+          )
+        : null;
+    final standing = <_OutButton>[
+      (
+        key: const ValueKey('share-copy-text'),
+        icon: KapyIcons.copyRounded,
+        label: 'Copy as text',
+        onPressed: (_) => _copy(context),
+      ),
+      if (phone) ?other,
+    ];
+    final more = <_OutButton>[
+      if (save != null)
+        (
+          key: const ValueKey('share-save-file'),
+          icon: KapyIcons.downloadRounded,
+          label: 'Save as a file',
+          onPressed: (_) => save(),
         ),
+      if (!phone) ?other,
+      if (post != null)
+        (
+          key: const ValueKey('share-post'),
+          icon: KapyIcons.quillWriteOutlined,
+          label: 'Make a post$credit',
+          onPressed: (_) => post(),
+        ),
+    ];
+    if (more.length == 1) standing.add(more.removeLast());
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (final button in standing)
+          Builder(
+            builder: (context) => TonalButton(
+              key: button.key,
+              neutral: true,
+              icon: phone ? null : button.icon,
+              label: button.label,
+              onPressed: () => button.onPressed!(context),
+            ),
+          ),
+        if (more.isNotEmpty) _MoreOut(items: more),
       ],
     );
   }
@@ -3300,8 +3576,8 @@ Rect? _rectOf(BuildContext button) {
   return box.localToGlobal(Offset.zero) & box.size;
 }
 
-/// One of the quiet buttons at the foot of Share. It is handed its own
-/// context, for the system's sheet to point at.
+/// One way out at the foot of Share. It is handed the context of what was
+/// pressed, for the system's sheet to point at.
 typedef _OutButton = ({
   Key key,
   KapyIconData icon,
@@ -3309,82 +3585,84 @@ typedef _OutButton = ({
   void Function(BuildContext button)? onPressed,
 });
 
-/// Share's quiet buttons: in a row of pills on a computer, and as tiles
-/// with the icon over the words on a phone.
-class _OutButtons extends StatelessWidget {
-  const _OutButtons({required this.buttons});
+/// More, at the foot of Share: a small menu of the ways out that don't stand
+/// on the line themselves.
+class _MoreOut extends StatelessWidget {
+  const _MoreOut({required this.items});
 
-  final List<_OutButton> buttons;
+  final List<_OutButton> items;
+
+  void _open(BuildContext context) {
+    final button = context.findRenderObject()! as RenderBox;
+    Toast.hide(true);
+    showKapyContextMenu<int>(
+      context: context,
+      globalPosition: button.localToGlobal(Offset(0, button.size.height + 4)),
+      items: [
+        for (final (index, item) in items.indexed)
+          PopupMenuItem(
+            key: item.key,
+            value: index,
+            height: _menuRow,
+            child: Text(item.label),
+          ),
+      ],
+    ).whenComplete(() => Toast.hide(false)).then((index) {
+      if (index != null && context.mounted) {
+        items[index].onPressed?.call(context);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Builder(
+    builder: (context) => TonalButton(
+      key: const ValueKey('share-out-more'),
+      neutral: true,
+      opensMenu: true,
+      onPressed: () => _open(context),
+      label: 'More',
+    ),
+  );
+}
+
+/// My day's own row, under the link: Make a post, the one orange button
+/// there.
+class _PostRow extends StatelessWidget {
+  const _PostRow({required this.out, required this.quiet});
+
+  final ShareOut out;
+
+  /// Somebody is in the field, so sending to them is the orange one.
+  final bool quiet;
 
   @override
   Widget build(BuildContext context) {
-    if (!_OnPhone.of(context)) {
-      return Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          for (final button in buttons)
-            Builder(
-              builder: (context) => TonalButton(
-                key: button.key,
-                neutral: true,
-                icon: button.icon,
-                label: button.label,
-                onPressed: button.onPressed == null
-                    ? null
-                    : () => button.onPressed!(context),
+    final post = _postShown ? out.makePost : null;
+    if (post == null) return const SizedBox.shrink();
+    final phone = _OnPhone.of(context);
+    final credit = out.postSpendsCredit ? ' · 1 credit' : '';
+    return _IconRow(
+      key: const ValueKey('share-post'),
+      icon: KapyIcons.quillWriteOutlined,
+      title: 'For LinkedIn or X$credit',
+      trailing: quiet
+          ? TonalButton(
+              key: const ValueKey('share-post-button'),
+              neutral: true,
+              onPressed: post,
+              label: 'Make a post',
+            )
+          : FilledButton(
+              key: const ValueKey('share-post-button'),
+              onPressed: post,
+              style: FilledButton.styleFrom(
+                minimumSize: Size(0, phone ? 36 : 28),
+                padding: EdgeInsets.symmetric(horizontal: phone ? 16 : 12),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
+              child: const Text('Make a post'),
             ),
-        ],
-      );
-    }
-    final palette = context.palette;
-    return Row(
-      spacing: 8,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (final button in buttons)
-          Expanded(
-            child: Builder(
-              builder: (context) => Material(
-                color: palette.textPrimary.withValues(alpha: 0.05),
-                borderRadius: BorderRadius.circular(AppRadii.control),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  key: button.key,
-                  onTap: button.onPressed == null
-                      ? null
-                      : () => button.onPressed!(context),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 72),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 12,
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        spacing: 6,
-                        children: [
-                          KapyIcon(
-                            button.icon,
-                            size: 22,
-                            color: palette.textPrimary,
-                          ),
-                          Text(
-                            button.label,
-                            textAlign: TextAlign.center,
-                            style: TextRole.body.style(palette),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
     );
   }
 }

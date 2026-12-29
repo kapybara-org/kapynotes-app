@@ -14367,6 +14367,9 @@ void main() {
       expect(find.text('Export…'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('page-more-share')));
       await tester.pumpAndSettle();
+      // On a Mac it's in More, with Other apps….
+      await tester.tap(find.byKey(const ValueKey('share-out-more')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('share-save-file')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('note-export-chooser')), findsOneWidget);

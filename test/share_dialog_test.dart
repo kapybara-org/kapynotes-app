@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
@@ -28,6 +29,7 @@ import 'package:kapy_notes/ui/profile_avatar.dart';
 import 'package:kapy_notes/ui/share_dialog.dart';
 import 'package:kapy_notes/ui/sharing_sheet.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
+import 'package:kapy_notes/ui/tonal_button.dart';
 import 'package:kapy_notes/ui/join/joining_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -99,10 +101,26 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// The access chosen for somebody new, in the sheet's one segmented control.
-  Finder segment(String label) => find.descendant(
+  /// The access somebody new gets, as the field's quiet choice shows it.
+  Finder roleShown(String label) => find.descendant(
     of: find.byKey(const ValueKey('share-role')),
     matching: find.text(label),
+  );
+
+  /// Chooses [role] for somebody new from Can view ⌄ at the field's end.
+  Future<void> chooseRole(WidgetTester tester, SpaceRole role) async {
+    await tester.tap(find.byKey(const ValueKey('share-role')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey('share-role-${role.name}')));
+    await tester.pumpAndSettle();
+  }
+
+  /// The filled button inside the sheet's one main button.
+  FilledButton mainButton(WidgetTester tester) => tester.widget<FilledButton>(
+    find.descendant(
+      of: find.byKey(const ValueKey('share-submit-Invite')),
+      matching: find.byType(FilledButton),
+    ),
   );
 
   /// An item of one of the sheet's menus.
@@ -155,13 +173,19 @@ void main() {
       bob.email,
     );
     await tester.pumpAndSettle();
-    // Can view first, and chosen unless changed.
-    expect(segment('Can view'), findsOneWidget);
-    expect(segment('Can edit'), findsOneWidget);
+    // Can view, chosen unless changed, at the field's end; Can view first
+    // in its menu.
+    expect(roleShown('Can view'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('share-role')));
+    await tester.pumpAndSettle();
     expect(
-      tester.getTopLeft(segment('Can view')).dx,
-      lessThan(tester.getTopLeft(segment('Can edit')).dx),
+      tester.getTopLeft(find.byKey(const ValueKey('share-role-viewer'))).dy,
+      lessThan(
+        tester.getTopLeft(find.byKey(const ValueKey('share-role-member'))).dy,
+      ),
     );
+    await tester.tap(find.byKey(const ValueKey('share-role-viewer')));
+    await tester.pumpAndSettle();
     await share(tester);
 
     expect(alice.notes.byId(note.id)!.isShared, isTrue);
@@ -2689,6 +2713,202 @@ void main() {
     });
   });
 
+  group('the foot of Share', () {
+    /// Opens Share on a note of Alice's on [platform], with Save as a file and
+    /// Make a post handed in, signed in or not.
+    Future<List<String>> openFoot(
+      WidgetTester tester,
+      TargetPlatform platform, {
+      bool myDay = false,
+      bool posts = true,
+      Size size = const Size(1100, 720),
+    }) async {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      debugMakeAPost = posts;
+      addTearDown(() => debugMakeAPost = false);
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final pressed = <String>[];
+      late Note note;
+      await tester.runAsync(() async {
+        await alice.boot();
+        note = alice.notes.create(body: 'Lisbon trip');
+        await alice.sync.syncNow();
+      });
+      await tester.pumpWidget(
+        JoiningScope.value(
+          joining: joiningOver(FakeSend()),
+          child: harness(
+            Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showShareDialog(
+                  context,
+                  note: note,
+                  sharing: alice.sharing,
+                  myDay: myDay,
+                  out: ShareOut(
+                    text: () async => note.title,
+                    saveAsFile: () async => pressed.add('save'),
+                    makePost: () => pressed.add('post'),
+                  ),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      return pressed;
+    }
+
+    final more = find.byKey(const ValueKey('share-out-more'));
+
+    testWidgets('on a computer: Copy as text, and More with Save as a file, '
+        'Other apps… and Make a post, at the left of Done', (tester) async {
+      final pressed = await openFoot(tester, TargetPlatform.macOS);
+      final done = tester.getCenter(find.byKey(const ValueKey('share-done')));
+      expect(
+        tester.getCenter(find.byKey(const ValueKey('share-copy-text'))).dy,
+        done.dy,
+      );
+      expect(tester.getCenter(more).dy, done.dy);
+      expect(find.byKey(const ValueKey('share-save-file')), findsNothing);
+      expect(find.byKey(const ValueKey('share-post')), findsNothing);
+
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      final lines = [
+        for (final key in ['share-save-file', 'share-other-apps', 'share-post'])
+          tester.getTopLeft(find.byKey(ValueKey(key))).dy,
+      ];
+      expect(lines, orderedEquals([...lines]..sort()));
+      expect(find.text('Make a post'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('share-save-file')));
+      await tester.pumpAndSettle();
+      expect(pressed, ['save']);
+    });
+
+    testWidgets('on a phone Other apps… stands beside Copy as text, and More '
+        'holds Save as a file and Make a post', (tester) async {
+      await openFoot(tester, TargetPlatform.iOS, size: const Size(393, 852));
+      final copy = tester.getRect(
+        find.byKey(const ValueKey('share-copy-text')),
+      );
+      final other = tester.getRect(
+        find.byKey(const ValueKey('share-other-apps')),
+      );
+      expect(other.center.dy, copy.center.dy);
+      expect(other.left, greaterThan(copy.right));
+      expect(tester.getCenter(more).dy, copy.center.dy);
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('share-save-file')), findsOneWidget);
+      expect(find.byKey(const ValueKey('share-post')), findsOneWidget);
+    });
+
+    testWidgets('a menu of one is no menu: on Linux before posts, Save as a '
+        'file stands beside Copy as text', (tester) async {
+      await openFoot(tester, TargetPlatform.linux, posts: false);
+      expect(more, findsNothing);
+      expect(find.byKey(const ValueKey('share-save-file')), findsOneWidget);
+      expect(find.byKey(const ValueKey('share-other-apps')), findsNothing);
+    });
+
+    testWidgets('Make a post stays out of sight while its constant is off', (
+      tester,
+    ) async {
+      await openFoot(tester, TargetPlatform.macOS, posts: false);
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('share-post')), findsNothing);
+      expect(find.text('Make a post'), findsNothing);
+    });
+
+    testWidgets('on My day, Make a post is its own row under the link and the '
+        'orange one, until somebody is in the field', (tester) async {
+      final pressed = await openFoot(tester, TargetPlatform.macOS, myDay: true);
+      final row = find.byKey(const ValueKey('share-post'));
+      final button = find.byKey(const ValueKey('share-post-button'));
+      expect(
+        tester.getTopLeft(row).dy,
+        greaterThanOrEqualTo(
+          tester.getBottomLeft(find.byKey(const ValueKey('share-link'))).dy,
+        ),
+      );
+      expect(find.text('For LinkedIn or X'), findsOneWidget);
+      expect(tester.widget(button), isA<FilledButton>());
+      // My day's More has no second Make a post.
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('share-post')), findsOneWidget);
+      await tester.tapAt(Offset.zero);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const ValueKey('share-email')),
+        'dan@example.com',
+      );
+      await tester.pumpAndSettle();
+      expect(tester.widget(button), isA<TonalButton>());
+      expect(
+        mainButton(tester).style!.backgroundColor,
+        isNull,
+        reason: 'the button beside the field takes the orange',
+      );
+      await tester.tap(button);
+      expect(pressed, ['post']);
+    });
+
+    testWidgets('with nobody in the field there is no choice and no button, '
+        'and "or" stands between the people and the link', (tester) async {
+      await openFoot(tester, TargetPlatform.macOS);
+      expect(find.byKey(const ValueKey('share-role')), findsNothing);
+      expect(find.byKey(const ValueKey('share-submit-Invite')), findsNothing);
+      final or = tester.getRect(find.byKey(const ValueKey('share-or')));
+      expect(
+        or.top,
+        greaterThan(
+          tester.getRect(find.byKey(const ValueKey('share-who'))).bottom,
+        ),
+      );
+      expect(
+        or.bottom,
+        lessThan(tester.getRect(find.byKey(const ValueKey('share-link'))).top),
+      );
+    });
+
+    testWidgets('on a computer, a field of people left alone folds its typing '
+        'into a +, which brings it back', (tester) async {
+      await openFoot(tester, TargetPlatform.macOS);
+      await tester.enterText(
+        find.byKey(const ValueKey('share-email')),
+        'dan@example.com ',
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('share-add')), findsNothing);
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('share-add')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('share-add')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('share-add')), findsNothing);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('share-email')))
+            .focusNode!
+            .hasFocus,
+        isTrue,
+      );
+    });
+  });
+
   group('the states', () {
     testWidgets('a Hidden note says why it stays private', (tester) async {
       late Note note;
@@ -2741,8 +2961,8 @@ void main() {
         bob.email,
       );
       await tester.pumpAndSettle();
-      await tester.tap(segment('Can edit'));
-      await tester.pumpAndSettle();
+      await chooseRole(tester, SpaceRole.member);
+      expect(roleShown('Can edit'), findsOneWidget);
       final sent = server.outbox.length;
       await share(tester);
 
@@ -3067,65 +3287,70 @@ void main() {
       expect(alice.notes.byId(note.id)!.isShared, isTrue);
     });
 
-    testWidgets(
-      "in light the phone's Share is tinted like the dark one, so its "
-      'words read at 4.5:1 (KAP-756, KAP-915)',
-      (tester) async {
-        tester.view.physicalSize = const Size(393, 852);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
+    for (final dark in [false, true]) {
+      testWidgets(
+        'in ${dark ? 'dark' : 'light'} the main button is the app’s filled '
+        'action, its words reading at 4.5:1 (KAP-756, KAP-915)',
+        (tester) async {
+          tester.view.physicalSize = const Size(393, 852);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
 
-        late Note note;
-        await tester.runAsync(() async {
-          await alice.boot();
-          note = alice.notes.create(body: 'Holiday budget');
-          await alice.sync.syncNow();
-        });
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: KapyTheme.light(),
-            home: Scaffold(
-              body: Builder(
-                builder: (context) => TextButton(
-                  onPressed: () => showShareDialog(
-                    context,
-                    note: note,
-                    sharing: alice.sharing,
-                    out: ShareOut(text: () async => ''),
+          late Note note;
+          await tester.runAsync(() async {
+            await alice.boot();
+            note = alice.notes.create(body: 'Holiday budget');
+            await alice.sync.syncNow();
+          });
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: dark ? KapyTheme.dark() : KapyTheme.light(),
+              home: Scaffold(
+                body: Builder(
+                  builder: (context) => TextButton(
+                    onPressed: () => showShareDialog(
+                      context,
+                      note: note,
+                      sharing: alice.sharing,
+                      out: ShareOut(text: () async => ''),
+                    ),
+                    child: const Text('open'),
                   ),
-                  child: const Text('open'),
                 ),
               ),
             ),
-          ),
-        );
-        await tester.tap(find.text('open'));
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 50)),
-        );
-        await tester.pumpAndSettle();
-        await tester.enterText(
-          find.byKey(const ValueKey('share-email')),
-          'dan@example.com',
-        );
-        await tester.pumpAndSettle();
-        final palette = tester.element(find.byType(BottomSheet)).palette;
+          );
+          await tester.tap(find.text('open'));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)),
+          );
+          await tester.pumpAndSettle();
+          await tester.enterText(
+            find.byKey(const ValueKey('share-email')),
+            'dan@example.com',
+          );
+          await tester.pumpAndSettle();
+          final button = find.descendant(
+            of: find.byKey(const ValueKey('share-submit-Invite')),
+            matching: find.byType(FilledButton),
+          );
+          final theme = Theme.of(tester.element(button)).filledButtonTheme;
+          final fill = theme.style!.backgroundColor!.resolve({})!;
+          final ink = theme.style!.foregroundColor!.resolve({})!;
+          expect(mainButton(tester).style!.backgroundColor, isNull);
+          double contrast(Color a, Color b) {
+            final (x, y) = (a.computeLuminance(), b.computeLuminance());
+            return (math.max(x, y) + 0.05) / (math.min(x, y) + 0.05);
+          }
 
-        final share = tester
-            .widget<FilledButton>(
-              find.byKey(const ValueKey('share-submit-Invite')),
-            )
-            .style!;
-        expect(
-          share.backgroundColor!.resolve({}),
-          palette.accentText.withValues(alpha: KapyTheme.tintChip),
-        );
-      },
-    );
+          expect(contrast(fill, ink), greaterThanOrEqualTo(4.5));
+        },
+      );
+    }
 
-    testWidgets('P09’s controls: a quiet field, a quietly lifted access, a '
-        'sage-tinted Share, and an Invite link row under a hairline rather '
-        'than a card', (tester) async {
+    testWidgets('a6KY’s controls: a quiet field with Can view inside it under '
+        'the chips, the line, then the button across the sheet, and the link '
+        'row under a hairline rather than a card', (tester) async {
       tester.view.physicalSize = const Size(393, 852);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -3138,80 +3363,57 @@ void main() {
       });
       await openSheet(tester, note, alice, joining: joiningOver(FakeSend()));
       final palette = tester.element(find.byType(BottomSheet)).palette;
+      final field = find.byKey(const ValueKey('share-who'));
+      expect(tester.getSize(field).height, 44);
+      expect(find.byKey(const ValueKey('share-role')), findsNothing);
+
       await tester.enterText(
         find.byKey(const ValueKey('share-email')),
-        'dan@example.com',
+        'dan@example.com ',
       );
       await tester.pumpAndSettle();
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();
 
-      final field = find.byKey(const ValueKey('share-who'));
       final box = tester.widget<Container>(field).decoration! as BoxDecoration;
-      expect(tester.getSize(field).height, 44);
-      expect(
-        tester.getTopLeft(find.byKey(const ValueKey('share-role'))).dy -
-            tester.getBottomLeft(field).dy,
-        12,
-      );
       expect(box.color, palette.textPrimary.withValues(alpha: 0.04));
       expect(
         (box.border! as Border).top.color,
         Colors.transparent,
         reason: 'no edge until it has focus',
       );
+      final chip = tester.getRect(
+        find.byKey(const ValueKey('share-chip-dan@example.com')),
+      );
+      final role = tester.getRect(find.byKey(const ValueKey('share-role')));
+      expect(tester.getRect(field).contains(role.center), isTrue);
+      expect(role.top, greaterThanOrEqualTo(chip.bottom));
+      expect(roleShown('Can view'), findsOneWidget);
 
-      Color? fill(String key) => tester
-          .widget<TextButton>(find.byKey(ValueKey(key)))
-          .style!
-          .backgroundColor
-          ?.resolve({});
-      expect(
-        tester.getSize(find.byKey(const ValueKey('share-role'))).height,
-        36,
+      final line = tester.getRect(find.byKey(const ValueKey('share-line')));
+      final button = tester.getRect(
+        find.byKey(const ValueKey('share-submit-Invite')),
       );
-      // Can view is chosen until it's changed.
-      expect(
-        fill('share-role-viewer'),
-        palette.textPrimary.withValues(alpha: 0.07),
-      );
-      expect(fill('share-role-member'), isNull);
-      await tester.tap(segment('Can edit'));
-      await tester.pumpAndSettle();
-      expect(
-        fill('share-role-member'),
-        palette.textPrimary.withValues(alpha: 0.07),
-      );
-      expect(fill('share-role-viewer'), isNull);
-
-      final share = tester
-          .widget<FilledButton>(
-            find.byKey(const ValueKey('share-submit-Invite')),
-          )
-          .style!;
-      expect(
-        share.backgroundColor!.resolve({}),
-        palette.accentText.withValues(alpha: KapyTheme.tintChip),
-      );
-      expect(share.foregroundColor!.resolve({}), palette.accentText);
+      expect(line.top, greaterThan(tester.getRect(field).bottom));
+      expect(button.top, greaterThan(line.bottom));
+      expect(button.height, 44);
+      expect(button.width, tester.getSize(field).width);
 
       final link = find.byKey(const ValueKey('share-link'));
       expect(
         find.ancestor(of: link, matching: find.byType(KapyControlSurface)),
         findsNothing,
       );
-      expect(
-        find.descendant(of: link, matching: find.byType(KapyControlSurface)),
-        findsNothing,
-      );
+      expect(find.byKey(const ValueKey('share-or')), findsOneWidget);
       expect(tester.getSize(link).height, greaterThanOrEqualTo(52));
       expect(tester.takeException(), isNull);
     });
   });
 
-  testWidgets('on a Mac the same controls take S02’s sizes: a 32 field, a 28 '
-      'access track and Share in the accent on a grey fill, with the link as '
-      'a row', (tester) async {
+  testWidgets('on a Mac a6IL’s people line: a 32 field with Can view at its '
+      'end, and the main button as tall as the field beside it', (
+    tester,
+  ) async {
     late Note note;
     await tester.runAsync(() async {
       await alice.boot();
@@ -3219,26 +3421,23 @@ void main() {
       await alice.sync.syncNow();
     });
     await openSheet(tester, note, alice, joining: joiningOver(FakeSend()));
-    final palette = tester
-        .element(find.byKey(const ValueKey('share-dialog')))
-        .palette;
     await tester.enterText(
       find.byKey(const ValueKey('share-email')),
       'dan@example.com',
     );
     await tester.pumpAndSettle();
-    expect(tester.getSize(find.byKey(const ValueKey('share-who'))).height, 32);
-    expect(tester.getSize(find.byKey(const ValueKey('share-role'))).height, 28);
-    expect(
-      tester
-          .widget<FilledButton>(
-            find.byKey(const ValueKey('share-submit-Invite')),
-          )
-          .style!
-          .backgroundColor!
-          .resolve({}),
-      palette.textPrimary.withValues(alpha: 0.06),
+    final field = tester.getRect(find.byKey(const ValueKey('share-who')));
+    final role = tester.getRect(find.byKey(const ValueKey('share-role')));
+    final button = tester.getRect(
+      find.byKey(const ValueKey('share-submit-Invite')),
     );
+    expect(field.height, 32);
+    expect(button.height, 32);
+    expect(button.top, field.top);
+    expect(button.left, greaterThan(field.right));
+    expect(role.right, lessThanOrEqualTo(field.right));
+    expect(role.center.dy, moreOrLessEquals(field.center.dy, epsilon: 0.5));
+    expect(mainButton(tester).style!.backgroundColor, isNull);
     expect(
       find.ancestor(
         of: find.byKey(const ValueKey('share-link')),
@@ -3280,15 +3479,6 @@ void main() {
       ),
       findsOneWidget,
     );
-    await tester.enterText(
-      find.byKey(const ValueKey('share-email')),
-      'dan@example.com',
-    );
-    await tester.pumpAndSettle();
-    final share = tester.widget<FilledButton>(
-      find.byKey(const ValueKey('share-submit-Invite')),
-    );
-    expect(share.style!.textStyle!.resolve({})!.fontWeight, FontWeight.w400);
   });
 
   testWidgets('on Windows the dialog names its route with its own title, '
@@ -3409,8 +3599,8 @@ void main() {
       ]);
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
-    testWidgets('with somebody in the field, walks through Can view, Can edit '
-        'and Invite before the rest', (tester) async {
+    testWidgets('with somebody in the field, walks through Can view ⌄ and '
+        'Invite before the rest', (tester) async {
       late Note note;
       await tester.runAsync(() async {
         await alice.boot();
@@ -3424,9 +3614,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(focused(), 'share-email');
-      expect(await tab(tester, 6), [
-        'share-role-viewer',
-        'share-role-member',
+      expect(await tab(tester, 5), [
+        'share-role',
         'share-submit-Invite',
         'share-copy-text',
         'share-done',
@@ -3578,9 +3767,9 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(
-          tester.getTopLeft(find.byKey(const ValueKey('share-role'))).dy -
-              tester.getBottomLeft(find.byKey(const ValueKey('share-who'))).dy,
-          10,
+          tester.getTopLeft(find.byKey(const ValueKey('share-submit-Invite'))),
+          tester.getTopRight(find.byKey(const ValueKey('share-who'))) +
+              const Offset(8, 0),
         );
       }
 
@@ -3645,12 +3834,17 @@ void main() {
 
       final done = find.byKey(const ValueKey('share-done'));
       expect(tester.getTopRight(done).dx, tester.getTopRight(dialog).dx - 12);
-      var left = tester.getTopLeft(dialog).dx + 12;
-      for (final key in actions) {
+      // Copy as text leads the footer at the left; the words sit beside
+      // Done at the right.
+      final copy = find.byKey(const ValueKey('share-copy-text'));
+      expect(tester.getTopLeft(copy).dx, tester.getTopLeft(dialog).dx + 20);
+      expect(tester.getCenter(copy).dy, tester.getCenter(done).dy);
+      var right = tester.getTopLeft(done).dx;
+      for (final key in actions.reversed) {
         final action = find.byKey(ValueKey(key));
-        expect(tester.getTopLeft(action).dx, left);
+        expect(tester.getTopRight(action).dx, right);
         expect(tester.getCenter(action).dy, tester.getCenter(done).dy);
-        left = tester.getTopRight(action).dx;
+        right = tester.getTopLeft(action).dx;
         expect(
           find.descendant(of: action, matching: find.byType(KapyIcon)),
           findsNothing,

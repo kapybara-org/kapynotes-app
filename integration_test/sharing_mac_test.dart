@@ -364,14 +364,11 @@ void main() {
             reason: who,
           );
           if (owner) {
-            final email = find.byKey(const ValueKey('share-email'));
-            final role = find.byKey(const ValueKey('share-role'));
-            expect(tester.getSize(email).height, 32);
-            expect(tester.getSize(role).height, 28);
-            expect(
-              tester.getTopLeft(role).dy - tester.getBottomLeft(email).dy,
-              10,
-            );
+            final field = find.byKey(const ValueKey('share-who'));
+            expect(tester.getSize(field).height, 32);
+            // Can view ⌄ and the button come with the first person.
+            expect(find.byKey(const ValueKey('share-role')), findsNothing);
+            expect(find.byKey(const ValueKey('share-or')), findsOneWidget);
             expect(find.byKey(const ValueKey('stop-sharing')), findsOneWidget);
             expect(memberRow('user-2'), findsOneWidget);
             expect(memberRow('user-3'), findsOneWidget);
@@ -441,8 +438,8 @@ void main() {
       await tester.pumpAndSettle();
     }, skip: !mac);
 
-    testWidgets('Tab walks close, email, each person it suggests, Member, '
-        'Viewer, Share and Done, and stays in the dialog', (tester) async {
+    testWidgets('Tab walks close, email, each person it suggests, Copy as '
+        'text, Other apps… and Done, and stays in the dialog', (tester) async {
       await shareAround(tester);
       await showSam(tester, bankId);
       await open(tester, 'note');
@@ -453,9 +450,8 @@ void main() {
         'share-email',
         'share-suggest-${carol.email}',
         'share-suggest-${priya.email}',
-        'share-role-member',
-        'share-role-viewer',
-        'share-submit-Invite',
+        'share-copy-text',
+        'share-other-apps',
         'share-done',
       ];
       final reached = <String?>[];
