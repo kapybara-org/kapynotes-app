@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,7 +27,26 @@ const _errands =
 const _rows = ['Call the bank', 'Water the plants', 'Book flights'];
 
 final _field = find.byKey(const ValueKey('task-row-field'));
-final _panel = find.byKey(const ValueKey('task-panel'));
+
+/// The task's panel, or in a page of one column its pane over the page,
+/// under its way back (KAP-1076).
+final _panel = find.byWidgetPredicate(
+  (widget) =>
+      widget.key == const ValueKey('task-panel') ||
+      widget.key == const ValueKey('task-pane'),
+);
+
+/// The pane over the page: over its right side, or taking it all in a page
+/// of one column.
+final _over = find.byWidgetPredicate(
+  (widget) =>
+      widget.key == const ValueKey('task-panel-overlay') ||
+      widget.key == const ValueKey('task-page-pane'),
+);
+
+/// Whether a task's pane takes the whole page, the list kept under it.
+bool _taken() =>
+    find.byKey(const ValueKey('task-page-pane')).evaluate().isNotEmpty;
 final _pair = find.text('Which is more important?');
 
 void main() {
@@ -112,11 +132,19 @@ void main() {
           await tester.tap(find.text('Water the plants').first);
           await tester.pump();
           expect(_panel, findsOneWidget, reason: 'a click opens it at once');
-          expect(places(tester), before);
+          // Where the pane takes the page, the tasks wait under it.
+          if (!_taken()) expect(places(tester), before);
           await tester.pumpAndSettle();
-          expect(places(tester), before);
+          if (!_taken()) expect(places(tester), before);
 
-          await tester.tap(find.byKey(const ValueKey('task-done')));
+          // Past a double-click's time, so the click is a click of its own.
+          await tester.pump(kDoubleTapTimeout);
+          // Taking the page, the pane has its way back in Done's place.
+          await tester.tap(
+            find.byKey(
+              ValueKey(_taken() ? 'calendar-details-back' : 'task-done'),
+            ),
+          );
           await tester.pumpAndSettle();
           expect(_panel, findsNothing);
           expect(places(tester), before);
@@ -124,7 +152,7 @@ void main() {
           await tester.tap(find.text('Call the bank').first);
           await tester.pumpAndSettle();
           expect(_panel, findsOneWidget);
-          expect(places(tester), before);
+          if (!_taken()) expect(places(tester), before);
           await tester.sendKeyEvent(LogicalKeyboardKey.escape);
           await tester.pumpAndSettle();
           expect(_panel, findsNothing);
@@ -232,9 +260,7 @@ void main() {
         );
         await tester.tap(find.text('Call the bank').first);
         await tester.pumpAndSettle();
-        final pane = tester.getRect(
-          find.byKey(const ValueKey('task-panel-overlay')),
-        );
+        final pane = tester.getRect(_over);
         // Nor do the row's words: what follows New keeps its place under
         // the pane rather than moving up to its edge.
         for (final words in tester.renderObjectList<RenderParagraph>(
@@ -244,6 +270,8 @@ void main() {
           ),
         )) {
           final at = words.localToGlobal(Offset.zero) & words.size;
+          // Taking the page, the pane stands under the row.
+          if (at.bottom <= pane.top) continue;
           expect(
             at.left < pane.left - 0.5 && at.right > pane.left + 0.5,
             isFalse,
@@ -256,6 +284,7 @@ void main() {
           for (final element in find.byKey(ValueKey(button)).evaluate()) {
             final box = element.renderObject! as RenderBox;
             final at = box.localToGlobal(Offset.zero) & box.size;
+            if (at.bottom <= pane.top) continue;
             expect(
               at.left < pane.left - 0.5 && at.right > pane.left + 0.5,
               isFalse,
@@ -285,9 +314,7 @@ void main() {
         );
         await tester.tap(find.text('Call the bank').first);
         await tester.pumpAndSettle();
-        final pane = tester.getRect(
-          find.byKey(const ValueKey('task-panel-overlay')),
-        );
+        final pane = tester.getRect(_over);
         final buttons = platform == TargetPlatform.macOS
             ? Rect.fromLTWH(
                 0,
@@ -321,7 +348,8 @@ void main() {
   }
 
   for (final brightness in Brightness.values) {
-    for (final width in [400.0, 600.0]) {
+    // At 400 the pane takes the page, as Calendar's does (KAP-1076).
+    for (final width in [600.0]) {
       testWidgets('under the bar at the page\'s foot, the pane over Tasks '
           'keeps its rounded foot and the margin under it, '
           '${width.toInt()} wide, ${brightness.name}', (tester) async {
@@ -380,6 +408,14 @@ void main() {
       // The first row, which the bar at the page's foot never covers.
       await tester.tap(find.text('Call the bank').first);
       await tester.pumpAndSettle();
+      // A 760 window with its list open is a page of one column, which the
+      // pane takes whole, the tasks kept out of sight under it (KAP-1076).
+      if (width == 760) {
+        expect(_taken(), isTrue);
+        expect(find.text('Water the plants'), findsNothing);
+        await settle(tester);
+        return;
+      }
       final pane = tester.getRect(
         find.byKey(const ValueKey('task-panel-overlay')),
       );
@@ -391,7 +427,6 @@ void main() {
         Rect.fromLTRB(pane.right, pane.top, window.right, window.bottom),
       ];
       final panel = find.byKey(const ValueKey('task-panel-overlay'));
-      var looked = 0;
       for (final element in find.byType(RichText).evaluate()) {
         if (find
             .ancestor(of: find.byWidget(element.widget), matching: panel)
@@ -405,7 +440,6 @@ void main() {
         for (final margin in margins) {
           final under = rect.intersect(margin);
           if (under.width < 1 || under.height < 1) continue;
-          looked++;
           final hits = tester
               .hitTestOnBinding(under.center)
               .path
@@ -413,8 +447,6 @@ void main() {
           expect(hits, isNot(contains(box)), reason: '$rect shows by the pane');
         }
       }
-      // At 760 a row's note name runs under the pane's foot.
-      if (width == 760) expect(looked, greaterThan(0));
       final cut = find.byWidgetPredicate(
         (widget) => widget is ClipRect && widget.clipper is RightCut,
       );
@@ -513,5 +545,77 @@ void main() {
       expect(places(tester), before);
       await settle(tester);
     });
+  }
+
+  for (final (platform, name) in [
+    (TargetPlatform.linux, 'Linux'),
+    (TargetPlatform.macOS, 'a Mac'),
+  ]) {
+    for (final width in [400.0, 500.0]) {
+      testWidgets('on $name ${width.toInt()} wide, a task takes the page '
+          'under the row, with its way back to the tasks, and back and Esc '
+          'each return to them where they were, the list focused', (
+        tester,
+      ) async {
+        await openTasks(
+          tester,
+          size: Size(width, 460),
+          platform: platform,
+          list: false,
+          clearOfBar: false,
+        );
+        final list = tester.state<ScrollableState>(
+          find
+              .ancestor(
+                of: find.text('Call the bank').first,
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        expect(list.position.maxScrollExtent, greaterThan(0));
+        list.position.jumpTo(list.position.maxScrollExtent);
+        await tester.pumpAndSettle();
+        final offset = list.position.pixels;
+        final before = places(tester);
+
+        for (final close in ['back', 'Esc']) {
+          await tester.tap(find.text('Call the bank').first);
+          await tester.pump(kDoubleTapTimeout);
+          await tester.pumpAndSettle();
+          expect(_taken(), isTrue, reason: close);
+          final pane = tester.getRect(_over);
+          expect(
+            pane.top,
+            greaterThanOrEqualTo(
+              tester.getRect(find.byKey(const ValueKey('page-toolbar'))).bottom,
+            ),
+            reason: 'the row stays over the pane',
+          );
+          expect(pane.right, width);
+          expect(find.text('Book flights'), findsNothing, reason: close);
+          final back = find.byKey(const ValueKey('calendar-details-back'));
+          expect(back.hitTestable(), findsOneWidget);
+          expect(
+            find.descendant(of: back, matching: find.textContaining('Tasks')),
+            findsOneWidget,
+          );
+          if (close == 'back') {
+            await tester.tap(back);
+          } else {
+            await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          }
+          await tester.pumpAndSettle();
+          expect(_taken(), isFalse, reason: close);
+          expect(list.position.pixels, offset, reason: close);
+          expect(places(tester), before, reason: close);
+          expect(
+            FocusManager.instance.primaryFocus?.debugLabel,
+            'tasks-list',
+            reason: close,
+          );
+        }
+        await settle(tester);
+      });
+    }
   }
 }
