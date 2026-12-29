@@ -71,15 +71,17 @@ class WindowMaterial {
     }
   }
 
-  /// The paper the Linux window was last given.
+  /// The paper the window was last given.
   static Color? _paper;
 
-  /// Gives the Linux window [color], the page the first frame is about to
-  /// draw, for GTK to paint until that frame. Left alone, the runner paints
-  /// the light paper, which a dark look shows as a flash at every start.
-  /// Elsewhere the window has nothing of its own to paint.
+  /// Gives the window [color], the page the first frame is about to draw, to
+  /// paint until that frame, on Linux and Windows, where Dart runs before the
+  /// window shows. Left alone, Linux paints a light paper and Windows white,
+  /// which a dark look shows as a flash at every start. A Mac window shows
+  /// before Dart runs.
   static Future<void> setPaper(Color color) async {
-    if (!AppPlatform.isLinux || color == _paper) return;
+    final drawn = AppPlatform.isLinux || AppPlatform.isWindows;
+    if (!drawn || color == _paper) return;
     _paper = color;
     try {
       await _channel.invokeMethod<void>('setPaper', {

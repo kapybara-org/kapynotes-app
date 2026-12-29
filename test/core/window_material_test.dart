@@ -95,21 +95,25 @@ void main() {
     },
   );
 
-  test('on Linux, each paper is sent once, as 0xAARRGGBB', () async {
-    on(TargetPlatform.linux);
-    await WindowMaterial.setPaper(const Color(0xFF1A1A1A));
-    await WindowMaterial.setPaper(const Color(0xFF1A1A1A));
-    await WindowMaterial.setPaper(const Color(0xFFFFFFFF));
-    expect(calls.map((c) => c.method), ['setPaper', 'setPaper']);
-    expect(calls.map((c) => (c.arguments as Map)['color']), [
-      0xFF1A1A1A,
-      0xFFFFFFFF,
-    ]);
-  });
+  for (final platform in [TargetPlatform.linux, TargetPlatform.windows]) {
+    test(
+      'on ${platform.name}, each paper is sent once, as 0xAARRGGBB',
+      () async {
+        on(platform);
+        await WindowMaterial.setPaper(const Color(0xFF1A1A1A));
+        await WindowMaterial.setPaper(const Color(0xFF1A1A1A));
+        await WindowMaterial.setPaper(const Color(0xFFFFFFFF));
+        expect(calls.map((c) => c.method), ['setPaper', 'setPaper']);
+        expect(calls.map((c) => (c.arguments as Map)['color']), [
+          0xFF1A1A1A,
+          0xFFFFFFFF,
+        ]);
+      },
+    );
+  }
 
   test('elsewhere the window has no paper to give', () async {
     for (final platform in [
-      TargetPlatform.windows,
       TargetPlatform.macOS,
       TargetPlatform.iOS,
       TargetPlatform.android,
