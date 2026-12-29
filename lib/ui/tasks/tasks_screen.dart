@@ -4112,8 +4112,7 @@ class TasksBandActions extends StatelessWidget {
   final TaskFilter filter;
   final VoidCallback onChooseAgain;
 
-  /// Find a task, beside the count, while the bar has room for it. Null
-  /// leaves it out.
+  /// Find a task, beside the count, at every width. Null leaves it out.
   final VoidCallback? onFind;
 
   @override
@@ -4132,7 +4131,10 @@ class TasksBandActions extends StatelessWidget {
       final room = ToolbarActionsRoom.of(context);
       final least = room == ActionsRoom.least;
       final iconOnly = least || room == ActionsRoom.shorter;
-      String said(int done) => switch (room) {
+      // Under a pane lying over the page's right, the count steps down
+      // first, so it stands whole under the pane rather than across its edge.
+      final covered = SidePanelDock.coveredOf(context) > 0;
+      String said(int done) => switch (covered ? ActionsRoom.shorter : room) {
         ActionsRoom.whole => '$done of $total done today',
         ActionsRoom.short => '$done of $total done',
         _ => '$done of $total',
@@ -4144,16 +4146,20 @@ class TasksBandActions extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (total > 0 && !least) ...[
-            ChecklistPie(
-              done: done,
-              total: total,
-              fill: context.palette.accentFill,
-              check: context.palette.onAccent,
-              track: context.palette.brightness == Brightness.dark
-                  ? ink.quiet
-                  : context.palette.textSecondary,
-            ),
-            const SizedBox(width: 6),
+            // Short of room, the pie gives way to Find a task before the
+            // count does.
+            if (onFind == null || !iconOnly) ...[
+              ChecklistPie(
+                done: done,
+                total: total,
+                fill: context.palette.accentFill,
+                check: context.palette.onAccent,
+                track: context.palette.brightness == Brightness.dark
+                    ? ink.quiet
+                    : context.palette.textSecondary,
+              ),
+              const SizedBox(width: 6),
+            ],
             ExcludeSemantics(
               // As wide as its widest count, so ticking a task never moves
               // what stands beside it or sets the page's name a size down.
@@ -4169,10 +4175,8 @@ class TasksBandActions extends StatelessWidget {
               ),
             ),
           ],
-          // Where the bar is short of room the count keeps it, and ⌘F
-          // still finds a task.
-          if (onFind case final onFind? when !iconOnly) ...[
-            if (total > 0) const SizedBox(width: 10),
+          if (onFind case final onFind?) ...[
+            if (total > 0 && !least) SizedBox(width: iconOnly ? 4 : 10),
             Tooltip(
               message: 'Find a task',
               child: TaskButton(
@@ -4180,7 +4184,7 @@ class TasksBandActions extends StatelessWidget {
                 semantics: 'Find a task',
                 onPressed: onFind,
                 height: 28,
-                padding: 7,
+                padding: iconOnly ? 5 : 7,
                 children: [
                   KapyIcon(
                     KapyIcons.searchRounded,
@@ -4192,7 +4196,7 @@ class TasksBandActions extends StatelessWidget {
             ),
           ],
           if (chosen) ...[
-            if (!least) const SizedBox(width: 14),
+            if (!least) SizedBox(width: iconOnly && onFind != null ? 4 : 14),
             Tooltip(
               message: iconOnly ? 'Choose again' : '',
               child: TaskButton(

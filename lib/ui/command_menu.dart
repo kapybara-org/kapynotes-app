@@ -978,6 +978,14 @@ class _CommandMenuState extends State<CommandMenu> {
       for (final task in foundTasks)
         if (task.entry.addedAt < dayStart) task,
     ].take(CommandMenu.perKind).toList();
+    // As many as Find a task then shows: by its own filter, done and later
+    // tasks too.
+    final allFound = board == null
+        ? 0
+        : [
+            ...board.open,
+            ...board.done,
+          ].where((task) => board.finds(task, terms)).length;
     final now = widget.notes.now();
     final meetings =
         [
@@ -1151,10 +1159,10 @@ class _CommandMenuState extends State<CommandMenu> {
       if (_shows(_Scope.tasks) && tasks.isNotEmpty) ...[
         const _Line.heading('Tasks'),
         for (final task in tasks) _taskRow(task),
-        if (foundTasks.length > tasks.length)
+        if (allFound > tasks.length)
           _Line.row(
             icon: KapyIcons.searchRounded,
-            title: 'Show all ${foundTasks.length} in Tasks',
+            title: 'Show all $allFound in Tasks',
             choice: FindTasksChoice(text),
           ),
       ],
