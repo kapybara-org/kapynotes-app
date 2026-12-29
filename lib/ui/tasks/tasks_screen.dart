@@ -89,7 +89,7 @@ String? get doneShortcutLabel => !AppPlatform.hasPointer
 /// Up next and the rest of the list in the order tasks were added. There are
 /// no dates to plan by and no sort: the method needs the one fixed order.
 /// The parts of Today a row can be held in for a visit.
-enum _Part { upNext, rest, done }
+enum _Part { upNext, rest, done, justAdded, found, foundLater, foundDone }
 
 class TasksScreen extends StatefulWidget {
   const TasksScreen({
@@ -277,6 +277,16 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
   /// puts the field away too.
   bool _composerRose = false;
 
+  /// Find a task: whether its field shows, and what it holds. While it holds
+  /// words, the page shows only the tasks they find.
+  bool _finding = false;
+  final _find = TextEditingController();
+  final _findFocus = FocusNode(debugLabel: 'Find a task');
+
+  /// Where the page was scrolled when Find a task opened, to go back to.
+  double? _findFrom;
+  final _findPage = GlobalKey();
+
   @override
   void initState() {
     super.initState();
@@ -284,6 +294,8 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     widget.addFocus.addListener(_focusChanged);
     _descriptionFocus.addListener(_focusChanged);
     widget.controller.sheetRequest.addListener(_takeSheetRequest);
+    widget.controller.findRequest.addListener(_takeFindRequest);
+    _find.addListener(_focusChanged);
     FocusManager.instance.addListener(_typingChanged);
     _listFocus.addListener(_listFocusChanged);
     _followFilter();
@@ -293,6 +305,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       if (!mounted) return;
       _typingChanged();
       _takeSheetRequest();
+      _takeFindRequest();
       // Once the frame's own focus moves have landed (the page it replaced
       // letting go, New task's add row), the pair's keys work at once.
       if (!widget.phone) scheduleMicrotask(_takeKeys);
@@ -422,6 +435,9 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     FocusManager.instance.removeListener(_typingChanged);
     widget.controller.sheetRequest.removeListener(_takeSheetRequest);
+    widget.controller.findRequest.removeListener(_takeFindRequest);
+    _find.dispose();
+    _findFocus.dispose();
     _listFocus.dispose();
     _pageFocus.dispose();
     widget.addFocus.removeListener(_focusChanged);
@@ -556,9 +572,13 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     return true;
   }
 
-  /// esc: stops going through old tasks, which changes no task. False when
-  /// that isn't showing.
+  /// esc: closes Find a task, or stops going through old tasks, which
+  /// changes no task. False when neither is showing.
   bool stopReview() {
+    if (_finding) {
+      closeFind();
+      return true;
+    }
     if (!_reviewing) return false;
     _stopReview();
     return true;
@@ -584,9 +604,89 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     return id == null ? null : _tasks.notes.byId(id);
   }
 
+  void _takeFindRequest() {
+    final request = widget.controller.findRequest.value;
+    if (request == null || !mounted || widget.sheet) return;
+    widget.controller.findRequest.value = null;
+    openFind(request.text);
+  }
+
+  ScrollPosition? get _scroll {
+    final page = _findPage.currentContext;
+    return page == null ? null : Scrollable.maybeOf(page)?.position;
+  }
+
+  /// Find a task, from the bar's button, ⌘F, or Search's "Show all N in
+  /// Tasks" with [text] in it.
+  void openFind([String? text]) {
+    if (!mounted || widget.sheet) return;
+    if (!_finding) _findFrom = _scroll?.pixels;
+    setState(() => _finding = true);
+    _find.value = text == null
+        ? _find.value.copyWith(
+            selection: TextSelection(
+              baseOffset: 0,
+              extentOffset: _find.text.length,
+            ),
+          )
+        : TextEditingValue(
+            text: text,
+            selection: TextSelection.collapsed(offset: text.length),
+          );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _finding) _findFocus.requestFocus();
+    });
+  }
+
+  /// Esc or ×: the page as it was before Find a task opened, or with [top]
+  /// at its top, where Do now shows.
+  void closeFind({bool top = false}) {
+    if (!_finding) return;
+    final back = top ? 0.0 : _findFrom;
+    _find.clear();
+    setState(() {
+      _finding = false;
+      _findFrom = null;
+      _held.removeWhere((_, held) => held.$1.index >= _Part.found.index);
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final scroll = _scroll;
+      if (!mounted || back == null || scroll == null || !scroll.hasPixels) {
+        return;
+      }
+      scroll.jumpTo(back.clamp(scroll.minScrollExtent, scroll.maxScrollExtent));
+    });
+    if (widget.phone) {
+      _findFocus.unfocus();
+    } else {
+      _listFocus.requestFocus();
+    }
+  }
+
+  /// Do now for [item], out of turn: whatever was on show waits for it.
+  /// From Find a task, the page goes back to its top, where it shows.
+  void _startNow(TaskItem item) {
+    _tasks.makeDoNow(item);
+    if (_finding) {
+      closeFind(top: true);
+      return;
+    }
+    final scroll = _scroll;
+    if (scroll != null && scroll.hasPixels && scroll.pixels > 0) {
+      unawaited(
+        scroll.animateTo(
+          0,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOut,
+        ),
+      );
+    }
+  }
+
   /// Adds what the composer holds: the words, with the description, time
-  /// and note given, and keeps the note for the next one.
-  Future<void> _add() async {
+  /// and note given, and keeps the note for the next one. With [now] it is
+  /// Do now at once; otherwise it heads Just added, brought into view.
+  Future<void> _add({bool now = false}) async {
     final words = _words.text;
     if (words.trim().isEmpty) return;
     final description = _description.text;
@@ -607,11 +707,30 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       description: description,
     );
     if (!mounted) return;
+    final item = id == null ? null : _tasks.read().byId(id);
+    if (now && item != null) {
+      setState(() => _washId = null);
+      _startNow(item);
+      return;
+    }
+    if (id != null) _tasks.noteAdded(id);
     setState(() => _washId = id);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final row = _washKey.currentContext;
-      // A row folded away under Up next's line is out of sight too.
       if (!mounted || (row != null && _inSight(row))) return;
+      if (row != null) {
+        unawaited(
+          Scrollable.ensureVisible(
+            row,
+            alignment: 0.2,
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOut,
+          ),
+        );
+        return;
+      }
+      // Added where this page doesn't show it, as a note another filter
+      // or a later day holds.
       Toast.show(context, 'Added to the end of the list');
     });
   }
@@ -797,9 +916,10 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               bottom: phone ? 120 : math.max(48, KapyBarRoom.of(context)),
             ),
             child: Column(
+              key: _findPage,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                ?filtered,
+                if (!_finding) ?filtered,
                 Align(
                   alignment: Alignment.topLeft,
                   child: Padding(
@@ -808,14 +928,32 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                     ),
                     child: SizedBox(
                       width: width,
-                      child: BackForwardSlide(
-                        child: widget.filter.done
-                            ? _done(board)
-                            : Focus(
-                                focusNode: _listFocus,
-                                onKeyEvent: _listKey,
-                                child: _today(board),
-                              ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (_finding)
+                            _FindRow(
+                              phone: phone,
+                              controller: _find,
+                              focus: _findFocus,
+                              onClose: closeFind,
+                            ),
+                          BackForwardSlide(
+                            child: _find.text.trim().isNotEmpty
+                                ? Focus(
+                                    focusNode: _listFocus,
+                                    onKeyEvent: _listKey,
+                                    child: _results(board),
+                                  )
+                                : widget.filter.done
+                                ? _done(board)
+                                : Focus(
+                                    focusNode: _listFocus,
+                                    onKeyEvent: _listKey,
+                                    child: _today(board),
+                                  ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -1300,11 +1438,17 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     _Part? part,
     int index = 0,
     bool marks = true,
+    bool doNowShown = false,
+    String? day,
   }) {
     final done = item.line.done;
     final onTick = _tasks.canEdit(item.note)
         ? () => _tick(item, part, index)
         : null;
+    // Out of turn: Do now for any open task of today's list.
+    final onDoNow = done || item.doNow || (_tasks.waits?.call(item) ?? false)
+        ? null
+        : () => _startNow(item);
     final menu = _menuFor(
       board,
       item,
@@ -1325,6 +1469,8 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
         wash: item.id == _washId,
         menu: menu,
         onTick: onTick,
+        onDoNow: doNowShown ? onDoNow : null,
+        day: day,
         onOpen: () => _openSheet(item),
       );
     }
@@ -1339,6 +1485,9 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       chosen: _keysOnList && _listFocus.hasFocus && item.id == _sheetId,
       menu: menu,
       onTick: onTick,
+      onDoNow: onDoNow,
+      doNowShown: doNowShown,
+      day: day,
       editing: item.id == _editingId,
       // Over the whole page, the Details a double-click's first click
       // opened put themselves away, so the words change in view.
@@ -1520,6 +1669,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
   bool _blank(TaskBoard board) =>
       widget.phone &&
       !widget.sheet &&
+      !_finding &&
       !widget.filter.done &&
       _open(board).isEmpty &&
       _waiting(board).isEmpty &&
@@ -1550,21 +1700,46 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     final choice = _choice;
     final stage = choice.stage;
     String? labelOf(TaskItem item) => _labelOf(board, item);
-    final onStage = <String>{
+    // The cards' own tasks; the evening's rows give way to Just added.
+    final carded = <String>{
       ...switch (stage) {
         PairStage(:final left, :final right) => [left.id, right.id],
         DoNowStage(:final item) => [item.id],
-        EveningStage(:final left) => [for (final item in left) item.id],
-        EmptyStage() => const <String>[],
+        _ => const <String>[],
       },
     };
-    List<(int, TaskItem)> shown(Iterable<TaskItem> live, _Part part) => [
-      for (final (index, item) in _place(board, live, part, onStage).indexed)
+    final onStage = <String>{
+      ...carded,
+      if (stage case EveningStage(:final left)) ...[
+        for (final item in left) item.id,
+      ],
+    };
+    List<(int, TaskItem)> shown(
+      Iterable<TaskItem> live,
+      _Part part, [
+      Set<String>? staged,
+    ]) => [
+      for (final (index, item) in _place(
+        board,
+        live,
+        part,
+        staged ?? onStage,
+      ).indexed)
         (index, item),
     ];
-    final upNext = shown(choice.upNext, _Part.upNext);
-    final rest = shown(choice.rest, _Part.rest);
-    final done = shown(finished, _Part.done);
+    // Just added, newest first, apart from the list so none shows twice.
+    final justAdded = widget.sheet
+        ? const <(int, TaskItem)>[]
+        : shown(
+            _tasks.justAddedIn(_noteId).where((i) => !carded.contains(i.id)),
+            _Part.justAdded,
+            carded,
+          );
+    final apart = {for (final (_, item) in justAdded) item.id};
+    bool listed(TaskItem item) => !apart.contains(item.id);
+    final upNext = shown(choice.upNext.where(listed), _Part.upNext);
+    final rest = shown(choice.rest.where(listed), _Part.rest);
+    final done = shown(finished.where(listed), _Part.done);
     final waiting = _waiting(board);
     // Up next is what comes next: the picks, then the list, then what was
     // ticked today. The first few show; the rest fold under one line.
@@ -1612,7 +1787,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                 style: TextRole.body.inColor(ink.quiet, touch: false),
               ),
             )
-          else if (!phone)
+          else if (!phone && !_finding)
             _addRow(board),
         ],
         const SizedBox(height: 12),
@@ -1671,7 +1846,10 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
             finished: finished.length,
             phone: phone,
             onKeepGoing: _tasks.keepGoing,
-            left: [for (final item in left) _row(board, item)],
+            left: [
+              for (final item in left)
+                if (listed(item)) _row(board, item),
+            ],
           ),
         },
         if (stage is EveningStage && finished.isNotEmpty)
@@ -1682,6 +1860,23 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               onPressed: widget.onOpenDone,
             ),
           ),
+        if (justAdded.isNotEmpty) ...[
+          _Heading('Just added', phone: phone),
+          _PhoneRows(
+            key: const ValueKey('tasks-just-added'),
+            phone: phone,
+            rows: [
+              for (final (index, item) in justAdded)
+                _row(
+                  board,
+                  item,
+                  part: _Part.justAdded,
+                  index: index,
+                  doNowShown: true,
+                ),
+            ],
+          ),
+        ],
         if (coming.isNotEmpty || reviewed != null) ...[
           if (headed)
             _UpNextHeading(
@@ -1758,9 +1953,13 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     _Part part,
     Set<String> staged,
   ) {
+    // Find a task holds its rows apart from Today's.
+    bool finding(_Part at) => at.index >= _Part.found.index;
     final rows = [
       for (final item in live)
-        if (!_held.containsKey(item.id)) item,
+        if (_held[item.id] case final held
+            when held == null || finding(held.$1) != finding(part))
+          item,
     ];
     final held = [
       for (final MapEntry(key: id, value: (at, index)) in _held.entries)
@@ -1848,8 +2047,137 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       onWhen: _pickAddTime,
       onPicking: (picking) => setState(() => _picking = picking),
       onSubmit: () => unawaited(_add()),
+      onDoNow: () => unawaited(_add(now: true)),
       onLeave: _listFocus.requestFocus,
     );
+  }
+
+  /// Find a task's results: today's open tasks in list order, then those
+  /// waiting for a later day with their day, then the done ones, newest
+  /// first, every one in view. Each can be ticked, opened and started.
+  Widget _results(TaskBoard board) {
+    final ink = TaskInk.of(context);
+    final phone = widget.phone;
+    final query = _find.text.trim();
+    final terms = noteSearchTerms(query);
+    bool found(TaskItem item) => board.finds(item, terms);
+    List<(int, TaskItem)> shown(Iterable<TaskItem> live, _Part part) => [
+      for (final (index, item) in _place(
+        board,
+        live.where(found),
+        part,
+        const {},
+      ).indexed)
+        (index, item),
+    ];
+    final today = _tasks.openIn(null);
+    final todayIds = {for (final item in today) item.id};
+    final open = shown(today, _Part.found);
+    final later = shown(
+      board.open.where((item) => !todayIds.contains(item.id)),
+      _Part.foundLater,
+    );
+    final done = shown(
+      [...board.done]..sort((a, b) => b.doneAt!.compareTo(a.doneAt!)),
+      _Part.foundDone,
+    );
+    if (open.isEmpty && later.isEmpty && done.isEmpty) {
+      final canAdd = switch (_addTarget) {
+        final target? => _tasks.canEdit(target),
+        null => true,
+      };
+      return Padding(
+        key: const ValueKey('tasks-find-none'),
+        padding: EdgeInsets.fromLTRB(phone ? 0 : 10, 20, phone ? 0 : 10, 0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'No tasks match “$query”',
+              style: TextRole.body.inColor(ink.secondary, touch: phone),
+            ),
+            if (canAdd) ...[
+              const SizedBox(height: 10),
+              TaskButton(
+                key: const ValueKey('tasks-find-add'),
+                semantics: 'Add “$query” as a task',
+                onPressed: () => _addFound(query),
+                height: phone ? 44 : 28,
+                innerHeight: phone ? 34 : 28,
+                padding: 10,
+                fill: ink.fill,
+                children: [
+                  KapyIcon(KapyIcons.addRounded, size: 14, color: ink.text),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      'Add “$query” as a task',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextRole.body.inColor(ink.text, touch: phone),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+    final days = NoteDayScope.maybeOf(context);
+    String? dayOf(TaskItem item) => switch (taskDay(item, days)) {
+      final day? => SidebarTimestamp.dayAndDate(day),
+      null => null,
+    };
+    return Column(
+      key: const ValueKey('tasks-find-results'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(height: phone ? 4 : 12),
+        if (open.isNotEmpty)
+          _PhoneRows(
+            phone: phone,
+            rows: [
+              for (final (index, item) in open)
+                _row(board, item, part: _Part.found, index: index),
+            ],
+          ),
+        if (later.isNotEmpty) ...[
+          _Heading('Later', phone: phone),
+          _PhoneRows(
+            phone: phone,
+            rows: [
+              for (final (index, item) in later)
+                _row(
+                  board,
+                  item,
+                  part: _Part.foundLater,
+                  index: index,
+                  day: dayOf(item),
+                ),
+            ],
+          ),
+        ],
+        if (done.isNotEmpty) ...[
+          _Heading('Done', phone: phone),
+          _PhoneRows(
+            phone: phone,
+            rows: [
+              for (final (index, item) in done)
+                _row(board, item, part: _Part.foundDone, index: index),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// "Add … as a task", when Find a task finds none: the words typed join
+  /// the list as any new task does.
+  void _addFound(String words) {
+    closeFind();
+    _words.text = words;
+    unawaited(_add());
   }
 
   /// When, for the task being written: a day, a time and Remind me, kept
@@ -2366,7 +2694,7 @@ class _NoTasks extends StatelessWidget {
 /// the next, from where the words start, as the phone's Tasks board draws
 /// Up next.
 class _PhoneRows extends StatelessWidget {
-  const _PhoneRows({required this.phone, required this.rows});
+  const _PhoneRows({super.key, required this.phone, required this.rows});
 
   final bool phone;
   final List<Widget> rows;
@@ -2589,9 +2917,21 @@ class _TaskRow extends StatefulWidget {
     required this.onEdit,
     required this.onEdited,
     required this.onOpen,
+    this.onDoNow,
+    this.doNowShown = false,
+    this.day,
   });
 
   final TaskItem item;
+
+  /// Do now, out of turn: a quiet button on hover and while the keys are
+  /// on the row, or always with [doNowShown], as Just added has it. Null
+  /// for a task that can't start today.
+  final VoidCallback? onDoNow;
+  final bool doNowShown;
+
+  /// The day it waits for, where its note's day puts it in Later.
+  final String? day;
 
   /// Its words are a field: Return writes them, esc leaves them as they
   /// were (Desktop 3).
@@ -2741,7 +3081,13 @@ class _TaskRowState extends State<_TaskRow> {
     final hovered = _hovered && !done && !editing;
     final quiet = TextRole.secondary.inColor(ink.quiet, touch: false);
     final scaler = MediaQuery.textScalerOf(context);
-    final time = done ? null : _listTime(item, widget.now);
+    final time = done ? null : widget.day ?? _listTime(item, widget.now);
+    final onDoNow = widget.onDoNow;
+    final doNowShows =
+        onDoNow != null &&
+        !done &&
+        !editing &&
+        (widget.doNowShown || hovered || widget.chosen);
     final words = editing
         ? _field(
             TextRole.row.inColor(
@@ -2900,6 +3246,22 @@ class _TaskRowState extends State<_TaskRow> {
                       ),
                     ),
                     child: note,
+                  ),
+                ],
+                // On hover it gives way where the words would lose room;
+                // Just added's, always there, keeps its mark alone.
+                if (doNowShows &&
+                    (widget.doNowShown ||
+                        constraints.maxWidth >=
+                            _doNowBesideWidth * scaler.scale(14) / 14)) ...[
+                  const SizedBox(width: 8),
+                  _RowDoNow(
+                    item: item,
+                    phone: false,
+                    compact:
+                        constraints.maxWidth <
+                        _doNowBesideWidth * scaler.scale(14) / 14,
+                    onPressed: onDoNow,
                   ),
                 ],
                 if (!touch || hovered) ...[const SizedBox(width: 4), more],
@@ -3283,11 +3645,20 @@ class _PhoneTaskRow extends StatelessWidget {
     required this.menu,
     required this.onTick,
     required this.onOpen,
+    this.onDoNow,
+    this.day,
   });
 
   final TaskItem item;
   final bool done;
   final DateTime now;
+
+  /// Do now, as a button that always shows: Just added's rows. Elsewhere a
+  /// phone has it in the long-press menu and the task's sheet.
+  final VoidCallback? onDoNow;
+
+  /// The day it waits for, where its note's day puts it in Later.
+  final String? day;
 
   /// Picked, waiting in Up next.
   final bool picked;
@@ -3310,7 +3681,8 @@ class _PhoneTaskRow extends StatelessWidget {
     final ink = TaskInk.of(context);
     final meta = TextRole.body.inColor(ink.quiet, touch: false);
     final notFinished = item.entry.enteredAt != 0 && !done;
-    final time = done ? null : _listTime(item, now);
+    final time = done ? null : day ?? _listTime(item, now);
+    final onDoNow = this.onDoNow;
     return Semantics(
       customSemanticsActions: taskMenuSemantics(menu),
       child: TweenAnimationBuilder<double>(
@@ -3421,11 +3793,166 @@ class _PhoneTaskRow extends StatelessWidget {
                     ),
                   ),
                   TaskDetailsIcon(item: item),
+                  if (onDoNow != null && !done) ...[
+                    const SizedBox(width: 6),
+                    _RowDoNow(item: item, phone: true, onPressed: onDoNow),
+                  ],
                 ],
               ),
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Do now on a row: quiet, as the row's other controls are.
+class _RowDoNow extends StatelessWidget {
+  const _RowDoNow({
+    required this.item,
+    required this.phone,
+    required this.onPressed,
+    this.compact = false,
+  });
+
+  final TaskItem item;
+  final bool phone;
+  final VoidCallback onPressed;
+
+  /// Its mark alone, named by its tooltip, on a narrow row.
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = TaskInk.of(context);
+    final mark = KapyIcon(
+      KapyIcons.playRounded,
+      size: 12,
+      color: ink.secondary,
+    );
+    if (compact) {
+      return Tooltip(
+        message: 'Do now',
+        child: TaskButton(
+          key: ValueKey('task-do-now-${item.id}'),
+          semantics: 'Do now, ${item.words}',
+          onPressed: onPressed,
+          height: 28,
+          innerHeight: 24,
+          padding: 6,
+          fill: ink.fill,
+          children: [mark],
+        ),
+      );
+    }
+    return TaskButton(
+      key: ValueKey('task-do-now-${item.id}'),
+      semantics: 'Do now, ${item.words}',
+      onPressed: onPressed,
+      height: phone ? 44 : 28,
+      innerHeight: phone ? 30 : 24,
+      padding: 8,
+      fill: ink.fill,
+      children: [
+        mark,
+        const SizedBox(width: 5),
+        Text(
+          'Do now',
+          style: TextRole.secondary.inColor(
+            ink.secondary,
+            weight: AppWeight.medium,
+            touch: false,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Find a task's field, where the add row was: what is typed narrows the
+/// page to the tasks it finds; esc or × puts it away.
+class _FindRow extends StatelessWidget {
+  const _FindRow({
+    required this.phone,
+    required this.controller,
+    required this.focus,
+    required this.onClose,
+  });
+
+  final bool phone;
+  final TextEditingController controller;
+  final FocusNode focus;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = TaskInk.of(context);
+    final words = phone
+        ? TextRole.body.inColor(ink.text, touch: true)
+        : TextRole.body.inColor(ink.text, touch: false);
+    return Container(
+      key: const ValueKey('tasks-find-row'),
+      constraints: BoxConstraints(minHeight: phone ? 44 : 42),
+      margin: EdgeInsets.only(bottom: phone ? 4 : 0),
+      padding: EdgeInsets.only(left: phone ? 12 : 12, right: 4),
+      decoration: BoxDecoration(
+        color: ink.card,
+        borderRadius: BorderRadius.circular(AppRadii.control),
+        border: Border.all(
+          color: context.palette.accent.withValues(alpha: 0.4),
+          width: AppHairline.of(context),
+        ),
+      ),
+      child: Row(
+        children: [
+          KapyIcon(KapyIcons.searchRounded, size: 16, color: ink.quiet),
+          const SizedBox(width: 10),
+          Expanded(
+            child: CallbackShortcuts(
+              bindings: {
+                const SingleActivator(LogicalKeyboardKey.escape): onClose,
+              },
+              child: TextField(
+                key: const ValueKey('tasks-find-field'),
+                contextMenuBuilder: kapyTextFieldMenu,
+                controller: controller,
+                focusNode: focus,
+                textInputAction: TextInputAction.search,
+                cursorColor: ink.sage,
+                style: words,
+                decoration: InputDecoration(
+                  isDense: true,
+                  filled: false,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  hintText: 'Find a task…',
+                  hintStyle: words.copyWith(color: ink.quiet),
+                  contentPadding: const EdgeInsets.symmetric(vertical: 11),
+                ),
+              ),
+            ),
+          ),
+          Tooltip(
+            message: 'Close',
+            child: TaskButton(
+              key: const ValueKey('tasks-find-close'),
+              semantics: 'Close Find a task',
+              onPressed: onClose,
+              height: phone ? 44 : 28,
+              innerHeight: 28,
+              padding: 6,
+              children: [
+                KapyIcon(
+                  KapyIcons.closeRounded,
+                  size: 14,
+                  color: ink.secondary,
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -3575,11 +4102,16 @@ class TasksBandActions extends StatelessWidget {
     required this.controller,
     required this.filter,
     required this.onChooseAgain,
+    this.onFind,
   });
 
   final TasksController controller;
   final TaskFilter filter;
   final VoidCallback onChooseAgain;
+
+  /// Find a task, beside the count, while the bar has room for it. Null
+  /// leaves it out.
+  final VoidCallback? onFind;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -3631,6 +4163,28 @@ class TasksBandActions extends StatelessWidget {
                   key: const ValueKey('tasks-done-today'),
                   style: countStyle,
                 ),
+              ),
+            ),
+          ],
+          // Where the bar is short of room the count keeps it, and ⌘F
+          // still finds a task.
+          if (onFind case final onFind? when !iconOnly) ...[
+            if (total > 0) const SizedBox(width: 10),
+            Tooltip(
+              message: 'Find a task',
+              child: TaskButton(
+                key: const ValueKey('tasks-find'),
+                semantics: 'Find a task',
+                onPressed: onFind,
+                height: 28,
+                padding: 7,
+                children: [
+                  KapyIcon(
+                    KapyIcons.searchRounded,
+                    size: 14,
+                    color: ink.secondary,
+                  ),
+                ],
               ),
             ),
           ],
@@ -3709,6 +4263,10 @@ const double _noteBesideWidth = 360;
 /// How wide a row must be at 1× to say when its task was added, on hover,
 /// without taking room from the words.
 const double _addedBesideWidth = 600;
+
+/// How wide a row must be at 1× for its Do now to say its name; a
+/// narrower one shows its mark alone.
+const double _doNowBesideWidth = 480;
 
 /// How many tasks Up next shows before the rest folds under its line.
 const int _upNextShown = 5;

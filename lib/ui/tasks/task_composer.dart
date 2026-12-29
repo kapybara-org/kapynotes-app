@@ -60,6 +60,7 @@ class TaskComposer extends StatelessWidget {
     required this.onWhen,
     required this.onPicking,
     required this.onSubmit,
+    this.onDoNow,
     required this.onLeave,
   });
 
@@ -85,6 +86,16 @@ class TaskComposer extends StatelessWidget {
   final ValueChanged<BuildContext> onWhen;
   final ValueChanged<bool> onPicking;
   final VoidCallback onSubmit;
+
+  /// Adds the task as Do now: its button beside Add while there are words,
+  /// or ⌘↵ / Ctrl+↵ in the fields. That chord finishes Do now elsewhere;
+  /// in the fields it never does, so the two can't be mixed up. Null
+  /// leaves both out, as the Calendar's sidebar does.
+  final VoidCallback? onDoNow;
+
+  void _doNowKey() {
+    if (controller.text.trim().isNotEmpty) onDoNow?.call();
+  }
 
   /// Escape: hands the keys back to the page, so ←, → and esc reach the pair.
   final VoidCallback onLeave;
@@ -112,7 +123,14 @@ class TaskComposer extends StatelessWidget {
     final enter =
         event.logicalKey == LogicalKeyboardKey.enter ||
         event.logicalKey == LogicalKeyboardKey.numpadEnter;
-    if (phone || !enter || HardwareKeyboard.instance.isShiftPressed) {
+    final keys = HardwareKeyboard.instance;
+    if (onDoNow != null &&
+        enter &&
+        (AppPlatform.isMacOS ? keys.isMetaPressed : keys.isControlPressed)) {
+      _doNowKey();
+      return KeyEventResult.handled;
+    }
+    if (phone || !enter || keys.isShiftPressed) {
       return KeyEventResult.ignored;
     }
     onSubmit();
@@ -134,7 +152,15 @@ class TaskComposer extends StatelessWidget {
         ? TextRole.body.inColor(ink.secondary, touch: true)
         : TextRole.body.inColor(ink.secondary, touch: false);
     final title = CallbackShortcuts(
-      bindings: {const SingleActivator(LogicalKeyboardKey.escape): onLeave},
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): onLeave,
+        if (onDoNow != null)
+          SingleActivator(
+            LogicalKeyboardKey.enter,
+            meta: AppPlatform.isMacOS,
+            control: !AppPlatform.isMacOS,
+          ): _doNowKey,
+      },
       child: TextField(
         key: const ValueKey('tasks-add-field'),
         contextMenuBuilder: kapyTextFieldMenu,
@@ -198,11 +224,19 @@ class TaskComposer extends StatelessWidget {
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
-        final add = _AddButton(
-          phone: phone,
-          ready: controller.text.trim().isNotEmpty,
-          onPressed: onSubmit,
-        );
+        final ready = controller.text.trim().isNotEmpty;
+        final add = _AddButton(phone: phone, ready: ready, onPressed: onSubmit);
+        final onDoNow = this.onDoNow;
+        Widget? doNow({bool chord = true}) => ready && onDoNow != null
+            ? Padding(
+                padding: EdgeInsets.only(right: phone ? 4 : 6),
+                child: _DoNowButton(
+                  phone: phone,
+                  chord: chord,
+                  onPressed: onDoNow,
+                ),
+              )
+            : null;
         if (phone) {
           // The title keeps its place as the rest opens around it, so the
           // field the + focused keeps its keyboard.
@@ -241,6 +275,7 @@ class TaskComposer extends StatelessWidget {
                               ],
                             ),
                           ),
+                          ?doNow(),
                           add,
                         ],
                       );
@@ -249,10 +284,18 @@ class TaskComposer extends StatelessWidget {
                       children: [
                         when,
                         const SizedBox(width: 8),
-                        picker(
-                          math.min(180, constraints.maxWidth * taskMarkShare),
+                        Expanded(
+                          child: Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: picker(
+                              math.min(
+                                180,
+                                constraints.maxWidth * taskMarkShare,
+                              ),
+                            ),
+                          ),
                         ),
-                        const Spacer(),
+                        ?doNow(),
                         add,
                       ],
                     );
@@ -325,18 +368,22 @@ class TaskComposer extends StatelessWidget {
                 ),
                 Padding(
                   padding: EdgeInsets.only(left: indent - 2),
-                  child: Row(
-                    children: [
-                      when,
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: picker(200),
+                  // Narrow, Do now leaves its chord to ↵ Add's side.
+                  child: LayoutBuilder(
+                    builder: (context, box) => Row(
+                      children: [
+                        when,
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: picker(200),
+                          ),
                         ),
-                      ),
-                      add,
-                    ],
+                        ?doNow(chord: box.maxWidth >= 480),
+                        add,
+                      ],
+                    ),
                   ),
                 ),
               ],
@@ -419,6 +466,65 @@ class _WhenChip extends StatelessWidget {
                         : TextRole.secondary.inColor(ink2, touch: false),
                   ),
                 ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Do now, beside Add while there are words: the task is added and
+/// starts at once. A window prints its chord, as ↵ Add does.
+class _DoNowButton extends StatelessWidget {
+  const _DoNowButton({
+    required this.phone,
+    required this.onPressed,
+    this.chord = true,
+  });
+
+  final bool phone;
+  final VoidCallback onPressed;
+  final bool chord;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = TaskInk.of(context);
+    final chord = phone || !AppPlatform.hasPointer || !this.chord
+        ? null
+        : AppPlatform.isMacOS
+        ? '⌘↵'
+        : 'Ctrl+↵';
+    return Semantics(
+      button: true,
+      label: 'Add as Do now',
+      excludeSemantics: true,
+      onTap: onPressed,
+      child: GestureDetector(
+        key: const ValueKey('tasks-add-do-now'),
+        behavior: HitTestBehavior.opaque,
+        onTap: onPressed,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: phone ? 44 : 28),
+          child: Center(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: Container(
+              height: phone ? 34 : 26,
+              padding: const EdgeInsets.symmetric(horizontal: 9),
+              decoration: BoxDecoration(
+                color: ink.fill,
+                borderRadius: BorderRadius.circular(phone ? 17 : 6),
+              ),
+              alignment: Alignment.center,
+              child: Text(
+                chord == null ? 'Do now' : '$chord Do now',
+                style: TextRole.secondary.inColor(
+                  ink.secondary,
+                  weight: AppWeight.medium,
+                  touch: false,
+                ),
               ),
             ),
           ),

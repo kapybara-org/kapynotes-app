@@ -8978,6 +8978,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         setState(() => _taskFilter = TaskFilter.note(task.note.id));
       case NewNoteChoice(:final text):
         _createNote(body: text);
+      case FindTasksChoice(:final text):
+        _showSpace(LibrarySpace.tasks);
+        _taskController?.requestFind(text);
       case NewTaskChoice(:final text):
         _newTask(text);
       case NewDrawingChoice():
@@ -9058,7 +9061,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (tasks == null) return;
     _showSpace(LibrarySpace.tasks);
     if (text.isNotEmpty) {
-      unawaited(tasks.add(text));
+      unawaited(
+        tasks.add(text).then((id) {
+          if (id != null) tasks.noteAdded(id);
+        }),
+      );
       return;
     }
     TypeAhead.hold(ready: () => _taskAddFocus.hasPrimaryFocus);
@@ -9965,7 +9972,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 ? () => _tasksPage.currentState?.stopReview() ?? false
                 : null,
             onSearch: _openCommandMenu,
-            onFindInNote: _tasksMode || _calendarMode
+            onFindInNote: _tasksMode
+                ? () => _tasksPage.currentState?.openFind()
+                : _calendarMode
                 ? null
                 : () => _selectedEditor?.openFind(),
             onNewTask: _taskController == null ? null : _newTask,
@@ -11912,6 +11921,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       filter: filter,
                       onChooseAgain: () =>
                           _tasksPage.currentState?.chooseAgain(),
+                      onFind: () => _tasksPage.currentState?.openFind(),
                     ),
                   const TaskNoteToggle(),
                 ],
