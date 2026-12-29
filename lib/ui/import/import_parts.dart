@@ -124,7 +124,7 @@ class ImportFrame extends StatelessWidget {
     final Widget content;
     if (list != null) {
       content = SizedBox(
-        height: math.min(472, media.height - 82),
+        height: math.min(520, media.height - 82),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
