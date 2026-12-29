@@ -3248,6 +3248,22 @@ void main() {
       expect(parts.said, isTrue);
     });
 
+    testWidgets("on an iPhone, Change's parts open in the phone's sheet", (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.view.physicalSize = const Size(393, 852);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await aNote(tester);
+      await openSheet(tester, note, alice, sharePage: meetingPage());
+      await tester.tap(find.byKey(const ValueKey('share-parts-change')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const ValueKey('share-part-said')), findsOneWidget);
+    });
+
     testWidgets('the last part chosen stays chosen', (tester) async {
       await aNote(tester);
       await openSheet(tester, note, alice, sharePage: meetingPage());

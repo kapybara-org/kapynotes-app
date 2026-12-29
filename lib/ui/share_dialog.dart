@@ -3930,54 +3930,59 @@ class _PartsChoice extends StatelessWidget {
       title: Text(label),
       subtitle: detail == null ? null : Text(detail, style: quiet),
     );
-    return Padding(
+    // The phone's sheet paints its own ground, so the rows' ink needs a
+    // surface of their own to show on.
+    return Material(
       key: const ValueKey('share-parts'),
-      padding: const EdgeInsets.only(top: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          part(
-            'summary',
-            'Summary',
-            parts.summary,
-            (on) => parts.copyWith(summary: on),
-          ),
-          part(
-            'decisions',
-            'Decisions',
-            parts.decisions,
-            (on) => parts.copyWith(decisions: on),
-          ),
-          part(
-            'todos',
-            'To-dos, by person',
-            parts.todos,
-            (on) => parts.copyWith(todos: on),
-          ),
-          part(
-            'said',
-            'What was said',
-            parts.said,
-            (on) => parts.copyWith(said: on),
-            detail: 'Everything said in the call, written down.',
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'The recording itself is never shared.',
-            key: const ValueKey('share-parts-recording'),
-            style: quiet,
-          ),
-          if (parts.said)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                'Everything said goes on the page, marked as you or the '
-                'others.',
-                key: const ValueKey('share-parts-said'),
-                style: quiet,
-              ),
+      type: MaterialType.transparency,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            part(
+              'summary',
+              'Summary',
+              parts.summary,
+              (on) => parts.copyWith(summary: on),
             ),
-        ],
+            part(
+              'decisions',
+              'Decisions',
+              parts.decisions,
+              (on) => parts.copyWith(decisions: on),
+            ),
+            part(
+              'todos',
+              'To-dos, by person',
+              parts.todos,
+              (on) => parts.copyWith(todos: on),
+            ),
+            part(
+              'said',
+              'What was said',
+              parts.said,
+              (on) => parts.copyWith(said: on),
+              detail: 'Everything said in the call, written down.',
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'The recording itself is never shared.',
+              key: const ValueKey('share-parts-recording'),
+              style: quiet,
+            ),
+            if (parts.said)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  'Everything said goes on the page, marked as you or the '
+                  'others.',
+                  key: const ValueKey('share-parts-said'),
+                  style: quiet,
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
