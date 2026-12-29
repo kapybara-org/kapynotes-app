@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart' show kMiddleMouseButton;
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/answer_handles.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -712,4 +713,210 @@ void main() {
     expect(tester.widget<VoiceNoteView>(_panel).asSheet, isTrue);
     expect(find.byTooltip('Back to note'), findsNothing);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  group('a recording in Kapy AI’s answer, on a phone', () {
+    final iPhone = TargetPlatformVariant.only(TargetPlatform.iOS);
+    final kapySheet = find.byKey(const ValueKey('kapy-ai-sheet'));
+    final inAnswer = find.byKey(ValueKey('kapy-ai-recording-$_hash'));
+
+    /// The app on a phone with [open] on screen and Kapy AI's sheet over it,
+    /// its answer showing the recording in [recordingNote].
+    Future<void> answered(
+      WidgetTester tester, {
+      required String recordingNote,
+      required String open,
+    }) async {
+      kapyAiAvailable = true;
+      final ref = notes
+          .byId(recordingNote)!
+          .attachments
+          .whereType<NoteVoiceRef>()
+          .single;
+      final ai = FakeKapyAi(pro: true)
+        ..set(model: KapyModel.cloud)
+        ..mediaFor = (handle) => handle == 'media/$recordingNote/$_hash'
+            ? AnswerNoteMedia(
+                noteId: recordingNote,
+                noteTitle: 'Monday',
+                ref: ref,
+              )
+            : null;
+      await _pump(
+        tester,
+        size: const Size(390, 844),
+        platform: TargetPlatform.iOS,
+        kapyAi: ai,
+      );
+      final back = find.byKey(const ValueKey('note-back'));
+      if (back.evaluate().isNotEmpty) {
+        await tester.tap(back);
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.widgetWithText(NoteRow, open));
+      await tester.pumpAndSettle();
+      expect(NoteDriver(tester).value.text, startsWith(open));
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('kapy-note-pill-ask')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sum it up'));
+      await tester.pumpAndSettle();
+      final at = DateTime(2027, 1, 8, 10);
+      ai.set(
+        answering: false,
+        current: KapyChat(
+          id: 'c1',
+          title: 'Standup',
+          createdAt: at,
+          updatedAt: at,
+          model: KapyModel.cloud,
+          messages: [
+            KapyMessage(
+              id: 'q',
+              role: KapyRole.user,
+              text: 'What did I say at the standup?',
+              at: at,
+            ),
+            KapyMessage(
+              id: 'a',
+              role: KapyRole.assistant,
+              text:
+                  'You said you would book the train. Here’s the '
+                  'recording:\n\n![the standup](kapy:media/$recordingNote/$_hash)',
+              at: at,
+              model: KapyModel.cloud,
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(kapySheet, findsOneWidget);
+      await Scrollable.ensureVisible(tester.element(inAnswer), alignment: 0.5);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(of: inAnswer, matching: find.text('Standup')),
+      );
+      await tester.pumpAndSettle();
+      expect(_panel, findsOneWidget);
+      expect(tester.widget<VoiceNoteView>(_panel).asSheet, isTrue);
+    }
+
+    testWidgets('Insert into another note puts the sheet away first, and '
+        'that note opens with the words in it', (tester) async {
+      final monday = _noteWithRecording('Monday');
+      final other = notes.create(body: 'Other note').id;
+      await answered(tester, recordingNote: monday, open: 'Other note');
+
+      await tester.tap(find.text('Insert summary'));
+      await tester.pumpAndSettle();
+      expect(_panel, findsNothing);
+      expect(kapySheet, findsNothing, reason: 'the change is seen');
+      expect(_body(other), 'Other note');
+      expect(
+        _body(monday),
+        'Monday\n$_gap\n• Book the train for Friday.\n• Call the landlord.\nAfter',
+      );
+      expect(NoteDriver(tester).value.text, startsWith('Monday'));
+      expect(tester.takeException(), isNull);
+    }, variant: iPhone);
+
+    testWidgets('Delete from another note does the same', (tester) async {
+      final monday = _noteWithRecording('Monday');
+      notes.create(body: 'Other note');
+      await answered(tester, recordingNote: monday, open: 'Other note');
+
+      await tester.tap(
+        find.descendant(of: _panel, matching: find.byTooltip('More')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('voice-more-delete')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(_panel, findsNothing);
+      expect(kapySheet, findsNothing);
+      expect(notes.byId(monday)!.attachments, isEmpty);
+      expect(NoteDriver(tester).value.text, startsWith('Monday'));
+      expect(tester.takeException(), isNull);
+    }, variant: iPhone);
+
+    testWidgets('Insert into the note under the sheet leaves the sheet where '
+        'it is', (tester) async {
+      final monday = _noteWithRecording('Monday');
+      notes.create(body: 'Other note');
+      await answered(tester, recordingNote: monday, open: 'Monday');
+
+      await tester.tap(find.text('Insert summary'));
+      await tester.pumpAndSettle();
+      expect(_panel, findsNothing);
+      expect(kapySheet, findsOneWidget);
+      expect(
+        _body(monday),
+        'Monday\n$_gap\n• Book the train for Friday.\n• Call the landlord.\nAfter',
+      );
+    }, variant: iPhone);
+  });
+
+  testWidgets('on a computer, Insert from a recording in Kapy AI’s answer '
+      'opens its note as before', (tester) async {
+    kapyAiAvailable = true;
+    final monday = _noteWithRecording('Monday');
+    final other = notes.create(body: 'Other note').id;
+    final ref = notes
+        .byId(monday)!
+        .attachments
+        .whereType<NoteVoiceRef>()
+        .single;
+    final at = DateTime(2027, 1, 8, 10);
+    final ai = FakeKapyAi(pro: true)
+      ..set(
+        model: KapyModel.cloud,
+        current: KapyChat(
+          id: 'c1',
+          title: 'Standup',
+          createdAt: at,
+          updatedAt: at,
+          model: KapyModel.cloud,
+          messages: [
+            KapyMessage(
+              id: 'q',
+              role: KapyRole.user,
+              text: 'What did I say at the standup?',
+              at: at,
+            ),
+            KapyMessage(
+              id: 'a',
+              role: KapyRole.assistant,
+              text: '![the standup](kapy:media/$monday/$_hash)',
+              at: at,
+              model: KapyModel.cloud,
+            ),
+          ],
+        ),
+      )
+      ..mediaFor = (handle) => handle == 'media/$monday/$_hash'
+          ? AnswerNoteMedia(noteId: monday, noteTitle: 'Monday', ref: ref)
+          : null;
+    await _pump(tester, kapyAi: ai);
+    expect(NoteDriver(tester).value.text, startsWith('Other note'));
+    await tester.tap(find.byKey(const ValueKey('page-kapy-ai')));
+    await tester.pumpAndSettle();
+    final inAnswer = find.byKey(ValueKey('kapy-ai-recording-$_hash'));
+    await tester.tap(
+      find.descendant(of: inAnswer, matching: find.text('Standup')),
+    );
+    await tester.pumpAndSettle();
+    expect(_panel, findsOneWidget);
+    expect(tester.widget<VoiceNoteView>(_panel).asSheet, isFalse);
+
+    await tester.tap(find.text('Insert summary'));
+    await tester.pumpAndSettle();
+    expect(_body(other), 'Other note');
+    expect(
+      _body(monday),
+      'Monday\n$_gap\n• Book the train for Friday.\n• Call the landlord.\nAfter',
+    );
+    expect(NoteDriver(tester).value.text, startsWith('Monday'));
+    expect(_panel, findsOneWidget, reason: 'beside the note, as before');
+  }, variant: mac);
 }

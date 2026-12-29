@@ -2628,6 +2628,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
 
     if (_mountedEditorFor(at.noteId) != null) return run();
+    // On a phone, a recording from Kapy AI's answer is in a note under its
+    // sheet: the sheet goes first, so the note opens where it is seen.
+    if (_kapySheet case final sheet? when sheet.isActive) {
+      sheet.navigator?.removeRoute(sheet);
+    }
     _openFromPanel(at.noteId);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) run();
