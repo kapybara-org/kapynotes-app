@@ -97,7 +97,7 @@ jobs:
           done
 
       - name: Turn the iPhone
-        timeout-minutes: 30
+        timeout-minutes: 45
         env:
           KAPYNOTES_DEVICE_SHOTS: ${{ steps.sims.outputs.phone }}
         run: |
