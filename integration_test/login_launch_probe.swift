@@ -1,7 +1,7 @@
 // The Mac opening Kapy Notes as it logs in (KAP-1049), which flutter drive
 // can't do: tool/ci/mac_login_launch.sh builds the app and runs this.
 //
-//   swift integration_test/login_launch_probe.swift <path to Kapy Notes.app>
+//   swift integration_test/login_launch_probe.swift <path to Kapy Notes.app> [<CallHelper.app>]
 //
 // It launches the app from empty data, so Keep running is on as a new install
 // has it. First as Finder does, which must bring the window up: that shows
@@ -277,6 +277,92 @@ if pid == nil || login.app?.isTerminated == true {
   fail("login launch: the app says its menu bar icon is up, but accessibility lists none of its own")
 } else {
   say("login launch: running, with its menu bar icon")
+}
+
+// A call while the app runs from its login launch, with no window, as most
+// people will have it when a call starts (KAP-1009): the call watcher must
+// notice it and the meeting control ask about it, in its own panel, while
+// the window stays off screen. The call is an app Kapy Notes doesn't know,
+// listening and playing (integration_test/login_call_helper.swift), given
+// as the second argument when the runner has a microphone.
+if CommandLine.arguments.count > 2, pid != nil, login.app?.isTerminated == false {
+  let helperURL = URL(fileURLWithPath: CommandLine.arguments[2])
+  let helperLog = NSTemporaryDirectory() + "kapy-call-helper.log"
+  try? FileManager.default.removeItem(atPath: helperLog)
+  // The control comes up as the panel above the menu bar's level.
+  func panels() -> [[String: Any]] {
+    onScreen().filter { !isMainWindow($0) && number($0, kCGWindowLayer) != statusLayer }
+  }
+  func helperSaid() -> String {
+    (try? String(contentsOfFile: helperLog, encoding: .utf8)) ?? ""
+  }
+  let panelsBefore = panels().count
+  let configuration = NSWorkspace.OpenConfiguration()
+  configuration.activates = false
+  configuration.addsToRecentItems = false
+  configuration.arguments = ["40", helperLog]
+  let helper = Launch()
+  NSWorkspace.shared.openApplication(at: helperURL, configuration: configuration) { app, error in
+    DispatchQueue.main.async {
+      helper.app = app
+      helper.error = error?.localizedDescription
+    }
+  }
+  let start = Date()
+  var asked: Int?
+  var windowDuringCall = false
+  var listening: Int?
+  while Date().timeIntervalSince(start) < 25 {
+    let ms = Int(Date().timeIntervalSince(start) * 1000)
+    if onScreen().contains(where: isMainWindow) { windowDuringCall = true }
+    if listening == nil && helperSaid().contains("listening and playing") { listening = ms }
+    if helperSaid().contains("no input") || helperSaid().contains("couldn't start") { break }
+    if panels().count > panelsBefore {
+      asked = ms
+      break
+    }
+    spin(0.05)
+  }
+  let said = helperSaid().split(separator: "\n").map { $0.split(separator: " ", maxSplits: 1).last ?? "" }
+  if let error = helper.error {
+    fail("call after the login launch: the call couldn't open: \(error)")
+  } else if said.contains("no input") {
+    say("SKIP call after the login launch: the call found no microphone on this runner")
+  } else if let asked {
+    let from = listening.map { ", \(asked - $0) ms after the call began" } ?? ""
+    say("call after the login launch: the control asked about it at \(asked) ms\(from)")
+    spin(1)
+    if let panel = panels().first, let id = number(panel, kCGWindowNumber) {
+      try? FileManager.default.createDirectory(
+        atPath: "build/screenshots", withIntermediateDirectories: true)
+      let capture = Process()
+      capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+      capture.arguments = ["-x", "-o", "-l\(id)", "build/screenshots/login-launch-call-asked.png"]
+      try? capture.run()
+      capture.waitUntilExit()
+      say("picture: build/screenshots/login-launch-call-asked.png")
+    }
+  } else {
+    fail(
+      "call after the login launch: no question in 25 s; the call said \(said.isEmpty ? "nothing" : said.joined(separator: ", "))")
+  }
+  if windowDuringCall { fail("call after the login launch: the window came on screen") }
+  helper.app?.terminate()
+  let end = Date().addingTimeInterval(10)
+  while helper.app?.isTerminated == false && Date() < end { spin(0.1) }
+  helper.app?.forceTerminate()
+  if asked != nil {
+    let gone = Date()
+    while panels().count > panelsBefore && Date().timeIntervalSince(gone) < 20 { spin(0.1) }
+    if panels().count > panelsBefore {
+      fail("call after the login launch: the question was still up 20 s after the call ended")
+    } else {
+      say("call after the login launch: the question went \(Int(Date().timeIntervalSince(gone) * 1000)) ms after the call ended")
+    }
+  }
+  if onScreen().contains(where: isMainWindow) {
+    fail("call after the login launch: the window came on screen")
+  }
 }
 
 if let pid, login.app?.isTerminated == false {
