@@ -4893,6 +4893,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// Asks which format, then exports [note] in it. Only what this device
   /// holds goes in: a picture that isn't here says so instead.
+  void _saveAsFileById(String id) {
+    if (widget.notes.byId(id) case final note?) unawaited(_exportNote(note));
+  }
+
   Future<void> _exportNote(Note note) async {
     final choice = await showNoteExportChooser(context);
     if (choice == null || !mounted) return;
@@ -9693,6 +9697,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       picks: _picks,
                       onPicked: _actOnPicked,
                       onShare: _shareNote,
+                      onSaveAsFile: _saveAsFileById,
                       sharing: widget.account?.sharing,
                       collaborators:
                           widget.account?.sync?.collaboratorsByNote ?? const {},
@@ -10452,6 +10457,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         hint: widget.shortcuts.hintFor(ShortcutAction.printNote)?.keycapLabel,
         enabled: note != null,
       ),
+      if (_specialMode)
+        KapyMenuAction(
+          value: 'export',
+          label: 'Save as a file',
+          icon: KapyIcons.exportOutlined,
+          hint: widget.shortcuts
+              .hintFor(ShortcutAction.exportNote)
+              ?.keycapLabel,
+          enabled: note != null,
+        ),
       KapyMenuAction(
         value: 'split',
         label: canSplit ? 'Split view' : splitBlocker ?? 'Split view',
@@ -10544,7 +10559,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     ];
   }
 
-  /// Print… and Export… for the note in front, from their keys and the Mac's
+  /// Print… and Save as a file for the note in front, from their keys and the Mac's
   /// File menu: none on Tasks or the calendar.
   VoidCallback? get _printCommand =>
       _tasksMode || _calendarMode ? null : _printOpenNote;
@@ -10926,6 +10941,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             label: 'Print',
             icon: KapyIcons.printerOutlined,
           ),
+          if (_specialMode)
+            const KapyMenuAction(
+              value: 'export',
+              label: 'Save as a file',
+              icon: KapyIcons.exportOutlined,
+            ),
           if (widget.folders != null &&
               !_specialMode &&
               _canFile(note) &&
@@ -11089,6 +11110,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _shareNote(note.id);
       case 'print':
         unawaited(_printNote(note));
+      case 'export':
+        unawaited(_exportNote(note));
       case 'folder':
         unawaited(moveNotesToFolder(context, at, widget.folders!, [note.id]));
       case 'tags':
@@ -11263,6 +11286,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       onShare: note.isHidden || note.isArchived
           ? null
           : () => _shareNote(note.id),
+      onSaveAsFile: () => unawaited(_exportNote(note)),
       onHide: mayEdit && !note.isShared
           ? () => unawaited(_hideNote(note.id))
           : null,
@@ -13084,6 +13108,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       picks: _picks,
       onPicked: _actOnPicked,
       onShare: _shareNote,
+      onSaveAsFile: _saveAsFileById,
       sharing: widget.account?.sharing,
       onOpenPerson: widget.account?.sharing == null ? null : _openPerson,
       onStartSharing: widget.account?.sharing == null ? null : _startSharing,

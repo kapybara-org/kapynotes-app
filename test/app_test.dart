@@ -13892,6 +13892,29 @@ void main() {
     }
   });
 
+  testWidgets('an archived note has no Share in its menu, and Save as a '
+      'file in its place opens the four formats', (tester) async {
+    await pumpApp(tester);
+    final note = notes.create(body: 'Kept for later');
+    notes.archive(note.id);
+    await tester.pumpAndSettle();
+    await showInFilter(tester, NotesShow.archive);
+    await openNoteActions(tester, note.id);
+
+    expect(find.byKey(ValueKey('share-note-${note.id}')), findsNothing);
+    final save = find.byKey(ValueKey('export-note-${note.id}'));
+    expect(
+      find.descendant(of: save, matching: find.text('Save as a file')),
+      findsOneWidget,
+    );
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('note-export-chooser')), findsOneWidget);
+    for (final label in ['PDF', 'Word document', 'Markdown', 'Plain text']) {
+      expect(find.text(label), findsOneWidget);
+    }
+  });
+
   testWidgets('a failed unlock leaves Hidden Notes closed', (tester) async {
     await notes.load();
     final note = notes.create(body: 'Still private');

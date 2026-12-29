@@ -28,6 +28,7 @@ class NoteMenuActions {
     this.pinned = false,
     this.folders,
     this.onShare,
+    this.onSaveAsFile,
     this.onHide,
     this.onRestore,
     this.onPutBack,
@@ -54,6 +55,11 @@ class NoteMenuActions {
   /// Opens Share for the note: people, the link, and every other way out,
   /// saving it as a file among them.
   final VoidCallback? onShare;
+
+  /// Asks which format and saves the note in it, for a note Share isn't
+  /// offered for: archived, hidden or in the trash. Left out wherever
+  /// [onShare] is there, whose sheet saves it as a file too.
+  final VoidCallback? onSaveAsFile;
   final VoidCallback? onHide;
   final VoidCallback? onRestore;
   final VoidCallback? onPutBack;
@@ -142,6 +148,12 @@ List<List<KapyMenuAction>> noteMenuGroups(
           value: 'share',
           label: 'Share',
           icon: KapyIcons.shareRounded,
+        )
+      else if (actions.onSaveAsFile != null)
+        const KapyMenuAction(
+          value: 'export',
+          label: 'Save as a file',
+          icon: KapyIcons.exportOutlined,
         ),
       if (actions.onHide != null)
         const KapyMenuAction(
@@ -215,6 +227,8 @@ Future<bool> runNoteMenuChoice(
       actions.onTogglePin?.call();
     case 'share':
       actions.onShare?.call();
+    case 'export':
+      actions.onSaveAsFile?.call();
     case 'hide':
       actions.onHide?.call();
     case 'restore':
