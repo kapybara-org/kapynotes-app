@@ -10181,7 +10181,7 @@ class NoteEditorState extends State<NoteEditor>
             ],
           );
         },
-        child: _ReportsHeight(
+        child: ReportsHeight(
           onHeight: _onMetaHeight,
           child: _withMeetingLine(
             NoteMetaRow(
@@ -12805,24 +12805,28 @@ class _CodeBlockHeader extends StatelessWidget {
 
 /// Tells [onHeight] how tall its child came out, after each layout that
 /// changes it.
-class _ReportsHeight extends SingleChildRenderObjectWidget {
-  const _ReportsHeight({required this.onHeight, required super.child});
+class ReportsHeight extends SingleChildRenderObjectWidget {
+  const ReportsHeight({
+    super.key,
+    required this.onHeight,
+    required super.child,
+  });
 
   final ValueChanged<double>? onHeight;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderReportsHeight(onHeight);
+      RenderReportsHeight(onHeight);
 
   @override
   void updateRenderObject(
     BuildContext context,
-    _RenderReportsHeight renderObject,
+    RenderReportsHeight renderObject,
   ) => renderObject.onHeight = onHeight;
 }
 
-class _RenderReportsHeight extends RenderProxyBox {
-  _RenderReportsHeight(this.onHeight);
+class RenderReportsHeight extends RenderProxyBox {
+  RenderReportsHeight(this.onHeight);
 
   ValueChanged<double>? onHeight;
   double? _reported;

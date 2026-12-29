@@ -196,6 +196,7 @@ import 'notes_list.dart';
 import 'onboarding/onboarding_flow.dart';
 import 'page_pane.dart';
 import 'page_toolbar.dart';
+import 'meeting_note_record.dart' show MeetingPageRow, recordsMeeting;
 import 'page_turn.dart';
 import 'save_status.dart';
 import 'phone_folder_tiles.dart';
@@ -10166,6 +10167,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                             );
                                           },
                                         ),
+                                      _meetingPageRow(),
                                       Expanded(
                                         child: PastPane(
                                           child: CalendarPageBody(
@@ -10195,31 +10197,51 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                             child: Stack(
                                               children: [
                                                 Positioned.fill(
-                                                  child: RowInset.under(
-                                                    cramped
+                                                  child: _MeetingRowAbove(
+                                                    control:
+                                                        widget.meetingControl,
+                                                    ownInFront:
+                                                        _meetingOwnInFront,
+                                                    toolbar:
+                                                        cramped || _rowHides
                                                         ? null
                                                         : toolbarLayout,
-                                                    focus: _rowHides,
-                                                    child: PastPane(
-                                                      child: BackForwardSlide(
-                                                        child: LayoutBuilder(
-                                                          builder: (context, page) => DateLineSaved(
-                                                            save:
-                                                                selected ==
-                                                                        null ||
-                                                                    _folderInFront !=
-                                                                        null
-                                                                ? null
-                                                                : _save,
-                                                            child: switch (widget
-                                                                .folders) {
-                                                              final folders? =>
-                                                                NoteFolders(
-                                                                  tree: folders
-                                                                      .tree,
-                                                                  onOpenFolder:
-                                                                      _openFolder,
-                                                                  child: _buildWideWorkspace(
+                                                    child: RowInset.under(
+                                                      cramped
+                                                          ? null
+                                                          : toolbarLayout,
+                                                      focus: _rowHides,
+                                                      child: PastPane(
+                                                        child: BackForwardSlide(
+                                                          child: LayoutBuilder(
+                                                            builder: (context, page) => DateLineSaved(
+                                                              save:
+                                                                  selected ==
+                                                                          null ||
+                                                                      _folderInFront !=
+                                                                          null
+                                                                  ? null
+                                                                  : _save,
+                                                              child: switch (widget
+                                                                  .folders) {
+                                                                final folders? =>
+                                                                  NoteFolders(
+                                                                    tree: folders
+                                                                        .tree,
+                                                                    onOpenFolder:
+                                                                        _openFolder,
+                                                                    child: _buildWideWorkspace(
+                                                                      sidebar(
+                                                                        widget
+                                                                            .prefs
+                                                                            .sidebarWidth,
+                                                                      ),
+                                                                      cramped:
+                                                                          cramped,
+                                                                    ),
+                                                                  ),
+                                                                _ =>
+                                                                  _buildWideWorkspace(
                                                                     sidebar(
                                                                       widget
                                                                           .prefs
@@ -10228,18 +10250,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                                                     cramped:
                                                                         cramped,
                                                                   ),
-                                                                ),
-                                                              _ =>
-                                                                _buildWideWorkspace(
-                                                                  sidebar(
-                                                                    widget
-                                                                        .prefs
-                                                                        .sidebarWidth,
-                                                                  ),
-                                                                  cramped:
-                                                                      cramped,
-                                                                ),
-                                                            },
+                                                              },
+                                                            ),
                                                           ),
                                                         ),
                                                       ),
@@ -11447,45 +11459,78 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           noteEditor: (note, key) =>
               _buildEditor(note, key: key, active: false, cramped: true),
           onNoteShown: _kapyPanel.close,
-          toolbar: _clearOfWindowButtons(
-            PageToolbar(
-              path: filter.done
-                  ? PagePath(
-                      icon: KapyIcons.tasksOutlined,
-                      root: LibrarySpace.tasks.title,
-                      levels: const [(name: 'Done', folderId: null)],
-                    )
-                  : null,
-              crumb: filter.done
-                  ? null
-                  : TasksTodayCrumb(
-                      title: note == null || home
-                          ? 'Today'
-                          : _taskNoteLabel(note),
-                      ofNote: note != null && !home,
-                      now: tasks.now(),
+          toolbar: _withMeetingRowUnder(
+            _clearOfWindowButtons(
+              PageToolbar(
+                path: filter.done
+                    ? PagePath(
+                        icon: KapyIcons.tasksOutlined,
+                        root: LibrarySpace.tasks.title,
+                        levels: const [(name: 'Done', folderId: null)],
+                      )
+                    : null,
+                crumb: filter.done
+                    ? null
+                    : TasksTodayCrumb(
+                        title: note == null || home
+                            ? 'Today'
+                            : _taskNoteLabel(note),
+                        ofNote: note != null && !home,
+                        now: tasks.now(),
+                      ),
+                listVisible: listVisible,
+                underList: underList,
+                onShowList: _rowListAction,
+                showListShortcut: _rowListShortcut,
+                showListLabel: _rowListLabel,
+                create: create,
+                updates: widget.updates,
+                actions: [
+                  if (!filter.done)
+                    TasksBandActions(
+                      controller: tasks,
+                      filter: filter,
+                      onChooseAgain: () =>
+                          _tasksPage.currentState?.chooseAgain(),
                     ),
-              listVisible: listVisible,
-              underList: underList,
-              onShowList: _rowListAction,
-              showListShortcut: _rowListShortcut,
-              showListLabel: _rowListLabel,
-              create: create,
-              updates: widget.updates,
-              actions: [
-                if (!filter.done)
-                  TasksBandActions(
-                    controller: tasks,
-                    filter: filter,
-                    onChooseAgain: () => _tasksPage.currentState?.chooseAgain(),
-                  ),
-                const TaskNoteToggle(),
-              ],
+                  const TaskNoteToggle(),
+                ],
+              ),
             ),
           ),
         ),
       ),
     );
+  }
+
+  /// [toolbar] with the recording under it, while one goes on: see
+  /// [MeetingPageRow].
+  Widget _withMeetingRowUnder(Widget toolbar) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [toolbar, _meetingPageRow()],
+  );
+
+  /// The recording at the top of the page: see [MeetingPageRow].
+  Widget _meetingPageRow() => MeetingPageRow(
+    control: widget.meetingControl,
+    ownInFront: _meetingOwnInFront,
+  );
+
+  /// Whether the note in front is the meeting's being recorded, which shows
+  /// the recording under its meeting line.
+  bool _meetingOwnInFront() {
+    final control = widget.meetingControl;
+    if (control == null ||
+        _calendars == null ||
+        _tasksMode ||
+        _calendarMode ||
+        _folderInFront != null) {
+      return false;
+    }
+    final note = _shownNote(_selectedId);
+    final meeting = note == null ? null : widget.days?.meetingOf(note.id);
+    return meeting != null && recordsMeeting(control, meeting);
   }
 
   /// The open tabs, under the toolbar whenever one is open.
@@ -14920,4 +14965,101 @@ class _ClosesWhenMootState extends State<_ClosesWhenMoot> {
 
   @override
   Widget build(BuildContext context) => widget.child;
+}
+
+/// The notes' page with the recording at its top, under the [toolbar]'s
+/// room, while one goes on that the note in front doesn't show
+/// ([MeetingPageRow]): the page leaves it room under the row, as it does the
+/// row. Built again only as the row comes, goes or changes height, not at
+/// each second.
+class _MeetingRowAbove extends StatefulWidget {
+  const _MeetingRowAbove({
+    required this.control,
+    required this.ownInFront,
+    required this.toolbar,
+    required this.child,
+  });
+
+  final MeetingControl? control;
+  final bool Function() ownInFront;
+
+  /// The row over the page, or null where none is over it.
+  final ToolbarLayout? toolbar;
+  final Widget child;
+
+  @override
+  State<_MeetingRowAbove> createState() => _MeetingRowAboveState();
+}
+
+class _MeetingRowAboveState extends State<_MeetingRowAbove> {
+  bool _shown = false;
+  double _height = 0;
+
+  bool get _shows =>
+      MeetingPageRow.shows(widget.control, ownInFront: widget.ownInFront());
+
+  @override
+  void initState() {
+    super.initState();
+    widget.control?.addListener(_onControl);
+  }
+
+  @override
+  void didUpdateWidget(_MeetingRowAbove oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.control != widget.control) {
+      oldWidget.control?.removeListener(_onControl);
+      widget.control?.addListener(_onControl);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.control?.removeListener(_onControl);
+    super.dispose();
+  }
+
+  void _onControl() {
+    if (_shows != _shown) setState(() {});
+  }
+
+  void _onHeight(double height) {
+    if (mounted && height != _height) setState(() => _height = height);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _shown = _shows;
+    final toolbar = widget.toolbar;
+    return LayoutBuilder(
+      builder: (context, box) => Stack(
+        children: [
+          Positioned.fill(
+            child: RowRoomBelow(
+              room: _shown ? _height : 0,
+              child: widget.child,
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            top: toolbar == null
+                ? 0
+                : PageToolbar.extentOf(
+                    context,
+                    width: box.maxWidth,
+                    toolbar: toolbar,
+                  ),
+            child: ReportsHeight(
+              onHeight: _onHeight,
+              child: MeetingPageRow(
+                control: widget.control,
+                ownInFront: widget.ownInFront,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

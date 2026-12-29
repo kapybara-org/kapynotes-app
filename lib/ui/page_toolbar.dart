@@ -2113,11 +2113,13 @@ class RowInset extends InheritedWidget {
       ? RowInset(top: 0, focus: focus && toolbar != null, child: child)
       : LayoutBuilder(
           builder: (context, box) => RowInset(
-            top: PageToolbar.extentOf(
-              context,
-              width: box.maxWidth,
-              toolbar: toolbar,
-            ),
+            top:
+                PageToolbar.extentOf(
+                  context,
+                  width: box.maxWidth,
+                  toolbar: toolbar,
+                ) +
+                RowRoomBelow.of(context),
             child: child,
           ),
         );
@@ -2135,6 +2137,20 @@ class RowInset extends InheritedWidget {
   @override
   bool updateShouldNotify(RowInset oldWidget) =>
       top != oldWidget.top || focus != oldWidget.focus;
+}
+
+/// The [room] that what stands under the row takes, which [RowInset.under]
+/// leaves the page below the row too: the recording at the top of the page.
+class RowRoomBelow extends InheritedWidget {
+  const RowRoomBelow({super.key, required this.room, required super.child});
+
+  final double room;
+
+  static double of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<RowRoomBelow>()?.room ?? 0;
+
+  @override
+  bool updateShouldNotify(RowRoomBelow oldWidget) => room != oldWidget.room;
 }
 
 /// The page's colour, solid from the top for [solid] of its height, then
