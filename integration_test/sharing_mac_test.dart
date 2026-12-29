@@ -323,14 +323,14 @@ void main() {
 
   group('#255 and #256', () {
     testWidgets(
-      'the 480 dialog in S02’s layout, for the owner and the viewer',
+      'the 500 dialog in S02’s layout, for the owner and the viewer',
       (tester) async {
         await shareAround(tester);
         for (final (noteId, owner) in [(tripId, true), (packingId, false)]) {
           await showSam(tester, noteId);
           await open(tester, 'note');
           final who = owner ? 'owner' : 'viewer';
-          expect(tester.getSize(dialog).width, 480, reason: who);
+          expect(tester.getSize(dialog).width, 500, reason: who);
           expect(
             find.descendant(
               of: dialog,
