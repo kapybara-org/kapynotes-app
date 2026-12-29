@@ -34,7 +34,7 @@ Future<void> showWhen(
   required ValueChanged<WhenChoice> onSave,
   Rect? anchor,
   ({DateTime day, int minute, bool alert})? current,
-  ({DateTime day, int minute})? opensAt,
+  ({DateTime day, int? minute})? opensAt,
   DateTime? noteDay,
   VoidCallback? onRemove,
   CalendarDraft? calendarDraft,
@@ -140,10 +140,10 @@ Future<void> editTime(
       }
       if (!choice.alert) return;
       final when = rule != null
-          ? '${rule.midSentence} at ${minuteTime(choice.minute)}'
+          ? '${rule.midSentence} at ${minuteTime(choice.minute!)}'
           : reminderWhen(
               choice.day,
-              choice.minute,
+              choice.minute!,
               today: dateOnly(now()),
               midSentence: true,
             );
@@ -234,7 +234,7 @@ Future<void> editNoteTime(
       final saved = days.setTime(
         noteId,
         choice.day,
-        choice.minute,
+        choice.minute!,
         alert: choice.alert,
       );
       if (!saved) {
@@ -283,9 +283,13 @@ Future<({String? id, NotAdded? why})> addChosen(
   switch (choice.kind) {
     case WhenFor.task:
       if (tasks == null) return unavailable;
+      final minute = choice.minute;
       final id = await tasks.add(
         title,
-        time: TaskTime(choice.day, choice.minute, alert: choice.alert),
+        time: minute == null
+            ? null
+            : TaskTime(choice.day, minute, alert: choice.alert),
+        day: minute == null ? choice.day : null,
         repeat: choice.repeat,
       );
       return id == null
@@ -298,12 +302,10 @@ Future<({String? id, NotAdded? why})> addChosen(
       }
       if (days.room == 0) return (id: null, why: NotAdded.dayLimit);
       final note = notes.create(body: title);
-      if (!days.setTime(
-        note.id,
-        choice.day,
-        choice.minute,
-        alert: choice.alert,
-      )) {
+      final minute = choice.minute;
+      if (!(minute == null
+          ? days.setDay(note.id, choice.day)
+          : days.setTime(note.id, choice.day, minute, alert: choice.alert))) {
         notes.delete(note.id);
         return (id: null, why: NotAdded.dayLimit);
       }

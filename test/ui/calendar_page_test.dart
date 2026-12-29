@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -20,6 +21,7 @@ import 'package:kapy_notes/ui/calendar/calendar_parts.dart'
         CalendarTick,
         ReminderBell,
         eventColor,
+        longDate,
         eventFill,
         eventInk,
         eventInkRatio;
@@ -868,6 +870,133 @@ void main() {
     expect(when.minute, 13 * 60);
   }, variant: onMac);
 
+  group('a click makes a task anywhere', () {
+    final day = calendarToday;
+    final allDay = key('calendar-all-day-add-${day.toIso8601String()}');
+
+    testWidgets('an hour, All day and an empty part of a day in Month ask '
+        'When for something new: at the hour, or on the day with no time; '
+        'a quiet block shows where it lands until When closes', (tester) async {
+      final (:memory, :log, times: _) = await pumpCalendarPage(
+        tester,
+        view: CalendarView.week,
+        own: (agenda: agendaOf(), times: FakeCalendarTimes()),
+      );
+      log.whenOpen = Completer();
+      final hours = key('calendar-hours-${day.toIso8601String()}');
+      await tester.tapAt(
+        tester.getTopLeft(hours) + const Offset(40, 13 * 46 + 20),
+      );
+      await tester.pump();
+      var when = log.whens.last as WhenForNew;
+      expect((when.day, when.minute), (day, 13 * 60));
+      final landing = key('calendar-landing');
+      expect(landing, findsOneWidget);
+      expect(
+        tester.getTopLeft(landing).dy - tester.getTopLeft(hours).dy,
+        moreOrLessEquals(13 * 46 + 1, epsilon: 1),
+      );
+      log.whenOpen!.complete();
+      await tester.pumpAndSettle();
+      expect(landing, findsNothing);
+      expect(memory.landing, isNull);
+
+      log.whenOpen = Completer();
+      await tester.tapAt(tester.getBottomRight(allDay) - const Offset(6, 4));
+      await tester.pump();
+      when = log.whens.last as WhenForNew;
+      expect((when.day, when.minute), (day, null));
+      expect(find.descendant(of: allDay, matching: landing), findsOneWidget);
+      log.whenOpen!.complete();
+      await tester.pumpAndSettle();
+      expect(landing, findsNothing);
+
+      memory.setView(CalendarView.month);
+      await tester.pumpAndSettle();
+      log.whenOpen = Completer();
+      final cell = key('calendar-month-day-${day.month}-${day.day}');
+      await tester.tapAt(tester.getBottomRight(cell) - const Offset(8, 8));
+      await tester.pump();
+      when = log.whens.last as WhenForNew;
+      expect((when.day, when.minute), (day, null));
+      expect(find.descendant(of: cell, matching: landing), findsOneWidget);
+      log.whenOpen!.complete();
+      await tester.pumpAndSettle();
+      expect(landing, findsNothing);
+      expect(log.whens, hasLength(3));
+      expect(memory.view, CalendarView.month, reason: 'nothing opened Day');
+    }, variant: onMac);
+
+    testWidgets('in Month the date and "+n more" still open the day', (
+      tester,
+    ) async {
+      final (:memory, :log, times: _) = await pumpCalendarPage(
+        tester,
+        source: await boardSource(tester),
+        view: CalendarView.month,
+      );
+      await tester.tap(key('calendar-month-more-12-10'));
+      await tester.pumpAndSettle();
+      expect(memory.view, CalendarView.day);
+      expect(memory.day, DateTime(2026, 12, 10));
+      memory.setView(CalendarView.month);
+      await tester.pumpAndSettle();
+      await tester.tap(key('calendar-month-date-12-17'));
+      await tester.pumpAndSettle();
+      expect(memory.view, CalendarView.day);
+      expect(memory.day, DateTime(2026, 12, 17));
+      expect(log.whens, isEmpty);
+    }, variant: onMac);
+
+    testWidgets('the keyboard and a screen reader get the same way in: All '
+        'day\'s and Month\'s days are buttons that say so, and Enter adds', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      final (:memory, :log, times: _) = await pumpCalendarPage(
+        tester,
+        view: CalendarView.week,
+        own: (agenda: agendaOf(), times: FakeCalendarTimes()),
+      );
+      expect(
+        tester.getSemantics(allDay),
+        isSemantics(
+          label: 'Add on ${longDate(day)}',
+          isButton: true,
+          hasTapAction: true,
+        ),
+      );
+      Focus.of(
+        tester.element(
+          find
+              .descendant(of: allDay, matching: find.byType(GestureDetector))
+              .first,
+        ),
+      ).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      final when = log.whens.single as WhenForNew;
+      expect((when.day, when.minute), (day, null));
+
+      memory.setView(CalendarView.month);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSemantics(key('calendar-month-day-12-10')),
+        isSemantics(
+          label: 'Add on ${longDate(day)}',
+          isButton: true,
+          hasTapAction: true,
+        ),
+      );
+      expect(
+        tester.getSemantics(key('calendar-month-date-12-10')),
+        isSemantics(label: longDate(day), isButton: true),
+      );
+      semantics.dispose();
+    }, variant: onMac);
+  });
+
   testWidgets('the keys move the page: W, M and D change the view, the '
       'arrows step and T comes back to today', (tester) async {
     final (:memory, log: _, times: _) = await pumpCalendarPage(tester);
@@ -1315,7 +1444,7 @@ void main() {
 
       memory.setView(CalendarView.month);
       await tester.pumpAndSettle();
-      await tester.tap(key('calendar-month-day-12-10'));
+      await tester.tap(key('calendar-month-date-12-10'));
       await tester.pumpAndSettle();
       expect(memory.view, CalendarView.day);
       shows(tester, '21:00', 'Month');
@@ -1377,7 +1506,7 @@ void main() {
     );
     expect(key('calendar-month-day-11-30'), findsOneWidget);
     expect(key('calendar-month-day-1-3'), findsOneWidget);
-    await tester.tap(key('calendar-month-day-12-14'));
+    await tester.tap(key('calendar-month-date-12-14'));
     await tester.pumpAndSettle();
     expect(memory.view, CalendarView.day);
     expect(memory.day, DateTime(2026, 12, 14));
@@ -1391,7 +1520,7 @@ void main() {
       source: source,
       view: CalendarView.month,
     );
-    await tester.tap(key('calendar-month-day-12-14'));
+    await tester.tap(key('calendar-month-date-12-14'));
     await tester.pumpAndSettle();
     expect(memory.view, CalendarView.day);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);

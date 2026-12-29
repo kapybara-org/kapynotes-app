@@ -110,6 +110,17 @@ class CalendarMemory extends ChangeNotifier {
   CalendarView? get dayFrom => _dayFrom;
   CalendarPick? get pagePick => _pagePick;
 
+  /// Where something new made by a click will land while When is open for
+  /// it: its day, and its hour or null for none.
+  ({DateTime day, int? minute})? get landing => _landing;
+  ({DateTime day, int? minute})? _landing;
+
+  void land(({DateTime day, int? minute})? at) {
+    if (at == _landing) return;
+    _landing = at;
+    notifyListeners();
+  }
+
   /// The day the page's pick was opened from, for its way back in Week and
   /// Month; the page's day by default.
   DateTime get pickDay => _pickDay ?? day;

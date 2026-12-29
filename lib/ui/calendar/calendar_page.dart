@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -23,6 +24,7 @@ import '../tasks/task_place.dart' show TaskUndo;
 import '../kapy_ai/kapy_ask_bar.dart' show KapyBarGround, KapyBarRoom;
 import '../context_menu.dart';
 import '../page_taken.dart' show PageTaken, onePage;
+import '../reminders/when_route.dart' show globalRectOf;
 import '../page_toolbar.dart'
     show ActionsRoom, ToolbarActionsRoom, ToolbarCrumb;
 import '../split_view.dart' show PageStart;
@@ -869,6 +871,24 @@ class _ViewArgs {
   /// Whether [pick] is open in the pane, to be drawn as the open item.
   bool picked(CalendarPick pick) => memory.pagePick == pick;
 
+  /// Opens When for something new on [day], at [minute] or with no time,
+  /// Task first with the cursor in its title, under [anchor]; a quiet block
+  /// shows where it will land while When is open.
+  void addOn(BuildContext context, DateTime day, int? minute, {Rect? anchor}) {
+    memory.land((day: day, minute: minute));
+    unawaited(
+      actions
+          .when(context, WhenForNew(day, minute), anchor: anchor)
+          .whenComplete(() => memory.land(null)),
+    );
+  }
+
+  /// Whether something new lands on [day], and at [minute] where given.
+  bool landsOn(DateTime day, {int? minute}) => switch (memory.landing) {
+    (day: final at, minute: final m) => sameDay(at, day) && m == minute,
+    null => false,
+  };
+
   void drop(CalendarDrag drag, DateTime day, {int? minute}) =>
       dropOnCalendar(times, drag, day, minute: minute);
 }
@@ -1394,9 +1414,10 @@ class _DayColumn extends StatelessWidget {
           onTapUp: (details) {
             final minute = _minuteAt(details.localPosition.dy, hour) ~/ 60 * 60;
             final global = details.globalPosition;
-            args.actions.when(
+            args.addOn(
               context,
-              WhenForNew(day, minute),
+              day,
+              minute,
               anchor: Rect.fromLTWH(global.dx, global.dy, 1, 1),
             );
           },
@@ -1413,6 +1434,17 @@ class _DayColumn extends StatelessWidget {
               if (candidates.isNotEmpty)
                 Positioned.fill(
                   child: ColoredBox(color: palette.hover.withAlpha(0x80)),
+                ),
+              if (args.memory.landing case (
+                day: final at,
+                minute: final minute?,
+              ) when sameDay(at, day))
+                Positioned(
+                  top: minute / 60 * hour + 1,
+                  left: 3,
+                  right: 3,
+                  height: hour - 3,
+                  child: const CalendarLanding(),
                 ),
               // Now, under what is on the hours: the dot and line on
               // today, a faint line across the rest of the days.
@@ -1508,7 +1540,9 @@ class _GridMeeting extends StatelessWidget {
             1,
             ((box.maxHeight - 10 + 1) / (line + 1)).floor(),
           );
-          final wordsWidth = box.maxWidth - 6 - 3 - 6 - 6;
+          // In the narrowest lane the gaps give way before the words.
+          final gap = math.min(6.0, math.max(0.0, (box.maxWidth - 3) / 4));
+          final wordsWidth = box.maxWidth - 3 * gap - 3;
           // The title wraps before it's cut; under it, where there's room,
           // the time, then the place on a line of its own or after the time.
           final roomy = box.maxWidth >= _gridRoomy;
@@ -1536,15 +1570,15 @@ class _GridMeeting extends StatelessWidget {
               borderRadius: BorderRadius.circular(6),
             ),
             clipBehavior: Clip.antiAlias,
-            padding: const EdgeInsets.symmetric(horizontal: 6),
+            padding: EdgeInsets.symmetric(horizontal: gap),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 6,
+              spacing: gap,
               children: [
                 Padding(
                   padding: EdgeInsets.symmetric(vertical: inset),
                   child: Container(
-                    width: 3,
+                    width: math.min(3, box.maxWidth),
                     decoration: BoxDecoration(
                       color: color,
                       borderRadius: BorderRadius.circular(3),
@@ -2023,52 +2057,99 @@ class _AllDay extends StatelessWidget {
                   }
                   Haptics.dropped();
                 },
-                builder: (context, candidates, _) => Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 3,
-                    vertical: 4,
+                // A click on what's empty, or Enter, adds on the day with no
+                // time.
+                builder: (context, candidates, _) => CalendarTap(
+                  key: ValueKey(
+                    'calendar-all-day-add-${day.toIso8601String()}',
                   ),
-                  decoration: BoxDecoration(
-                    color: candidates.isEmpty
-                        ? null
-                        : palette.hover.withAlpha(0x80),
-                    border: Border(
-                      left: BorderSide(
-                        color: palette.pageBorder,
-                        width: hairline,
+                  onTap: () => args.addOn(
+                    context,
+                    day,
+                    null,
+                    anchor: globalRectOf(context),
+                  ),
+                  label: 'Add on ${longDate(day)}',
+                  radius: 0,
+                  hover: false,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 3,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: candidates.isEmpty
+                          ? null
+                          : palette.hover.withAlpha(0x80),
+                      border: Border(
+                        left: BorderSide(
+                          color: palette.pageBorder,
+                          width: hairline,
+                        ),
                       ),
                     ),
-                  ),
-                  child: Column(
-                    spacing: 3,
-                    children: [
-                      for (final event in args.eventsOn(day))
-                        if (event.allDay)
-                          _AllDayBar(
-                            event: event,
-                            color: eventColor(args.source, event),
-                            onTap: () => args.open(day, MeetingPick(event)),
+                    child: Column(
+                      spacing: 3,
+                      children: [
+                        for (final event in args.eventsOn(day))
+                          if (event.allDay)
+                            _AllDayBar(
+                              event: event,
+                              color: eventColor(args.source, event),
+                              onTap: () => args.open(day, MeetingPick(event)),
+                            ),
+                        for (final task in args.allDayOn(day))
+                          CalendarDraggable(
+                            drag: TaskDrag(task),
+                            label: task.words,
+                            child: _GridTask(
+                              task: task,
+                              actions: args.actions,
+                              region: args.region,
+                              now: args.now,
+                              selected: args.picked(TaskPick(task.id)),
+                              onTap: () => args.open(day, TaskPick(task.id)),
+                              bareIn: dayWidth,
+                            ),
                           ),
-                      for (final task in args.allDayOn(day))
-                        CalendarDraggable(
-                          drag: TaskDrag(task),
-                          label: task.words,
-                          child: _GridTask(
-                            task: task,
-                            actions: args.actions,
-                            region: args.region,
-                            now: args.now,
-                            selected: args.picked(TaskPick(task.id)),
-                            onTap: () => args.open(day, TaskPick(task.id)),
-                            bareIn: dayWidth,
+                        if (args.landsOn(day))
+                          CalendarLanding(
+                            height: 28 * calendarGrowth(context, _blockSize),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// Where something new made by a click will land while When is open for
+/// it: a quiet block on the page's ground with a thin line.
+class CalendarLanding extends StatelessWidget {
+  const CalendarLanding({super.key, this.height});
+
+  final double? height;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return ExcludeSemantics(
+      child: Container(
+        key: const ValueKey('calendar-landing'),
+        height: height,
+        decoration: BoxDecoration(
+          color: palette.trackBackground,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(
+            color: Color.lerp(palette.separator, palette.checkboxBorder, 0.5)!,
+            width: math.max(1, AppHairline.of(context)),
+          ),
+        ),
       ),
     );
   }
@@ -2686,7 +2767,7 @@ class _WeekView extends StatelessWidget {
                     (day) => !calendarFits(
                       context,
                       shortWeekday(day),
-                      _DayName._weekday(ink),
+                      _DayName._weekday(ink, today: true),
                       column,
                     ),
                   );
@@ -2729,7 +2810,7 @@ class _WeekView extends StatelessWidget {
                     for (final day in days)
                       (
                         _DayName.weekdayIn(day, letter: letters),
-                        _DayName._weekday(ink),
+                        _DayName._weekday(ink, today: true),
                       ),
                     (
                       '00',
@@ -2791,7 +2872,11 @@ class _DayName extends StatelessWidget {
   /// The width [day]'s name takes with its weekday beside its number.
   static double inlineWidth(BuildContext context, DateTime day, DateTime now) {
     const ink = Color(0xFF000000);
-    return _widthOf(context, shortWeekday(day), _weekday(ink)) +
+    return _widthOf(
+          context,
+          shortWeekday(day),
+          _weekday(ink, today: sameDay(day, now)),
+        ) +
         5 +
         (sameDay(day, now)
             ? _todaySize(context)
@@ -3030,6 +3115,13 @@ class _MonthView extends StatelessWidget {
                           inDay: true,
                           clicked: true,
                         ),
+                        onAdd: (context) => args.addOn(
+                          context,
+                          day,
+                          null,
+                          anchor: globalRectOf(context),
+                        ),
+                        landing: args.landsOn(day),
                         taskOf: (task) => (
                           open: () => args.open(day, TaskPick(task.id)),
                           menu: switch (args.actions.taskMenu) {
@@ -3062,6 +3154,8 @@ class _MonthDay extends StatelessWidget {
     required this.today,
     required this.lines,
     required this.onTap,
+    required this.onAdd,
+    required this.landing,
     required this.taskOf,
   });
 
@@ -3069,7 +3163,15 @@ class _MonthDay extends StatelessWidget {
   final bool inMonth;
   final bool today;
   final List<_MonthLine> lines;
+
+  /// Opens the day in Day: its number and "+n more".
   final VoidCallback onTap;
+
+  /// Adds something new on the day with no time, from what's empty in it.
+  final ValueChanged<BuildContext> onAdd;
+
+  /// Whether something new lands on the day while When is open for it.
+  final bool landing;
   final _MonthTask Function(AgendaTask task) taskOf;
 
   /// The day's number, 22 tall at the default text and growing with it.
@@ -3182,72 +3284,103 @@ class _MonthDay extends StatelessWidget {
     required ({String text, String spoken})? more,
   }) {
     final palette = context.palette;
+    final number = _number(context);
+    // The day's number and "+n more" open the day; a click anywhere else
+    // in it, or Enter, adds on the day with no time.
     return CalendarTap(
       key: ValueKey('calendar-month-day-${day.month}-${day.day}'),
-      onTap: onTap,
-      label: longDate(day),
+      onTap: () => onAdd(context),
+      label: 'Add on ${longDate(day)}',
       radius: 0,
       child: ClipRect(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(10, 8, 8, 6),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                height: _number(context),
-                child: today
-                    ? Container(
-                        width: _number(context),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: palette.accentFill,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Text(
-                          '${day.day}',
-                          style: chromeStyle(
-                            size: 12,
-                            line: 16,
-                            weight: AppWeight.semibold,
-                            color: palette.onAccent,
-                            tabular: true,
-                          ),
-                        ),
-                      )
-                    : Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          '${day.day}',
-                          style: TextRole.meta.inColor(
-                            inMonth
-                                ? palette.textPrimary
-                                : palette.textTertiary,
-                            weight: AppWeight.semibold,
-                            touch: false,
+        child: Stack(
+          children: [
+            if (landing)
+              const Positioned.fill(
+                child: Padding(
+                  padding: EdgeInsets.all(3),
+                  child: CalendarLanding(),
+                ),
+              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 8, 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  CalendarTap(
+                    key: ValueKey(
+                      'calendar-month-date-${day.month}-${day.day}',
+                    ),
+                    onTap: onTap,
+                    label: longDate(day),
+                    radius: number / 2,
+                    child: Container(
+                      height: number,
+                      constraints: BoxConstraints(minWidth: number),
+                      decoration: today
+                          ? BoxDecoration(
+                              color: palette.accentFill,
+                              shape: BoxShape.circle,
+                            )
+                          : null,
+                      child: ExcludeSemantics(
+                        child: Center(
+                          widthFactor: 1,
+                          child: Text(
+                            '${day.day}',
+                            style: today
+                                ? chromeStyle(
+                                    size: 12,
+                                    line: 16,
+                                    weight: AppWeight.semibold,
+                                    color: palette.onAccent,
+                                    tabular: true,
+                                  )
+                                : TextRole.meta.inColor(
+                                    inMonth
+                                        ? palette.textPrimary
+                                        : palette.textTertiary,
+                                    weight: AppWeight.semibold,
+                                    touch: false,
+                                  ),
                           ),
                         ),
                       ),
-              ),
-              const SizedBox(height: 4),
-              for (final line in lines.take(shown))
-                switch (line.task) {
-                  final task? => _MonthItem(line: line, task: taskOf(task)),
-                  null => _MonthItem(line: line),
-                },
-              if (more != null)
-                Padding(
-                  padding: const EdgeInsets.only(left: 2, top: 1),
-                  child: Text(
-                    more.text,
-                    semanticsLabel: more.spoken,
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.clip,
-                    style: _moreStyle(context),
+                    ),
                   ),
-                ),
-            ],
-          ),
+                  const SizedBox(height: 4),
+                  for (final line in lines.take(shown))
+                    switch (line.task) {
+                      final task? => _MonthItem(line: line, task: taskOf(task)),
+                      null => _MonthItem(line: line),
+                    },
+                  if (more != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1),
+                      child: CalendarTap(
+                        key: ValueKey(
+                          'calendar-month-more-${day.month}-${day.day}',
+                        ),
+                        onTap: onTap,
+                        label: '${more.spoken}, ${longDate(day)}',
+                        radius: 4,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                          child: Text(
+                            more.text,
+                            semanticsLabel: more.spoken,
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.clip,
+                            style: _moreStyle(context),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );

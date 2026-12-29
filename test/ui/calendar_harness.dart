@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -226,6 +228,9 @@ class ActionLog {
   final List<CalendarWhenFor> whens = [];
   int connects = 0;
 
+  /// While set, When stays open until it completes, as a person's would.
+  Completer<void>? whenOpen;
+
   /// The tasks opened in the pane, in a sheet, and whose menus opened.
   final List<String> panes = [];
   final List<String> sheets = [];
@@ -241,7 +246,10 @@ class ActionLog {
     setDone: (task, done) => ticks.add((task.words, done)),
     connect: () => connects++,
     meetingNote: meetingNotes.add,
-    when: (context, request, {anchor}) async => whens.add(request),
+    when: (context, request, {anchor}) async {
+      whens.add(request);
+      await whenOpen?.future;
+    },
     taskPane: (task, back) {
       panes.add(task.words);
       return HarnessTaskPane(task: task, back: back);
