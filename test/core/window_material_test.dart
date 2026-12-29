@@ -48,7 +48,11 @@ void main() {
     },
   );
 
-  for (final platform in [TargetPlatform.windows, TargetPlatform.linux]) {
+  for (final platform in [
+    TargetPlatform.windows,
+    TargetPlatform.linux,
+    TargetPlatform.macOS,
+  ]) {
     test('on ${platform.name}, each change is sent once', () async {
       on(platform);
       await WindowMaterial.setTitleBar(Brightness.dark);
@@ -59,12 +63,53 @@ void main() {
     });
   }
 
-  test('elsewhere the title bar is left alone', () async {
-    for (final platform in [
-      TargetPlatform.macOS,
-      TargetPlatform.iOS,
-      TargetPlatform.android,
-    ]) {
+  test('Auto is sent as the system\'s, and a change to or from it alone is '
+      'sent too', () async {
+    on(TargetPlatform.macOS);
+    await WindowMaterial.setTitleBar(Brightness.dark, followsSystem: true);
+    await WindowMaterial.setTitleBar(Brightness.dark, followsSystem: true);
+    await WindowMaterial.setTitleBar(Brightness.dark);
+    expect(calls.map((c) => c.arguments), [
+      {'dark': true, 'system': true},
+      {'dark': true, 'system': false},
+    ]);
+  });
+
+  testWidgets(
+    'on a dark Mac, Auto and Dark tell the runner apart, so only Dark is kept '
+    'for the next launch',
+    (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+
+      Widget app(ThemeMode mode) => MaterialApp(
+        theme: ThemeData(brightness: Brightness.light),
+        darkTheme: ThemeData(brightness: Brightness.dark),
+        themeMode: mode,
+        builder: (context, child) =>
+            TitleBarBrightness(child: child ?? const SizedBox()),
+        home: const SizedBox(),
+      );
+
+      await tester.pumpWidget(app(ThemeMode.system));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(app(ThemeMode.dark));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(app(ThemeMode.system));
+      await tester.pumpAndSettle();
+
+      expect(calls.map((c) => c.arguments), [
+        {'dark': true, 'system': true},
+        {'dark': true, 'system': false},
+        {'dark': true, 'system': true},
+      ]);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
+  test('on a phone there is no title bar to give', () async {
+    for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
       on(platform);
       await WindowMaterial.setTitleBar(Brightness.dark);
     }
@@ -95,21 +140,25 @@ void main() {
     },
   );
 
-  test('on Linux, each paper is sent once, as 0xAARRGGBB', () async {
-    on(TargetPlatform.linux);
-    await WindowMaterial.setPaper(const Color(0xFF1A1A1A));
-    await WindowMaterial.setPaper(const Color(0xFF1A1A1A));
-    await WindowMaterial.setPaper(const Color(0xFFFFFFFF));
-    expect(calls.map((c) => c.method), ['setPaper', 'setPaper']);
-    expect(calls.map((c) => (c.arguments as Map)['color']), [
-      0xFF1A1A1A,
-      0xFFFFFFFF,
-    ]);
-  });
+  for (final platform in [TargetPlatform.linux, TargetPlatform.windows]) {
+    test(
+      'on ${platform.name}, each paper is sent once, as 0xAARRGGBB',
+      () async {
+        on(platform);
+        await WindowMaterial.setPaper(const Color(0xFF1A1A1A));
+        await WindowMaterial.setPaper(const Color(0xFF1A1A1A));
+        await WindowMaterial.setPaper(const Color(0xFFFFFFFF));
+        expect(calls.map((c) => c.method), ['setPaper', 'setPaper']);
+        expect(calls.map((c) => (c.arguments as Map)['color']), [
+          0xFF1A1A1A,
+          0xFFFFFFFF,
+        ]);
+      },
+    );
+  }
 
   test('elsewhere the window has no paper to give', () async {
     for (final platform in [
-      TargetPlatform.windows,
       TargetPlatform.macOS,
       TargetPlatform.iOS,
       TargetPlatform.android,
@@ -166,6 +215,11 @@ void main() {
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
     await tester.pumpAndSettle();
 
-    expect(calls.map((c) => (c.arguments as Map)['dark']), [true, false, true]);
+    expect(calls.map((c) => c.arguments), [
+      {'dark': true, 'system': false},
+      {'dark': false, 'system': false},
+      {'dark': false, 'system': true},
+      {'dark': true, 'system': true},
+    ]);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 }
