@@ -757,6 +757,19 @@ void main() {
       expect(root.listSync(), isEmpty);
     });
 
+    test('a Record from a meeting\'s note that cannot start forgets that '
+        'meeting, so a later call is not filed under it', () async {
+      audio.startError = const MeetingAudioException(
+        MeetingAudioError.microphoneRefused,
+      );
+      await expectLater(
+        control.record(meeting: _standup),
+        throwsA(isA<MeetingAudioException>()),
+      );
+      expect(recorder.value, isA<NotRecording>());
+      expect(control.meeting, isNull);
+    });
+
     test('Don\'t record throws the recording away and says Deleted', () async {
       await recorder.record(call: _zoom, byItself: true);
       audio.play(const Duration(seconds: 2));

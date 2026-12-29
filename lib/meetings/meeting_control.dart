@@ -335,12 +335,19 @@ class MeetingControl extends ChangeNotifier {
       return;
     }
     if (!_canRecord) return;
+    final before = _meeting;
     if (meeting != null) {
       _lookup++;
       _meeting = meeting;
     }
     final state = recorder.value;
-    await _record(state is Asked ? state.call : null);
+    try {
+      await _record(state is Asked ? state.call : null);
+    } on MeetingAudioException {
+      // Nothing records, so a later call isn't filed under this meeting.
+      if (meeting != null) _meeting = before;
+      rethrow;
+    }
   }
 
   /// Not now: quiet until the next call.
