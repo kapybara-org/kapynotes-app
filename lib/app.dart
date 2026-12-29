@@ -498,6 +498,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     saveTaskEntry: widget.tasks == null ? null : _saveTaskEntry,
     catchUpTasks: _catchUpTasks,
     pageOffLine: _pageOffLine,
+    pageOffUnsaid: (note) => widget.account?.pages?.takeSaidHere(note.id),
   );
 
   /// The settings Kapy AI and connected apps read and change.
@@ -556,6 +557,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     saveTaskEntry: widget.tasks == null ? null : _saveTaskEntry,
     catchUpTasks: _catchUpTasks,
     pageOffLine: _pageOffLine,
+    pageOffUnsaid: (note) => widget.account?.pages?.takeSaidHere(note.id),
   );
 
   TaskEntry? _taskEntryAt(Note note, TaskLine line) =>

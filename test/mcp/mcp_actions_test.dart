@@ -187,6 +187,24 @@ void main() {
       );
     });
 
+    test('a hide that is refused takes back that its page went', () async {
+      final unsaid = <String>[];
+      final paged = McpTools(
+        McpLibrary(
+          notes: f.notes,
+          engine: () => f.engine,
+          hiddenReady: () async => false,
+          pageOffLine: (_) => 'Its page is off now.',
+          pageOffUnsaid: (note) => unsaid.add(note.id),
+        ),
+      );
+      final hidden = await paged.call('hide_note', {
+        'id': f.plain,
+      }, level: McpLevel.change);
+      expect(hidden.error, isNotNull);
+      expect(unsaid, [f.plain]);
+    });
+
     test('restore puts a note back, and its undo deletes it again', () async {
       await ok('delete_note', {'id': f.plain});
       final result = await call('restore_note', {'id': f.plain});

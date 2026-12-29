@@ -1150,6 +1150,7 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
                 child: const Text('Copy message'),
               ),
               TonalButton(
+                weight: AppWeight.medium,
                 key: const ValueKey('share-copy-addresses'),
                 neutral: true,
                 onPressed: () => _copyMailPart(email.to.join(', ')),
@@ -1325,6 +1326,7 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
         },
     ];
     setState(() => _noMailApp = null);
+    final older = _pageOlder;
     await _runPage(() async {
       PageDraft? made;
       PageDraftMaker keeping(MeetingParts? parts) {
@@ -1339,7 +1341,7 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
       if (live?.link case final out?) {
         link = out;
         final parts = _meetingParts ?? live!.record?.parts;
-        if (_pageOlder) {
+        if (older) {
           await pages.update(_note, draft: keeping(parts), parts: parts);
         } else {
           made = await page.draft(live!.record?.parts ?? _meetingParts)(
@@ -1392,7 +1394,7 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
       });
       Haptics.succeeded();
       if (host.mounted) Toast.show(host, 'The email is ready in your mail app');
-    });
+    }, doing: older ? 'The page can be updated' : 'The page can be made');
   }
 
   /// Copy as text's form without its first line where that is the title,
@@ -1467,7 +1469,7 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
       await pages.update(_note, draft: _drafting(parts), parts: parts);
       if (!host.mounted) return;
       Toast.show(host, 'The page shows the note as it is now');
-    });
+    }, doing: 'The page can be updated');
   }
 
   /// Switch off, asked first: the link stops opening for everyone, and a
@@ -1488,12 +1490,16 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
       await widget.pages!.switchOff(_note.id);
       Haptics.switched();
       if (host.mounted) Toast.show(host, 'The link is off');
-    });
+    }, doing: 'The link can be switched off');
   }
 
   /// One page action, through [_run] for the sharing terms, with what the
-  /// server refused said in the sheet's own words.
-  Future<void> _runPage(Future<void> Function() action) async {
+  /// server refused said in the sheet's own words, and offline what [doing]
+  /// waits for: the page made, updated, or the link switched off.
+  Future<void> _runPage(
+    Future<void> Function() action, {
+    String doing = 'The page can be made',
+  }) async {
     setState(() => _pagesProAsked = false);
     await _run(() async {
       try {
@@ -1505,9 +1511,7 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
       } on PageRefusal catch (refusal) {
         throw _PageWords(_pageRefusalWords(refusal));
       } on SyncTransientException {
-        throw const _PageWords(
-          'You’re offline. The page can be made once you’re back online.',
-        );
+        throw _PageWords('You’re offline. $doing once you’re back online.');
       }
     });
   }
@@ -2193,7 +2197,7 @@ class _SheetScaffold extends StatelessWidget {
           minimumSize: Size(0, phone ? 44 : 28),
           padding: const EdgeInsets.symmetric(horizontal: 8),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          textStyle: TextRole.body.inColor(color),
+          textStyle: TextRole.body.inColor(color, weight: AppWeight.medium),
         );
         return Column(
           mainAxisSize: MainAxisSize.min,
@@ -2331,7 +2335,7 @@ class _SheetScaffold extends StatelessWidget {
           label: title,
           child: SizedBox(
             key: const ValueKey('share-dialog'),
-            width: 480,
+            width: 500,
             child: content,
           ),
         ),
@@ -2899,10 +2903,14 @@ class _RowMenu extends StatelessWidget {
 /// What a person row's menu opens from: their access, or that they are
 /// invited, with a chevron while it can be changed.
 class _AccessButton extends StatelessWidget {
-  const _AccessButton(this.label, {required this.chevron});
+  const _AccessButton(this.label, {required this.chevron, this.small = false});
 
   final String label;
   final bool chevron;
+
+  /// In the people field on a Mac or a PC, at the chips' size, so two
+  /// names, the + and this stand in one row.
+  final bool small;
 
   @override
   Widget build(BuildContext context) {
@@ -2915,7 +2923,12 @@ class _AccessButton extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(label, style: TextRole.body.inColor(palette.textSecondary)),
+            Text(
+              label,
+              style: (small && !phone ? TextRole.label : TextRole.body).inColor(
+                palette.textSecondary,
+              ),
+            ),
             if (chevron) ...[
               const SizedBox(width: 4),
               KapyIcon(
@@ -3361,7 +3374,6 @@ class _PeopleRow extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(child: field),
             if (button != null) ...[const SizedBox(width: 8), button],
@@ -3404,7 +3416,7 @@ class _RoleChoice extends StatelessWidget {
           child: _Ticked(_accessLabel(choice), ticked: choice == role),
         ),
     ],
-    child: _AccessButton(_accessLabel(role), chevron: true),
+    child: _AccessButton(_accessLabel(role), chevron: true, small: true),
   );
 }
 
@@ -3449,6 +3461,10 @@ class _MainButton extends StatelessWidget {
         minimumSize: Size(0, phone ? 44 : 32),
         padding: EdgeInsets.symmetric(horizontal: phone ? 16 : 14),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        textStyle: TextRole.control.style(
+          context.palette,
+          weight: AppWeight.medium,
+        ),
       ),
       child: Text(label),
     );
@@ -3627,7 +3643,7 @@ class _WhoField extends StatelessWidget {
                 child: LayoutBuilder(
                   builder: (context, box) => Wrap(
                     key: const ValueKey('share-chips'),
-                    spacing: 6,
+                    spacing: 4,
                     runSpacing: 4,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
@@ -3712,7 +3728,7 @@ class _Chip extends StatelessWidget {
       label: label == email ? email : '$label, $email',
       excludeSemantics: true,
       child: Container(
-        padding: EdgeInsets.fromLTRB(phone ? 12 : 9, 2, 2, 2),
+        padding: EdgeInsets.fromLTRB(phone ? 12 : 8, 2, phone ? 4 : 3, 2),
         decoration: BoxDecoration(
           color: palette.controlBackground,
           borderRadius: BorderRadius.circular(AppRadii.pill),
@@ -3726,10 +3742,14 @@ class _Chip extends StatelessWidget {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextRole.body.style(palette),
+                style: (phone ? TextRole.body : TextRole.label).style(
+                  palette,
+                  color: palette.textPrimary,
+                  weight: AppWeight.medium,
+                ),
               ),
             ),
-            const SizedBox(width: 2),
+            SizedBox(width: phone ? 6 : 4),
             Tooltip(
               message: 'Remove $label',
               child: InkWell(
@@ -3737,11 +3757,20 @@ class _Chip extends StatelessWidget {
                 onTap: onRemove,
                 customBorder: const CircleBorder(),
                 child: Padding(
-                  padding: EdgeInsets.all(phone ? 6 : 4),
-                  child: KapyIcon(
-                    KapyIcons.closeRounded,
-                    size: AppControlMetrics.iconInline,
-                    color: palette.textTertiary,
+                  padding: EdgeInsets.all(phone ? 4 : 1),
+                  child: Container(
+                    width: phone ? 20 : 16,
+                    height: phone ? 20 : 16,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: palette.textPrimary.withValues(alpha: 0.06),
+                    ),
+                    child: KapyIcon(
+                      KapyIcons.closeRounded,
+                      size: phone ? 12 : 10,
+                      color: palette.textSecondary,
+                    ),
                   ),
                 ),
               ),
@@ -3813,7 +3842,13 @@ class _IconRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: TextRole.body.style(palette)),
+                  Text(
+                    title,
+                    style: TextRole.body.style(
+                      palette,
+                      weight: AppWeight.medium,
+                    ),
+                  ),
                   if (detail case final detail?) ...[
                     const SizedBox(height: 1),
                     DefaultTextStyle.merge(
@@ -3882,6 +3917,7 @@ class _LinkRow extends StatelessWidget {
             ],
           ),
           trailing: TonalButton(
+            weight: AppWeight.medium,
             key: const ValueKey('share-link-copy'),
             neutral: true,
             onPressed: enabled ? onCopy : null,
@@ -4141,6 +4177,7 @@ class _PageRow extends StatelessWidget {
           trailing: page != null && page.link == null
               ? null
               : TonalButton(
+                  weight: AppWeight.medium,
                   key: const ValueKey('share-link-copy'),
                   neutral: true,
                   onPressed: enabled ? onCopy : null,
@@ -4238,6 +4275,7 @@ class _SignInLine extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           TonalButton(
+            weight: AppWeight.medium,
             key: const ValueKey('share-sign-in-button'),
             onPressed: onSignIn,
             label: 'Sign in',
@@ -4342,6 +4380,7 @@ class _SendLine extends StatelessWidget {
         for (final button in standing)
           Builder(
             builder: (context) => TonalButton(
+              weight: AppWeight.medium,
               key: button.key,
               neutral: true,
               icon: phone ? null : button.icon,
@@ -4403,6 +4442,7 @@ class _MoreOut extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Builder(
     builder: (context) => TonalButton(
+      weight: AppWeight.medium,
       key: const ValueKey('share-out-more'),
       neutral: true,
       opensMenu: true,
@@ -4434,6 +4474,7 @@ class _PostRow extends StatelessWidget {
       title: 'For LinkedIn or X$credit',
       trailing: quiet
           ? TonalButton(
+              weight: AppWeight.medium,
               key: const ValueKey('share-post-button'),
               neutral: true,
               onPressed: post,
@@ -4522,6 +4563,7 @@ class _PictureRows extends StatelessWidget {
         Row(
           children: [
             TonalButton(
+              weight: AppWeight.medium,
               key: const ValueKey('share-save-picture'),
               neutral: true,
               icon: KapyIcons.downloadRounded,
@@ -4530,6 +4572,7 @@ class _PictureRows extends StatelessWidget {
             ),
             const Spacer(),
             TonalButton(
+              weight: AppWeight.medium,
               key: const ValueKey('share-copy-picture'),
               icon: KapyIcons.copyRounded,
               label: 'Copy picture',
@@ -4543,6 +4586,7 @@ class _PictureRows extends StatelessWidget {
             alignment: Alignment.centerLeft,
             child: Builder(
               builder: (button) => TonalButton(
+                weight: AppWeight.medium,
                 key: const ValueKey('share-other-apps'),
                 neutral: true,
                 icon: KapyIcons.shareRounded,

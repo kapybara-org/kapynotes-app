@@ -26,6 +26,7 @@ class TonalButton extends StatelessWidget {
     this.sageIcon = false,
     this.neutral = false,
     this.opensMenu = false,
+    this.weight = AppWeight.regular,
   }) : assert(icon != null || label != null),
        assert(!(neutral && quiet), 'A button is neutral or quiet, not both.'),
        assert(!sageIcon || quiet, 'Only a quiet button carries a sage icon.'),
@@ -64,6 +65,10 @@ class TonalButton extends StatelessWidget {
   /// A small chevron after the label: the button opens a menu, as Share's
   /// More does.
   final bool opensMenu;
+
+  /// The label's weight: regular, or medium where a sheet's buttons all are,
+  /// as Share's.
+  final double weight;
 
   /// How wide a button with [label], an icon unless [icon] is false and, if
   /// given, [shortcut]'s keycap lays out at the reader's text size, for a bar
@@ -163,7 +168,12 @@ class TonalButton extends StatelessWidget {
               ? palette.textSecondary
               : palette.tonalForeground,
         ),
-        textStyle: WidgetStatePropertyAll(_labelStyle(context)),
+        textStyle: WidgetStatePropertyAll(
+          _labelStyle(context)?.copyWith(
+            fontWeight: AppWeight.font(weight),
+            fontVariations: AppWeight.wght(weight),
+          ),
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,

@@ -166,8 +166,10 @@ class McpLibrary {
     void Function(TaskEntry entry)? saveTaskEntry,
     Future<void> Function()? catchUpTasks,
     String? Function(Note note)? pageOffLine,
+    void Function(Note note)? pageOffUnsaid,
   }) : _engine = engine,
        _pageOffLine = pageOffLine ?? ((_) => null),
+       _pageOffUnsaid = pageOffUnsaid ?? ((_) {}),
        _taskEntry = taskEntry,
        _saveTaskEntry = saveTaskEntry,
        _catchUpTasks = catchUpTasks,
@@ -212,10 +214,15 @@ class McpLibrary {
   final String? Function(Note note) _sharedBy;
   final Future<bool> Function() _hiddenReady;
   final String? Function(Note note) _pageOffLine;
+  final void Function(Note note) _pageOffUnsaid;
 
   /// What hiding or deleting [note] adds when its page goes off with it,
-  /// or null when it has none.
+  /// or null when it has none. Asked just before, so the page going off is
+  /// said here and not again.
   String? pageOffLine(Note note) => _pageOffLine(note);
+
+  /// [note] didn't leave after all: its page going off is not said here.
+  void pageOffUnsaid(Note note) => _pageOffUnsaid(note);
   final DateTime Function(DateTime instant) _displayTime;
 
   /// A task line's record, or null in a build that keeps none.
