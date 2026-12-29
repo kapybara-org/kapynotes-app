@@ -309,6 +309,31 @@ void main() {
       expect(asked.last, ['DeviceOrientation.portraitUp']);
     });
 
+    testWidgets('the note lets go of the keyboard as its $what opens full '
+        'screen', (tester) async {
+      seed();
+      await pump(tester);
+      await openTrip(tester);
+      await tester.tapAt(
+        tester.getTopLeft(find.byType(NoteEditor)) + const Offset(120, 260),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.isVisible, isTrue, reason: 'typing');
+
+      await open(tester);
+      expect(viewer, findsOneWidget);
+      expect(tester.testTextInput.isVisible, isFalse);
+      expect(tester.testTextInput.hasAnyClients, isFalse);
+
+      await window(tester, _turned);
+      await window(tester, _upright);
+      expect(tester.testTextInput.isVisible, isFalse);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(viewer, findsNothing);
+      expect(tester.testTextInput.isVisible, isFalse);
+    });
+
     testWidgets('Back closes only the full-screen $what', (tester) async {
       seed();
       await pump(tester);
@@ -320,6 +345,29 @@ void main() {
       await tester.pumpAndSettle();
       expect(viewer, findsNothing);
       expect(_noteBack, findsOneWidget);
+      expect(find.byType(NoteEditor), findsOneWidget);
+    });
+
+    testWidgets("a hidden note's full-screen $what stays open as the phone "
+        'turns', (tester) async {
+      seed(hidden: true);
+      await pump(tester);
+      await openPageFilters(tester);
+      await tester.tap(find.byKey(const ValueKey('sidebar-notes-filter')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('notes-filter-hidden')));
+      await tester.pumpAndSettle();
+      await openTrip(tester);
+      await open(tester);
+      expect(viewer, findsOneWidget);
+
+      await window(tester, _turned);
+      expect(viewer, findsOneWidget, reason: 'turning keeps it open');
+      await window(tester, _upright);
+      expect(viewer, findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(viewer, findsNothing);
       expect(find.byType(NoteEditor), findsOneWidget);
     });
 

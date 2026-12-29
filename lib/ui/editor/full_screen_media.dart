@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 
+import '../../core/platform.dart';
+
 /// Where a note's photo or video opens full screen: over the whole app, on
 /// the root navigator.
 ///
@@ -24,7 +26,13 @@ abstract final class FullScreenMedia {
   }
 
   /// Pushes [route] over the whole app from [context].
+  ///
+  /// On a phone or tablet the note under it lets go of the keyboard first: a
+  /// keyboard asked for as the photo or video opens is aborted under it, and
+  /// Android then gives the next Back or two after a turn to that keyboard
+  /// rather than to the viewer.
   static Future<T?> push<T>(BuildContext context, Route<T> route) {
+    if (AppPlatform.isMobile) FocusManager.instance.primaryFocus?.unfocus();
     final pushed = Navigator.of(context, rootNavigator: true).push(route);
     _open.add(route);
     route.popped.whenComplete(() {

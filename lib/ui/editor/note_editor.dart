@@ -10567,12 +10567,19 @@ class NoteEditorState extends State<NoteEditor>
               ? null
               : widget.uploadProgressFor?.call(ref.hash),
           onSelect: () => _selectImage(ref),
-          onOpen: () => NoteImageViewer.open(
-            context,
-            ref: ref,
-            store: store,
-            fetch: widget.imageFetch,
-          ),
+          onOpen: () {
+            // The tap that opens it selected it and asked for the keyboard,
+            // which a picture full screen has no use for.
+            if (AppPlatform.isMobile) _focusNode.unfocus();
+            unawaited(
+              NoteImageViewer.open(
+                context,
+                ref: ref,
+                store: store,
+                fetch: widget.imageFetch,
+              ),
+            );
+          },
           onCopy: () => _copyImageFromMenu(ref),
           onResize: widget.readOnly
               ? null
