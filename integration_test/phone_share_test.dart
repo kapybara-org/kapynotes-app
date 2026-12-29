@@ -1,5 +1,5 @@
-// Sharing photos, videos and audio from another app to Kapy Notes on an
-// Android emulator or an iPhone simulator: the whole app over notes kept in
+// Sharing photos, videos, audio, text and links from another app to Kapy
+// Notes on an Android emulator or an iPhone simulator: the whole app over notes kept in
 // memory, and a Kapy AI that reads what it's handed and answers nothing.
 //
 //   flutter drive --driver test_driver/integration_test.dart \
@@ -13,7 +13,11 @@
 // photo before Kapy Notes' home has opened, then with it open several
 // photos, a video while another app is in front, an audio file, and all
 // three kinds at once. Each time Kapy AI opens on a new question with the
-// files in its composer, as copies the app reads in full.
+// files in its composer, as copies the app reads in full. Then text (on
+// Android as SEND of text/plain, as Chrome shares; on an iPhone as the
+// Share extension leaves it): a note's words, a link with its page's
+// title, which Add to a note puts in a note as one line, and words with a
+// photo.
 //
 // On Android, an app that skips the share sheet and sends Kapy Notes one of
 // its own private files gets nothing copied. A share that starts the app
@@ -21,7 +25,9 @@
 // build by tool/ci/android_release_check.sh. On an iPhone the last shares
 // go through the share sheet itself, from Photos, to the Share extension,
 // whose Ask Kapy and Add to Notes open Kapy Notes themselves: Ask Kapy is
-// recorded as share-photo-iphone.
+// recorded as share-photo-iphone. A page from Safari goes the same way,
+// light and dark.
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart' show XFile;
@@ -29,6 +35,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/share_inbox.dart';
+import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/notes_store.dart';
@@ -55,8 +62,9 @@ class _MemoryStore extends LocalStore {
   void put(String key, Object? value) => data[key] = value;
 }
 
-/// A file handed to Kapy AI: its name, type and how much of it was read.
-typedef _Handed = ({String name, String? mime, int bytes});
+/// A file handed to Kapy AI: its name, type, how much of it was read, and
+/// for text, its words.
+typedef _Handed = ({String name, String? mime, int bytes, String? words});
 
 /// Kapy AI as the composer meets it, reading every file it is handed to
 /// the end, as attaching one does, so a copy cut short or gone shows.
@@ -73,7 +81,12 @@ class _ReadingAi extends FakeKapyAi {
     final read = <_Handed>[];
     for (final file in files) {
       final bytes = await file.readAsBytes();
-      read.add((name: file.name, mime: file.mimeType, bytes: bytes.length));
+      read.add((
+        name: file.name,
+        mime: file.mimeType,
+        bytes: bytes.length,
+        words: file.mimeType == 'text/plain' ? utf8.decode(bytes) : null,
+      ));
       // Kept, as Kapy AI keeps what it attaches, for the chip to show it.
       final kept = File(
         '${Directory.systemTemp.createTempSync('kept-').path}/${file.name}',
@@ -89,9 +102,13 @@ class _ReadingAi extends FakeKapyAi {
             kind: switch (file.mime?.split('/').first) {
               'image' => KapyAttachmentKind.picture,
               'video' => KapyAttachmentKind.video,
+              'text' => KapyAttachmentKind.file,
               _ => KapyAttachmentKind.audio,
             },
-            hash: file.name,
+            // As Kapy AI addresses what it keeps: by its bytes.
+            hash: file.words == null
+                ? file.name
+                : BlobStore.hashOf(utf8.encode(file.words!)),
             name: file.name,
             mime: file.mime ?? '',
             bytes: file.bytes,
@@ -150,6 +167,16 @@ void main() {
       final error = await deviceAction('share:${names.join(',')}');
       expect(error, isNull, reason: 'sharing $names');
       return handed(names, before);
+    }
+
+    /// Shares the words the host calls [what] from "another app", as text
+    /// and a title, with any files named after a +, and waits for Kapy AI
+    /// to be handed them.
+    Future<List<_Handed>> shareText(String what) async {
+      final before = ai.handed.length;
+      final error = await deviceAction('share-text:$what');
+      expect(error, isNull, reason: 'sharing $what');
+      return handed([what], before);
     }
 
     /// The files in Kapy AI's composer, by name.
@@ -239,6 +266,43 @@ void main() {
     // Every share was taken once.
     expect(ai.handed, hasLength(5));
 
+    // Text, as a chat or a note shares it: Kapy AI gets its words as a file
+    // named by its first line, its list, emoji and right-to-left words whole.
+    final note = await shareText('note');
+    expect(note, hasLength(1));
+    expect(note.single.name, 'Trip to Lisbon 🇵🇹.txt');
+    expect(note.single.words, contains('- [ ] Pack sun cream ☀️'));
+    expect(note.single.words, contains('رحلة سعيدة إلى لشبونة'));
+    await screenshot('share-text', device: true);
+    await close();
+
+    // A link, with the page's title as its subject, as Chrome shares one;
+    // Add to a note puts it in the note as one line named by that title.
+    final link = await shareText('link');
+    expect(link.single.name, 'Best bread.txt');
+    expect(link.single.words, '[Best bread](https://example.com/bread)');
+    await tester.tap(find.text('Add to a note'));
+    await tester.pumpAndSettle(const Duration(milliseconds: 500));
+    await tester.tap(find.text('Weekend').hitTestable().last);
+    await tester.pumpAndSettle(const Duration(milliseconds: 500));
+    final weekend = notes.notes.firstWhere((each) => each.title == 'Weekend');
+    expect(
+      weekend.body.split('\n').last,
+      '[Best bread](https://example.com/bread)',
+    );
+    expect(weekend.attachments, isEmpty);
+    await screenshot('share-link-added', device: true);
+    await close();
+
+    // Text with a photo, as one share.
+    final both = await shareText('note+beach.jpg');
+    expect(
+      [for (final file in both) file.name],
+      ['Trip to Lisbon 🇵🇹.txt', 'beach.jpg'],
+    );
+    await close();
+    expect(ai.handed, hasLength(8));
+
     if (Platform.isIOS) {
       // The share sheet itself, from Photos, and Ask Kapy in Kapy Notes' own
       // sheet, which opens Kapy Notes on Kapy AI with the photo and the
@@ -257,7 +321,7 @@ void main() {
           ),
           isNull,
         );
-        got = await handed(['a photo from Photos'], 5);
+        got = await handed(['a photo from Photos'], 8);
         for (var i = 0; i < 50 && tester.view.viewInsets.bottom == 0; i++) {
           await tester.pump(const Duration(milliseconds: 100));
         }
@@ -309,7 +373,7 @@ void main() {
       } finally {
         await deviceAction('light');
       }
-      expect(ai.handed, hasLength(6 + 1));
+      expect(ai.handed, hasLength(9 + 1));
       expect(ai.handed.last.single.mime, startsWith('image/'));
       expect(find.byKey(const ValueKey('kapy-ai-panel')), findsNothing);
       final notesBefore = notes.notes.length;
@@ -328,7 +392,49 @@ void main() {
         isNull,
       );
       await tester.pumpAndSettle();
-      expect(ai.handed, hasLength(7));
+      expect(ai.handed, hasLength(10));
+
+      // A web page from Safari, through the share sheet: the sheet shows the
+      // page's address, and Ask Kapy hands Kapy AI the link as words.
+      // ignore: avoid_print
+      print('phone_share: Safari, Share, Kapy Notes, Ask Kapy');
+      expect(
+        await deviceAction(
+          'share-sheet-safari:ask',
+          timeout: const Duration(minutes: 4),
+        ),
+        isNull,
+      );
+      final page = await handed(['a page from Safari'], 10);
+      expect(page.single.mime, 'text/plain');
+      expect(page.single.words, contains('https://example.com'));
+      await screenshot('share-sheet-link-question-iphone', device: true);
+      await closeKapyAi();
+
+      // Add to Notes, dark: New note holds the link, named by the page's
+      // title where Safari gave one, else its address.
+      // ignore: avoid_print
+      print('phone_share: Safari, Add to Notes, dark');
+      expect(await deviceAction('dark'), isNull);
+      try {
+        expect(
+          await deviceAction(
+            'share-sheet-safari:note|dark',
+            timeout: const Duration(minutes: 4),
+          ),
+          isNull,
+        );
+        await waitForPicker('share-link-add-to-notes-picker-iphone');
+      } finally {
+        await deviceAction('light');
+      }
+      expect(ai.handed, hasLength(11));
+      final pagesBefore = notes.notes.length;
+      await tester.tap(picker.hitTestable().first);
+      await tester.pumpAndSettle();
+      expect(notes.notes, hasLength(pagesBefore + 1));
+      expect(notes.notes.first.body, contains('https://example.com'));
+      expect(notes.notes.first.attachments, isEmpty);
 
       // With Kapy AI switched off, the sheet offers only Add to Notes, and
       // two photos shared together go into the note picked.
@@ -350,7 +456,7 @@ void main() {
         isNull,
       );
       await waitForPicker('share-kapy-ai-off-picker-iphone');
-      expect(ai.handed, hasLength(7 + 1));
+      expect(ai.handed, hasLength(11 + 1));
       expect(ai.handed.last, hasLength(2));
       expect(find.byKey(const ValueKey('kapy-ai-panel')), findsNothing);
       return;
@@ -366,7 +472,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
     }
     expect(refused, findsOneWidget);
-    expect(ai.handed, hasLength(5));
+    expect(ai.handed, hasLength(8));
     expect(find.byKey(const ValueKey('kapy-ai-panel')), findsNothing);
   });
 }

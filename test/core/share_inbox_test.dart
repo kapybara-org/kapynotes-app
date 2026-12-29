@@ -23,6 +23,7 @@ Directory _share(
   List<String> tooBig = const [],
   String? words,
   String? into,
+  Map<String, Object?> extra = const {},
   bool complete = true,
 }) {
   final dir = Directory('${root.path}/$id')..createSync(recursive: true);
@@ -43,6 +44,7 @@ Directory _share(
         'tooBig': tooBig,
         'words': ?words,
         'into': ?into,
+        ...extra,
       }),
     );
   }
@@ -243,5 +245,126 @@ void main() {
     inbox.arrivals.addListener(() => heard++);
     inbox.debugArrived();
     expect(heard, 1);
+  });
+
+  group('words shared as text or a link', () {
+    test('are taken with their rich text, title and links', () async {
+      _share(
+        'a',
+        files: {'IMG_1.jpg': 'image/jpeg'},
+        extra: {
+          'text': 'Trip\nTickets',
+          'html': '<h2>Trip</h2><p>Tickets</p>',
+          'subject': '  Holiday  ',
+          'links': ['https://example.com/trip'],
+        },
+      );
+      final batch = (await _inbox().take())!;
+      final items = batch.items;
+      expect(items.isEmpty, isFalse);
+      expect(items.files.map((file) => file.name), ['IMG_1.jpg']);
+      final text = items.texts.single;
+      expect(text.text, 'Trip\nTickets');
+      expect(text.html, '<h2>Trip</h2><p>Tickets</p>');
+      expect(text.subject, 'Holiday');
+      expect(text.links, ['https://example.com/trip']);
+      expect(text.cut, isFalse);
+      expect(items.unreadText, isFalse);
+      await batch.done();
+    });
+
+    test('leave out a subject that only introduces them', () async {
+      _share('a', extra: {'text': '"domain"', 'subject': 'Including link: '});
+      final items = (await _inbox().take())!.items;
+      expect(items.texts.single.text, '"domain"');
+      expect(items.texts.single.subject, isNull);
+    });
+
+    test('with no files are a share of their own', () async {
+      _share('a', extra: {'text': 'Call the plumber'});
+      final items = (await _inbox().take())!.items;
+      expect(items.files, isEmpty);
+      expect(items.isEmpty, isFalse);
+      expect(items.texts.single.text, 'Call the plumber');
+    });
+
+    test('keep only web addresses as links', () async {
+      _share(
+        'a',
+        extra: {
+          'links': [
+            'https://example.com/a',
+            'file:///private/var/mobile/secret.txt',
+            'javascript:alert(1)',
+            'http://',
+            'https://example.com/with space',
+            42,
+          ],
+        },
+      );
+      final items = (await _inbox().take())!.items;
+      expect(items.texts.single.links, ['https://example.com/a']);
+    });
+
+    test(
+      'that are only spaces, or only other addresses, are nothing',
+      () async {
+        _share(
+          'a',
+          extra: {
+            'text': '  \n ',
+            'links': ['mailto:a@b.c'],
+          },
+        );
+        final items = (await _inbox().take())!.items;
+        expect(items.texts, isEmpty);
+        expect(items.isEmpty, isTrue);
+      },
+    );
+
+    test('past the most a share keeps are cut, and say so', () async {
+      _share(
+        'a',
+        extra: {
+          'text': 'a' * (SharedText.maxChars + 10),
+          'html': '<p>${'a' * (SharedText.maxChars * 4 + 1)}</p>',
+        },
+      );
+      final text = (await _inbox().take())!.items.texts.single;
+      expect(text.text!.length, SharedText.maxChars);
+      expect(text.html, isNull);
+      expect(text.cut, isTrue);
+    });
+
+    test('the platform cut already say so', () async {
+      _share('a', extra: {'text': 'Start', 'cut': true});
+      expect((await _inbox().take())!.items.texts.single.cut, isTrue);
+    });
+
+    test('that couldn\'t be read are said to be, with nothing else in the '
+        'share', () async {
+      _share('a', extra: {'textUnread': true});
+      final items = (await _inbox().take())!.items;
+      expect(items.unreadText, isTrue);
+      expect(items.texts, isEmpty);
+      expect(items.isEmpty, isTrue);
+    });
+
+    test('from two shares are taken together, in order', () async {
+      _share('a', extra: {'text': 'First'});
+      _share('b', extra: {'textUnread': true});
+      _share(
+        'c',
+        extra: {
+          'links': ['https://example.com'],
+        },
+      );
+      final items = (await _inbox().take())!.items;
+      expect(items.texts.map((text) => text.text ?? text.links.single), [
+        'First',
+        'https://example.com',
+      ]);
+      expect(items.unreadText, isTrue);
+    });
   });
 }

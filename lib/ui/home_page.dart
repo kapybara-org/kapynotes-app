@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert' show utf8;
+import 'dart:io' show Directory, File, FileSystemException, Platform;
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -84,6 +86,7 @@ import '../core/type_ahead.dart';
 import '../data/engine_provider.dart';
 import '../data/attachment_limits.dart';
 import '../data/time_zones.dart';
+import '../data/blob_store.dart' show BlobStore;
 import '../data/auto_titles.dart';
 import '../data/daily_separator.dart';
 import '../data/editor_workspace.dart';
@@ -102,6 +105,7 @@ import '../data/note_drawing.dart';
 import '../files/file_picker.dart';
 import '../data/note_attachment.dart';
 import '../data/note_format.dart';
+import '../paste/shared_text.dart';
 import '../mcp/mcp_library.dart' show McpRefusal;
 import '../data/notes_store.dart';
 import '../data/shown_results.dart';
@@ -1941,25 +1945,38 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// What other apps shared, on a new question in Kapy AI, or, chosen with
   /// Add to Notes or with Kapy AI switched off, into the note the person
-  /// picks, with any words written for Kapy AI above the files. Builds made
-  /// without Kapy AI take nothing.
+  /// picks, with any words written for Kapy AI above the files. Text and
+  /// links go to Kapy AI as a file of their words, and into a note as the
+  /// person's own words, read as a paste is. Builds made without Kapy AI
+  /// take nothing.
   Future<void> _receiveShared(SharedItems items) async {
     final ai = _kapyAi;
     if (ai == null) return;
-    if (items.isEmpty) {
+    final shared = await readSharedWords(
+      items.texts,
+      markdown: widget.prefs.markdownEnabled,
+    );
+    if (!mounted) return;
+    final words = items.words;
+    if (shared == null &&
+        items.files.isEmpty &&
+        words == null &&
+        items.over == 0 &&
+        items.unread == 0 &&
+        items.tooBig.isEmpty) {
       _uncoverShare();
       Toast.show(context, 'Couldn’t add what you shared', isError: true);
       return;
     }
-    final words = items.words;
     final toNote = !ai.enabled || items.toNote;
-    if (toNote || (items.files.isEmpty && words == null)) {
+    final nothing = items.files.isEmpty && shared == null;
+    if (toNote || (nothing && words == null)) {
       // A share that started the app stays covered until the picker is up
       // over the page.
-      if (items.files.isEmpty) _uncoverShare();
+      if (nothing) _uncoverShare();
       // Words with nothing to go with them aren't lost either: they are
       // copied, for the person to paste.
-      final copied = items.files.isEmpty && words != null;
+      final copied = nothing && words != null;
       if (copied) await Clipboard.setData(ClipboardData(text: words));
       if (!mounted) return;
       _sayWhatShareLeft(
@@ -1968,17 +1985,67 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         over: items.over,
         question: !toNote,
         copied: copied,
+        cut: shared?.cut ?? false,
       );
-      if (items.files.isNotEmpty) {
-        await _addSharedToNote(items.files, words: words);
+      if (!nothing) {
+        await _addSharedToNote(items.files, words: words, shared: shared);
       }
       return;
     }
     final room = _kapyPanel.attachments.room;
-    await _openKapyAiWithFiles(items.files, words: items.words);
+    final written = shared == null ? null : await _sharedWordsFile(shared);
     if (!mounted) return;
-    final past = items.files.length - room;
-    _sayWhatShareLeft(ai, items, over: items.over + (past > 0 ? past : 0));
+    final files = [?written, ...items.files];
+    try {
+      await _openKapyAiWithFiles(files, words: items.words);
+    } finally {
+      if (written != null) unawaited(_deleteSharedWordsFile(written));
+    }
+    if (!mounted) return;
+    final past = files.length - room;
+    _sayWhatShareLeft(
+      ai,
+      items,
+      over: items.over + (past > 0 ? past : 0),
+      cut: shared?.cut ?? false,
+    );
+  }
+
+  /// Words other apps shared, by the hash of the file of them handed to
+  /// Kapy AI: Add to a note and New note put these words in a note, as Add
+  /// to Notes does, rather than the file. The latest few are kept.
+  final Map<String, SharedWords> _sharedWords = {};
+
+  /// [shared] as a file for Kapy AI's composer, named for them, which it
+  /// reads by its text, as any text file attached. Nothing is sent until
+  /// the person asks.
+  Future<XFile?> _sharedWordsFile(SharedWords shared) async {
+    final bytes = Uint8List.fromList(utf8.encode(shared.words));
+    try {
+      final dir = await Directory.systemTemp.createTemp('kapy-shared-');
+      final name = sanitizeFileName('${shared.name.replaceAll('/', '-')}.txt');
+      final file = File('${dir.path}${Platform.pathSeparator}$name');
+      await file.writeAsBytes(bytes, flush: true);
+      _sharedWords.remove(BlobStore.hashOf(bytes));
+      _sharedWords[BlobStore.hashOf(bytes)] = shared;
+      while (_sharedWords.length > KapyAttachment.perQuestion) {
+        _sharedWords.remove(_sharedWords.keys.first);
+      }
+      return XFile(file.path, mimeType: 'text/plain', name: name);
+    } on FileSystemException catch (error) {
+      debugPrint(
+        'KapyNotes: shared words could not be kept: ${error.osError?.errorCode}',
+      );
+      return null;
+    }
+  }
+
+  Future<void> _deleteSharedWordsFile(XFile file) async {
+    try {
+      await File(file.path).parent.delete(recursive: true);
+    } on FileSystemException {
+      // The system clears its temporary folder in time.
+    }
   }
 
   /// Says which of what was shared didn't come in, [over] of it past what
@@ -1989,6 +2056,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     required int over,
     bool question = true,
     bool copied = false,
+    bool cut = false,
   }) {
     final left = over == 1 ? '1 was' : '$over were';
     final refusals = [
@@ -2005,6 +2073,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         items.unread == 1
             ? '1 file couldn’t be read.'
             : '${items.unread} files couldn’t be read.',
+      if (items.unreadText) 'The text couldn’t be read.',
+      if (cut) 'The text was too long, so only its start was kept.',
       if (copied) 'What you wrote is copied.',
     ];
     if (refusals.isEmpty) return;
@@ -2032,17 +2102,23 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void _showResults() => widget.prefs.resultsVisible = true;
 
   /// With Kapy AI switched off, what was shared goes into a note, as the
-  /// quick option Add to a note puts it.
-  Future<void> _addSharedToNote(List<XFile> files, {String? words}) =>
-      kapyShareToNote(
-        context,
-        kapyAi: _kapyAi!,
-        files: files,
-        source: _kapyNoteSource,
-        put: (files, {into}) => _putKapyFiles(files, into: into, words: words),
-        onOpen: _openKapySource,
-        onPicking: _uncoverShare,
-      );
+  /// quick option Add to a note puts it, with the words [shared] before
+  /// the files.
+  Future<void> _addSharedToNote(
+    List<XFile> files, {
+    String? words,
+    SharedWords? shared,
+  }) => kapyShareToNote(
+    context,
+    kapyAi: _kapyAi!,
+    files: files,
+    withWords: shared != null,
+    source: _kapyNoteSource,
+    put: (files, {into}) =>
+        _putKapyFiles(files, into: into, words: words, shared: [?shared]),
+    onOpen: _openKapySource,
+    onPicking: _uncoverShare,
+  );
 
   static String _clipShared(String name) =>
       name.length <= 40 ? name : '${name.substring(0, 39)}…';
@@ -7460,44 +7536,59 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// [files] at the end of [into]'s note, as if attached there, or in a new
-  /// note for today when [into] is null. Null when nothing went in, having
-  /// said why.
+  /// note for today when [into] is null, after [words] and the words
+  /// [shared] from other apps. A file of shared words handed to Kapy AI
+  /// goes in as its words. Null when nothing went in, having said why.
   Future<KapyFilesPut?> _putKapyFiles(
     List<KapyAttachment> files, {
     String? into,
     String? words,
+    List<SharedWords> shared = const [],
   }) async {
     final ai = _kapyAi;
-    if (ai == null || files.isEmpty) return null;
+    final said = SharedWords.join([
+      ...shared,
+      for (final file in files) ?_sharedWords[file.hash],
+    ]);
+    files = [
+      for (final file in files)
+        if (!_sharedWords.containsKey(file.hash)) file,
+    ];
+    if (ai == null || (files.isEmpty && said == null)) return null;
     if (into == null && !(_noteLimit?.canCreate ?? true)) {
       unawaited(_explainNoteLimit(creating: true));
       return null;
     }
-    List<NoteAttachmentRef> media;
-    try {
-      media = await ai.noteMedia(files);
-    } on McpRefusal catch (refusal) {
-      if (mounted) Toast.show(context, refusal.message, isError: true);
-      return null;
-    } catch (error) {
-      debugPrint(
-        'KapyNotes: Kapy AI could not copy files into a note: '
-        '${error.runtimeType}',
-      );
-      media = const [];
+    var media = const <NoteAttachmentRef>[];
+    if (files.isNotEmpty) {
+      try {
+        media = await ai.noteMedia(files);
+      } on McpRefusal catch (refusal) {
+        if (mounted) Toast.show(context, refusal.message, isError: true);
+        return null;
+      } catch (error) {
+        debugPrint(
+          'KapyNotes: Kapy AI could not copy files into a note: '
+          '${error.runtimeType}',
+        );
+      }
+      if (!mounted) return null;
+      if (media.isEmpty) {
+        Toast.show(
+          context,
+          files.length == 1
+              ? 'Couldn’t add that file. Try again.'
+              : 'Couldn’t add those files. Try again.',
+          isError: true,
+        );
+        // The words still go in, without the files.
+        if (said == null) return null;
+        files = const [];
+      }
     }
-    if (!mounted) return null;
-    if (media.isEmpty) {
-      Toast.show(
-        context,
-        files.length == 1
-            ? 'Couldn’t add that file. Try again.'
-            : 'Couldn’t add those files. Try again.',
-        isError: true,
-      );
-      return null;
+    if (into == null) {
+      return _newKapyNote(files, media, words: words, shared: said);
     }
-    if (into == null) return _newKapyNote(files, media, words: words);
     final before = widget.notes.byId(into);
     if (!_takesKapyFiles(before)) {
       Toast.show(context, 'That note can’t be changed now', isError: true);
@@ -7505,7 +7596,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     final note = before!;
     final placed = appendMediaToBody(
-      body: _withWords(_bodyForEndAttachment(note), words),
+      body: _withWords(
+        _withWords(_bodyForEndAttachment(note), words),
+        said?.words,
+      ),
       existing: note.attachments,
       media: media,
     );
@@ -7531,12 +7625,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  /// A new note for today holding [media], named for what [files] are.
+  /// A new note for today holding [media], named for what [files] are, or
+  /// holding the words [shared] from other apps first, named as they are.
   KapyFilesPut _newKapyNote(
     List<KapyAttachment> files,
     List<NoteAttachmentRef> media, {
     String? words,
+    SharedWords? shared,
   }) {
+    if (shared != null) {
+      return _newSharedNote(media, shared: shared, words: words);
+    }
     final title = switch (kapyQuickKindOf(files)) {
       KapyQuickKind.photo => files.length == 1 ? 'Photo' : 'Photos',
       KapyQuickKind.video => files.length == 1 ? 'Video' : 'Videos',
@@ -7565,6 +7664,42 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return KapyFilesPut(
       noteId: note.id,
       title: title,
+      made: true,
+      undo: () {
+        final now = widget.notes.byId(note.id);
+        if (now == null) return true;
+        if (now.body != placed.body ||
+            now.attachments.length != placed.attachments.length) {
+          return false;
+        }
+        widget.notes.delete(note.id);
+        return true;
+      },
+    );
+  }
+
+  /// A new note for today holding the words [shared], as one they were
+  /// pasted into would, then [words] and [media].
+  KapyFilesPut _newSharedNote(
+    List<NoteAttachmentRef> media, {
+    required SharedWords shared,
+    String? words,
+  }) {
+    final placed = appendMediaToBody(
+      body: _withWords(shared.newNote, words),
+      existing: const [],
+      media: media,
+    );
+    final note = widget.notes.create(body: placed.body);
+    widget.notes.updateDocument(
+      note.id,
+      placed.body,
+      const [],
+      placed.attachments,
+    );
+    return KapyFilesPut(
+      noteId: note.id,
+      title: shared.name,
       made: true,
       undo: () {
         final now = widget.notes.byId(note.id);

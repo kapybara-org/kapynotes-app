@@ -242,11 +242,13 @@ Future<void> kapyUseQuickOption(
 /// picked in the picker, New note first, with Undo and Open. Nothing
 /// happens when the picker closes without a pick. [put] is what Add to a
 /// note does with the pick: into its note, or a new one when it names none.
-/// [onPicking] runs as the picker comes up.
+/// [withWords] when words were shared too, which [put] puts in, with the
+/// files or without any. [onPicking] runs as the picker comes up.
 Future<void> kapyShareToNote(
   BuildContext context, {
   required KapyAi kapyAi,
   required List<XFile> files,
+  bool withWords = false,
   required KapyNoteSource Function() source,
   required Future<KapyFilesPut?> Function(
     List<KapyAttachment> files, {
@@ -256,8 +258,10 @@ Future<void> kapyShareToNote(
   required ValueChanged<String> onOpen,
   VoidCallback? onPicking,
 }) async {
-  if (files.isEmpty) return;
-  final batch = await kapyAi.attachFiles(files, room: files.length);
+  if (files.isEmpty && !withWords) return;
+  final batch = files.isEmpty
+      ? const KapyAttachBatch()
+      : await kapyAi.attachFiles(files, room: files.length);
   final attached = batch.attached;
   var gone = false;
   void letGo() {
@@ -272,7 +276,7 @@ Future<void> kapyShareToNote(
   if (batch.refused case final refused?) {
     Toast.show(context, refused, icon: KapyIcons.attachFileRounded);
   }
-  if (attached.isEmpty) return;
+  if (attached.isEmpty && !withWords) return;
   final picking = showKapyNotePicker(context, source: source(), offerNew: true);
   onPicking?.call();
   final pick = await picking;
