@@ -596,13 +596,17 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
       if (_note.isHidden) {
         throw const SyncRefusedException(409, 'hidden-note', {});
       }
-      if (paged) {
+      // As late as the move allows, so a refusal before it leaves the page
+      // on; the server switches it off with the move in any case.
+      Future<void> pageOff() async {
+        if (!paged) return;
         try {
           await pages!.switchOff(_note.id);
         } on PageRefusal {
           // Already off: the move goes ahead.
         }
       }
+
       if (group) {
         final made = await _sharing.createSpace(groupSpaceName(addresses));
         try {
@@ -613,8 +617,10 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
           await _endQuietly(made.id);
           rethrow;
         }
+        await pageOff();
         await _sharing.shareNote(_note.id, spaceId: made.id);
       } else {
+        await pageOff();
         for (final address in addresses) {
           await _sharing.addPerson(
             _note.id,
@@ -1092,19 +1098,27 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
                 ),
               )
             : _emailing
-            ? _meetingLine(context)
+            ? switch (_emailLine(context)) {
+                null => null,
+                final line => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    line,
+                    if (_meetingParts != null && _changingParts)
+                      _PartsChoice(
+                        parts: _parts,
+                        enabled: enabled,
+                        onChanged: (parts) => setState(() => _parts = parts),
+                      ),
+                  ],
+                ),
+              }
             : Text(
                 'They get an email and see it in Shared.',
                 key: const ValueKey('share-line'),
                 style: TextRole.meta.inColor(context.palette.textTertiary),
               ),
       ),
-      if (_emailing && _meetingParts != null && _changingParts)
-        _PartsChoice(
-          parts: _parts,
-          enabled: enabled,
-          onChanged: (parts) => setState(() => _parts = parts),
-        ),
       if (_pageShown &&
           (widget.out.page?.guestsCut ?? false) &&
           _chips.isNotEmpty)
@@ -1283,8 +1297,6 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
     return count == 1 ? 'Email 1 person' : 'Email $count people';
   }
 
-  /// Email N people: the page, made on this press when it isn't out yet,
-  /// then the email in the person's own mail app. Kapy Notes sends nothing.
   /// A meeting's notes still being written: the page waits, and says so.
   bool _waitsForNotes() {
     if (!(widget.out.page?.stillWriting?.call() ?? false)) return false;
@@ -1296,6 +1308,10 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
     return true;
   }
 
+  /// Email N people: the page, made on this press when it isn't out yet and
+  /// put again first when it is older than the note, so the mail and the
+  /// page say one thing; then the email in the person's own mail app. A
+  /// page that can't be put opens no mail. Kapy Notes sends nothing.
   Future<void> _emailPeople(List<String> addresses) async {
     final pages = widget.pages!;
     final page = widget.out.page!;
@@ -1311,17 +1327,26 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
     setState(() => _noMailApp = null);
     await _runPage(() async {
       PageDraft? made;
-      final drafted = _drafting(_meetingParts);
-      Future<PageDraft> keep({required String id, required int update}) async =>
-          made = await drafted(id: id, update: update);
+      PageDraftMaker keeping(MeetingParts? parts) {
+        final drafted = _drafting(parts);
+        return ({required id, required update}) async =>
+            made = await drafted(id: id, update: update);
+      }
+
+      final keep = keeping(_meetingParts);
       final live = pages.pageOf(_note.id);
       final Uri link;
       if (live?.link case final out?) {
         link = out;
-        made = await page.draft(live!.record?.parts ?? _meetingParts)(
-          id: live.id,
-          update: live.record?.update ?? 0,
-        );
+        final parts = _meetingParts ?? live!.record?.parts;
+        if (_pageOlder) {
+          await pages.update(_note, draft: keeping(parts), parts: parts);
+        } else {
+          made = await page.draft(live!.record?.parts ?? _meetingParts)(
+            id: live.id,
+            update: live.record?.update ?? 0,
+          );
+        }
       } else {
         link = await pages.make(
           _note,
@@ -1381,6 +1406,11 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
 
   Future<void> _copyMailPart(String text) =>
       Clipboard.setData(ClipboardData(text: text));
+
+  /// Whether a page is out whose link this device holds, and it is older
+  /// than the note: Email N people puts the note as it is now first.
+  bool get _pageOlder =>
+      widget.pages?.pageOf(_note.id)?.link != null && _changedSincePage;
 
   /// Whether the note changed after its page was last put, or a meeting's
   /// parts were changed since.
@@ -1496,11 +1526,22 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
   }
 
   /// Under Email 2 people, for a meeting: what goes, and Change; on
-  /// Windows and Linux, what the shorter email holds. Nothing for any
-  /// other note: the mail app shows the message.
-  Widget? _meetingLine(BuildContext context) {
-    if (_meetingParts == null) return null;
+  /// Windows and Linux, what the shorter email holds. For any other note,
+  /// nothing, as the mail app shows the message, unless its page is older
+  /// than the note, which the press updates first: said here before it.
+  Widget? _emailLine(BuildContext context) {
     final quiet = TextRole.meta.inColor(context.palette.textTertiary);
+    final older = _pageOlder;
+    if (_meetingParts == null) {
+      return older
+          ? Text(
+              'The note as it is now',
+              key: const ValueKey('share-line'),
+              style: quiet,
+            )
+          : null;
+    }
+    final now = older ? ', as they are now' : '';
     return Column(
       key: const ValueKey('share-line'),
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1508,7 +1549,7 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
         Wrap(
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Text('${_partsPhrase(_parts)} · ', style: quiet),
+            Text('${_partsPhrase(_parts)}$now · ', style: quiet),
             _InlineAction(
               key: const ValueKey('share-parts-change'),
               label: 'Change',
@@ -3923,6 +3964,9 @@ class _PartsChoice extends StatelessWidget {
       dense: true,
       contentPadding: EdgeInsets.zero,
       controlAffinity: ListTileControlAffinity.leading,
+      // The sheet's one orange is its button: the ticks are ink.
+      activeColor: palette.textPrimary,
+      checkColor: palette.surfaceBackground,
       value: on,
       onChanged: !enabled || (on && chosen == 1)
           ? null

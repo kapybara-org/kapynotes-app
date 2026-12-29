@@ -305,6 +305,41 @@ void main() {
     );
   });
 
+  test('what a toast adds when notes leave with their pages', () {
+    String? line(int notes, int pages, {bool offline = false}) =>
+        pagesOffLine(notes: notes, pages: pages, offline: offline);
+    expect(line(1, 0), isNull);
+    expect(line(3, 0), isNull);
+    expect(line(1, 1), 'Its page is off now.');
+    expect(
+      line(1, 1, offline: true),
+      'Its page goes off as soon as you’re online.',
+    );
+    expect(line(3, 1), '1 page is off now.');
+    expect(line(3, 2), '2 pages are off now.');
+    expect(
+      line(3, 2, offline: true),
+      '2 pages go off as soon as you’re online.',
+    );
+  });
+
+  test('calls while a pass runs share one more look', () async {
+    final hidden = alice.notes.create(body: 'Hidden');
+    await alice.pages.make(hidden, kind: PageKind.note, draft: drafted(hidden));
+    alice.notes.hide(hidden.id);
+
+    final first = alice.pages.switchOffStray(alice.notes);
+    final again = [
+      for (var i = 0; i < 5; i++) alice.pages.switchOffStray(alice.notes),
+    ];
+    expect(again.every((call) => identical(call, again.first)), isTrue);
+    expect(identical(first, again.first), isFalse);
+
+    expect(await first, [(hidden.id, PageOffReason.hidden)]);
+    expect(await again.first, isEmpty);
+    expect(alice.pages.pageOf(hidden.id), isNull);
+  });
+
   test(
     'pages switched off for everyone leave nothing made, and say so',
     () async {

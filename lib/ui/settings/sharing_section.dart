@@ -934,13 +934,6 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
       ),
       _errorAt('person'),
       _gap,
-      if (widget.pages?.all.toList() case final pages?
-          when pages.isNotEmpty) ...[
-        const SettingsLabel('Pages you share', key: ValueKey('sharing-pages')),
-        SettingsGroup(children: [for (final page in pages) _pageRow(page)]),
-        _errorAt('pages'),
-        _gap,
-      ],
       SettingsGroup(
         children: [
           SettingsRow(
@@ -965,10 +958,17 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
       ),
       const SettingsNote(
         'Only the people you share a note with can read it, not even Kapy, '
-        'and hidden notes are never shared. To report someone, open their '
-        'page. One person reads every report, usually within '
+        'and hidden notes are never shared. To report someone, choose their '
+        'name under People. One person reads every report, usually within '
         '$reportResponseDays working days, or write to $safetyContact.',
       ),
+      if (widget.pages?.all.toList() case final pages?
+          when pages.isNotEmpty) ...[
+        _gap,
+        const SettingsLabel('Pages you share', key: ValueKey('sharing-pages')),
+        SettingsGroup(children: [for (final page in pages) _pageRow(page)]),
+        _errorAt('pages'),
+      ],
     ];
   }
 

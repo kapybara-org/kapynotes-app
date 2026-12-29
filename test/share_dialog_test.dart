@@ -2961,6 +2961,105 @@ void main() {
       expect(opened.last.body, contains('https://kapynotes.com/n/$id#'));
     });
 
+    /// A page put before the note changed, when [changed].
+    Future<void> anOlderPage(WidgetTester tester, {bool changed = true}) =>
+        tester.runAsync(() async {
+          await alice.pages.make(
+            note,
+            kind: PageKind.note,
+            draft: sharePageOf(note).draft(null),
+          );
+          if (!changed) return;
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+          alice.notes.updateBody(note.id, 'Lisbon trip\nPack lighter.');
+        });
+
+    testWidgets('a page older than the note: Email puts the note as it is '
+        'now first, behind the same link, and says so before', (tester) async {
+      await aNote(tester);
+      await anOlderPage(tester);
+      final page = server.pages.values.single;
+      final link = alice.pages.pageOf(note.id)!.link;
+      final opened = mailApp();
+      await openSheet(tester, alice.notes.byId(note.id)!, alice);
+      await twoPeople(tester);
+      expect(find.text('The note as it is now'), findsOneWidget);
+
+      await press(tester, 'share-submit-Invite');
+      expect(page.updates, 2);
+      expect(alice.pages.pageOf(note.id)!.link, link);
+      expect(opened.single.body, startsWith('Hi,\n\nPack lighter.\n\n'));
+      expect(opened.single.body, contains(link.toString()));
+      expect(detail(tester), 'Switch off', reason: 'as after Update');
+    });
+
+    testWidgets('a page as new as the note: Email puts nothing again', (
+      tester,
+    ) async {
+      await aNote(tester);
+      await anOlderPage(tester, changed: false);
+      final page = server.pages.values.single;
+      final opened = mailApp();
+      await openSheet(tester, note, alice);
+      await twoPeople(tester);
+      expect(find.byKey(const ValueKey('share-line')), findsNothing);
+      await press(tester, 'share-submit-Invite');
+      expect(page.updates, 1);
+      expect(opened, hasLength(1));
+    });
+
+    testWidgets('an update that fails opens no mail, and says why', (
+      tester,
+    ) async {
+      await aNote(tester);
+      await anOlderPage(tester);
+      final opened = mailApp();
+      await openSheet(tester, alice.notes.byId(note.id)!, alice);
+      await twoPeople(tester);
+      server.pages.values.single.off = true;
+      await press(tester, 'share-submit-Invite');
+      expect(opened, isEmpty);
+      expect(
+        find.text('This page is off now. Copy link makes a new one.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('offline, an older page opens no mail, and says so', (
+      tester,
+    ) async {
+      await aNote(tester);
+      await anOlderPage(tester);
+      final page = server.pages.values.single;
+      final opened = mailApp();
+      await openSheet(tester, alice.notes.byId(note.id)!, alice);
+      await twoPeople(tester);
+      server.failNext = const SyncTransientException('offline');
+      await press(tester, 'share-submit-Invite');
+      expect(opened, isEmpty);
+      expect(page.updates, 1);
+      expect(
+        find.text(
+          'You’re offline. The page can be made once you’re back online.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Copy link copies the page as it was, and puts nothing', (
+      tester,
+    ) async {
+      await aNote(tester);
+      await anOlderPage(tester);
+      final page = server.pages.values.single;
+      final copied = captureClipboard(tester);
+      await openSheet(tester, alice.notes.byId(note.id)!, alice);
+      await press(tester, 'share-link-copy');
+      expect(copied.last, alice.pages.pageOf(note.id)!.link.toString());
+      expect(page.updates, 1);
+      expect(detail(tester), endsWith(' · Update · Switch off'));
+    });
+
     testWidgets('when no mail app opens, the sheet offers the message and the '
         'addresses to copy', (tester) async {
       await aNote(tester);
@@ -3073,6 +3172,37 @@ void main() {
       expect(page.off, isTrue);
       expect(alice.pages.pageOf(note.id), isNull);
       expect(alice.notes.byId(note.id)!.spaceId, isNotNull);
+    });
+
+    testWidgets('an invite refused before the move leaves the page on', (
+      tester,
+    ) async {
+      await aNote(tester);
+      await tester.runAsync(
+        () => alice.pages.make(
+          note,
+          kind: PageKind.note,
+          draft: sharePageOf(note).draft(null),
+        ),
+      );
+      final page = server.pages.values.single;
+      await openSheet(tester, note, alice);
+      await tester.enterText(
+        find.byKey(const ValueKey('share-email')),
+        'dan@example.com, eve@example.com',
+      );
+      await tester.pumpAndSettle();
+      await chooseRole(tester, SpaceRole.member);
+      await press(tester, 'share-submit-Invite');
+      server.failAfter = 1;
+      server.failNext = const SyncRefusedException(409, 'the space is full', {
+        'error': 'the space is full',
+      });
+      await press(tester, 'sharing-ask-ok');
+      expect(find.byKey(const ValueKey('share-error')), findsOneWidget);
+      expect(page.off, isFalse);
+      expect(alice.pages.pageOf(note.id), isNotNull);
+      expect(alice.notes.byId(note.id)!.spaceId, isNull);
     });
 
     testWidgets('a note in a space already moves nowhere, and asks nothing', (

@@ -23,7 +23,8 @@ import 'package:material_ui/material_ui.dart';
 import '../ai/note_media.dart' show drawingPicture;
 import '../pages/page_builder.dart';
 import '../pages/page_document.dart' show PageKind;
-import '../pages/note_pages.dart' show LivePage, NotePages, PageOffReason;
+import '../pages/note_pages.dart'
+    show LivePage, NotePages, PageOffReason, pagesOffLine;
 import '../audio/noise_removals.dart';
 import '../calendar/calendar_agenda.dart';
 import '../calendar/calendar_model.dart';
@@ -4900,10 +4901,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// another device has none left to say which page went off.
   final _pagedTitles = <String, String>{};
 
-  /// Notes with a page that this window hid, put in the trash or deleted:
-  /// their own toast said so, and the page going off isn't said again.
-  final _letGoHere = <String>{};
-
   NotePages? _pagesWatched;
   StreamSubscription<List<(String, PageOffReason)>>? _wentOff;
 
@@ -4927,9 +4924,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// Pages a change from another device switched off, said once.
   void _saySwitchedOff(List<(String, PageOffReason)> went) {
+    var told = false;
     for (final (noteId, reason) in went) {
       final title = _pagedTitles.remove(noteId);
-      if (_letGoHere.remove(noteId) || title == null || !mounted) continue;
+      final said = _pagesWatched?.takeSaidHere(noteId) ?? false;
+      if (said || told || title == null || !mounted) continue;
+      told = true;
       final because = switch (reason) {
         PageOffReason.hidden => 'is hidden',
         PageOffReason.trashed => 'is in the trash',
@@ -4939,7 +4939,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         context,
         'The page of “$title” is off, because the note $because.',
       );
-      return;
     }
   }
 
@@ -5080,7 +5079,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         if (_canEditNote(widget.notes.byId(id))) id,
     ];
     if (going.isEmpty) return;
-    _letGo(going);
+    _letGo(going, pageGoes: false);
     final archivingSelected = going.contains(_selectedId);
     final reopen = archivingSelected ? _selectedId : null;
     final place = reopen == null ? null : _workspace.placeOf(reopen);
@@ -5110,11 +5109,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  /// Forgets what the page kept for notes that are leaving the list.
-  void _letGo(Iterable<String> ids) {
+  /// What a toast adds when hiding or deleting [ids] takes pages off with
+  /// them, or null when none had one.
+  String? _pagesOffLine(Iterable<String> ids) {
+    final pages = widget.account?.pages;
+    if (pages == null) return null;
+    final all = ids.toList();
+    return pagesOffLine(
+      notes: all.length,
+      pages: all.where((id) => pages.pageOf(id) != null).length,
+      offline: widget.account?.sharing?.isOffline ?? false,
+    );
+  }
+
+  /// Forgets what the page kept for notes that are leaving the list. A note
+  /// hidden, put in the trash or deleted takes its page with it ([pageGoes]);
+  /// one archived keeps it.
+  void _letGo(Iterable<String> ids, {bool pageGoes = true}) {
     final pages = widget.account?.pages;
     for (final id in ids) {
-      if (pages?.pageOf(id) != null) _letGoHere.add(id);
+      if (pageGoes) pages?.saidHere(id);
       if (id == _untouchedWelcomeId) _untouchedWelcomeId = null;
     }
   }
@@ -5220,10 +5234,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (going.isEmpty) return;
     _letGo(going);
     final hidingSelected = going.contains(_selectedId);
-    final pageWaits =
-        going.length == 1 &&
-        widget.account?.pages?.pageOf(going.single) != null &&
-        (widget.account?.sharing?.isOffline ?? false);
+    final pagesOff = _pagesOffLine(going);
     widget.notes.hideAll(going);
     _picks.clear();
     final shortcut = widget.shortcuts
@@ -5237,12 +5248,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         : 'Show it from Settings to find $them.';
     Toast.show(
       context,
-      pageWaits
-          ? 'Moved to Hidden Notes. Its page goes off as soon as you’re '
-                'online.'
-          : going.length == 1
-          ? 'Moved to Hidden Notes. $discovery'
-          : 'Moved ${going.length} notes to Hidden Notes. $discovery',
+      '${going.length == 1 ? 'Moved to Hidden Notes' : 'Moved ${going.length} notes to Hidden Notes'}'
+      '. ${pagesOff ?? discovery}',
       icon: hiddenIcon,
     );
     if (hidingSelected) _afterOpenNoteLeft();
@@ -5526,6 +5533,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       for (final id in ids)
         if (!forGood.contains(id)) id,
     ];
+    final pagesOff = _pagesOffLine(trashing);
     _letGo(removing);
     final losingSelected = removing.contains(_selectedId);
     final reopen = losingSelected ? _selectedId : null;
@@ -5546,13 +5554,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final inItsPlace = _selectedId;
     final emptied = forGood.length - removed;
     final gone = emptied == 1 ? 'Note deleted' : '$emptied notes deleted';
+    final said = emptied == 0
+        ? forgottenMessage(deleted: trashing.length, removed: removed)
+        : removed == 0
+        ? gone
+        : '$gone, and $removed removed from your notes';
     Toast.show(
       context,
-      emptied == 0
-          ? forgottenMessage(deleted: trashing.length, removed: removed)
-          : removed == 0
-          ? gone
-          : '$gone, and $removed removed from your notes',
+      pagesOff == null ? said : '$said. $pagesOff',
       icon: trashing.isEmpty ? deleteIcon : trashIcon,
       action: 'Undo',
       onAction: () {
