@@ -642,6 +642,9 @@ void main() {
           tester,
           'Errands\n☐ Ask Ana which Sintra palace to skip\n☐ B\n☐ C',
         );
+        tester.view.physicalSize =
+            const Size(1200, 1000) * tester.view.devicePixelRatio;
+        addTearDown(tester.view.resetPhysicalSize);
         for (final phone in [false, true]) {
           await pumpScreen(tester, phone: phone);
           final start = find.byKey(const ValueKey('tasks-start'));
@@ -783,6 +786,40 @@ void main() {
         await settle(tester);
       });
     }
+
+    testWidgets('in a narrow, low window the pair gets tighter: Stop choosing '
+        'beside the foot, and at 1.5x text the sentence under the heading '
+        'goes first', (tester) async {
+      await setUpTasks(tester, errands);
+      for (final scale in [1.0, 1.5]) {
+        await pumpScreen(tester, size: const Size(400, 720), textScale: scale);
+        final reason = 'at ${scale}x';
+        expect(
+          tester.getCenter(find.byKey(const ValueKey('tasks-start'))).dy,
+          moreOrLessEquals(
+            tester.getCenter(find.textContaining('Nothing comes off')).dy,
+            epsilon: 12 * scale,
+          ),
+          reason: reason,
+        );
+        expect(
+          find.byKey(const ValueKey('tasks-pair-explain')),
+          scale == 1 ? findsOneWidget : findsNothing,
+          reason: reason,
+        );
+        final words = tester.getRect(
+          find.descendant(
+            of: find.byKey(const ValueKey('tasks-pair-left')),
+            matching: find.text('First on your list'),
+          ),
+        );
+        final card = tester.getRect(
+          find.byKey(const ValueKey('tasks-pair-left')),
+        );
+        expect(words.top - card.top, lessThan(14 * scale), reason: reason);
+      }
+      await settle(tester);
+    });
 
     testWidgets('every round\'s first pair says how choosing works until a '
         'pick', (tester) async {

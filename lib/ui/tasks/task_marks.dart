@@ -286,14 +286,29 @@ class NoteDotCounts extends InheritedWidget {
 
   final TaskBoard board;
 
+  /// Each board's counts by note, made once however many dots read them.
+  static final _counts = Expando<Map<String, ({int done, int total})>>();
+
   static ({int done, int total})? of(BuildContext context, String noteId) {
     final board = context
         .dependOnInheritedWidgetOfExactType<NoteDotCounts>()
         ?.board;
     if (board == null) return null;
-    final done = board.done.where((item) => item.note.id == noteId).length;
-    final open = board.open.where((item) => item.note.id == noteId).length;
-    return (done: done, total: done + open);
+    final counts = _counts[board] ??= _count(board);
+    return counts[noteId] ?? (done: 0, total: 0);
+  }
+
+  static Map<String, ({int done, int total})> _count(TaskBoard board) {
+    final counts = <String, ({int done, int total})>{};
+    for (final item in board.done) {
+      final (:done, :total) = counts[item.note.id] ?? (done: 0, total: 0);
+      counts[item.note.id] = (done: done + 1, total: total + 1);
+    }
+    for (final item in board.open) {
+      final (:done, :total) = counts[item.note.id] ?? (done: 0, total: 0);
+      counts[item.note.id] = (done: done, total: total + 1);
+    }
+    return counts;
   }
 
   @override

@@ -166,6 +166,19 @@ BoxDecoration taskCard(BuildContext context) {
 
 /// Increase contrast's 1 px outline for a Tasks control of [radius], drawn
 /// over it so nothing moves. Null with Increase contrast off.
+/// How wide [text] runs on one line in [style] at the window's text size.
+double _lineWidth(BuildContext context, String text, TextStyle style) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: style),
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  return width;
+}
+
 /// Text set past 1.3x, where a phone's pair stacks Pick under the task
 /// and Stop choosing under the foot, so the words keep the card's width.
 bool taskLargeText(BuildContext context) =>
@@ -327,6 +340,8 @@ class _TaskPairCardState extends State<TaskPairCard> {
     final pair = widget.pair;
     final phone = widget.phone;
     final last = pair.pairsLeft == 0;
+    final window = MediaQuery.sizeOf(context);
+    final tight = !phone && (window.width < 900 || window.height < 800);
     final left = _PairOption(
       key: const ValueKey('tasks-pair-left'),
       heading: pair.chosen ? 'Most important so far' : 'First on your list',
@@ -342,6 +357,7 @@ class _TaskPairCardState extends State<TaskPairCard> {
       onPressed: widget.onKeep,
       onMenu: _menu(pair.left),
       phone: phone,
+      tight: tight,
     );
     final right = _PairOption(
       key: const ValueKey('tasks-pair-right'),
@@ -358,10 +374,14 @@ class _TaskPairCardState extends State<TaskPairCard> {
       onPressed: widget.onTake,
       onMenu: _menu(pair.right),
       phone: phone,
+      tight: tight,
     );
     final quiet = phone
         ? TextRole.body.inColor(ink.quiet, touch: false)
         : TextRole.secondary.inColor(ink.quiet, touch: false);
+    final countStyle = TextRole.secondary
+        .inColor(ink.quiet, touch: false)
+        .copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
     Widget count(String label, {required bool pie}) => Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -377,31 +397,25 @@ class _TaskPairCardState extends State<TaskPairCard> {
           ),
           const SizedBox(width: 6),
         ],
-        Text(
-          label,
-          style: TextRole.secondary
-              .inColor(ink.quiet, touch: false)
-              .copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
-        ),
+        Text(label, style: countStyle),
       ],
     );
     final stacked =
         phone && MediaQuery.textScalerOf(context).scale(13) > 13 * 1.5;
+    const question = 'Which is more important?';
+    final titleStyle = phone
+        ? TextRole.body.inColor(
+            ink.text,
+            weight: AppWeight.semibold,
+            touch: true,
+          )
+        : taskText(18, 23, ink.text, AppWeight.semibold);
     final title = Semantics(
       header: true,
-      child: Text(
-        'Which is more important?',
-        style: phone
-            ? TextRole.body.inColor(
-                ink.text,
-                weight: AppWeight.semibold,
-                touch: true,
-              )
-            : taskText(18, 23, ink.text, AppWeight.semibold),
-      ),
+      child: Text(question, style: titleStyle),
     );
-    final progress = Stack(
-      alignment: stacked ? Alignment.centerLeft : Alignment.centerRight,
+    Widget progress({required bool apart}) => Stack(
+      alignment: apart ? Alignment.centerLeft : Alignment.centerRight,
       children: [
         Visibility(
           visible: false,
@@ -420,20 +434,23 @@ class _TaskPairCardState extends State<TaskPairCard> {
         ),
       ],
     );
-    final head = stacked
+    Widget head({required bool apart}) => apart
         ? Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: 2,
-            children: [title, progress],
+            children: [title, progress(apart: true)],
           )
         : Row(
             children: [
               Expanded(child: title),
               const SizedBox(width: 8),
-              progress,
+              progress(apart: false),
             ],
           );
-    final explain = !pair.chosen && !pair.joined;
+    final explain =
+        !pair.chosen &&
+        !pair.joined &&
+        !(tight && MediaQuery.textScalerOf(context).scale(16) >= 16 * 1.5);
     final or = ExcludeSemantics(
       child: Text(
         'or',
@@ -463,6 +480,8 @@ class _TaskPairCardState extends State<TaskPairCard> {
       key: const ValueKey('tasks-pair'),
       padding: phone
           ? const EdgeInsets.fromLTRB(16, 16, 16, 3)
+          : tight
+          ? const EdgeInsets.fromLTRB(14, 14, 14, 8)
           : const EdgeInsets.fromLTRB(18, 18, 18, 12),
       decoration: BoxDecoration(
         color: context.palette.trackBackground,
@@ -477,9 +496,21 @@ class _TaskPairCardState extends State<TaskPairCard> {
                   _pairBesideWidth *
                       MediaQuery.textScalerOf(context).scale(16) /
                       16;
+          final headApart =
+              stacked ||
+              (tight &&
+                  _lineWidth(context, question, titleStyle) +
+                          8 +
+                          20 +
+                          _lineWidth(
+                            context,
+                            '${pair.total} of ${pair.total} seen',
+                            countStyle,
+                          ) >
+                      constraints.maxWidth);
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 12,
+            spacing: tight ? 8 : 12,
             children: [
               if (done != null && done.doneAt != null)
                 Row(
@@ -517,7 +548,7 @@ class _TaskPairCardState extends State<TaskPairCard> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 spacing: 4,
                 children: [
-                  head,
+                  head(apart: headApart),
                   if (explain)
                     Text(
                       phone
@@ -551,10 +582,10 @@ class _TaskPairCardState extends State<TaskPairCard> {
               else
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: phone ? 0 : 4,
+                  spacing: phone || tight ? 0 : 4,
                   children: [left, or, right],
                 ),
-              if (phone && !taskLargeText(context))
+              if ((phone && !taskLargeText(context)) || tight)
                 Row(
                   spacing: 8,
                   children: [
@@ -587,6 +618,7 @@ class _PairOption extends StatefulWidget {
     required this.onPressed,
     this.onMenu,
     required this.phone,
+    this.tight = false,
   });
 
   final String heading;
@@ -599,6 +631,9 @@ class _PairOption extends StatefulWidget {
   final VoidCallback onPressed;
   final ValueChanged<Offset>? onMenu;
   final bool phone;
+
+  /// In a narrow or low window: closer to its words.
+  final bool tight;
 
   @override
   State<_PairOption> createState() => _PairOptionState();
@@ -664,7 +699,9 @@ class _PairOptionState extends State<_PairOption> {
             onTap: widget.onPressed,
             child: Container(
               constraints: BoxConstraints(minHeight: phone ? 44 : 0),
-              padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 14),
+              padding: widget.tight
+                  ? const EdgeInsets.symmetric(horizontal: 12, vertical: 10)
+                  : const EdgeInsets.symmetric(horizontal: 15, vertical: 14),
               decoration: BoxDecoration(
                 color: ink.card,
                 border: Border.all(
