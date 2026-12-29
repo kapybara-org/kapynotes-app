@@ -3040,7 +3040,7 @@ void main() {
       expect(page.updates, 1);
       expect(
         find.text(
-          'You’re offline. The page can be made once you’re back online.',
+          'You’re offline. The page can be updated once you’re back online.',
         ),
         findsOneWidget,
       );
@@ -3287,6 +3287,25 @@ void main() {
       ))
         text.data ?? '',
     ].join();
+
+    testWidgets('on a computer, two guests, the +, Can view and the button '
+        'stand in one row', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await aNote(tester);
+      await openSheet(tester, note, alice, sharePage: meetingPage());
+      double middle(Finder finder) => tester.getCenter(finder).dy;
+      final row = middle(find.byKey(const ValueKey('share-who')));
+      for (final key in [
+        'share-chip-arjun@example.com',
+        'share-chip-nadia@example.com',
+        'share-add',
+        'share-role',
+        'share-submit-Invite',
+      ]) {
+        expect(middle(find.byKey(ValueKey(key))), closeTo(row, 1), reason: key);
+      }
+    });
 
     testWidgets("a meeting fills in its guests by name, and Email 2 people "
         "fills the mail app with the meeting's notes", (tester) async {
@@ -4503,7 +4522,7 @@ void main() {
     });
   }
 
-  testWidgets('the Mac dialog is S02’s: 480 wide, a clear ⋮ at 16 in a 28 box, '
+  testWidgets('the Mac dialog is S02’s: 500 wide, a clear ⋮ at 16 in a 28 box, '
       'plain rows, a quiet subtitle and label, and a footer of words with Done '
       'at the right', (tester) async {
     tester.view.physicalSize = const Size(1100, 720);
@@ -4533,7 +4552,7 @@ void main() {
       await openSheet(tester, device.notes.byId(note.id)!, device);
       final dialog = find.byKey(const ValueKey('share-dialog'));
       final palette = tester.element(dialog).palette;
-      expect(tester.getSize(dialog).width, 480);
+      expect(tester.getSize(dialog).width, 500);
       if (device == alice) {
         await tester.enterText(
           find.byKey(const ValueKey('share-email')),
