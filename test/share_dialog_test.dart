@@ -3006,6 +3006,36 @@ void main() {
       expect(alice.notes.byId(note.id)!.spaceId, isNotNull);
     });
 
+    testWidgets("a meeting's notes still being written: Copy link makes no "
+        'page yet, and says so', (tester) async {
+      await aNote(tester);
+      var writing = true;
+      final drafted = sharePageOf(note);
+      await openSheet(
+        tester,
+        note,
+        alice,
+        sharePage: SharePage(
+          kind: PageKind.note,
+          draft: drafted.draft,
+          stillWriting: () => writing,
+        ),
+      );
+      await press(tester, 'share-link-copy');
+      expect(
+        find.text(
+          'The notes are still being written. You can share them when '
+          'they’re ready.',
+        ),
+        findsOneWidget,
+      );
+      expect(server.pages, isEmpty);
+
+      writing = false;
+      await press(tester, 'share-link-copy');
+      expect(server.pages, hasLength(1));
+    });
+
     testWidgets('Can edit on a note out as a page asks first, since the '
         'page goes off as the note moves', (tester) async {
       await aNote(tester);

@@ -6484,6 +6484,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       guests: record == null ? const [] : guests,
       declined: record == null ? const [] : declined,
       guestsCut: record != null && cut,
+      stillWriting: () => (widget.notes.byId(note.id) ?? note).attachments
+          .whereType<NoteMeetingRef>()
+          .any(
+            (ref) => switch (ref.stage) {
+              MeetingNoteStage.words ||
+              MeetingNoteStage.outline ||
+              MeetingNoteStage.needsSpeech => true,
+              _ => false,
+            },
+          ),
       draft: (parts) => ({required id, required update}) {
         final now = widget.notes.byId(note.id) ?? note;
         final ref = recordOf(now);

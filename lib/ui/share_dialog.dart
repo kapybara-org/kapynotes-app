@@ -82,9 +82,14 @@ class SharePage {
     this.guests = const [],
     this.declined = const [],
     this.guestsCut = false,
+    this.stillWriting,
   });
 
   final PageKind kind;
+
+  /// Whether a meeting's notes are still being written into the note, so
+  /// the page waits for them.
+  final bool Function()? stillWriting;
 
   /// A meeting's guests from its calendar event, filled in as chips: never
   /// this account, a room, or a guest who said no.
@@ -1280,10 +1285,22 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
 
   /// Email N people: the page, made on this press when it isn't out yet,
   /// then the email in the person's own mail app. Kapy Notes sends nothing.
+  /// A meeting's notes still being written: the page waits, and says so.
+  bool _waitsForNotes() {
+    if (!(widget.out.page?.stillWriting?.call() ?? false)) return false;
+    Toast.show(
+      context,
+      'The notes are still being written. You can share them when they’re '
+      'ready.',
+    );
+    return true;
+  }
+
   Future<void> _emailPeople(List<String> addresses) async {
     final pages = widget.pages!;
     final page = widget.out.page!;
     final host = context;
+    if (_waitsForNotes()) return;
     final names = [
       for (final address in addresses)
         switch (_chipLabel(address)) {
@@ -1397,6 +1414,7 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
       if (host.mounted) Toast.show(host, 'Link copied');
       return;
     }
+    if (_waitsForNotes()) return;
     await _runPage(() async {
       final link = await pages.make(
         _note,
@@ -1414,6 +1432,7 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
     final pages = widget.pages!;
     final host = context;
     final parts = _meetingParts ?? pages.pageOf(_note.id)?.record?.parts;
+    if (_waitsForNotes()) return;
     await _runPage(() async {
       await pages.update(_note, draft: _drafting(parts), parts: parts);
       if (!host.mounted) return;
