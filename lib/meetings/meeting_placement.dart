@@ -1,5 +1,6 @@
 import '../data/note_attachment.dart';
 import '../data/note_format.dart';
+import '../data/task_lines.dart';
 
 /// [body] with [ref] on a line of its own under the title, its first line,
 /// and [existing] moved along to make room: where a meeting's note shows
@@ -62,4 +63,46 @@ placeMeetingInBody({
           ),
     ],
   );
+}
+
+/// A meeting to-do's words as its checkbox line holds them: on one line.
+String meetingTodoWords(MeetingTodo todo) =>
+    todo.t.replaceAll(RegExp(r'\s+'), ' ').trim();
+
+/// Where the next of a meeting's to-dos goes in [body] as a line of its own:
+/// on the line under the meeting at [offset], after the checkbox lines
+/// already there, so they read in the order they were added.
+int meetingTodoAt(String body, int offset) {
+  final end = body.indexOf('\n', offset);
+  if (end < 0) return body.length;
+  var at = end + 1;
+  for (final line in taskLines(body)) {
+    if (line.start < at) continue;
+    if (line.start > at) break;
+    at = line.end < body.length ? line.end + 1 : body.length;
+  }
+  return at;
+}
+
+/// Which of [ref]'s to-dos are lines of their own in [body]: added to
+/// Tasks, with a checkbox line there in their words, or holding their task
+/// once its words were changed, as [holds] says.
+Set<int> meetingTodosApart(
+  NoteMeetingRef ref,
+  String body, {
+  bool Function(String task)? holds,
+}) {
+  final todos = ref.outline?.todos ?? const <MeetingTodo>[];
+  if (todos.every((todo) => todo.task == null)) return const {};
+  final lines = {
+    for (final line in taskLines(body))
+      body.substring(line.textStart, line.end).trim(),
+  };
+  return {
+    for (var i = 0; i < todos.length; i++)
+      if (todos[i].task case final task?
+          when lines.contains(meetingTodoWords(todos[i])) ||
+              (holds?.call(task) ?? false))
+        i,
+  };
 }

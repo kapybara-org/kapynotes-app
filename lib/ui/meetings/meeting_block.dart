@@ -25,6 +25,7 @@ class MeetingNoteScope extends InheritedWidget {
     this.languageGap,
     this.writeAgain,
     this.hasSound,
+    this.taskIn,
     this.displayTime = _local,
     required super.child,
   });
@@ -46,6 +47,9 @@ class MeetingNoteScope extends InheritedWidget {
     List<int> indices,
   )
   addTodos;
+
+  /// Whether the task [taskId] is a line of the note [noteId].
+  final bool Function(String noteId, String taskId)? taskIn;
 
   /// What this computer is called, to tell whether it holds the sound.
   final String Function() thisDevice;
@@ -80,6 +84,7 @@ class MeetingNoteScope extends InheritedWidget {
   bool updateShouldNotify(MeetingNoteScope oldWidget) =>
       openTranscript != oldWidget.openTranscript ||
       addTodos != oldWidget.addTodos ||
+      taskIn != oldWidget.taskIn ||
       setUpSpeech != oldWidget.setUpSpeech ||
       chooseLanguage != oldWidget.chooseLanguage ||
       languageGap != oldWidget.languageGap ||
@@ -142,6 +147,7 @@ class MeetingBlock extends StatelessWidget {
     required this.noteId,
     required this.width,
     this.readOnly = false,
+    this.apart = const {},
   });
 
   final NoteMeetingRef ref;
@@ -149,14 +155,19 @@ class MeetingBlock extends StatelessWidget {
   final double width;
   final bool readOnly;
 
+  /// The places of the to-dos that are lines of their own in the note,
+  /// which the block leaves out so none shows twice.
+  final Set<int> apart;
+
   /// How tall the block is at [width], before the field's text scale.
   static double heightOf(
     NoteMeetingRef ref,
     double width,
-    CalcPalette palette,
-  ) {
+    CalcPalette palette, {
+    Set<int> apart = const {},
+  }) {
     final m = _Metrics();
-    final parts = _Parts.of(ref);
+    final parts = _Parts.of(ref, apart: apart);
     var height = 0.0;
     if (parts.status) height += m.row + m.section;
     if (parts.waits) height += m.row;
@@ -188,7 +199,7 @@ class MeetingBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final m = _Metrics();
-    final parts = _Parts.of(ref);
+    final parts = _Parts.of(ref, apart: apart);
     final scope = MeetingNoteScope.maybeOf(context);
     final shown = scope?.displayTime ?? MeetingNoteScope._local;
     String timeOf(int ms) => meetingClockTime(ref, ms, shown);
@@ -255,8 +266,8 @@ class MeetingBlock extends StatelessWidget {
     }
     if (parts.todos.isNotEmpty) {
       final open = [
-        for (var i = 0; i < parts.todos.length; i++)
-          if (parts.todos[i].task == null) i,
+        for (final (i, todo) in parts.todos)
+          if (todo.task == null) i,
       ];
       final add = readOnly ? null : scope?.addTodos;
       section([
@@ -277,12 +288,12 @@ class MeetingBlock extends StatelessWidget {
             ],
           ),
         ),
-        for (var i = 0; i < parts.todos.length; i++)
+        for (final (i, todo) in parts.todos)
           _TodoRow(
-            todo: parts.todos[i],
+            todo: todo,
             height: m.row,
             today: shown(clock.now()),
-            onAdd: add == null || parts.todos[i].task != null
+            onAdd: add == null || todo.task != null
                 ? null
                 : () => add(noteId, ref, [i]),
           ),
@@ -347,7 +358,7 @@ class _Parts {
     required this.waitsFor,
   });
 
-  factory _Parts.of(NoteMeetingRef ref) {
+  factory _Parts.of(NoteMeetingRef ref, {Set<int> apart = const {}}) {
     final outline = ref.outline;
     final summary = outline?.summary.trim() ?? '';
     // A timeline of only what wasn't recorded would read as if nothing
@@ -358,7 +369,11 @@ class _Parts {
       status: ref.stage != MeetingNoteStage.done || ref.outlineMissed,
       summary: summary.isEmpty ? null : summary,
       decisions: outline?.decisions ?? const [],
-      todos: outline?.todos ?? const [],
+      todos: [
+        for (final (i, todo)
+            in (outline?.todos ?? const <MeetingTodo>[]).indexed)
+          if (!apart.contains(i)) (i, todo),
+      ],
       timeline: said ? timeline : const [],
       stoppedQuiet: ref.stoppedQuiet,
       waits: ref.stage == MeetingNoteStage.needsSpeech,
@@ -376,7 +391,9 @@ class _Parts {
   final bool status;
   final String? summary;
   final List<MeetingMoment> decisions;
-  final List<MeetingTodo> todos;
+
+  /// Each to-do the block shows, with its place among the meeting's.
+  final List<(int, MeetingTodo)> todos;
   final List<MeetingRow> timeline;
   final bool stoppedQuiet;
 }
@@ -456,10 +473,7 @@ class _Status extends StatelessWidget {
       spacing: 10,
       children: [
         if (busy)
-          const SizedBox.square(
-            dimension: 14,
-            child: BusyPie(least: 1 / 12),
-          )
+          const SizedBox.square(dimension: 14, child: BusyPie(least: 1 / 12))
         else
           KapyIcon(KapyIcons.micRounded, size: 16, color: palette.textTertiary),
         Expanded(

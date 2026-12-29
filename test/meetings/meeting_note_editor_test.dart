@@ -12,6 +12,7 @@ import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
+import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/meetings/meeting_block.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -74,6 +75,8 @@ void main() {
     double scale = 1,
     void Function(String body, List<NoteAttachmentRef> attachments)? changed,
     List<int?>? opened,
+    bool readOnly = false,
+    bool Function(String noteId, String taskId)? taskIn,
   }) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
     tester.view.physicalSize = const Size(1800, 3200);
@@ -89,10 +92,12 @@ void main() {
           body: MeetingNoteScope(
             openTranscript: (_, _, {atMs}) => opened?.add(atMs),
             addTodos: (_, _, _) async {},
+            taskIn: taskIn,
             thisDevice: () => 'Sanjay’s MacBook Air',
             child: NoteEditor(
               key: key,
               noteId: 'meeting',
+              readOnly: readOnly,
               initialBody: body,
               initialAttachments: attachments,
               images: store,
@@ -172,5 +177,91 @@ void main() {
     expect(refs!.single, isA<NoteMeetingRef>());
     expect(refs!.single.offset, 5);
     expect(find.byType(MeetingBlock), findsOneWidget);
+  });
+
+  group('to-dos added as lines of the note', () {
+    final added = MeetingOutline(
+      engine: 'cloud',
+      at: 1,
+      summary: 'Launch moves a week.',
+      todos: const [
+        MeetingTodo('Confirm the launch date', who: 'Priya', task: 't1'),
+        MeetingTodo('Redo the store pictures', task: 't2'),
+        MeetingTodo('Send the screenshots', who: 'You'),
+      ],
+    );
+    Finder inBlock(String text) => find.descendant(
+      of: find.byType(MeetingBlock),
+      matching: find.text(text),
+    );
+
+    for (final readOnly in [false, true]) {
+      testWidgets('one whose line is in the note leaves the block, one '
+          'added elsewhere stays with In Tasks${readOnly ? ', in a note '
+                    'this person can’t change, with no Add' : ''}', (
+        tester,
+      ) async {
+        const body = 'Weekly design sync\n$_p\n☐ Confirm the launch date';
+        await pump(
+          tester,
+          body: body,
+          attachments: [_meeting(offset: 19, outline: added)],
+          readOnly: readOnly,
+        );
+        expect(inBlock('Confirm the launch date'), findsNothing);
+        expect(inBlock('Redo the store pictures'), findsOneWidget);
+        expect(find.byTooltip('In Tasks'), findsOneWidget);
+        expect(inBlock('Send the screenshots'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('meeting-add-todos')),
+          readOnly ? findsNothing : findsOneWidget,
+        );
+        final palette = tester.element(find.byType(MeetingBlock)).palette;
+        final width = tester.getSize(find.byType(MeetingBlock)).width;
+        expect(
+          tester.getSize(find.byType(MeetingBlock)).height,
+          MeetingBlock.heightOf(
+            _meeting(offset: 19, outline: added),
+            width,
+            palette,
+            apart: const {0},
+          ),
+          reason: 'the room reserved is the room drawn',
+        );
+      });
+    }
+
+    testWidgets('a line whose words were changed still holds its to-do', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        body: 'Weekly design sync\n$_p\n☐ Confirm the date with Priya',
+        attachments: [_meeting(offset: 19, outline: added)],
+        taskIn: (noteId, task) => noteId == 'meeting' && task == 't1',
+      );
+      expect(inBlock('Confirm the launch date'), findsNothing);
+      expect(inBlock('Redo the store pictures'), findsOneWidget);
+    });
+
+    testWidgets('a line deleted gives the row back to the block', (
+      tester,
+    ) async {
+      final key = await pump(
+        tester,
+        body: 'Weekly design sync\n$_p\n☐ Confirm the launch date',
+        attachments: [_meeting(offset: 19, outline: added)],
+      );
+      final field = tester.widget<NoteField>(find.byType(NoteField));
+      field.controller.text = 'Weekly design sync\n$_p\n';
+      await tester.pumpAndSettle();
+      expect(key.currentState, isNotNull);
+      expect(inBlock('Confirm the launch date'), findsOneWidget);
+      expect(
+        find.byTooltip('In Tasks'),
+        findsNWidgets(2),
+        reason: 'still marked added, as the meeting has it',
+      );
+    });
   });
 }

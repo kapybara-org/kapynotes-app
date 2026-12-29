@@ -479,8 +479,9 @@ class TasksController extends ChangeNotifier {
     return (id: id, undo: undo);
   }
 
-  /// Adds a task at the end of [noteId]'s text, or of the note for tasks
-  /// with no note, made on first use, with [time], or [day] with no hour,
+  /// Adds a task at the end of [noteId]'s text, or on the line starting at
+  /// [at] in it, or at the end of the note for tasks with no note, made on
+  /// first use, with [time], or [day] with no hour,
   /// and [description] when given, the description as the lines indented
   /// under it. Returns the
   /// new task's id once the index holds it. Adds nothing to a note this
@@ -489,6 +490,7 @@ class TasksController extends ChangeNotifier {
   Future<String?> add(
     String words, {
     String? noteId,
+    int? at,
     TaskTime? time,
     DateTime? day,
     TaskRepeat? repeat,
@@ -501,14 +503,20 @@ class TasksController extends ChangeNotifier {
     if (target != null && !canEdit(target)) return null;
     final String id;
     final String line;
+    var put = 0;
     if (target == null) {
       line = '$uncheckedPrefix$text';
       id = notes.create(body: '${TaskBoard.homeTitle}\n$line').id;
     } else {
       final body = target.body;
-      final glue = body.isEmpty || body.endsWith('\n') ? '' : '\n';
-      line = '$glue$uncheckedPrefix$text';
-      _rewrite(target, body.length, body.length, line);
+      put = (at ?? body.length).clamp(0, body.length);
+      if (put < body.length) {
+        line = '$uncheckedPrefix$text\n';
+      } else {
+        final glue = body.isEmpty || body.endsWith('\n') ? '' : '\n';
+        line = '$glue$uncheckedPrefix$text';
+      }
+      _rewrite(target, put, put, line);
       id = target.id;
     }
     await reconcileNow();
@@ -520,8 +528,10 @@ class TasksController extends ChangeNotifier {
       final now = notes.byId(id);
       if (target == null) {
         notes.delete(id);
-      } else if (now != null && now.body.endsWith(line)) {
-        _rewrite(now, now.body.length - line.length, now.body.length, '');
+      } else if (now != null &&
+          put + line.length <= now.body.length &&
+          now.body.startsWith(line, put)) {
+        _rewrite(now, put, put + line.length, '');
       }
       return null;
     }

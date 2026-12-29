@@ -48,6 +48,8 @@ import '../meetings/meeting_control.dart';
 import '../meetings/meeting_recorder.dart' show InProgress, OffTheRecord;
 import '../meetings/meeting_notes.dart';
 import '../meetings/meeting_player.dart';
+import '../meetings/meeting_placement.dart'
+    show meetingTodoAt, meetingTodoWords;
 import '../audio/linux_voice_player.dart';
 import 'meetings/meeting_block.dart';
 import 'meetings/meeting_transcript.dart';
@@ -7542,6 +7544,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Widget _withMeetingLines(Widget child) => MeetingNoteScope(
     openTranscript: _openMeetingTranscript,
     addTodos: _addMeetingTodos,
+    taskIn: _taskController == null ? null : _meetingTaskIn,
     thisDevice: () => widget.meetingNotes?.device() ?? '',
     displayTime: widget.prefs.displayTime,
     setUpSpeech: widget.meetingNotes == null
@@ -7851,8 +7854,25 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     ),
   );
 
-  /// Adds the to-dos at [indices] of [ref] to Tasks, each on its day, and
-  /// marks them added in the note.
+  bool _meetingTaskIn(String noteId, String taskId) =>
+      _taskController?.read().byId(taskId)?.note.id == noteId;
+
+  /// Where the next to-do of the meeting [hash] goes in [noteId] as a line
+  /// of its own, or null once the note or the meeting is gone.
+  int? _meetingTodoAt(String noteId, String hash) {
+    final note = widget.notes.byId(noteId);
+    final ref = note?.attachments
+        .whereType<NoteMeetingRef>()
+        .where((ref) => ref.hash == hash)
+        .firstOrNull;
+    if (note == null || ref == null) return null;
+    return meetingTodoAt(note.body, ref.offset);
+  }
+
+  /// Adds the to-dos at [indices] of [ref] to Tasks, each on its day, as
+  /// checkbox lines of the meeting's own note under its block, and marks
+  /// them added there. A note this person can't change has them go to the
+  /// note for tasks with no note instead. Undo takes the lines back out.
   Future<void> _addMeetingTodos(
     String noteId,
     NoteMeetingRef ref,
@@ -7861,14 +7881,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final tasks = _taskController;
     final outline = ref.outline;
     if (tasks == null || outline == null) return;
+    final note = widget.notes.byId(noteId);
+    final here = note != null && tasks.canEdit(note);
     final added = <int, String>{};
     for (final index in indices) {
       if (index < 0 || index >= outline.todos.length) continue;
       final todo = outline.todos[index];
       if (todo.task != null) continue;
+      final at = here ? _meetingTodoAt(noteId, ref.hash) : null;
+      if (here && at == null) break;
       final due = todo.due == null ? null : DateTime.tryParse(todo.due!);
       final id = await tasks.add(
-        todo.t,
+        meetingTodoWords(todo),
+        noteId: here ? noteId : null,
+        at: at,
         time: due == null
             ? null
             : TaskTime(
@@ -7894,12 +7920,34 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         ]),
       );
     }, touch: true);
-    if (mounted) {
-      Toast.show(
-        context,
-        added.length == 1 ? 'Added to Tasks' : 'Added ${added.length} to Tasks',
-      );
+    if (!mounted) return;
+    Future<void> undo() async {
+      final ids = added.values.toSet();
+      widget.notes.updateAttachment(noteId, ref.hash, (current) {
+        if (current is! NoteMeetingRef) return current;
+        final now = current.outline;
+        if (now == null) return current;
+        return current.copyWith(
+          outline: now.withTodos([
+            for (final todo in now.todos)
+              if (ids.contains(todo.task))
+                MeetingTodo(todo.t, who: todo.who, due: todo.due)
+              else
+                todo,
+          ]),
+        );
+      }, touch: true);
+      for (final id in ids) {
+        if (tasks.read().byId(id) case final item?) await tasks.remove(item);
+      }
     }
+
+    Toast.show(
+      context,
+      added.length == 1 ? 'Added to Tasks' : 'Added ${added.length} to Tasks',
+      action: here ? 'Undo' : null,
+      onAction: here ? () => unawaited(undo()) : null,
+    );
   }
 
   void _openNoteMeeting(String noteId, NoteMeeting meeting) {

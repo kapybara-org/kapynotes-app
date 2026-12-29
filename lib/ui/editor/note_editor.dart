@@ -10510,7 +10510,18 @@ class NoteEditorState extends State<NoteEditor>
       // image, which carries its own measured box, they have to be told the
       // width or they would fill the column and take the slack back.
       if (ref is NoteMeetingRef) {
-        final height = MeetingBlock.heightOf(ref, columnWidth, context.palette);
+        final taskIn = MeetingNoteScope.maybeOf(context)?.taskIn;
+        final apart = meetingTodosApart(
+          ref,
+          body,
+          holds: taskIn == null ? null : (task) => taskIn(widget.noteId, task),
+        );
+        final height = MeetingBlock.heightOf(
+          ref,
+          columnWidth,
+          context.palette,
+          apart: apart,
+        );
         spans[ref.offset] = (
           width: columnWidth,
           height: height,
@@ -10525,6 +10536,7 @@ class NoteEditorState extends State<NoteEditor>
                 noteId: widget.noteId,
                 width: columnWidth,
                 readOnly: widget.readOnly,
+                apart: apart,
               ),
             ),
           ),
