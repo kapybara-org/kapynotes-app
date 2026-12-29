@@ -582,7 +582,8 @@ class _ImportNotesState extends State<ImportNotes> {
           detail: broken
               ? 'It may have been cut off, so try ${_fetching(app)} it again.'
               : nothing && app == ImportApp.appleCopy && parts.isNotEmpty
-              ? _partsLeft(parts)
+              ? 'This is only part of Apple’s copy. Choose every part '
+                    'together to bring your notes.'
               : nothing && app == ImportApp.appleCopy
               ? 'Apple’s copy has no notes to bring. With Advanced Data '
                     'Protection on, it can’t include them.'

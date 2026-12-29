@@ -982,8 +982,8 @@ void main() {
       expect(find.text('Nothing to import here'), findsOneWidget);
       expect(
         find.text(
-          'Part 1 of 2 of Apple’s copy, which you didn’t choose: go back and '
-          'choose every part',
+          'This is only part of Apple’s copy. Choose every part together to '
+          'bring your notes.',
         ),
         findsOneWidget,
       );
