@@ -1,6 +1,8 @@
 # One-off for 1.39.1 (KAPY-303), never merged: a real turn of an iPhone 17
 # and an iPad on iOS 27.2, with AXe 2.3.0 turning the simulator, which the
-# Phones run can't do. Runs only on a push to kapy303/turn-1391.
+# Phones run can't do, with the photo and video opened from inside a note,
+# then the phone files that open a photo or video. Runs only on a push to
+# kapy303/turn-1391.
 name: Turn check
 on:
   push:
@@ -12,7 +14,7 @@ env:
 jobs:
   ios:
     runs-on: xcode-27
-    timeout-minutes: 90
+    timeout-minutes: 120
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
@@ -108,6 +110,32 @@ jobs:
             --target integration_test/turn_1391_test.dart -d "$KAPYNOTES_DEVICE_SHOTS" \
             --dart-define=KAPYNOTES_SYNC=false \
             --dart-define=KAPYNOTES_DEVICE_SHOTS="$KAPYNOTES_DEVICE_SHOTS" 2>&1 | tee build/screenshots/drive-ipad.log
+
+      # The phone files that open a photo or video, as the Phones run has
+      # them on the iPhone, at this head (build 116's viewer fix).
+      - name: Build the phone tests
+        if: ${{ !cancelled() }}
+        env:
+          UDID: ${{ steps.sims.outputs.phone }}
+        run: >-
+          flutter build ios --simulator --debug --no-pub
+          --target integration_test/phones.dart
+          --dart-define=KAPYNOTES_SYNC=false
+          --dart-define=KAPYNOTES_DEVICE_SHOTS="$UDID"
+          --dart-define=KAPYNOTES_PHONE_TEST_FILE="$RUNNER_TEMP/phone-test"
+
+      - name: Phone files with a photo or video on the iPhone
+        if: ${{ !cancelled() }}
+        env:
+          UDID: ${{ steps.sims.outputs.phone }}
+          PHONE_APP: build/ios/iphonesimulator/Runner.app
+          PHONE_TEST_FILE: ${{ runner.temp }}/phone-test
+          PHONE_TESTS: phone_video phone_video_shrink phone_camera
+          PHONE_FIRST_FILE_MINUTES: 15
+          PHONE_FILE_MINUTES: 12
+        run: |
+          xcrun simctl spawn "$UDID" defaults write com.apple.keyboard.ContinuousPath KeyboardContinuousPathEnabled -bool false
+          bash tool/ci/phone_screenshots.sh "$UDID"
 
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4

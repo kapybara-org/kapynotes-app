@@ -3,14 +3,15 @@
 // simulator with AXe 2.3.0's `rotate` through test_driver/turn_1391_driver.dart
 // and reads the simulator's own orientation with `axe displays`.
 //
-// On an iPhone the app stays upright when turned, and a full-screen photo or
-// video turns while it is open, which it can only do if the simulator really
-// is on its side. On an iPad the app turns with the simulator.
+// On an iPhone the app stays upright when turned, and a photo or video opened
+// full screen from inside a note turns while it is open, which it can only do
+// if the simulator really is on its side; closing it comes back to the same
+// note at the same place, upright. On an iPad the app turns with the
+// simulator.
 //
 // The photo and video are integration_test/share_fixtures/beach.jpg and
 // walk.mp4 (ffmpeg's test sources), held here so the app reads them from its
 // own blob store.
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -24,9 +25,11 @@ import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:kapy_notes/ui/editor/note_image_view.dart';
 import 'package:kapy_notes/ui/editor/note_video_view.dart';
 import 'package:kapy_notes/ui/phone_upright.dart';
+import 'package:kapy_notes/ui/sidebar.dart' show NoteRow;
 import 'package:material_ui/material_ui.dart';
 
 import '../test/support/store_updates.dart';
@@ -52,7 +55,9 @@ void main() {
   offlineBinding();
 
   testWidgets('a turned iPhone keeps the app upright but for a full-screen '
-      'photo or video, and a turned iPad turns the app', (tester) async {
+      'photo or video opened from a note, and a turned iPad turns the app', (
+    tester,
+  ) async {
     expect(hostReadsScreens, isTrue, reason: 'run with KAPYNOTES_DEVICE_SHOTS');
     final view = tester.view;
     bool sideways() => view.physicalSize.width > view.physicalSize.height;
@@ -103,11 +108,22 @@ void main() {
 
     final store = _MemoryStore();
     store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
-    final notes = NotesStore(store);
+    final notes = NotesStore(store, blobs: blobs);
     final prefs = LayoutPrefs(store)..load();
     await notes.load();
+    // Lisbon trip: a dozen lines, then its photo and its video, so the note
+    // is scrolled to reach them.
+    const mark = NoteAttachmentRef.placeholder;
+    final lines = [for (var i = 1; i <= 12; i++) 'Day $i: walk'];
+    final body =
+        'Lisbon trip\n${lines.join('\n')}\n$mark\n$mark\nPack the charger';
+    final at = body.indexOf(mark);
     notes.create(body: 'Groceries\nOat milk, lemons');
-    notes.create(body: 'Call with Arjun\nSend the deck');
+    notes.create(id: 'trip', body: body);
+    notes.updateDocument('trip', body, const [], [
+      photo.copyWith(offset: at),
+      video.copyWith(offset: at + 2),
+    ]);
 
     await tester.pumpWidget(
       KapyNotesApp(
@@ -122,14 +138,67 @@ void main() {
     await tester.pumpAndSettle(const Duration(seconds: 1));
     await PhoneUpright.instance.start();
     await settle();
-    final navigator = tester.state<NavigatorState>(
-      find.byType(Navigator).first,
-    );
+
+    final noteBack = find.byKey(const ValueKey('note-back'));
+    if (noteBack.evaluate().isNotEmpty) {
+      await tester.tap(noteBack);
+      await settle();
+    }
+    await tester.tap(find.widgetWithText(NoteRow, 'Lisbon trip'));
+    await settle();
+    expect(find.byType(NoteEditor), findsOneWidget, reason: 'the note opens');
+
+    final noteScroll = find
+        .descendant(
+          of: find.byType(NoteEditor, skipOffstage: false),
+          matching: find.byType(Scrollable, skipOffstage: false),
+        )
+        .first;
+    double scrolled() =>
+        tester.state<ScrollableState>(noteScroll).position.pixels;
 
     say('display ${view.display.size}, view ${view.physicalSize}');
     expect(sideways(), isFalse, reason: 'the simulator starts upright');
     expect(await deviceAction('expect-portrait:$tag-1-start'), isNull);
-    await screenshot('$tag-1-upright', device: true);
+    await screenshot('$tag-1-note-upright', device: true);
+
+    // Each scrolls the note to its photo or video and opens it full screen
+    // from there, and answers where the note stands under it.
+    Future<double> openPhoto() async {
+      await tester.scrollUntilVisible(
+        find.byType(NoteImageView),
+        200,
+        scrollable: noteScroll,
+      );
+      await settle();
+      await tester.tap(find.byType(NoteImageView));
+      await settle();
+      return scrolled();
+    }
+
+    Future<double> openVideo() async {
+      await tester.scrollUntilVisible(
+        find.byType(NoteVideoView),
+        200,
+        scrollable: noteScroll,
+      );
+      await settle();
+      await tester.tap(find.byKey(const ValueKey('video-play')));
+      for (var pass = 0; pass < 5; pass++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 100)),
+        );
+        await tester.pump();
+      }
+      await tester.tap(find.byKey(const ValueKey('video-full-screen')));
+      await settle();
+      return scrolled();
+    }
+
+    final viewers = {
+      'photo': (openPhoto, find.byType(NoteImageViewer)),
+      'video': (openVideo, find.byType(NoteVideoViewer)),
+    };
 
     if (phone) {
       // The app doesn't take the side, so AXe may answer rotationUnconfirmed:
@@ -140,10 +209,11 @@ void main() {
       expect(sideways(), isFalse, reason: 'the iPhone keeps the app upright');
       expect(tester.takeException(), isNull);
       expect(await deviceAction('displays:$tag-2-turned'), isNull);
-      await screenshot('$tag-2-turned-app-upright', device: true);
+      await screenshot('$tag-2-turned-note-upright', device: true);
 
-      Future<void> fullScreen(String what, void Function() open) async {
-        open();
+      for (final MapEntry(key: what, value: (open, viewer))
+          in viewers.entries) {
+        final under = await open();
         await pumpUntil(tester, sideways);
         if (!sideways()) {
           say('$what open, still upright: the simulator is turned once more');
@@ -151,38 +221,25 @@ void main() {
           say('rotate left with $what open answered ${again ?? 'turned'}');
           await pumpUntil(tester, sideways);
         }
+        await settle();
         say('$what open: view ${view.physicalSize}');
         expect(sideways(), isTrue, reason: 'a full-screen $what turns');
+        expect(viewer, findsOneWidget, reason: 'turning keeps the $what open');
         expect(await deviceAction('expect-landscape:$tag-$what-open'), isNull);
-        await settle();
         await screenshot('$tag-3-$what-turned', device: true);
 
         await tester.binding.handlePopRoute();
         await pumpUntil(tester, () => !sideways());
         await settle();
         say('$what closed: view ${view.physicalSize}');
+        expect(viewer, findsNothing);
         expect(sideways(), isFalse, reason: 'closing the $what stands it up');
+        expect(noteBack, findsOneWidget, reason: "the note's page is open");
+        expect(find.byType(NoteEditor), findsOneWidget);
+        expect(scrolled(), under, reason: 'back at the same place');
         expect(await deviceAction('displays:$tag-$what-closed'), isNull);
-        await screenshot('$tag-4-$what-closed-upright', device: true);
+        await screenshot('$tag-4-$what-closed-note-upright', device: true);
       }
-
-      await fullScreen(
-        'photo',
-        () => unawaited(
-          NoteImageViewer.open(navigator.context, ref: photo, store: blobs),
-        ),
-      );
-      await fullScreen(
-        'video',
-        () => unawaited(
-          NoteVideoViewer.open(
-            navigator.context,
-            ref: video,
-            store: blobs,
-            play: false,
-          ),
-        ),
-      );
       expect(tester.takeException(), isNull);
       say(
         'rotate right answered ${await deviceAction('rotate:right') ?? 'turned'}',
@@ -198,21 +255,25 @@ void main() {
       say('turned: view ${view.physicalSize}');
       expect(sideways(), isTrue, reason: 'the iPad turns the app');
       expect(await deviceAction('expect-landscape:$tag-2-turned'), isNull);
-      await screenshot('$tag-2-turned', device: true);
+      await screenshot('$tag-2-turned-note', device: true);
 
-      unawaited(
-        NoteImageViewer.open(navigator.context, ref: photo, store: blobs),
-      );
-      await settle();
-      expect(sideways(), isTrue);
-      await screenshot('$tag-3-photo', device: true);
-      await tester.binding.handlePopRoute();
-      await settle();
-      expect(
-        sideways(),
-        isTrue,
-        reason: 'closing a photo leaves an iPad turned',
-      );
+      for (final MapEntry(key: what, value: (open, viewer))
+          in viewers.entries) {
+        final under = await open();
+        expect(viewer, findsOneWidget);
+        expect(sideways(), isTrue);
+        await screenshot('$tag-3-$what', device: true);
+        await tester.binding.handlePopRoute();
+        await settle();
+        expect(viewer, findsNothing);
+        expect(
+          sideways(),
+          isTrue,
+          reason: 'closing the $what leaves an iPad turned',
+        );
+        expect(find.byType(NoteEditor), findsOneWidget);
+        expect(scrolled(), under, reason: 'back at the same place');
+      }
 
       expect(await deviceAction('rotate:right'), isNull);
       await pumpUntil(tester, () => !sideways());
