@@ -79,4 +79,22 @@ void main() {
       'flatpak run com.kapybara.kapynotes',
     );
   });
+
+  test('the snap starts through its command, not a revision of its binary', () {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+    AppPlatform.debugIsSnapOverride = true;
+    addTearDown(() {
+      AppPlatform.debugTargetPlatformOverride = null;
+      AppPlatform.debugIsSnapOverride = null;
+    });
+
+    expect(
+      LinuxDesktop.launchCommand(
+        environment: const {},
+        executable: '/snap/kapy-notes/x3/lib/kapynotes/kapynotes',
+      ),
+      '/snap/bin/kapy-notes',
+    );
+    expect(LinuxDesktop.shortcutCommand(), 'kapy-notes');
+  });
 }

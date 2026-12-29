@@ -1,0 +1,13 @@
+#!/bin/sh
+# The snap's notes folder, pointed at the one the .deb, the tarball and the
+# AppImage keep: once, on the first start that finds kapynotes-data
+# connected while the snap has no notes folder of its own. A snap that
+# already keeps notes of its own goes on keeping them, so nothing is hidden
+# or written twice. The link is copied into each new revision with the rest
+# of the snap's folder, and `snap remove` deletes the link, not the notes.
+own="$SNAP_USER_DATA/.local/share/com.kapybara.kapynotes"
+shared="$SNAP_REAL_HOME/.local/share/com.kapybara.kapynotes"
+if [ ! -e "$own" ] && [ ! -L "$own" ] && snapctl is-connected kapynotes-data; then
+  mkdir -p "$shared" "${own%/*}" && ln -s "$shared" "$own"
+fi
+exec "$@"

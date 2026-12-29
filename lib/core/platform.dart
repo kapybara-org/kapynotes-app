@@ -1,5 +1,6 @@
 import 'dart:ffi';
-import 'dart:io' show File, FileSystemException, Platform;
+import 'dart:io'
+    show File, FileSystemException, Platform, Process, ProcessException;
 
 import 'package:flutter/foundation.dart';
 
@@ -17,6 +18,12 @@ class AppPlatform {
 
   @visibleForTesting
   static bool? debugIsMicrosoftStoreOverride;
+
+  @visibleForTesting
+  static bool? debugIsSnapOverride;
+
+  @visibleForTesting
+  static bool Function(String plug)? debugSnapConnectedOverride;
 
   @visibleForTesting
   static bool? debugIsReplaceableAppImageOverride;
@@ -74,6 +81,43 @@ class AppPlatform {
   static final bool _inFlatpakSandbox =
       Platform.environment.containsKey('FLATPAK_ID') ||
       File('/.flatpak-info').existsSync();
+
+  /// The Snap Store's copy: the Linux release build in the strictly confined
+  /// snap named [snapName], which snapd keeps up to date and whose home
+  /// directory is a folder of its own (packaging/linux/snap). snapd names the
+  /// snap in SNAP_NAME and its mount in SNAP. A terminal that another snap
+  /// started passes both on to whatever runs in it, so the binary has to run
+  /// from under that mount too.
+  static bool get isSnap => isLinux && (debugIsSnapOverride ?? _inSnap);
+
+  static const String snapName = 'kapy-notes';
+
+  /// Whether snapd has connected the snap's [plug], such as audio-record,
+  /// which the store or the person does. snapctl says, and a strictly
+  /// confined app may ask it. True where it can't say.
+  static Future<bool> snapConnected(String plug) async {
+    final override = debugSnapConnectedOverride;
+    if (override != null) return override(plug);
+    try {
+      final result = await Process.run('snapctl', ['is-connected', plug]);
+      return result.exitCode == 0;
+    } on ProcessException {
+      return true;
+    }
+  }
+
+  static final bool _inSnap =
+      !kIsWeb &&
+      Platform.isLinux &&
+      runsInSnap(Platform.environment, Platform.resolvedExecutable);
+
+  @visibleForTesting
+  static bool runsInSnap(Map<String, String> environment, String executable) {
+    final mount = environment['SNAP'] ?? '';
+    return environment['SNAP_NAME'] == snapName &&
+        mount.startsWith('/') &&
+        executable.startsWith('$mount/');
+  }
 
   /// The Microsoft Store's copy: a Windows build running from its MSIX
   /// package, which the Store keeps up to date. Windows gives a process a
@@ -176,11 +220,11 @@ class AppPlatform {
   }
 
   /// Where something other than the app keeps it up to date on a desktop:
-  /// Flatpak, the Microsoft Store, or the system's updates for a .deb with
-  /// Kapy Notes' apt source. The app neither checks for a release nor offers
-  /// a download there.
+  /// Flatpak, the Snap Store, the Microsoft Store, or the system's updates
+  /// for a .deb with Kapy Notes' apt source. The app neither checks for a
+  /// release nor offers a download there.
   static bool get isUpdatedByStore =>
-      isFlatpak || isMicrosoftStore || isUpdatedByApt;
+      isFlatpak || isSnap || isMicrosoftStore || isUpdatedByApt;
 
   /// An AppImage the app may put a newer release in place of: see
   /// [RunningAppImage]. Not the .deb, the tarball or the Flatpak.

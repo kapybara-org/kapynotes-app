@@ -484,6 +484,29 @@ void main() {
       }
     });
 
+    test('a microphone not allowed: refused before anything starts', () {
+      fakeAsync((time) {
+        Object? error;
+        unawaited(
+          LinuxMeetingAudio(
+            pulse: sound.pulse(),
+            start: sound.start,
+            run: sound.run,
+            sleep: sleep,
+            freeBytes: (_) => sound.freeBytes,
+            clock: () => time.elapsed,
+            microphoneAllowed: () async => false,
+          ).start('/meetings/a').catchError((Object e) => error = e),
+        );
+        time.flushMicrotasks();
+        expect(
+          (error as MeetingAudioException?)?.error,
+          MeetingAudioError.microphoneRefused,
+        );
+        expect(sound.processes, isEmpty);
+      });
+    });
+
     test('no microphone: the computer offers only an output’s monitor', () {
       fakeAsync((time) {
         sound.info =

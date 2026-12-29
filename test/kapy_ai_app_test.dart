@@ -2727,6 +2727,36 @@ void main() {
       );
     });
 
+    testWidgets('a computer that runs no app offers only an account', (
+      tester,
+    ) async {
+      ai = FakeKapyAi(
+        accountList: const [
+          KapyAccountState(
+            kind: KapyAccountKind.openRouter,
+            status: KapyAccountStatus.notConnected,
+          ),
+        ],
+      );
+      await _openSettings(
+        tester,
+        kapyAi: ai,
+        platform: TargetPlatform.linux,
+        reveal: 'kapy-account-openRouter',
+      );
+
+      expect(
+        find.text('Answer with an account you already use'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Kapy AI can answer with an AI account you already pay for.'),
+        findsOneWidget,
+      );
+      expect(find.text('Answer with an app you already use'), findsNothing);
+      expect(find.textContaining('through apps on'), findsNothing);
+    });
+
     testWidgets(
       'a phone says where Connected apps are, and has no page for it',
       (tester) async {

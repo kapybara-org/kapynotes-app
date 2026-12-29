@@ -652,10 +652,12 @@ class KapyAiController extends KapyAi {
   ///
   /// Not on Windows either, until a canary and a check that a timeout kills
   /// the whole process tree have passed on a Windows machine. The shim code
-  /// in local_tools.dart stays for the day one does.
+  /// in local_tools.dart stays for the day one does. Nor in the snap, whose
+  /// confinement lets it run no program from outside the snap.
   bool _toolPlatform(KapyAccountKind kind) =>
       AppPlatform.isDesktop &&
       !AppPlatform.isWindows &&
+      !AppPlatform.isSnap &&
       (!_sandboxed || _helperReady) &&
       switch (kind) {
         KapyAccountKind.codex => codexAvailable,

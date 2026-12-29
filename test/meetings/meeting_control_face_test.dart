@@ -709,6 +709,40 @@ void main() {
     expect(find.byType(Text), findsNothing);
   });
 
+  testWidgets('in the snap, it says where the microphone is turned on', (
+    tester,
+  ) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+    AppPlatform.debugIsSnapOverride = true;
+    addTearDown(() {
+      AppPlatform.debugTargetPlatformOverride = null;
+      AppPlatform.debugIsSnapOverride = null;
+    });
+    final refusing = _Refusing();
+    control.dispose();
+    control = MeetingControl(
+      recorder: refusing,
+      prefs: prefs,
+      copy: (text) async => copied.add(text),
+      microphoneSettings: microphoneSettingsUrl() != null,
+    );
+    addTearDown(refusing.dispose);
+    refusing.value = const Asked(_zoom);
+    await pump(tester);
+    await tester.tap(find.byKey(const ValueKey('meeting-record')));
+    await flow(tester);
+    expect(
+      find.text(
+        'Turn on the microphone for Kapy Notes in Settings, under Apps. '
+        'Nothing was recorded.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('meeting-failed-settings')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('meeting-failed-close')));
+    await tester.pump();
+  });
+
   test('each computer\'s microphone switch', () {
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
