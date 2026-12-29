@@ -118,11 +118,11 @@ foreach ($root in @($Support, (Join-Path $env:LOCALAPPDATA 'com.kapybara'))) {
 }
 $recent | Select-Object -First 30 | ForEach-Object { Note "  written since: $($_.FullName) $($_.Length) bytes at $($_.LastWriteTime.ToString('HH:mm:ss'))" }
 $exts = @('.m4a', '.aac', '.wav', '.mp4', '.opus', '.ogg', '.webm')
-$audio = @($recent | Where-Object { ($_.Length -gt 20000) -and ($_.FullName -notlike '*meetings*') -and ($exts -contains $_.Extension.ToLowerInvariant()) })
-Note "audio files: $($audio.Count)"
+$voiceFiles = @($recent | Where-Object { ($_.Length -gt 20000) -and ($_.FullName -notlike '*meetings*') -and ($exts -contains $_.Extension.ToLowerInvariant()) })
+Note "audio files: $($voiceFiles.Count)"
 $kept = New-Item -ItemType Directory -Force (Join-Path $Out 'kept')
 $best = $null
-foreach ($f in $audio) {
+foreach ($f in $voiceFiles) {
   $p = Probe $f.FullName
   if ($p.Seconds -le 0) { Note "  no length read from $($f.FullName)"; continue }
   Note "  $(Split-Path $f.FullName -Leaf): $('{0:0.0}' -f $p.Seconds) s, $($p.Volume), decode errors $($p.DecodeErrors)"
