@@ -11,6 +11,8 @@ import 'package:kapy_notes/ai/kapy_pages.dart';
 import 'package:kapy_notes/ai/retrieval.dart';
 import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/calc/engine.dart';
+import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/mcp/mcp_library.dart';
 import 'package:kapy_notes/sync/key_store.dart';
 
 import 'ai_fakes.dart';
@@ -52,15 +54,27 @@ void main() {
     cloudSays = () => 'cloud answer';
   });
 
+  late NotesStore notes;
+
   Future<KapyAiController> build({
     Billing? billing,
     CalcEngine? calculator,
+    bool library = false,
+    bool canCreate = true,
   }) async {
+    notes = await notesWith([
+      noteJson('note-7f3a', 'Lisbon trip\nflights booked, plumber Friday'),
+    ], store: store);
     final ai = KapyAiController(
       store: store,
-      notes: await notesWith([
-        noteJson('note-7f3a', 'Lisbon trip\nflights booked, plumber Friday'),
-      ], store: store),
+      notes: notes,
+      library: library
+          ? McpLibrary(
+              notes: notes,
+              engine: CalcEngine.new,
+              canCreate: () => canCreate,
+            )
+          : null,
       device: device,
       billing: billing,
       token: () => 'session-token',
@@ -353,6 +367,113 @@ void main() {
           (note) => note.title == 'Earlier in this chat',
         ),
         isEmpty,
+      );
+    });
+  });
+
+  group('keeping a draft in a note', () {
+    Future<(KapyAiController, KapyChat, KapyDraft)> drafted({
+      bool library = true,
+      bool canCreate = true,
+    }) async {
+      final ai = await build(
+        billing: await billingOn(pro: true),
+        library: library,
+        canCreate: canCreate,
+      );
+      cloudSays = () =>
+          '${_draft('Packing list for Lisbon')}\n\nAs in [the trip](kapy:n1).';
+      await ai.ask('What should I pack for Lisbon?');
+      await ai.proceed();
+      final chat = ai.current!;
+      final id = _pageOf(chat.messages.last)!.id!;
+      return (ai, chat, latestDraft(chat.messages, id)!);
+    }
+
+    test('New note keeps the version as a note titled with the draft, its '
+        'links as words, and Undo takes it back', () async {
+      final (ai, chat, draft) = await drafted();
+      expect(ai.canKeepDrafts, isTrue);
+      final kept = ai.saveDraftAsNote(chat, draft.id, draft.messageId);
+      expect(kept.refused, isNull);
+      final note = notes.byId(kept.noteId!)!;
+      expect(note.title, 'Packing list for Lisbon');
+      expect(note.body, contains('Item 0 of the things to take along'));
+      expect(note.body, contains('Travel insurance'));
+      expect(note.body, isNot(contains(':::')));
+      expect(note.body, isNot(contains('kapy:')));
+      expect(note.body, isNot(contains(draft.id)));
+
+      expect(kept.undo!(), isTrue);
+      expect(notes.byId(kept.noteId!)!.isTrashed, isTrue);
+      // Nothing was asked and nothing was counted.
+      expect(asked(), hasLength(1));
+    });
+
+    test('Add to puts the version at the end of the note as one step, and '
+        'Undo takes it out while what it added is as it left it', () async {
+      final (ai, chat, draft) = await drafted();
+      const before = 'Lisbon trip\nflights booked, plumber Friday';
+      final kept = ai.addDraftToNote(
+        chat,
+        draft.id,
+        draft.messageId,
+        'note-7f3a',
+      );
+      expect(kept.noteId, 'note-7f3a');
+      final body = notes.byId('note-7f3a')!.body;
+      expect(body, startsWith(before));
+      expect(body, contains('Travel insurance'));
+      expect(kept.undo!(), isTrue);
+      expect(notes.byId('note-7f3a')!.body, before);
+
+      final again = ai.addDraftToNote(
+        chat,
+        draft.id,
+        draft.messageId,
+        'note-7f3a',
+      );
+      // The person changed what it added: Undo leaves it as they made it.
+      final changed = notes.byId('note-7f3a')!;
+      notes.updateBody(
+        changed.id,
+        changed.body.replaceFirst('Travel insurance', 'Insurance, done'),
+      );
+      expect(again.undo!(), isFalse);
+      expect(notes.byId('note-7f3a')!.body, contains('Insurance, done'));
+    });
+
+    test('says why when it can’t, and keeps nothing', () async {
+      final (ai, chat, draft) = await drafted(canCreate: false);
+      final count = notes.allNotes.length;
+      final kept = ai.saveDraftAsNote(chat, draft.id, draft.messageId);
+      expect(kept.noteId, isNull);
+      expect(kept.refused, contains('note limit'));
+      expect(kept.undo, isNull);
+      expect(notes.allNotes, hasLength(count));
+
+      final missing = ai.addDraftToNote(chat, draft.id, draft.messageId, 'x');
+      expect(missing.noteId, isNull);
+      expect(missing.refused, isNotNull);
+    });
+
+    test('a draft or an answer the chat doesn’t hold keeps nothing', () async {
+      final (ai, chat, draft) = await drafted();
+      final count = notes.allNotes.length;
+      expect(
+        ai.saveDraftAsNote(chat, 'nothere', draft.messageId).noteId,
+        isNull,
+      );
+      expect(ai.saveDraftAsNote(chat, draft.id, 'nothere').noteId, isNull);
+      expect(notes.allNotes, hasLength(count));
+
+      final (without, other, otherDraft) = await drafted(library: false);
+      expect(without.canKeepDrafts, isFalse);
+      expect(
+        without
+            .saveDraftAsNote(other, otherDraft.id, otherDraft.messageId)
+            .noteId,
+        isNull,
       );
     });
   });

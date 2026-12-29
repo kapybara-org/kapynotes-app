@@ -53,11 +53,16 @@ class KapyAiMarkdown extends StatefulWidget {
     this.noteTitle,
     this.onOpenNote,
     this.picture,
+    this.page,
     this.media,
     this.calc,
   });
 
   final String text;
+
+  /// Draws a draft (`:::page`) in the answer's flow, its card, in place of
+  /// what it holds; one this gives nothing for draws what it holds.
+  final Widget? Function(AnswerPage page)? page;
 
   /// The title now of a note the answer links to (`kapy:note/<noteId>`),
   /// shown in place of the words the model gave it, and what opens it. A
@@ -212,6 +217,9 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
   };
 
   Widget _block(AnswerBlock block, TextStyle body) {
+    if (block is AnswerPage) {
+      if (widget.page?.call(block) case final card?) return card;
+    }
     final palette = context.palette;
     return switch (block) {
       AnswerParagraph(:final text) => Text.rich(

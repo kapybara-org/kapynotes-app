@@ -87,6 +87,166 @@ List<KapyDraft> draftVersions(List<KapyMessage> messages, String id) => [
 KapyDraft? latestDraft(List<KapyMessage> messages, String id) =>
     draftVersions(messages, id).lastOrNull;
 
+/// The draft [answer] holds as [question], a draft changed by hand, says
+/// it does: what a chat shows as one line rather than as a question and an
+/// answer. Null for any other pair.
+KapyDraft? draftEditedIn(KapyMessage question, KapyMessage? answer) {
+  if (question.role != KapyRole.user || answer == null) return null;
+  for (final draft in draftsIn([answer])) {
+    if (draft.edited && question.text == draftEditedQuestion(draft.title)) {
+      return draft;
+    }
+  }
+  return null;
+}
+
+/// The draft [streamed], an answer still being written, holds so far: its
+/// title and the Markdown under it. Null before its marker line has ended.
+({String title, String text})? draftBeingWritten(String streamed) {
+  final lines = _lines(streamed);
+  final page = _pages(lines).firstOrNull;
+  if (page == null || page.start == lines.length - 1) return null;
+  return (title: page.title, text: page.body.join('\n'));
+}
+
+/// What a draft is, read from what it holds rather than from what the
+/// model said: its card's icon follows it.
+enum KapyDraftKind { document, checklist, table, code }
+
+/// [blocks], what a draft holds, as a [KapyDraftKind]: a checklist when
+/// every line is a to-do, a table when tables and charts are all it holds,
+/// code when most of its lines are, and otherwise a document. Headings and
+/// rules don't count.
+KapyDraftKind draftKind(List<AnswerBlock> blocks) {
+  final parts = [
+    for (final block in _leaves(blocks))
+      if (block is! AnswerHeading && block is! AnswerRule) block,
+  ];
+  if (parts.isEmpty) return KapyDraftKind.document;
+  if (parts.every((block) => block is AnswerItem && block.done != null)) {
+    return KapyDraftKind.checklist;
+  }
+  if (parts.every((block) => block is AnswerTable || block is AnswerChart)) {
+    return KapyDraftKind.table;
+  }
+  final code = parts.whereType<AnswerCode>().fold(
+    0,
+    (sum, block) => sum + _linesOf(block),
+  );
+  if (code * 2 > draftLineCount(blocks)) return KapyDraftKind.code;
+  return KapyDraftKind.document;
+}
+
+/// How many lines [blocks], what a draft holds so far, take as it is
+/// written: what its card counts while it streams beside the chat.
+int draftLineCount(List<AnswerBlock> blocks) =>
+    _leaves(blocks).fold(0, (sum, block) => sum + _linesOf(block));
+
+/// What [blocks], a draft, holds, as its card says it under its title:
+/// "8 to-dos and a table", "6 to-dos", "a chart", or else its words, "120
+/// words". At most three parts.
+String draftSize(List<AnswerBlock> blocks) {
+  final leaves = _leaves(blocks);
+  int count<T extends AnswerBlock>([bool Function(T block)? test]) =>
+      leaves.whereType<T>().where(test ?? (_) => true).length;
+  String some(int n, String one, String many) => n == 1 ? one : '$n $many';
+  final todos = count<AnswerItem>((item) => item.done != null);
+  final items = count<AnswerItem>((item) => item.done == null);
+  final code = leaves.whereType<AnswerCode>().fold(
+    0,
+    (sum, block) => sum + _linesOf(block),
+  );
+  final parts = [
+    if (todos > 0) some(todos, '1 to-do', 'to-dos'),
+    if (items > 0) some(items, '1 item', 'items'),
+    if (count<AnswerTable>() case final n when n > 0)
+      some(n, 'a table', 'tables'),
+    if (count<AnswerChart>() case final n when n > 0)
+      some(n, 'a chart', 'charts'),
+    if (count<AnswerCalc>() case final n when n > 0) some(n, 'a sum', 'sums'),
+    if (code > 0) some(code, '1 line of code', 'lines of code'),
+    if (count<AnswerPicture>() case final n when n > 0)
+      some(n, 'a picture', 'pictures'),
+  ].take(3).toList();
+  if (parts.isEmpty) {
+    final words = plainInline(
+      _blocksText(blocks),
+    ).split(RegExp(r'\s+')).where((word) => word.isNotEmpty).length;
+    return some(words, '1 word', 'words');
+  }
+  if (parts.length == 1) return parts.single;
+  return '${parts.sublist(0, parts.length - 1).join(', ')} and ${parts.last}';
+}
+
+/// [text], a message, as a search's line or a lookup quotes it: each
+/// draft's marker as its title alone, and the lines that open and close a
+/// chart, a sum or a diagram, or close a draft, gone.
+String withoutDraftMarks(String text) {
+  final lines = _lines(text);
+  final blocks = answerDirectives(lines);
+  if (blocks.isEmpty) return text;
+  final drop = <int>{};
+  final titles = <int, String>{};
+  for (final block in blocks) {
+    if (block.kind == 'page') {
+      final page = _pageAt(lines, block);
+      if (page.title.isNotEmpty) titles[block.start] = page.title;
+    }
+    drop.add(block.start);
+    if (block.closed) drop.add(block.end);
+    if (block.kind == 'page') {
+      final inner = lines.sublist(block.start + 1, block.end + 1);
+      for (final nested in answerDirectives(inner)) {
+        drop.add(block.start + 1 + nested.start);
+        if (nested.closed) drop.add(block.start + 1 + nested.end);
+      }
+    }
+  }
+  return [
+    for (final (i, line) in lines.indexed)
+      if (titles[i] case final title?) title else if (!drop.contains(i)) line,
+  ].join('\n');
+}
+
+List<AnswerBlock> _leaves(List<AnswerBlock> blocks) => [
+  for (final block in blocks)
+    ...switch (block) {
+      AnswerQuote(:final blocks) ||
+      AnswerPage(:final blocks) => _leaves(blocks),
+      _ => [block],
+    },
+];
+
+int _linesOf(AnswerBlock block) => switch (block) {
+  AnswerParagraph(:final text) => '\n'.allMatches(text).length + 1,
+  AnswerCode(:final code) =>
+    code.isEmpty ? 0 : '\n'.allMatches(code).length + 1,
+  AnswerTable(:final rows) => rows.length + 2,
+  AnswerChart(:final labels) => labels.length + 1,
+  AnswerCalc(:final lines) => lines.length,
+  AnswerDiagram(:final links) => links.length,
+  AnswerQuote(:final blocks) ||
+  AnswerPage(:final blocks) => draftLineCount(blocks),
+  _ => 1,
+};
+
+/// The words [blocks], what a draft holds, say, for counting them.
+String _blocksText(List<AnswerBlock> blocks) => [
+  for (final block in _leaves(blocks))
+    switch (block) {
+      AnswerParagraph(:final text) ||
+      AnswerHeading(:final text) ||
+      AnswerItem(:final text) => text,
+      AnswerCode(:final code) => code,
+      AnswerTable(:final header, :final rows) => [
+        header.join(' '),
+        for (final row in rows) row.join(' '),
+      ].join('\n'),
+      AnswerPicture(:final words) => words,
+      _ => '',
+    },
+].join('\n\n');
+
 /// [answer], as a model wrote it, as it is kept in a chat whose answers so
 /// far are [earlier]:
 ///

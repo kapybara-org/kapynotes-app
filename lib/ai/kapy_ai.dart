@@ -1123,6 +1123,16 @@ class KapyMemoryNote {
         ].join(' · ');
 }
 
+/// A draft kept in a note ([KapyAi.saveDraftAsNote],
+/// [KapyAi.addDraftToNote]): the note it went into, or why it couldn't, and
+/// what takes it back, which says false once what it put there has changed:
+/// a new note changed at all, or the stretch added to a note.
+typedef KapyDraftKept = ({
+  String? noteId,
+  String? refused,
+  bool Function()? undo,
+});
+
 abstract class KapyAi extends ChangeNotifier {
   /// The talk with Kapy AI going on, or ended and still shown.
   KapyTalk? get talk => null;
@@ -1504,6 +1514,27 @@ abstract class KapyAi extends ChangeNotifier {
   /// draft, while an answer is being written, or when [text] is empty or
   /// the latest version as it is.
   bool saveDraftEdit(KapyChat chat, String draftId, String text) => false;
+
+  /// Whether a draft can be kept in a note here: there are notes to keep it
+  /// in.
+  bool get canKeepDrafts => false;
+
+  /// Keeps the version of the draft [draftId] that the answer [messageId]
+  /// of [chat] holds as a note of its own, titled with the draft's title, as
+  /// New note keeps an answer.
+  KapyDraftKept saveDraftAsNote(
+    KapyChat chat,
+    String draftId,
+    String messageId,
+  ) => (noteId: null, refused: null, undo: null);
+
+  /// Adds that version to the end of the note [noteId], as one step.
+  KapyDraftKept addDraftToNote(
+    KapyChat chat,
+    String draftId,
+    String messageId,
+    String noteId,
+  ) => (noteId: null, refused: null, undo: null);
 
   /// Cancel / Not now: drops the pending state and keeps the question.
   void dismissPending();

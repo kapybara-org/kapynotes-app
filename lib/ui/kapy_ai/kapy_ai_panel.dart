@@ -34,6 +34,7 @@ import 'kapy_ai_attach.dart';
 import 'kapy_ai_chats.dart';
 import 'kapy_ai_conversation.dart';
 import 'kapy_ai_credits.dart';
+import 'kapy_ai_draft.dart';
 import 'kapy_ai_mentions.dart';
 import 'kapy_ai_parts.dart';
 import 'kapy_ai_picker.dart';
@@ -189,6 +190,37 @@ class KapyAiPanelController extends ChangeNotifier {
 
   /// The period chip's ✕: the next question starts a chat about all notes.
   void detachPeriod() => scopeTo(null);
+
+  ({String chatId, String draftId})? _shownDraft;
+  String? _shownVersion;
+
+  /// The draft open from [chatId]'s chat, beside it in the large view, in
+  /// its place in the panel, or over everything on a phone; null when none
+  /// is, or when another chat is on screen.
+  String? shownDraft(String? chatId) => switch (_shownDraft) {
+    (:final draftId, chatId: final shown) when shown == chatId => draftId,
+    _ => null,
+  };
+
+  /// Opens [draftId] from [chatId]'s chat at its latest version, or at the
+  /// one the answer [version] holds.
+  void showDraft(String chatId, String draftId, {String? version}) {
+    _shownDraft = (chatId: chatId, draftId: draftId);
+    _shownVersion = version;
+    notifyListeners();
+  }
+
+  /// The answer holding the version the draft opened at; null for its
+  /// latest.
+  String? get shownVersion => _shownVersion;
+
+  /// Back to the chat.
+  void closeDraft() {
+    if (_shownDraft == null) return;
+    _shownDraft = null;
+    _shownVersion = null;
+    notifyListeners();
+  }
 }
 
 /// The panel's width beside the page: a pane of 372 inside its inset from
@@ -344,6 +376,46 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
 
   KapyAi get _ai => widget.kapyAi;
 
+  /// Whether the answer being written was asked from an open draft, to
+  /// change it: it streams in there, and a notice that holds it up shows
+  /// in the chat.
+  bool _askedFromDraft = false;
+
+  /// The draft open from the chat on screen.
+  String? get _shownDraft => widget.controller.shownDraft(_ai.current?.id);
+
+  /// The note Save as a note's Add to goes into: the one open beside, while
+  /// it can take it.
+  KapyDraftNoteBeside? get _draftNote {
+    final id = _noteId;
+    if (id == null || widget.onAddToNote == null) return null;
+    final note = widget.noteOf(id);
+    return note == null ? null : (id: id, title: note.title);
+  }
+
+  /// Opens a draft the chat holds: in the chat's place beside a note, and
+  /// over everything on a phone, until its Chat goes back.
+  void _openDraft(String draftId, {String? version}) {
+    final chat = _ai.current;
+    if (chat == null) return;
+    if (!widget.inSheet && !widget.compact) {
+      widget.controller.showDraft(chat.id, draftId, version: version);
+      return;
+    }
+    unawaited(
+      showKapyDraftScreen(
+        context,
+        kapyAi: _ai,
+        chatId: chat.id,
+        draftId: draftId,
+        version: version,
+        noteBeside: _draftNote,
+        now: widget.now,
+        onOpenNote: widget.onOpenNote,
+      ),
+    );
+  }
+
   /// The chat on screen when last looked, so the chip follows another.
   String? _chatId;
 
@@ -483,6 +555,15 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   /// Another chat on screen, from the chats or a question that started one,
   /// carries its own chip.
   void _followChat() {
+    if (_askedFromDraft) {
+      // A notice that holds up a change asked for shows in the chat.
+      if (_ai.pending != null) {
+        _askedFromDraft = false;
+        widget.controller.closeDraft();
+      } else if (!_ai.answering) {
+        _askedFromDraft = false;
+      }
+    }
     final chat = _ai.current;
     if (chat?.id != _chatId && (_renaming || _deleting)) {
       setState(() => _renaming = _deleting = false);
@@ -524,6 +605,18 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       _picking = false;
     });
     final period = widget.controller.period;
+    // Beside an open draft a question goes with the draft, and may change
+    // it. One with files or picks asks as any question does.
+    final chat = _ai.current;
+    final drafting = keepField ? null : _shownDraft;
+    if (chat != null &&
+        drafting != null &&
+        files.isEmpty &&
+        (period != null || widget.controller.mentions.isEmpty)) {
+      _askedFromDraft = true;
+      unawaited(_ai.askAboutDraft(chat, drafting, question));
+      return;
+    }
     unawaited(
       _ai.ask(
         question,
@@ -572,7 +665,8 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   }
 
   /// Esc closes what is on top first: the picker, then an answer being
-  /// written, which it stops as Stop does, then the panel. While an input
+  /// written, which it stops as Stop does, then a draft open in the chat's
+  /// place, then the panel. While an input
   /// method is composing in the field, Esc is the input method's.
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent ||
@@ -586,6 +680,8 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       setState(() => _picking = false);
     } else if (_ai.answering) {
       _ai.stopAnswer();
+    } else if (_shownDraft != null && !widget.inSheet && !widget.compact) {
+      widget.controller.closeDraft();
     } else {
       widget.onClose();
     }
@@ -889,6 +985,10 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   /// chat to the chats, and forward to the chat again.
   bool _stepChats(BackForwardStep step) {
     final chats = step == BackForwardStep.back;
+    if (chats && !_chats && _shownDraft != null) {
+      widget.controller.closeDraft();
+      return true;
+    }
     if (chats == _chats) return false;
     setState(() {
       _chats = chats;
@@ -979,6 +1079,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                   addToNoteTitle: widget.addToNoteTitle,
                   now: widget.now(),
                   compact: true,
+                  onOpenDraft: _openDraft,
                 ),
         ),
         _compactComposer(),
@@ -1417,6 +1518,26 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   Widget _body() {
     final chat = _ai.current;
     final period = widget.controller.period;
+    // Beside a note, an open draft takes the chat's place, with Chat as the
+    // way back; on a phone it opens over everything instead.
+    if (chat != null && !widget.inSheet && !widget.compact) {
+      if (_shownDraft case final draftId?) {
+        final version = widget.controller.shownVersion;
+        return KapyDraftView(
+          key: ValueKey('kapy-ai-draft-$draftId-$version'),
+          kapyAi: _ai,
+          chatId: chat.id,
+          draftId: draftId,
+          version: version,
+          layout: KapyDraftLayout.panel,
+          changing: _askedFromDraft && _ai.answering,
+          noteBeside: _draftNote,
+          now: widget.now,
+          onClose: widget.controller.closeDraft,
+          onOpenNote: _openNote,
+        );
+      }
+    }
     if (period != null && (chat == null || chat.scope != period)) {
       return KapyAiPeriodEmpty(
         period: period,
@@ -1474,6 +1595,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       addToNoteTitle: widget.addToNoteTitle,
       onEditQuestion: _edit,
       onFollowUp: (question) => _ask(question, keepField: true),
+      onOpenDraft: _openDraft,
       note: switch (_noteId) {
         final noteId? => _ai.noteText(noteId),
         null => null,
@@ -1657,6 +1779,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
         (typed || draft.files.isNotEmpty) && !draft.adding && !_ai.answering;
     final line = typed && _ai.answering ? 'Kapy AI is still answering' : null;
     final hint = switch (period) {
+      _ when _shownDraft != null && !_chats => kapyAiHintBesideDraft,
       null when noteId != null => kapyAiHintBesideNote,
       null => 'Ask Kapy AI…',
       _ when _ai.current?.scope == period => 'Ask a follow-up…',
