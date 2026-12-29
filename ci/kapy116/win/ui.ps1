@@ -246,6 +246,11 @@ function Peak([string] $file) {
 function Play-And-Listen($node, [string] $name) {
   $device = Cable-Device
   if (-not $device) { return $null }
+  # The app in front first: a click on a window behind may only bring it up.
+  [KScreen]::Front((Win)) | Out-Null
+  Start-Sleep -Milliseconds 800
+  $again = Find-Name @($node.Name) 3
+  if ($again) { $node = $again }
   $before = Join-Path $Out "$name-before.wav"; $while = Join-Path $Out "$name-playing.wav"
   & ffmpeg -hide_banner -loglevel error -y -f dshow -i "audio=$device" -t 3 $before 2>&1 | Out-Null
   $job = Start-Job -ArgumentList $device, $while -ScriptBlock { param($d, $f) & ffmpeg -hide_banner -loglevel error -y -f dshow -i "audio=$d" -t 8 $f 2>&1 | Out-Null }
