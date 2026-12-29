@@ -462,6 +462,9 @@ Future<String?> _act(String device, String action) async {
     return null;
   }
   if (_isSimulator(device)) {
+    if (action.startsWith('share') || action == 'back') {
+      await _refusePhotosNotifications(device);
+    }
     return switch (action) {
       'lock' => press('lock'),
       // Lock again lights a screen that locking turned off, as the side
@@ -1084,6 +1087,7 @@ Future<String?> _shareFromPhotos(
 
   Future<String?> step(String what, Future<String?> Function() press) async {
     for (var attempt = 0; attempt < 5; attempt++) {
+      await _refusePhotosNotifications(device);
       final error = await press();
       if (error == null) {
         await Future<void>.delayed(const Duration(seconds: 2));
@@ -1163,6 +1167,7 @@ Future<String?> _shareFromSafari(
 
   Future<String?> step(String what, Future<String?> Function() act) async {
     for (var attempt = 0; attempt < 5; attempt++) {
+      await _refusePhotosNotifications(device);
       if (await act() == null) {
         await Future<void>.delayed(const Duration(seconds: 2));
         return null;
@@ -1212,12 +1217,45 @@ Future<String?> _shareFromSafari(
   return await xcrun(['simctl', 'launch', device, _app]) ?? error;
 }
 
+/// Answers Photos' question about sending notifications on simulator
+/// [device] with Don’t Allow, while it is up. It can come up late, over
+/// Photos or over the app Photos handed a share to, and every press and
+/// wait after it would land on it instead.
+Future<void> _refusePhotosNotifications(String device) async {
+  for (var attempt = 0; attempt < 3; attempt++) {
+    try {
+      final screen = await Process.run('axe', [
+        'describe-ui',
+        '--udid',
+        device,
+      ]);
+      if (!'${screen.stdout}'.contains(
+        'Would Like to Send You Notifications',
+      )) {
+        return;
+      }
+      stderr.writeln('Photos asked to send notifications: Don’t Allow');
+      await Process.run('axe', [
+        'tap',
+        '--label',
+        'Don’t Allow',
+        '--udid',
+        device,
+      ]);
+    } on ProcessException {
+      return;
+    }
+    await Future<void>.delayed(const Duration(seconds: 1));
+  }
+}
+
 /// Waits up to 15 s for Kapy Notes to be the app in front on simulator
 /// [device], as AXe sees it, saying in the log what is in front meanwhile.
 Future<String?> _waitForKapyNotes(String device) async {
   var front = '';
   for (var attempt = 0; attempt < 15; attempt++) {
     await Future<void>.delayed(const Duration(seconds: 1));
+    await _refusePhotosNotifications(device);
     final screen = await Process.run('axe', ['describe-ui', '--udid', device]);
     final Object? tree;
     try {
@@ -1287,6 +1325,7 @@ Future<String?> _sendFromPhotos(
   // iPhone 17, each step said in the log.
   Future<String?> byPlace(String what, Future<String?> Function() press) async {
     stderr.writeln('Kapy Notes\' sheet: $what');
+    await _refusePhotosNotifications(device);
     final error = await press();
     await Future<void>.delayed(const Duration(milliseconds: 800));
     return error == null ? null : 'could not $what: $error';
