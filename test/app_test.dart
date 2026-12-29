@@ -22,6 +22,7 @@ import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/audio/recording_controls.dart';
 import 'package:kapy_notes/audio/voice_recording_controller.dart';
 import 'package:kapy_notes/core/appearance.dart';
+import 'package:kapy_notes/core/deep_links.dart';
 import 'package:kapy_notes/core/desktop_integration.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/quick_capture.dart';
@@ -218,6 +219,7 @@ Future<void> pumpApp(
   TaskLibrary? tasks,
   TextScaler? textScaler,
   UsageCounts? usage,
+  DeepLinks? deepLinks,
 }) async {
   // Almost everything here speaks for somebody who has opened the app before,
   // and they have already met the welcome note. The tests about a genuinely
@@ -256,6 +258,7 @@ Future<void> pumpApp(
     recording: recording,
     tasks: tasks,
     usage: usage,
+    deepLinks: deepLinks,
   );
   await tester.pumpWidget(
     textScaler == null

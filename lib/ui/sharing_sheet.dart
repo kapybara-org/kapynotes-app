@@ -95,12 +95,14 @@ Future<void> undoSharing(
 /// Asks before a sharing change: a sheet on a phone, the centred alert on a
 /// Mac or a PC. With [option], a box ticked to start with, whose answer comes
 /// back. Null means the person said no; without [option], yes is true.
+/// [details] go under [body], scrolling when they are long.
 Future<bool?> askFirst(
   BuildContext context, {
   required String title,
   required String body,
   required String action,
   String? option,
+  Widget? details,
   String cancel = 'Cancel',
 }) {
   final ask = _AskFirst(
@@ -108,6 +110,7 @@ Future<bool?> askFirst(
     body: body,
     action: action,
     option: option,
+    details: details,
     cancel: cancel,
   );
   return showSheetOrDialog<bool>(
@@ -122,6 +125,7 @@ class _AskFirst extends StatefulWidget {
     required this.body,
     required this.action,
     required this.option,
+    required this.details,
     required this.cancel,
   });
 
@@ -129,6 +133,7 @@ class _AskFirst extends StatefulWidget {
   final String body;
   final String action;
   final String? option;
+  final Widget? details;
 
   /// What saying no is called: Cancel, or what it keeps.
   final String cancel;
@@ -146,6 +151,7 @@ class _AskFirstState extends State<_AskFirst> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final option = widget.option;
+    final details = widget.details;
     if (!AppPlatform.isMobile) {
       final style = chromeStyle(
         size: AppTypeScale.control,
@@ -163,6 +169,10 @@ class _AskFirstState extends State<_AskFirst> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(widget.body, style: style),
+              if (details != null) ...[
+                const SizedBox(height: 10),
+                Flexible(child: SingleChildScrollView(child: details)),
+              ],
               if (option != null) ...[
                 const SizedBox(height: 10),
                 _OptionRow(
@@ -221,6 +231,7 @@ class _AskFirstState extends State<_AskFirst> {
               color: palette.textSecondary,
             ),
           ),
+          if (details != null) ...[const SizedBox(height: 10), details],
           if (option != null) ...[
             const SizedBox(height: 10),
             _OptionRow(

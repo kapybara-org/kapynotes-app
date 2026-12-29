@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../calendar/calendar_redirects.dart' show calendarReturns;
 import '../sync/joining.dart';
 import '../sync/sign_in/apple_sign_in.dart' show signInReturns;
+import 'add_link.dart';
 import 'oauth/app_link_returns.dart';
 
 /// Links that open the app, turned into somewhere to go.
@@ -15,7 +16,9 @@ import 'oauth/app_link_returns.dart';
 /// kapynotes.com. `kapynotes://sign-in` is a sign-in coming back to Android,
 /// given to the sign-in waiting for it ([returns]) and to nothing else, and
 /// an Android calendar sign-in's answer goes to [calendarReturns] the same
-/// way. Anything else is ignored.
+/// way. `kapynotes://add#…`, and on a phone `https://go.kapynotes.com/add#…`,
+/// hand over to-dos from a shared page ([pendingAdd]). Anything else is
+/// ignored.
 ///
 /// The latest one is held until something takes it, because a link can arrive
 /// before there is anyone to act on it: at launch, while the account is still
@@ -46,17 +49,51 @@ class DeepLinks extends ChangeNotifier {
   factory DeepLinks.platform() => DeepLinks(AppLinks().uriLinkStream);
 
   late final StreamSubscription<Uri> _subscription;
+  AddLink? _pendingAdd;
   JoinTarget? _pending;
   JoinTarget? _last;
   DateTime? _lastAt;
+  String? _lastAdd;
+  DateTime? _lastAddAt;
+
+  /// The same Add to my to-dos link again within a few seconds is the same
+  /// link, handed over twice.
+  bool _repeats(String link) {
+    final now = DateTime.now();
+    final at = _lastAddAt;
+    final again =
+        link == _lastAdd &&
+        at != null &&
+        now.difference(at) < const Duration(seconds: 5);
+    _lastAdd = link;
+    _lastAddAt = now;
+    return again;
+  }
 
   /// The link waiting to be acted on, if any.
   JoinTarget? get pending => _pending;
+
+  /// To-dos from a shared page, waiting to be shown before anything is
+  /// added.
+  AddLink? get pendingAdd => _pendingAdd;
+
+  /// Takes the waiting to-dos, so they are offered exactly once.
+  AddLink? takeAdd() {
+    final add = _pendingAdd;
+    _pendingAdd = null;
+    return add;
+  }
 
   /// Offers a link. The same one again within a few seconds is the same
   /// link: a platform can hand over a launch link twice.
   void offer(Uri uri) {
     if (returns.offer(uri) || calendar.offer(uri)) return;
+    if (readAddLink(uri) case final add?) {
+      if (_repeats(uri.toString())) return;
+      _pendingAdd = add;
+      notifyListeners();
+      return;
+    }
     final target = parseJoinTarget(uri.toString());
     if (target == null) return;
     final now = DateTime.now();
