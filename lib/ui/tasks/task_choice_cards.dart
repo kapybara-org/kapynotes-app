@@ -623,7 +623,7 @@ class _PairOptionState extends State<_PairOption> {
         right: phone ? 16 : (key != null ? 4 : 10),
       ),
       decoration: BoxDecoration(
-        color: lit ? palette.desk.hover : palette.trackBackground,
+        color: lit ? palette.desk.hover : ink.fill,
         borderRadius: BorderRadius.circular(AppRadii.pill),
       ),
       child: Row(

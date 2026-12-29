@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/gestures.dart';
@@ -731,7 +733,8 @@ void main() {
 
     for (final theme in [KapyTheme.light(), KapyTheme.dark()]) {
       testWidgets('${theme.brightness.name}: the "seen" ring is drawn whole in '
-          'its wedge\'s ink, so it stands out on the grey panel', (
+          'its wedge\'s ink, so it stands out on the grey panel, and Pick '
+          'wears the "No note" pill\'s fill, so it shows on its card', (
         tester,
       ) async {
         await setUpTasks(tester, errands);
@@ -752,6 +755,29 @@ void main() {
               style: PaintingStyle.stroke,
             ),
             reason: 'phone: $phone',
+          );
+          final pick = tester.widget<Container>(
+            find
+                .ancestor(
+                  of: find.descendant(
+                    of: find.byKey(const ValueKey('tasks-pair-left')),
+                    matching: find.text('Pick'),
+                  ),
+                  matching: find.byType(Container),
+                )
+                .first,
+          );
+          final fill = (pick.decoration! as BoxDecoration).color!;
+          expect(fill, ink.fill, reason: 'phone: $phone');
+          double contrast(Color a, Color b) {
+            final x = a.computeLuminance(), y = b.computeLuminance();
+            return (math.max(x, y) + 0.05) / (math.min(x, y) + 0.05);
+          }
+
+          expect(
+            contrast(fill, ink.card),
+            greaterThanOrEqualTo(1.1),
+            reason: 'Pick stands off its card, phone: $phone',
           );
         }
         await settle(tester);
@@ -2736,8 +2762,10 @@ void main() {
 
     for (final theme in [KapyTheme.dark(), KapyTheme.light()]) {
       testWidgets("${theme.brightness.name}: the pie's ring is the board's, "
-          '1.5 wide, the off track on dark and the secondary ink on light '
-          '(2L9H-0, 2L2Y-0)', (tester) async {
+          '1.5 wide, the quiet ink on dark, where the off track vanished on '
+          'the page, and the secondary ink on light (2L9H-0, 2L2Y-0)', (
+        tester,
+      ) async {
         await setUpTasks(tester, errands);
         await pumpBand(tester, theme: theme);
 
@@ -2752,7 +2780,7 @@ void main() {
           paints..circle(
             radius: 6.25,
             color: theme.brightness == Brightness.dark
-                ? palette.switchTrackOff
+                ? palette.textTertiary
                 : palette.textSecondary,
             strokeWidth: 1.5,
             style: PaintingStyle.stroke,

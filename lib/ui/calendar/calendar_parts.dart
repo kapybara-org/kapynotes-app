@@ -232,9 +232,24 @@ String? eventPlace(CalendarEvent event) {
 
 /// A meeting's fill: a light tint of its calendar's own colour, or a deep
 /// one in dark, opaque so no line shows through it; once it's over, the
-/// past's grey, [DeskRoles.pastWash], so only what is over fades.
-Color eventFill(Color color, CalcPalette palette, {bool past = false}) {
-  if (past) return palette.desk.pastWash;
+/// past's grey, [DeskRoles.pastWash], so only what is over fades. Laid on
+/// a [ground] it would melt into, as a phone's grey page, the grey steps
+/// darker until it stands [pastWashRatio] apart from it.
+Color eventFill(
+  Color color,
+  CalcPalette palette, {
+  bool past = false,
+  Color? ground,
+}) {
+  if (past) {
+    var wash = palette.desk.pastWash;
+    if (ground == null) return wash;
+    for (var step = 0; step < 50; step++) {
+      if (_contrast(wash, ground) >= pastWashRatio) break;
+      wash = Color.lerp(wash, palette.textPrimary, 0.02)!;
+    }
+    return wash;
+  }
   final (_, chroma, hue) = _lchOf(color);
   final dark = palette.brightness == Brightness.dark;
   return _fromLch(dark ? 0.32 : 0.92, math.min(chroma, 0.05), hue);
@@ -242,9 +257,25 @@ Color eventFill(Color color, CalcPalette palette, {bool past = false}) {
 
 /// A meeting's words, its time and its place: a deep shade of its
 /// calendar's own colour, or a pale one in dark, at [eventInkRatio] or
-/// better on its [eventFill]; once it's over, [DeskRoles.past].
-Color eventInk(Color color, CalcPalette palette, {bool past = false}) {
-  if (past) return palette.desk.past;
+/// better on its [eventFill]; once it's over, [DeskRoles.past], stepped
+/// toward the text until it reads at 4.5:1 or better on the past's fill
+/// over [ground].
+Color eventInk(
+  Color color,
+  CalcPalette palette, {
+  bool past = false,
+  Color? ground,
+}) {
+  if (past) {
+    var ink = palette.desk.past;
+    if (ground == null) return ink;
+    final fill = eventFill(color, palette, past: true, ground: ground);
+    for (var step = 0; step < 50; step++) {
+      if (_contrast(ink, fill) >= 4.5) break;
+      ink = Color.lerp(ink, palette.textPrimary, 0.05)!;
+    }
+    return ink;
+  }
   final fill = eventFill(color, palette).computeLuminance();
   final (_, chroma, hue) = _lchOf(color);
   final dark = palette.brightness == Brightness.dark;
@@ -261,6 +292,15 @@ Color eventInk(Color color, CalcPalette palette, {bool past = false}) {
 
 /// How far a meeting's words stand from its fill: the board's least.
 const double eventInkRatio = 7.34;
+
+/// How far an ended meeting's grey stands from the page under it: as far as
+/// #F1F1F1 from white.
+const double pastWashRatio = 1.13;
+
+double _contrast(Color a, Color b) {
+  final x = a.computeLuminance(), y = b.computeLuminance();
+  return (math.max(x, y) + 0.05) / (math.min(x, y) + 0.05);
+}
 
 /// [color] in Oklch: its lightness, chroma and hue in degrees.
 (double, double, double) _lchOf(Color color) {

@@ -3615,7 +3615,7 @@ class TasksBandActions extends StatelessWidget {
               fill: context.palette.accentFill,
               check: context.palette.onAccent,
               track: context.palette.brightness == Brightness.dark
-                  ? null
+                  ? ink.quiet
                   : context.palette.textSecondary,
             ),
             const SizedBox(width: 6),

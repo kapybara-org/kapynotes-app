@@ -494,7 +494,7 @@ void main() {
       testWidgets(
         'in ${brightness.name} an all-day meeting is its calendar\'s tint '
         'with its bar, as on the grid, apart from the page, its words at '
-        '4.5:1',
+        '4.5:1; one that is over stands off the grey page, its words at 4.5:1',
         (tester) async {
           final source = await boardSource(tester);
           await pumpPhoneCalendar(
@@ -532,6 +532,36 @@ void main() {
           final (hi, lo) = (ink.computeLuminance(), fill.computeLuminance());
           expect(
             (math.max(hi, lo) + 0.05) / (math.min(hi, lo) + 0.05),
+            greaterThanOrEqualTo(4.5),
+          );
+
+          double contrast(Color a, Color b) {
+            final x = a.computeLuminance(), y = b.computeLuminance();
+            return (math.max(x, y) + 0.05) / (math.min(x, y) + 0.05);
+          }
+
+          final standup = find.text('Standup');
+          final over = tester.widget<Container>(
+            find
+                .ancestor(
+                  of: standup,
+                  matching: find.byWidgetPredicate(
+                    (w) =>
+                        w is Container &&
+                        w.decoration is BoxDecoration &&
+                        (w.decoration! as BoxDecoration).borderRadius != null,
+                  ),
+                )
+                .first,
+          );
+          final overFill = (over.decoration! as BoxDecoration).color!;
+          expect(
+            contrast(overFill, palette.sidebarBackground),
+            greaterThanOrEqualTo(pastWashRatio),
+            reason: 'a meeting that is over keeps its block on the grey page',
+          );
+          expect(
+            contrast(tester.widget<Text>(standup).style!.color!, overFill),
             greaterThanOrEqualTo(4.5),
           );
         },

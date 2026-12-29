@@ -895,7 +895,8 @@ class CalendarDayMeeting extends StatelessWidget {
     final palette = context.palette;
     final start = eventStart(event);
     final past = !eventEnd(event).isAfter(now);
-    final ink = eventInk(color, palette, past: past);
+    final ground = style.forPhone ? palette.sidebarBackground : null;
+    final ink = eventInk(color, palette, past: past, ground: ground);
     final place = eventPlace(event);
     final line = [
       region.span(start, eventEnd(event)),
@@ -909,7 +910,7 @@ class CalendarDayMeeting extends StatelessWidget {
       hover: false,
       child: Container(
         decoration: BoxDecoration(
-          color: eventFill(color, palette, past: past),
+          color: eventFill(color, palette, past: past, ground: ground),
           borderRadius: BorderRadius.circular(AppRadii.group),
         ),
         clipBehavior: Clip.antiAlias,
