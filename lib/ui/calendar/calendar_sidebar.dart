@@ -296,7 +296,7 @@ class _Tabs extends StatelessWidget {
                                   ? palette.textPrimary
                                   : palette.textSecondary,
                               weight: selected
-                                  ? AppWeight.medium
+                                  ? AppWeight.semibold
                                   : AppWeight.regular,
                               touch: false,
                             ),
@@ -511,6 +511,10 @@ class _GroupHead extends StatelessWidget {
         items.where((item) => item.note.id == group.noteId).length;
     final done = board == null ? 0 : inNote(board.done);
     final open = board == null ? 0 : inNote(board.open);
+    final nameStyle = NoteListRowFace.nameStyle(
+      palette.textPrimary,
+      open: true,
+    );
     return Semantics(
       expanded: !folded,
       child: CalendarTap(
@@ -543,9 +547,12 @@ class _GroupHead extends StatelessWidget {
                   name,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: NoteListRowFace.nameStyle(
-                    palette.textPrimary,
-                    open: true,
+                  style: nameStyle.copyWith(
+                    fontWeight: AppWeight.font(AppWeight.semibold),
+                    fontVariations: AppWeight.wght(
+                      AppWeight.semibold,
+                      size: nameStyle.fontSize,
+                    ),
                   ),
                 ),
               ),

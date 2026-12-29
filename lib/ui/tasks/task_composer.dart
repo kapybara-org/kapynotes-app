@@ -265,7 +265,7 @@ class TaskComposer extends StatelessWidget {
         final indent = AppPlatform.hasPointer ? 26.0 : 28.0;
         return Container(
           key: const ValueKey('tasks-add-row'),
-          constraints: const BoxConstraints(minHeight: 40),
+          constraints: const BoxConstraints(minHeight: 42),
           padding: EdgeInsets.fromLTRB(
             AppPlatform.hasPointer ? 12 : 16,
             open ? 11 : 0,
@@ -285,10 +285,18 @@ class TaskComposer extends StatelessWidget {
                   ),
                 )
               // Always a decoration, so the fields keep their place in
-              // the tree as focus comes and goes.
+              // the tree as focus comes and goes: a thin line round it.
               : taskContrastEdge(context, AppRadii.control) ??
-                    const BoxDecoration(),
+                    BoxDecoration(
+                      borderRadius: BorderRadius.circular(AppRadii.control),
+                      border: Border.all(
+                        color: context.palette.separator,
+                        width: AppHairline.of(context),
+                      ),
+                    ),
+          // Closed, its words and its note sit in the middle of the row.
           child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(

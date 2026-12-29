@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_agenda.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
+import 'package:kapy_notes/calendar/calendar_prefs.dart' show calendarColors;
 import 'package:kapy_notes/core/appearance.dart' show AppTheme;
 import 'package:kapy_notes/core/theme.dart' show KapyTheme;
 import 'package:kapy_notes/core/permissions.dart';
@@ -14,7 +15,14 @@ import 'package:kapy_notes/data/task_board.dart' show TaskItem;
 import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
 import 'package:kapy_notes/ui/calendar/calendar_page.dart';
 import 'package:kapy_notes/ui/calendar/calendar_parts.dart'
-    show CalendarHeading, CalendarTick, ReminderBell;
+    show
+        CalendarHeading,
+        CalendarTick,
+        ReminderBell,
+        eventColor,
+        eventFill,
+        eventInk,
+        eventInkRatio;
 import 'package:kapy_notes/ui/calendar/calendar_when.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/tasks/task_place.dart' show TaskUndo;
@@ -166,47 +174,94 @@ void main() {
       expect(find.text('11:00'), findsOneWidget);
     }, variant: onMac);
 
-    testWidgets('only what is over fades: an ended meeting\'s words take the '
-        'past ink on its wash, at 4.5:1 or better, and a meeting still to '
-        'come keeps the full ink on an opaque tint', (tester) async {
+    testWidgets('only what is over fades: an ended meeting is grey on the '
+        'past\'s wash, at 4.5:1 or better, its bar still its calendar\'s; a '
+        'meeting still to come is its calendar\'s tint, its words its deep '
+        'shade at 7.34:1 or better', (tester) async {
+      final source = await boardSource(tester);
       await pumpCalendarPage(
         tester,
-        source: await boardSource(tester),
+        source: source,
         view: CalendarView.week,
         brightness: Brightness.light,
       );
       final palette = KapyTheme.palette(AppTheme.riverbank, Brightness.light);
       Color ink(String title) =>
           tester.widget<Text>(find.text(title)).style!.color!;
-      Color fill(String id) {
-        final box = tester.widget<Container>(
-          find
-              .descendant(
-                of: find.byKey(ValueKey('calendar-meeting-$id')),
-                matching: find.byType(Container),
-              )
-              .first,
-        );
-        return (box.decoration! as BoxDecoration).color!;
-      }
-
-      final standup = boardMeetings()[1].key;
-      final pricing = boardMeetings()[2].key;
-      expect(ink('Standup'), palette.desk.past);
-      expect(ink('Pricing review with Arjun'), palette.textPrimary);
-      expect(fill(standup).a, 1);
-      expect(fill(pricing).a, 1);
+      Iterable<BoxDecoration> boxes(String id) => tester
+          .widgetList<Container>(
+            find.descendant(
+              of: find.byKey(ValueKey('calendar-meeting-$id')),
+              matching: find.byType(Container),
+            ),
+          )
+          .map((box) => box.decoration)
+          .whereType<BoxDecoration>();
+      Color fill(String id) => boxes(id).first.color!;
+      Color bar(String id) => boxes(id)
+          .firstWhere((box) => box.borderRadius == BorderRadius.circular(3))
+          .color!;
       double contrast(Color a, Color b) {
         final x = a.computeLuminance(), y = b.computeLuminance();
         return (math.max(x, y) + 0.05) / (math.min(x, y) + 0.05);
       }
 
+      final standup = boardMeetings()[1];
+      final pricing = boardMeetings()[2];
+      expect(ink('Standup'), palette.desk.past);
+      expect(fill(standup.key), palette.desk.pastWash);
+      expect(bar(standup.key), eventColor(source, standup));
       expect(
-        contrast(palette.desk.past, fill(standup)),
+        contrast(palette.desk.past, fill(standup.key)),
         greaterThanOrEqualTo(4.5),
       );
-      expect(fill(standup), isNot(fill(pricing)));
+      final color = eventColor(source, pricing);
+      expect(fill(pricing.key), eventFill(color, palette));
+      expect(fill(pricing.key).a, 1);
+      expect(bar(pricing.key), color);
+      expect(ink('Pricing review with Arjun'), eventInk(color, palette));
+      expect(
+        contrast(ink('Pricing review with Arjun'), fill(pricing.key)),
+        greaterThanOrEqualTo(eventInkRatio),
+      );
     }, variant: onMac);
+
+    test('every calendar colour, in every theme, light and dark and with '
+        'Increase Contrast, gives an opaque tint whose words read at 7.34:1 '
+        'or better', () {
+      double contrast(Color a, Color b) {
+        final x = a.computeLuminance(), y = b.computeLuminance();
+        return (math.max(x, y) + 0.05) / (math.min(x, y) + 0.05);
+      }
+
+      for (final theme in AppTheme.values) {
+        for (final brightness in Brightness.values) {
+          final base = KapyTheme.palette(theme, brightness);
+          for (final palette in [base, base.withIncreasedContrast()]) {
+            for (final color in [
+              ...calendarColors,
+              const Color(0xFF9C55B5),
+              const Color(0xFF228577),
+              const Color(0xFFAE730D),
+              const Color(0xFFCA4975),
+              const Color(0xFF808080),
+              const Color(0xFFFFEB3B),
+              const Color(0xFF0B3D91),
+            ]) {
+              final why = '$theme $brightness $color';
+              final fill = eventFill(color, palette);
+              final ink = eventInk(color, palette);
+              expect(fill.a, 1, reason: why);
+              expect(
+                contrast(ink, fill),
+                greaterThanOrEqualTo(eventInkRatio),
+                reason: why,
+              );
+            }
+          }
+        }
+      }
+    });
   });
 
   group('the span a view shows', () {
@@ -1127,6 +1182,8 @@ void main() {
       tester,
       day: DateTime(2026, 12, 9),
     );
+    await tester.tap(key('calendar-list-toPlan'));
+    await tester.pumpAndSettle();
     expect(key('calendar-plan-call:Book the train'), findsOneWidget);
     expect(key('calendar-task-call:Book the train'), findsNothing);
     expect(
@@ -1376,7 +1433,9 @@ void main() {
         'pane, its menu on a right-click, and Today in one click under the '
         'pointer', (tester) async {
       final (:memory, :log, times: _) = await pumpCalendarPage(tester);
-      expect(find.text('To plan'), findsOneWidget);
+      expect(key('calendar-plan-call:Book the train'), findsNothing);
+      await tester.tap(key('calendar-list-toPlan'));
+      await tester.pumpAndSettle();
       final row = key('calendar-plan-call:Book the train');
       await tester.tap(row);
       await tester.pumpAndSettle();
@@ -1421,12 +1480,17 @@ void main() {
       expect(log.onDays.last, ('Send the deck', null));
     }, variant: onMac);
 
-    testWidgets('To plan hides when there is nothing to plan', (tester) async {
+    testWidgets('To plan with nothing to plan stays, at 0, and says so', (
+      tester,
+    ) async {
       await pumpCalendarPage(
         tester,
         own: (agenda: agendaOf(), times: FakeCalendarTimes()),
       );
-      expect(find.text('To plan'), findsNothing);
+      expect(find.text('To plan'), findsOneWidget);
+      await tester.tap(key('calendar-list-toPlan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Nothing to plan'), findsOneWidget);
     }, variant: onMac);
 
     testWidgets('the sidebar lists no calendars: they are switched on and off '

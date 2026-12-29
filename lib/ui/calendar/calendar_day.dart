@@ -888,6 +888,7 @@ class CalendarDayMeeting extends StatelessWidget {
     final palette = context.palette;
     final start = eventStart(event);
     final past = !eventEnd(event).isAfter(now);
+    final ink = eventInk(color, palette, past: past);
     final place = eventPlace(event);
     final line = [
       region.span(start, eventEnd(event)),
@@ -918,7 +919,7 @@ class CalendarDayMeeting extends StatelessWidget {
                 builder: (context, box) {
                   final soonStyle = style.text(
                     style.line,
-                    palette.textSecondary,
+                    ink,
                     weight: AppWeight.medium,
                     tabular: true,
                   );
@@ -948,8 +949,8 @@ class CalendarDayMeeting extends StatelessWidget {
                               overflow: style.nameOverflow,
                               style: style.text(
                                 style.title,
-                                past ? palette.desk.past : palette.textPrimary,
-                                weight: AppWeight.medium,
+                                ink,
+                                weight: AppWeight.semibold,
                               ),
                             ),
                           ),
@@ -961,11 +962,7 @@ class CalendarDayMeeting extends StatelessWidget {
                         line,
                         maxLines: style.nameLines,
                         overflow: style.nameOverflow,
-                        style: style.text(
-                          style.line,
-                          past ? palette.desk.past : palette.textSecondary,
-                          tabular: true,
-                        ),
+                        style: style.text(style.line, ink, tabular: true),
                       ),
                     ],
                   );
@@ -977,7 +974,7 @@ class CalendarDayMeeting extends StatelessWidget {
               top: 0,
               bottom: 0,
               width: 3,
-              child: ColoredBox(color: eventBar(color, palette, past: past)),
+              child: ColoredBox(color: color),
             ),
           ],
         ),
