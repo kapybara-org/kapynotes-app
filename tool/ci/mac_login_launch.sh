@@ -47,6 +47,8 @@ PLIST
   user_db="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
   if [[ -f $user_db ]]; then sqlite3 "$user_db" "$grant"; fi
   helper=("$PWD/$app")
+else
+  echo 'LOGIN_LAUNCH SKIP call after the login launch: no microphone on this runner (name this script in the Mac run to have one)'
 fi
 
 swift integration_test/login_launch_probe.swift \

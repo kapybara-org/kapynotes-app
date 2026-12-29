@@ -8,6 +8,7 @@
 //
 //   CallHelper.app/Contents/MacOS/CallHelper <seconds> <log file>
 import AVFoundation
+import AppKit
 
 let seconds = Double(CommandLine.arguments.dropFirst().first ?? "60") ?? 60
 let logPath = CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : "/tmp/kapy-call-helper.log"
@@ -58,6 +59,13 @@ do {
   exit(3)
 }
 log("listening and playing")
-RunLoop.main.run(until: Date().addingTimeInterval(seconds))
-engine.stop()
-log("done")
+// An app of its own, with no Dock icon, so that Launch Services sees it
+// check in and Quit reaches it.
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+  engine.stop()
+  log("done")
+  exit(0)
+}
+app.run()
