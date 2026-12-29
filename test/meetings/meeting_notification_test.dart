@@ -265,6 +265,15 @@ void main() {
             notification.noticeFor(const ControlAsking(_zoom, null))!.body,
             'Written down on this computer',
           );
+          expect(
+            notification
+                .noticeFor(
+                  const ControlAsking(_zoom, null, recordedOnly: true),
+                )!
+                .body,
+            'recorded on this computer',
+            reason: 'nothing written down at all: no language to blame',
+          );
           const started = ControlStarted(
             byItself: false,
             line: null,

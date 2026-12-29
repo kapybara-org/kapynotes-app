@@ -21,8 +21,9 @@ class MeetingLanguage {
   /// ISO-639-1, or null for "Detect automatically".
   final String? Function() chosen;
 
-  /// This computer's recognisers, held to [language] whatever the setting.
-  final Transcriber Function(String language) transcriberIn;
+  /// This computer's recognisers, held to [language] whatever the setting;
+  /// null for "Detect automatically".
+  final Transcriber Function(String? language) transcriberIn;
 
   /// This computer's own language, ISO-639-1.
   final String Function() own;
@@ -41,7 +42,13 @@ class MeetingLanguage {
     return null;
   }
 
-  Future<bool> _lacks(String language) async {
+  /// Whether this computer can write down nothing of a meeting at all: no
+  /// recogniser for the chosen language, nor one to write in instead. With
+  /// "Detect automatically", none for its own language or English.
+  Future<bool> writesNothing() async =>
+      await _lacks(chosen()) && await gap() == null;
+
+  Future<bool> _lacks(String? language) async {
     try {
       return await transcriberIn(language).readiness() ==
           TranscriberReadiness.unsupported;

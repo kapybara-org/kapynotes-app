@@ -246,6 +246,7 @@ void main() {
     void make({
       Future<CalendarEvent?> Function()? meetingNow,
       Future<MeetingLanguageGap?> Function()? languageGap,
+      Future<bool> Function()? writesNothing,
     }) {
       recorder = MeetingRecorder(
         audio: FakeMeetingAudio(),
@@ -257,6 +258,7 @@ void main() {
         copy: copy,
         meetingNow: meetingNow,
         languageGap: languageGap,
+        writesNothing: writesNothing,
       );
     }
 
@@ -599,6 +601,37 @@ void main() {
         recorder.value = const Asked(_zoom);
         time.flushMicrotasks();
         expect((control.face as ControlAsking).unwritten, isNull);
+        expect((control.face as ControlAsking).recordedOnly, isFalse);
+      });
+    });
+
+    // KAPY-292: a Mac with no recogniser at all asked whether to have the
+    // call written down, and wrote nothing.
+    test('a computer that can write nothing down says on the question that '
+        'the call is recorded, with no language to blame, until that '
+        'changes', () {
+      fakeAsync((time) {
+        var nothing = true;
+        make(languageGap: () async => null, writesNothing: () async => nothing);
+        recorder.value = const Asked(_zoom);
+        time.flushMicrotasks();
+        final asking = control.face as ControlAsking;
+        expect(asking.recordedOnly, isTrue);
+        expect(asking.unwritten, isNull);
+
+        nothing = false;
+        control.recheckLanguage();
+        time.flushMicrotasks();
+        expect((control.face as ControlAsking).recordedOnly, isFalse);
+      });
+    });
+
+    test('a lookup that fails counts as one that can write', () {
+      fakeAsync((time) {
+        make(writesNothing: () async => throw Exception('no answer'));
+        recorder.value = const Asked(_zoom);
+        time.flushMicrotasks();
+        expect((control.face as ControlAsking).recordedOnly, isFalse);
       });
     });
 
