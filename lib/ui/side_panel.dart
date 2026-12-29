@@ -39,6 +39,7 @@ class SidePanelDock extends StatefulWidget {
     this.onDismiss,
     this.overlayKey,
     this.hidesUnder = false,
+    this.paneHidden = false,
   });
 
   final Widget? panel;
@@ -59,6 +60,10 @@ class SidePanelDock extends StatefulWidget {
   /// Over the page, whether the page paints nothing under the pane and its
   /// margins, so none of it shows around a pane that leaves it undimmed.
   final bool hidesUnder;
+
+  /// Whether the pane keeps its place but draws nothing, while what it holds
+  /// shows elsewhere: Kapy AI made large, over the window.
+  final bool paneHidden;
 
   /// Whether a pane stands beside the page that holds [context], between it
   /// and the window's right edge.
@@ -250,7 +255,10 @@ class _SidePanelDockState extends State<SidePanelDock>
                           WindowPane.inset,
                           WindowPane.inset,
                         ),
-                        child: WindowPane(child: faded),
+                        child: Opacity(
+                          opacity: widget.paneHidden ? 0 : 1,
+                          child: WindowPane(child: faded),
+                        ),
                       ),
                     ),
                   ),
@@ -399,9 +407,12 @@ class _SidePanelDockState extends State<SidePanelDock>
               child: Transform.translate(
                 offset: Offset(slid, 0),
                 child: ToastClearance.beside(
-                  child: WindowPane(
-                    key: widget.overlayKey,
-                    child: _Floating(fills: fills, child: faded),
+                  child: Opacity(
+                    opacity: widget.paneHidden ? 0 : 1,
+                    child: WindowPane(
+                      key: widget.overlayKey,
+                      child: _Floating(fills: fills, child: faded),
+                    ),
                   ),
                 ),
               ),

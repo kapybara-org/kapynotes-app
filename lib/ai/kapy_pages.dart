@@ -77,6 +77,14 @@ List<KapyDraft> draftsIn(List<KapyMessage> messages) => [
           ),
 ];
 
+/// Whether [chat] holds a draft, which its row in the chats marks.
+bool holdsDraft(KapyChat chat) => chat.messages.any(
+  (message) =>
+      message.role == KapyRole.assistant &&
+      message.text.contains(':::') &&
+      draftsIn([message]).isNotEmpty,
+);
+
 /// The versions of the draft [id] in [messages], oldest first: each answer
 /// that carries it, Try again's among them.
 List<KapyDraft> draftVersions(List<KapyMessage> messages, String id) => [

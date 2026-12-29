@@ -395,9 +395,8 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
-  testWidgets("the rail's Kapy AI moves the panel's chat into the main pane", (
-    tester,
-  ) async {
+  testWidgets("the rail's Kapy AI makes the panel's chat the large view, in "
+      'place of the list and the note', (tester) async {
     await _pump(tester, _sideways);
     await tester.tap(find.byKey(const ValueKey('page-kapy-ai')));
     await tester.pumpAndSettle();
@@ -406,17 +405,17 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('touch-rail-kapyAi')));
     await tester.pumpAndSettle();
     expect(_panel, findsOneWidget);
-    expect(find.byKey(const ValueKey('kapy-ai-page')), findsOneWidget);
-    expect(tester.getRect(_panel).left, greaterThan(beside.right - 1));
-    expect(
-      find.byKey(const ValueKey('kapy-ai-page-ask')),
-      findsNothing,
-      reason: "the conversation's field is the only one",
-    );
-    expect(find.byKey(const ValueKey('kapy-ai-chat-title')), findsOneWidget);
+    final large = find.byKey(const ValueKey('kapy-ai-large'));
+    expect(large, findsOneWidget);
+    // It starts where the list did, at the rail, and has no sheet of its
+    // own: a tablet's large view is the window's.
+    expect(tester.getRect(large).left, beside.left);
+    expect(find.byKey(const ValueKey('kapy-ai-large-sheet')), findsNothing);
+    expect(find.byKey(const ValueKey('kapy-ai-large-chats')), findsOneWidget);
+    expect(find.byKey(const ValueKey('kapy-ai-large-header')), findsOneWidget);
     expect(
       find.byKey(const ValueKey('kapy-ai-new-chat')),
-      findsNothing,
+      findsOneWidget,
       reason: 'New chat is the chats column\'s alone',
     );
     expect(find.byKey(const ValueKey('kapy-ai-chats')), findsNothing);
@@ -431,13 +430,22 @@ void main() {
     );
     tester.view.resetViewInsets();
     await tester.pumpAndSettle();
+
+    // Back to the panel puts it beside the note again.
+    await tester.tap(find.byKey(const ValueKey('kapy-ai-panel-view')));
+    await tester.pumpAndSettle();
+    expect(large, findsNothing);
+    expect(tester.getRect(_panel), beside);
+    await tester.tap(find.byKey(const ValueKey('touch-rail-kapyAi')));
+    await tester.pumpAndSettle();
+    expect(large, findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('touch-rail-notes')));
     await tester.pumpAndSettle();
     expect(_panel, findsNothing);
   });
 
-  testWidgets("beside the chats, the open chat is the chats' picked row, and "
-      'its More renames it or deletes it in the header', (tester) async {
+  testWidgets("in the large view, the open chat is the chats' picked row, "
+      'and its More renames it or deletes it in the header', (tester) async {
     final at = DateTime(2026, 11, 19, 9, 30);
     final chat = KapyChat(
       id: 'arjun',
@@ -452,7 +460,7 @@ void main() {
     await tester.pumpAndSettle();
     ai.openChat(chat.id);
     await tester.pumpAndSettle();
-    final row = find.byKey(const ValueKey('kapy-ai-page-chat-arjun'));
+    final row = find.byKey(const ValueKey('kapy-ai-chat-arjun'));
     expect(row, findsOneWidget);
     expect(
       tester
@@ -464,7 +472,11 @@ void main() {
     );
     final title = find.byKey(const ValueKey('kapy-ai-chat-title'));
     expect(
-      find.descendant(of: title, matching: find.text(chat.title)),
+      find.descendant(
+        of: title,
+        matching: find.text(chat.title),
+        matchRoot: true,
+      ),
       findsOneWidget,
     );
     final more = find.byKey(const ValueKey('kapy-ai-chat-more'));

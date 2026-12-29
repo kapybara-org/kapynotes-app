@@ -17,7 +17,8 @@ extension _ShortcutsSection on _SettingsDialogState {
     final filter = filtered ? _shortcutFilter.text.trim().toLowerCase() : '';
     bool shows(ShortcutAction action) =>
         ((action != ShortcutAction.toggleKapyAi &&
-                action != ShortcutAction.newKapyChat) ||
+                action != ShortcutAction.newKapyChat &&
+                action != ShortcutAction.kapyAiLargeView) ||
             kapyAiAvailable) &&
         (action != ShortcutAction.openMenuBarPanel || AppPlatform.isMacOS) &&
         (action != ShortcutAction.focusMode || AppPlatform.isDesktop) &&
@@ -239,6 +240,7 @@ extension on ShortcutAction {
     ShortcutAction.exportNote ||
     ShortcutAction.toggleKapyAi ||
     ShortcutAction.newKapyChat ||
+    ShortcutAction.kapyAiLargeView ||
     ShortcutAction.importNotes => _ShortcutGroup.notesAndSearch,
     ShortcutAction.goBack ||
     ShortcutAction.goForward ||
