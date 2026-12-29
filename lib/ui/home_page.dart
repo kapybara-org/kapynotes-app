@@ -23,7 +23,7 @@ import 'package:material_ui/material_ui.dart';
 import '../ai/note_media.dart' show drawingPicture;
 import '../pages/page_builder.dart';
 import '../pages/page_document.dart' show PageKind;
-import '../pages/note_pages.dart' show LivePage;
+import '../pages/note_pages.dart' show LivePage, NotePages, PageOffReason;
 import '../audio/noise_removals.dart';
 import '../calendar/calendar_agenda.dart';
 import '../calendar/calendar_model.dart';
@@ -1061,6 +1061,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.account?.addListener(_tellStorageFull);
     widget.account?.addListener(_rememberSignedIn);
     widget.account?.addListener(_followPages);
+    _followPages();
     _rememberSignedIn();
     // The system-wide new-note shortcut has already raised the window by the
     // time this runs; the note itself is this page's to make.
@@ -1134,6 +1135,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     unawaited(_meetingLineEdits?.cancel());
     unawaited(_meetingNotesToRead?.cancel());
     unawaited(_meetingNotesToShare?.cancel());
+    unawaited(_wentOff?.cancel());
     _unwireMeetings(widget);
     _meetingTranscript.dispose();
     _voicePanel.dispose();
@@ -4835,21 +4837,55 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  /// A device that has been signed in had its notes in the account too, so
-  /// the hint that they are only on this device is never for it, and signed
-  /// out it asks to sign in again.
   /// The notes out as a page when the list and the open note last showed
   /// their signs.
   Set<String> _paged = const {};
 
+  /// The titles of the notes out as a page, as last seen: a note deleted on
+  /// another device has none left to say which page went off.
+  final _pagedTitles = <String, String>{};
+
+  /// Notes with a page that this window hid, put in the trash or deleted:
+  /// their own toast said so, and the page going off isn't said again.
+  final _letGoHere = <String>{};
+
+  NotePages? _pagesWatched;
+  StreamSubscription<List<(String, PageOffReason)>>? _wentOff;
+
   /// A page made or switched off shows, or takes away, its note's sign.
   void _followPages() {
-    final paged = {
-      for (final page in widget.account?.pages?.all ?? const <LivePage>[])
-        page.noteId,
-    };
+    final pages = widget.account?.pages;
+    if (!identical(pages, _pagesWatched)) {
+      unawaited(_wentOff?.cancel());
+      _pagesWatched = pages;
+      _wentOff = pages?.wentOff.listen(_saySwitchedOff);
+    }
+    final all = pages?.all ?? const <LivePage>[];
+    for (final page in all) {
+      final note = widget.notes.byId(page.noteId);
+      if (note != null) _pagedTitles[page.noteId] = note.name;
+    }
+    final paged = {for (final page in all) page.noteId};
     if (setEquals(paged, _paged)) return;
     setState(() => _paged = paged);
+  }
+
+  /// Pages a change from another device switched off, said once.
+  void _saySwitchedOff(List<(String, PageOffReason)> went) {
+    for (final (noteId, reason) in went) {
+      final title = _pagedTitles.remove(noteId);
+      if (_letGoHere.remove(noteId) || title == null || !mounted) continue;
+      final because = switch (reason) {
+        PageOffReason.hidden => 'is hidden',
+        PageOffReason.trashed => 'is in the trash',
+        PageOffReason.deleted => 'was deleted',
+      };
+      Toast.show(
+        context,
+        'The page of “$title” is off, because the note $because.',
+      );
+      return;
+    }
   }
 
   /// What of [note] is out, for its sign in the list and under its title.
@@ -4859,6 +4895,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     pages: widget.account?.pages,
   );
 
+  /// A device that has been signed in had its notes in the account too, so
+  /// the hint that they are only on this device is never for it, and signed
+  /// out it asks to sign in again.
   void _rememberSignedIn() {
     if (widget.account?.state == AccountState.ready) {
       widget.prefs.markWasSignedIn();
@@ -5018,7 +5057,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// Forgets what the page kept for notes that are leaving the list.
   void _letGo(Iterable<String> ids) {
+    final pages = widget.account?.pages;
     for (final id in ids) {
+      if (pages?.pageOf(id) != null) _letGoHere.add(id);
       if (id == _untouchedWelcomeId) _untouchedWelcomeId = null;
     }
   }
@@ -5124,6 +5165,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (going.isEmpty) return;
     _letGo(going);
     final hidingSelected = going.contains(_selectedId);
+    final pageWaits =
+        going.length == 1 &&
+        widget.account?.pages?.pageOf(going.single) != null &&
+        (widget.account?.sharing?.isOffline ?? false);
     widget.notes.hideAll(going);
     _picks.clear();
     final shortcut = widget.shortcuts
@@ -5137,7 +5182,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         : 'Show it from Settings to find $them.';
     Toast.show(
       context,
-      going.length == 1
+      pageWaits
+          ? 'Moved to Hidden Notes. Its page goes off as soon as you’re '
+                'online.'
+          : going.length == 1
           ? 'Moved to Hidden Notes. $discovery'
           : 'Moved ${going.length} notes to Hidden Notes. $discovery',
       icon: hiddenIcon,

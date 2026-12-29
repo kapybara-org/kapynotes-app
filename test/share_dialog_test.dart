@@ -3006,6 +3006,71 @@ void main() {
       expect(alice.notes.byId(note.id)!.spaceId, isNotNull);
     });
 
+    testWidgets('Can edit on a note out as a page asks first, since the '
+        'page goes off as the note moves', (tester) async {
+      await aNote(tester);
+      await tester.runAsync(
+        () => alice.pages.make(
+          note,
+          kind: PageKind.note,
+          draft: sharePageOf(note).draft(null),
+        ),
+      );
+      final page = server.pages.values.single;
+      await openSheet(tester, note, alice);
+      await tester.enterText(
+        find.byKey(const ValueKey('share-email')),
+        'dan@example.com',
+      );
+      await tester.pumpAndSettle();
+      await chooseRole(tester, SpaceRole.member);
+
+      await press(tester, 'share-submit-Invite');
+      expect(find.text('Share this note to edit together?'), findsOneWidget);
+      expect(
+        find.text(
+          'Its page goes off, because the note moves. You can make a new one '
+          'after.',
+        ),
+        findsOneWidget,
+      );
+      await press(tester, 'sharing-ask-cancel');
+      expect(page.off, isFalse);
+      expect(alice.notes.byId(note.id)!.spaceId, isNull);
+
+      await press(tester, 'share-submit-Invite');
+      await press(tester, 'sharing-ask-ok');
+      expect(page.off, isTrue);
+      expect(alice.pages.pageOf(note.id), isNull);
+      expect(alice.notes.byId(note.id)!.spaceId, isNotNull);
+    });
+
+    testWidgets('a note in a space already moves nowhere, and asks nothing', (
+      tester,
+    ) async {
+      await aNote(tester);
+      await tester.runAsync(() async {
+        await bob.boot();
+        await alice.sharing.shareNoteWith(note.id, email: bob.email);
+        await alice.sync.syncNow();
+        await alice.pages.make(
+          alice.notes.byId(note.id)!,
+          kind: PageKind.note,
+          draft: sharePageOf(note).draft(null),
+        );
+      });
+      await openSheet(tester, alice.notes.byId(note.id)!, alice);
+      await tester.enterText(
+        find.byKey(const ValueKey('share-email')),
+        'dan@example.com',
+      );
+      await tester.pumpAndSettle();
+      await chooseRole(tester, SpaceRole.member);
+      await press(tester, 'share-submit-Invite');
+      expect(find.text('Share this note to edit together?'), findsNothing);
+      expect(server.pages.values.single.off, isFalse);
+    });
+
     /// A meeting's note as Share gets it: two guests filled in, one who
     /// said no, and its parts as chosen.
     SharePage meetingPage({bool cut = false}) => SharePage(

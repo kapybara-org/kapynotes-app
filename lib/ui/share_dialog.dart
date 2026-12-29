@@ -573,9 +573,30 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
     // Several people on a note nobody else is on go into one space made for
     // them, rather than one person's space with everybody else invited after.
     final group = _space == null && addresses.length > 1;
+    // The note moves into a space of its own, and its page can't go with it.
+    final pages = widget.pages;
+    final paged = _space == null && pages?.pageOf(_note.id) != null;
+    if (paged) {
+      final ok = await askFirst(
+        context,
+        title: 'Share this note to edit together?',
+        body:
+            'Its page goes off, because the note moves. You can make a new '
+            'one after.',
+        action: 'Invite',
+      );
+      if (ok != true || !mounted) return;
+    }
     await _run(() async {
       if (_note.isHidden) {
         throw const SyncRefusedException(409, 'hidden-note', {});
+      }
+      if (paged) {
+        try {
+          await pages!.switchOff(_note.id);
+        } on PageRefusal {
+          // Already off: the move goes ahead.
+        }
       }
       if (group) {
         final made = await _sharing.createSpace(groupSpaceName(addresses));

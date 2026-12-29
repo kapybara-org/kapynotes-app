@@ -1369,6 +1369,78 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   });
 
+  group('a page switched off by a change from elsewhere', () {
+    Future<Note> aPage(WidgetTester tester) async {
+      late Note trip;
+      await signIn(tester);
+      await tester.runAsync(() async {
+        trip = notes.create(body: 'Lisbon trip\nPack light.');
+        notes.create(body: 'Bank details');
+        await account.sync!.syncNow();
+        await account.pages!.make(
+          trip,
+          kind: PageKind.note,
+          draft: sharePageOf(trip).draft(null),
+        );
+      });
+      await pumpApp(tester, phone: false);
+      return trip;
+    }
+
+    for (final (how, because) in [
+      ('hidden', 'is hidden'),
+      ('trashed', 'is in the trash'),
+    ]) {
+      testWidgets('says which page went off, because the note $because', (
+        tester,
+      ) async {
+        final trip = await aPage(tester);
+        await tester.runAsync(() async {
+          how == 'hidden'
+              ? notes.hideAll([trip.id])
+              : notes.trashAll([trip.id]);
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+        });
+        await tester.pump();
+        expect(
+          find.text(
+            'The page of “Lisbon trip” is off, because the note '
+            '$because.',
+          ),
+          findsOneWidget,
+        );
+        expect(account.pages!.pageOf(trip.id), isNull);
+        await tester.pump(const Duration(seconds: 6));
+      });
+    }
+
+    testWidgets('a note this window put in the trash says only that', (
+      tester,
+    ) async {
+      final trip = await aPage(tester);
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byType(Sidebar),
+              matching: find.text('Lisbon trip'),
+            )
+            .first,
+        buttons: kSecondaryButton,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete note'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
+      await tester.pump();
+      expect(account.pages!.pageOf(trip.id), isNull);
+      expect(find.textContaining('The page of'), findsNothing);
+      await tester.pump(const Duration(seconds: 6));
+    });
+  });
+
   group("a phone row's swipe in Shared", () {
     /// Priya shares Packing list with Sam, who joins, and Sam shares Trip
     /// budget with her; then Shared opens on Sam's phone.
