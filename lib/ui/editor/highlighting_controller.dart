@@ -937,7 +937,7 @@ class HighlightingController extends TextEditingController {
       }
       if (codeIndex < code.length && code[codeIndex].start <= start) {
         segmentStyle = segmentStyle.merge(
-          _codeTokenStyle(code[codeIndex].kind),
+          codeTokenStyle(_palette, code[codeIndex].kind),
         );
       }
       final matchingFormats = formats.where(
@@ -1476,29 +1476,6 @@ class HighlightingController extends TextEditingController {
         ? const []
         : _codeHighlighter.tokensIn(analysis.text, analysis.fencedCode);
   }
-
-  /// Code coloured from the note's own palette, so that it sits in the note
-  /// in light and in dark alike rather than in some editor's theme: Paper's
-  /// clay, sage, ochre and teal, with a function's name in the ink, bold.
-  TextStyle _codeTokenStyle(CodeTokenKind kind) => switch (kind) {
-    CodeTokenKind.keyword => TextStyle(color: _palette.codeKeyword),
-    CodeTokenKind.builtIn => TextStyle(color: _palette.codeBuiltIn),
-    CodeTokenKind.string => TextStyle(color: _palette.codeString),
-    CodeTokenKind.number => TextStyle(color: _palette.codeNumber),
-    CodeTokenKind.comment => TextStyle(
-      color: _palette.textTertiary,
-      fontStyle: FontStyle.italic,
-    ),
-    CodeTokenKind.title => TextStyle(
-      color: _palette.textPrimary,
-      fontWeight: FontWeight.w500,
-      fontVariations: EditorMetrics.writingWeight(null, FontWeight.w500),
-    ),
-    CodeTokenKind.type ||
-    CodeTokenKind.attribute => TextStyle(color: _palette.codeBuiltIn),
-    CodeTokenKind.variable => TextStyle(color: _palette.textSubheading),
-    CodeTokenKind.punctuation => TextStyle(color: _palette.textTertiary),
-  };
 
   @override
   void dispose() {

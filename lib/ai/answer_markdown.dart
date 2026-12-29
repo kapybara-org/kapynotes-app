@@ -403,6 +403,7 @@ class AnswerChart extends AnswerBlock {
     this.labels,
     this.values, {
     this.header = const [],
+    this.written = const [],
     this.open = false,
   });
   final AnswerChartKind kind;
@@ -415,6 +416,10 @@ class AnswerChart extends AnswerBlock {
 
   /// As long as [labels].
   final List<double> values;
+
+  /// Each of [values] as the answer wrote it, with its marks taken off
+  /// ("€896", "41,200", "40%"), or empty where only the numbers are known.
+  final List<String> written;
   final bool open;
 
   @override
@@ -425,6 +430,7 @@ class AnswerChart extends AnswerBlock {
       listEquals(other.header, header) &&
       listEquals(other.labels, labels) &&
       listEquals(other.values, values) &&
+      listEquals(other.written, written) &&
       other.open == open;
 
   @override
@@ -434,12 +440,13 @@ class AnswerChart extends AnswerBlock {
     Object.hashAll(header),
     Object.hashAll(labels),
     Object.hashAll(values),
+    Object.hashAll(written),
     open,
   );
 
   @override
   String toString() =>
-      'AnswerChart($kind, $title, $header, $labels, $values, $open)';
+      'AnswerChart($kind, $title, $header, $labels, $values, $written, $open)';
 }
 
 /// One line of a sum: what it is and its amount as written, or no amount
@@ -930,6 +937,10 @@ List<AnswerBlock> _chart(
         ],
         [for (final value in values) ?value],
         header: header,
+        written: [
+          for (final (i, row) in data.indexed)
+            if (values[i] != null) plainInline(row[1]).trim(),
+        ],
         open: true,
       ),
     ];
@@ -942,6 +953,7 @@ List<AnswerBlock> _chart(
         [for (final row in data) row[0]],
         [for (final value in values) value!],
         header: header,
+        written: [for (final row in data) plainInline(row[1]).trim()],
       ),
     ];
   }

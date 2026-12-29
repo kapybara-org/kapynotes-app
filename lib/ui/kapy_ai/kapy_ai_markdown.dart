@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -12,14 +11,17 @@ import '../../ai/answer_handles.dart';
 import '../../ai/answer_markdown.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
-import '../../core/toast.dart';
+import 'kapy_ai_chart.dart';
+import 'kapy_ai_code.dart';
+import 'kapy_ai_diagram.dart';
 import 'kapy_ai_parts.dart';
 import 'punycode.dart';
 
 /// An answer, drawn from the Markdown a model writes ([answerBlocks]):
 /// paragraphs, headings, bullet, numbered and task lists, quotes, tables,
-/// rules, fenced code with a Copy button, and bold, italic, struck, code and
-/// linked words.
+/// rules, fenced code in colour with Copy ([KapyAiCode]), charts
+/// ([KapyAiChart]) and diagrams ([KapyAiDiagram]), and bold, italic, struck,
+/// code and linked words.
 ///
 /// An answer is untrusted text, so this is deliberately small and owns every
 /// rule rather than handing the text to a general renderer: there is no HTML
@@ -201,17 +203,16 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
       ),
       AnswerItem() => _item(block, body),
       AnswerQuote(:final blocks) => _quote(blocks, body),
-      AnswerCode() => _code(block),
+      AnswerCode() => KapyAiCode(block, sideScroll: _sideScroll),
       AnswerTable() => _table(block, body),
       AnswerRule() => Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Container(height: 1, color: palette.separator),
       ),
       AnswerPicture() => _picture(block, body),
-      AnswerPage() ||
-      AnswerChart() ||
-      AnswerCalc() ||
-      AnswerDiagram() => _column(answerBasicBlocks(block), body),
+      AnswerChart() => KapyAiChart(block),
+      AnswerDiagram() => KapyAiDiagram(block),
+      AnswerPage() || AnswerCalc() => _column(answerBasicBlocks(block), body),
     };
   }
 
@@ -359,109 +360,6 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
     );
   }
 
-  Widget _code(AnswerCode code) {
-    final palette = context.palette;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: palette.codePanel,
-        borderRadius: BorderRadius.circular(AppRadii.control),
-      ),
-      position: DecorationPosition.background,
-      child: DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(AppRadii.control),
-          border: Border.all(color: palette.controlBorder),
-        ),
-        child: Stack(
-          children: [
-            _SideScroll(
-              scrollKey: const ValueKey('kapy-ai-code'),
-              padding: EdgeInsets.fromLTRB(10, 8, code.open ? 10 : 48, 8),
-              child: Text(
-                code.code,
-                style: TextStyle(
-                  fontFamily: AppFonts.mono,
-                  fontFamilyFallback: AppFonts.monoFallback,
-                  fontSize: TextRole.secondary.size,
-                  height: 19 / TextRole.secondary.size,
-                  color: palette.textPrimary,
-                ),
-              ),
-            ),
-            if (!code.open) ...[
-              Positioned(
-                top: 0,
-                bottom: 8,
-                right: 0,
-                width: 48,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.only(
-                    topRight: Radius.circular(AppRadii.control),
-                  ),
-                  child: DecoratedBox(
-                    key: const ValueKey('kapy-ai-code-copy-surface'),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        stops: const [0, 16 / 48, 1],
-                        colors: [
-                          palette.codePanel.withValues(alpha: 0),
-                          palette.codePanel,
-                          palette.codePanel,
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Positioned(
-                top: 0,
-                bottom: 8,
-                right: 3,
-                width: 26,
-                child: LayoutBuilder(
-                  builder: (context, box) {
-                    final height = math.min(26.0, 2 * (box.maxHeight - 17.5));
-                    return Align(
-                      alignment: Alignment.topCenter,
-                      child: Padding(
-                        padding: EdgeInsets.only(top: 17.5 - height / 2),
-                        child: SizedBox(
-                          height: height,
-                          child: KapyAiIconButton(
-                            key: const ValueKey('kapy-ai-code-copy'),
-                            icon: KapyIcons.copyRounded,
-                            tooltip: 'Copy code',
-                            extent: 26,
-                            iconSize: 14,
-                            radius: AppRadii.control,
-                            color: palette.textTertiary,
-                            onPressed: () {
-                              unawaited(
-                                Clipboard.setData(
-                                  ClipboardData(text: code.code),
-                                ),
-                              );
-                              Toast.show(
-                                context,
-                                'Copied',
-                                icon: KapyIcons.copyRounded,
-                              );
-                            },
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
   /// A table as a note draws one: a rounded frame, the header row shaded,
   /// a rule between rows, each column as wide as its words up to a limit
   /// past which they wrap, and the whole scrolled sideways when it is wider
@@ -530,6 +428,12 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
 
   /// Past this a cell's words wrap.
   static const double maxCellWidth = 260;
+
+  static Widget _sideScroll({
+    required Key key,
+    required EdgeInsets padding,
+    required Widget child,
+  }) => _SideScroll(scrollKey: key, padding: padding, child: child);
 
   /// [text]'s inline marks as spans in [style]. Bold and italic nest; code
   /// and a link's words are taken as they are.

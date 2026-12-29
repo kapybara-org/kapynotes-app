@@ -200,6 +200,7 @@ void main() {
             ['Aug', 'Sep', 'Oct'],
             [41200, 38900, 52300],
             header: ['Month', 'Spent'],
+            written: ['41,200', '₹38,900', '52300'],
           ),
         ],
       );
@@ -213,6 +214,7 @@ void main() {
             'Where it went',
             ['Food', 'Rent'],
             [40, 60],
+            written: ['40%', '60%'],
           ),
         ],
       );
