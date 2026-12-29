@@ -153,6 +153,19 @@ press() {
 }
 
 shot() { import -window root "$OUT/$1.png"; }
+open_bar() {
+  local id geometry w h x y
+  read -r id geometry < <(panel) || return 0
+  IFS='x+' read -r w h x y <<<"$geometry"
+  xdotool mousemove 0 899
+  sleep 1
+  xdotool mousemove $((x + w / 2)) $((y + h / 2))
+  sleep 2
+  grab >/dev/null && [[ "$(words | tr '\n' ' ')" == *Stop* ]] && return 0
+  echo "not open under the pointer; clicking it"
+  xdotool click 1
+  sleep 2
+}
 says() { [[ "$(words | tr '\n' ' ')" == *"$1"* ]]; }
 
 round() {
@@ -185,9 +198,9 @@ round() {
     check "$name: no hold on sleep without shutdown, and it records anyway" '! held && recording'
   fi
   if [[ "$name" != without-microphone ]]; then
-    # While recording the control is a small bar; pressed, it opens to Stop.
-    press Recording || true
-    sleep 2
+    # While recording the control is a small bar that opens to Stop under
+    # the pointer, as on a desktop, or when it is clicked.
+    open_bar
     shot "$name-2-opened"
     press Stop || true
     sleep 5
