@@ -32,7 +32,12 @@ static constexpr int kTop = 2;
 
 struct _MeetingControlPanel {
   FlMethodChannel* channel;
+  FlBinaryMessenger* messenger;
   FlEngine* engine;
+  GtkWindow* main_window;
+  // The control is up while the app's window is hidden, and Flutter was told
+  // the app can be seen.
+  gboolean seen_for_main;
   GtkWindow* window;
   FlView* view;
   gboolean layered;
@@ -194,6 +199,79 @@ static gboolean keep_above_cb(gpointer user_data) {
   return G_SOURCE_CONTINUE;
 }
 
+static gboolean main_hidden(MeetingControlPanel* self) {
+  if (!gtk_widget_get_visible(GTK_WIDGET(self->main_window))) return TRUE;
+  GdkWindow* window = gtk_widget_get_window(GTK_WIDGET(self->main_window));
+  if (window == nullptr) return TRUE;
+  GdkWindowState state = gdk_window_get_state(window);
+  return (state & (GDK_WINDOW_STATE_WITHDRAWN | GDK_WINDOW_STATE_ICONIFIED)) !=
+         0;
+}
+
+static void send_lifecycle(MeetingControlPanel* self, const gchar* state) {
+  g_autoptr(FlValue) value = fl_value_new_string(state);
+  g_autoptr(FlStringCodec) codec = fl_string_codec_new();
+  g_autoptr(GBytes) message = fl_message_codec_encode_message(
+      FL_MESSAGE_CODEC(codec), value, nullptr);
+  if (message == nullptr) return;
+  fl_binary_messenger_send_on_channel(self->messenger, "flutter/lifecycle",
+                                      message, nullptr, nullptr, nullptr);
+}
+
+// Flutter draws nothing while the app is hidden, and the engine calls the app
+// hidden when its window is closed to the tray or minimized. The control is
+// then the app's only window, and on screen, so Flutter is told the app can
+// be seen, though not in front, for as long as the control is up; the
+// window's own changes tell it again once it is back.
+static void keep_drawing(MeetingControlPanel* self) {
+  gboolean up = self->window != nullptr &&
+                gtk_widget_get_visible(GTK_WIDGET(self->window));
+  gboolean needed = up && main_hidden(self);
+  if (needed == self->seen_for_main) return;
+  self->seen_for_main = needed;
+  if (needed) {
+    send_lifecycle(self, "AppLifecycleState.inactive");
+  } else if (main_hidden(self)) {
+    send_lifecycle(self, "AppLifecycleState.hidden");
+  }
+}
+
+static gboolean main_state_cb(GtkWidget* widget, GdkEventWindowState* event,
+                              gpointer user_data) {
+  MeetingControlPanel* self = static_cast<MeetingControlPanel*>(user_data);
+  // After the engine's own handler has sent what the window alone says.
+  self->seen_for_main = FALSE;
+  keep_drawing(self);
+  return FALSE;
+}
+
+// On X11 the engine makes its own EGL context current on this thread while
+// it sets up a new view's compositor, and leaves it so. Then GDK's next GLX
+// context, the one it paints a window with, is refused (BadAccess: the thread
+// has another API's context) and GDK ends the app. Whether the engine's call
+// succeeds depends on its raster thread being idle, as it is while the app's
+// own window is closed to the tray, which is when the control was lost. So
+// the EGL context is let go as soon as the view is set up.
+static void release_egl_cb(GtkWidget* view, gpointer user_data) {
+  using GetCurrentContext = void* (*)();
+  using GetCurrentDisplay = void* (*)();
+  using MakeCurrent = unsigned (*)(void*, void*, void*, void*);
+  // The engine reaches EGL through libepoxy, which loads it privately.
+  static void* egl = dlopen("libEGL.so.1", RTLD_NOW | RTLD_LOCAL);
+  if (egl == nullptr) return;
+  static auto current_context = reinterpret_cast<GetCurrentContext>(
+      dlsym(egl, "eglGetCurrentContext"));
+  static auto current_display = reinterpret_cast<GetCurrentDisplay>(
+      dlsym(egl, "eglGetCurrentDisplay"));
+  static auto make_current =
+      reinterpret_cast<MakeCurrent>(dlsym(egl, "eglMakeCurrent"));
+  if (current_context == nullptr || current_display == nullptr ||
+      make_current == nullptr || current_context() == nullptr) {
+    return;
+  }
+  make_current(current_display(), nullptr, nullptr, nullptr);
+}
+
 static gboolean ensure(MeetingControlPanel* self) {
   if (self->window != nullptr) return TRUE;
   if (!supported()) return FALSE;
@@ -233,6 +311,10 @@ static gboolean ensure(MeetingControlPanel* self) {
   g_signal_connect(window, "enter-notify-event", G_CALLBACK(crossing_cb), self);
   g_signal_connect(window, "leave-notify-event", G_CALLBACK(crossing_cb), self);
   FlView* view = fl_view_new_for_engine(self->engine);
+  if (is_x11()) {
+    g_signal_connect_after(view, "realize", G_CALLBACK(release_egl_cb),
+                           nullptr);
+  }
   GdkRGBA clear = {0, 0, 0, 0};
   fl_view_set_background_color(view, &clear);
   gtk_widget_show(GTK_WIDGET(view));
@@ -282,6 +364,7 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
     place(self);
     gtk_widget_show(GTK_WIDGET(self->window));
     place(self);
+    keep_drawing(self);
     if (!self->layered && self->keep_above == 0) {
       self->keep_above = g_timeout_add_seconds(1, keep_above_cb, self);
     }
@@ -311,6 +394,7 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
     g_clear_handle_id(&self->keep_above, g_source_remove);
     if (self->window != nullptr) gtk_widget_hide(GTK_WIDGET(self->window));
     hover(self, FALSE);
+    keep_drawing(self);
     respond_null(method_call);
   } else {
     fl_method_call_respond_not_implemented(method_call, nullptr);
@@ -318,9 +402,14 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
 }
 
 MeetingControlPanel* meeting_control_panel_new(FlBinaryMessenger* messenger,
-                                               FlEngine* engine) {
+                                               FlEngine* engine,
+                                               GtkWindow* window) {
   MeetingControlPanel* self = g_new0(MeetingControlPanel, 1);
+  self->messenger = messenger;
   self->engine = engine;
+  self->main_window = window;
+  g_signal_connect_after(window, "window-state-event",
+                         G_CALLBACK(main_state_cb), self);
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
   self->channel = fl_method_channel_new(messenger, "kapynotes/meeting_control",
                                         FL_METHOD_CODEC(codec));

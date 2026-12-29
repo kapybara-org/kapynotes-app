@@ -32,7 +32,10 @@
 // loaded only then, so the app doesn't depend on it.
 typedef struct _MeetingControlPanel MeetingControlPanel;
 
+// [window] is the app's own window. While it is closed to the tray or
+// minimized, the control is the only thing of the app on screen.
 MeetingControlPanel* meeting_control_panel_new(FlBinaryMessenger* messenger,
-                                               FlEngine* engine);
+                                               FlEngine* engine,
+                                               GtkWindow* window);
 
 #endif  // RUNNER_MEETING_CONTROL_PANEL_H_

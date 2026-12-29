@@ -27,6 +27,7 @@ import 'package:kapy_notes/meetings/meeting_prefs.dart';
 import 'package:kapy_notes/meetings/meeting_recorder.dart';
 import 'package:kapy_notes/ui/meeting_control.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:window_manager/window_manager.dart';
 
 import '../test/calendar/calendar_fakes.dart';
 import '../test/meetings/fake_meeting_audio.dart';
@@ -81,8 +82,149 @@ Future<void> _settle(WidgetTester tester) async {
   }
 }
 
+/// Whether X11 shows something drawn in [window]: an undrawn window is one
+/// flat colour, or nothing at all under a compositor.
+Future<bool> _drawnOnScreen(Rect window) async {
+  final shot = await Process.run('import', [
+    '-window',
+    'root',
+    '-crop',
+    '${window.width.round()}x${window.height.round()}'
+        '+${window.left.round()}+${window.top.round()}',
+    '-format',
+    '%[fx:standard_deviation]',
+    'info:',
+  ]);
+  return (double.tryParse('${shot.stdout}'.trim()) ?? 0) > 0.02;
+}
+
+/// Real time, for while the app's window is hidden and nothing pumps frames.
+Future<void> _until(bool Function() done, String what) async {
+  final end = DateTime.now().add(const Duration(seconds: 15));
+  while (!done()) {
+    if (DateTime.now().isAfter(end)) fail('no $what within 15 s');
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  }
+}
+
 void main() {
   offlineBinding();
+
+  testWidgets('with the window closed to the tray, the control is drawn '
+      'and works: asks, records, stops, then Writing and Open', (tester) async {
+    if (_wayland) return;
+    // Frames as the app has them, drawn whenever Flutter asks for one: while
+    // the window is hidden nothing pumps them.
+    final binding = tester.binding as LiveTestWidgetsFlutterBinding;
+    final policy = binding.framePolicy;
+    binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
+    addTearDown(() => binding.framePolicy = policy);
+    final audio = FakeMeetingAudio();
+    final folders = Directory.systemTemp.createTempSync('linux-control-tray');
+    addTearDown(() => folders.deleteSync(recursive: true));
+    final prefs = MeetingPrefs(MemoryLocalStore());
+    final recorder = MeetingRecorder(
+      audio: audio,
+      folders: () async => folders,
+      sense: CallSense(hold: Duration.zero),
+    );
+    await recorder.init();
+    final control = MeetingControl(
+      recorder: recorder,
+      prefs: prefs,
+      copy: (text) => Clipboard.setData(ClipboardData(text: text)),
+    );
+    final panel = MeetingControlPanel(control: control, prefs: prefs);
+    final opened = <String>[];
+    addTearDown(() {
+      panel.dispose();
+      control.dispose();
+      recorder.dispose();
+    });
+    await tester.pumpWidget(
+      ViewAnchor(
+        view: MeetingControlView(
+          panel: panel,
+          control: control,
+          level: recorder.level,
+          increaseContrast: () => false,
+          contrastChanges: ChangeNotifier(),
+          onEditLine: () {},
+          onOpenNotes: (_) {},
+          onOpenNote: opened.add,
+          onMicrophoneSettings: () {},
+        ),
+        child: const MaterialApp(home: SizedBox.expand()),
+      ),
+    );
+    // The runner shows its window on Flutter's first frame, so that has to
+    // have come before the window is closed, as it has in any real run.
+    await _settle(tester);
+    await Future<void>.delayed(const Duration(seconds: 1));
+    await windowManager.ensureInitialized();
+    await windowManager.hide();
+    await Future<void>.delayed(const Duration(seconds: 1));
+    expect(await windowManager.isVisible(), isFalse);
+
+    Future<void> drawn(String face) async {
+      await _until(() => panel.isShown, '$face on screen');
+      await _settle(tester);
+      final size = panel.view!.physicalSize / panel.view!.devicePixelRatio;
+      final window = await _controlWindow(size);
+      // ignore: avoid_print
+      print('MEETING_CONTROL closed to the tray, $face at $window');
+      expect(window, isNotNull, reason: '$face is on screen');
+      expect(
+        await _drawnOnScreen(window!),
+        isTrue,
+        reason: '$face is drawn, not a blank window',
+      );
+    }
+
+    // The first time the control is made in this run.
+    audio.startCall(_call);
+    await drawn('the question');
+    expect(control.face, isA<ControlAsking>());
+    await _shot('tray-1-asking');
+    await tester.tap(find.byKey(const ValueKey('meeting-record')));
+    await _settle(tester);
+    expect(recorder.value, isA<Recording>());
+    await _shot('tray-2-recording');
+
+    // Hidden again, Flutter is told the app can't be seen and stops drawing,
+    // so time passes without frames until the control comes back.
+    await control.stop();
+    await _until(
+      () => control.face is ControlHidden && !panel.isShown,
+      'the control gone',
+    );
+    audio.endCall(_call);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+
+    // Made before: Writing, then Notes are ready, whose Open opens the note.
+    control.writing('Weekly design sync', const Duration(minutes: 2));
+    await drawn('Writing');
+    expect(find.text('Writing'), findsOneWidget);
+    control.ready(
+      const NotesReady(
+        noteId: 'n1',
+        title: 'Weekly design sync',
+        length: Duration(minutes: 31),
+        todos: 2,
+        holds: NotesHold.notes,
+      ),
+    );
+    await _settle(tester);
+    await drawn('Notes are ready');
+    await _shot('tray-3-ready');
+    await tester.tap(find.byKey(const ValueKey('meeting-ready-open')));
+    await _until(() => opened.isNotEmpty, 'Open');
+    expect(opened, ['n1']);
+    expect(await windowManager.isVisible(), isFalse);
+    await windowManager.show();
+    await Future<void>.delayed(const Duration(seconds: 1));
+    await _settle(tester);
+  });
 
   testWidgets('the control is placed at the top edge, asks, records and '
       'stops, in a window of its own', (tester) async {

@@ -167,7 +167,7 @@ static void my_application_activate(GApplication* application) {
   self->title_bar =
       title_bar_new(messenger, use_header_bar, paper_cb, self);
   self->meeting_control =
-      meeting_control_panel_new(messenger, fl_view_get_engine(view));
+      meeting_control_panel_new(messenger, fl_view_get_engine(view), window);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
