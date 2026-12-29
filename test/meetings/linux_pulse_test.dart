@@ -28,7 +28,7 @@ String _output(
   int source = 58,
   String? pid,
   String binary = 'zoom',
-  String name = 'Zoom Meeting',
+  String name = 'ZOOM VoiceEngine',
   bool corked = false,
   Map<String, String> more = const {},
 }) {
@@ -57,7 +57,7 @@ String _input(
   int index, {
   String? pid,
   String binary = 'zoom',
-  String name = 'Zoom Meeting',
+  String name = 'ZOOM VoiceEngine',
   bool corked = false,
   Map<String, String> more = const {},
 }) {
@@ -123,7 +123,7 @@ void main() {
       expect(holders, hasLength(1));
       expect(holders.single.pid, 3424);
       expect(holders.single.bundleId, 'zoom');
-      expect(holders.single.name, 'Zoom Meeting');
+      expect(holders.single.name, 'Zoom');
     });
 
     test('never Kapy Notes or its children, never a monitor, a corked '
@@ -171,8 +171,37 @@ void main() {
       ].join('\n');
       final players = parsePlayers(listing, own: {100}.contains);
       expect(players.map((p) => (p.pid, p.bundleId, p.name)), [
-        (3424, 'zoom', 'Zoom Meeting'),
+        (3424, 'zoom', 'Zoom'),
       ]);
+    });
+
+    test('an app is named as a person knows it, not as its stream is: Zoom '
+        'by its program, a Chromium-based browser without " input"', () {
+      final listing = [
+        _output(80, pid: '100'),
+        _output(81, pid: '200', binary: 'chrome', name: 'Google Chrome input'),
+        _output(82, pid: '300', binary: 'chrome', name: 'Chromium input'),
+        _output(83, pid: '400', binary: 'Discord', name: 'Chromium input'),
+        _output(84, pid: '500', binary: 'firefox', name: 'Firefox'),
+        _output(85, pid: '600', binary: 'obs', name: 'OBS'),
+        _output(86, pid: '700', binary: 'CiscoCollabHost', name: 'webex'),
+      ].join('\n');
+      final holders = parseMicHolders(listing, _sources, own: (_) => false);
+      expect(holders.map((h) => (h.bundleId, h.name)), [
+        ('zoom', 'Zoom'),
+        ('chrome', 'Google Chrome'),
+        ('chrome', 'Chromium'),
+        ('Discord', 'Discord'),
+        ('firefox', 'Firefox'),
+        ('obs', 'OBS'),
+        ('CiscoCollabHost', 'Webex'),
+      ]);
+
+      final players = parsePlayers(
+        _input(70, pid: '200', binary: 'chrome', name: 'Google Chrome'),
+        own: (_) => false,
+      );
+      expect(players.single.name, 'Google Chrome');
     });
 
     test('a process is Kapy Notes’ own when it is this one or its child', () {
