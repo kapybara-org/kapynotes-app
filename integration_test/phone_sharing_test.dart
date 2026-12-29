@@ -264,10 +264,10 @@ void main() {
   }
 
   /// A note's sheet, the way a person reaches it: its row's menu on the
-  /// Shared page, then Sharing.
+  /// Shared page, then Share.
   Future<void> openSheetFor(WidgetTester tester, String title) async {
     await longPressRow(tester, title);
-    await tester.tap(menuAction('Sharing'));
+    await tester.tap(menuAction('Share'));
     await settleOnClock(tester);
     expect(sheet, findsOneWidget);
   }
@@ -293,7 +293,7 @@ void main() {
 
   group('#245, #255 and #256', () {
     testWidgets('the Shared page lists what is shared, and a row’s menu '
-        'offers Sharing', (tester) async {
+        'offers Share', (tester) async {
       await shareAround(tester);
       await openSharedPage(tester);
 
@@ -344,10 +344,10 @@ void main() {
       await settledShot(tester, 'phone-sharing-shared-page');
 
       await longPressRow(tester, 'Trip budget');
-      expect(menuAction('Sharing'), findsOneWidget);
+      expect(menuAction('Share'), findsOneWidget);
       await settledShot(tester, 'phone-sharing-shared-row-menu');
 
-      await tester.tap(menuAction('Sharing'));
+      await tester.tap(menuAction('Share'));
       await settleOnClock(tester);
       expect(sheet, findsOneWidget);
       expect(memberRow('user-2'), findsOneWidget);
