@@ -1,5 +1,6 @@
 import 'dart:ui' show Tristate;
 
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/answer_markdown.dart';
@@ -738,9 +739,25 @@ void main() {
       final ai = postAi(posts());
       await openPost(tester, ai);
       expect(_key('post-networks'), findsOneWidget);
+      final marks = {
+        for (final network in PostNetwork.values)
+          _key('post-mark-${network.wire}').evaluate().length,
+      };
+      expect(marks, hasLength(1), reason: 'all four marks, or none');
       for (final network in PostNetwork.values) {
         expect(_key('post-network-${network.wire}'), findsOneWidget);
-        expect(_key('post-mark-${network.wire}'), findsOneWidget);
+        expect(
+          tester
+              .renderObject<RenderParagraph>(
+                find.descendant(
+                  of: _key('post-network-label-${network.wire}'),
+                  matching: find.byType(RichText),
+                ),
+              )
+              .didExceedMaxLines,
+          isFalse,
+          reason: '${network.label} whole in the panel',
+        );
       }
       expect(
         tester

@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/posts.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -18,6 +19,54 @@ void main() {
   const day =
       'My day\nRan 5k after work, first run in a while. The team shipped the '
       'export fix before lunch.';
+
+  testWidgets('the four networks keep their names whole, at a phone\'s '
+      'width and wider, at one height', (tester) async {
+    for (final touch in [false, true]) {
+      for (var width = 300.0; width <= 700; width += 2) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KapyTheme.light(),
+            home: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: width,
+                child: PostNetworkChoice(
+                  chosen: PostNetwork.instagram,
+                  touch: touch,
+                  onPick: (_) {},
+                ),
+              ),
+            ),
+          ),
+        );
+        final heights = <double>{};
+        for (final network in PostNetwork.values) {
+          final label = find.byKey(
+            ValueKey('post-network-label-${network.wire}'),
+          );
+          expect(
+            tester.renderObject<RenderParagraph>(label).didExceedMaxLines,
+            isFalse,
+            reason: '${network.label} at $width, touch: $touch',
+          );
+          if (width >= 400) {
+            expect(
+              find.byKey(ValueKey('post-mark-${network.wire}')),
+              findsOneWidget,
+              reason: 'the marks stand where there is room, at $width',
+            );
+          }
+          heights.add(
+            tester
+                .getSize(find.byKey(ValueKey('post-network-${network.wire}')))
+                .height,
+          );
+        }
+        expect(heights, hasLength(1), reason: 'at $width');
+      }
+    }
+  });
 
   for (final brightness in Brightness.values) {
     testWidgets('a post, ${brightness.name}', (tester) async {

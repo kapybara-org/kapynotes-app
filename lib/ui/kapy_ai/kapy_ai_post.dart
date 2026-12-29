@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart' show ByteData;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
@@ -140,17 +142,80 @@ class PostNetworkChoice extends StatelessWidget {
           color: palette.sidebarBackground,
           borderRadius: BorderRadius.circular(height / 2),
         ),
-        child: Row(
-          children: [
-            for (final network in PostNetwork.values)
-              Expanded(child: _segment(context, network, height - 6)),
-          ],
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final needs = {
+              for (final network in PostNetwork.values)
+                network: _labelWidth(context, network),
+            };
+            final share = box.maxWidth / PostNetwork.values.length;
+            final widest = needs.values.reduce(math.max);
+            final roomy = widest + _markRoom + _segmentInset <= share;
+            final marks =
+                roomy || widest + _markRoom - 2 + _tightInset <= share;
+            final even = marks || widest + _segmentInset <= share;
+            return Row(
+              children: [
+                for (final network in PostNetwork.values)
+                  Expanded(
+                    flex: even ? 1 : (needs[network]! + _segmentInset).ceil(),
+                    child: _segment(
+                      context,
+                      network,
+                      height - 6,
+                      mark: marks,
+                      tight: !roomy,
+                    ),
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );
   }
 
-  Widget _segment(BuildContext context, PostNetwork network, double height) {
+  /// Each segment's inset at either end, together, and where room is
+  /// short.
+  static const double _segmentInset = 2 * 4 + 1;
+  static const double _tightInset = 2 * 1 + 1;
+
+  /// A segment's mark and the gap after it.
+  double get _markRoom => (touch ? 14 : 12) + 4;
+
+  TextStyle _labelStyle(CalcPalette palette, {required bool on}) => kapyText(
+    touch ? 13 : 12,
+    16,
+    on ? palette.textPrimary : palette.textSecondary,
+    weight: on ? FontWeight.w500 : FontWeight.w400,
+  );
+
+  /// [network]'s label at its widest, chosen.
+  double _labelWidth(BuildContext context, PostNetwork network) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: network.label,
+        style: _labelStyle(context.palette, on: true),
+      ),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width;
+  }
+
+  /// One network: its mark, where all four fit whole with theirs, closer
+  /// in where room is short, and its name, which never shortens while the
+  /// four fit whole without marks.
+  Widget _segment(
+    BuildContext context,
+    PostNetwork network,
+    double height, {
+    required bool mark,
+    required bool tight,
+  }) {
     final palette = context.palette;
     final on = network == chosen;
     final pick = onPick;
@@ -173,23 +238,21 @@ class PostNetworkChoice extends StatelessWidget {
           child: SizedBox(
             height: height,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
+              padding: EdgeInsets.symmetric(horizontal: tight ? 1 : 4),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  PostMark(network, size: touch ? 14 : 12),
-                  const SizedBox(width: 4),
+                  if (mark) ...[
+                    PostMark(network, size: touch ? 14 : 12),
+                    SizedBox(width: tight ? 2 : 4),
+                  ],
                   Flexible(
                     child: Text(
                       network.label,
+                      key: ValueKey('post-network-label-${network.wire}'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: kapyText(
-                        touch ? 13 : 12,
-                        16,
-                        on ? palette.textPrimary : palette.textSecondary,
-                        weight: on ? FontWeight.w500 : FontWeight.w400,
-                      ),
+                      style: _labelStyle(palette, on: on),
                     ),
                   ),
                 ],
