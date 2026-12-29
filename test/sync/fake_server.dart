@@ -2653,10 +2653,15 @@ class FakeApi implements SyncApi {
     String id, {
     required SealedBox document,
     required int pictures,
+    required List<int> fresh,
     required SealedBox? ownerKey,
   }) async {
     _gate();
     _record('pages.doc');
+    if (fresh.toSet().length != fresh.length ||
+        fresh.any((n) => n < 0 || n >= pictures)) {
+      throw const SyncRefusedException(400, 'bad-request', {});
+    }
     if (!server.pagesOn) {
       throw const SyncRefusedException(404, pagesOffCode, {
         'error': pagesOffCode,
@@ -2665,7 +2670,9 @@ class FakeApi implements SyncApi {
     final page = _ownPage(id);
     final next = <int, Uint8List>{};
     for (var n = 0; n < pictures; n++) {
-      final picture = page.waiting[n] ?? page.pictures[n];
+      // Only what this attempt put: a picture left by one whose document
+      // never landed, here or on another device, is dropped, not taken.
+      final picture = fresh.contains(n) ? page.waiting[n] : page.pictures[n];
       if (picture == null) {
         throw const SyncRefusedException(409, 'missing-pictures', {
           'error': 'missing-pictures',
