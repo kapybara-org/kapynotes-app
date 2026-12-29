@@ -30,10 +30,11 @@ class ImageDropTarget extends StatefulWidget {
   static final Set<_ImageDropTargetState> _shown = {};
 
   /// Whether a note's page takes a drop at [global], which then attaches to
-  /// the note rather than doing anything else.
+  /// the note rather than doing anything else. A page under a dialog or
+  /// sheet takes nothing.
   static bool covers(Offset global) {
     for (final state in _shown) {
-      if (!state.widget.enabled) continue;
+      if (!state.widget.enabled || !state._onTop) continue;
       final box = state.context.findRenderObject();
       if (box is! RenderBox || !box.attached || !box.hasSize) continue;
       if (box.paintBounds.contains(box.globalToLocal(global))) return true;
@@ -47,6 +48,8 @@ class ImageDropTarget extends StatefulWidget {
 
 class _ImageDropTargetState extends State<ImageDropTarget> {
   bool _hovering = false;
+
+  bool get _onTop => mounted && (ModalRoute.isCurrentOf(context) ?? true);
 
   @override
   void initState() {
@@ -65,10 +68,11 @@ class _ImageDropTargetState extends State<ImageDropTarget> {
     if (!widget.enabled || !AppPlatform.isDesktop) return widget.child;
 
     return DropTarget(
-      onDragEntered: (_) => setState(() => _hovering = true),
+      onDragEntered: (_) => setState(() => _hovering = _onTop),
       onDragExited: (_) => setState(() => _hovering = false),
       onDragDone: (details) {
         setState(() => _hovering = false);
+        if (!_onTop) return;
         // Everything is passed on, folders included: pictures and videos
         // become media, anything else is attached as a file, and a folder is
         // refused by name with a hint to zip it rather than vanishing.

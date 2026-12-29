@@ -11,6 +11,7 @@ import '../data/task_library.dart';
 import 'import_model.dart';
 import 'import_times.dart';
 import 'import_writer.dart';
+import 'sources/apple_copy.dart';
 import 'sources/apple_notes.dart';
 import 'sources/evernote.dart';
 import 'sources/keep.dart';
@@ -23,12 +24,14 @@ import 'sources/todoist.dart';
 /// The sources, most particular first: Markdown claims any folder, so it is
 /// asked last when a drop names no app, and a drop of Markdown is read as
 /// Other apps rather than Apple Notes. A Mac reads Notes itself; an iPhone
-/// takes the Markdown files Notes saves. Reminders are read on both.
+/// takes the Markdown files Notes saves. Reminders are read on both. The
+/// copy of iCloud Notes Apple sends is read everywhere.
 /// Microsoft To Do is signed in to, where this build can sign in to
 /// Microsoft.
 List<ImportSource> importSources({DateTime Function()? now}) => [
   EvernoteSource(now: now),
   KeepSource(now: now),
+  AppleCopySource(now: now),
   TodoistSource(now: now),
   TickTickSource(now: now),
   MarkdownSource(now: now),
@@ -67,6 +70,10 @@ enum ImportProblem {
 
   /// The files were that app's, but held nothing to import.
   nothing,
+
+  /// The files were that app's, but laid out in a way its reader doesn't
+  /// know.
+  unfamiliar,
 
   /// The person hasn't let Kapy Notes read the app on this device.
   notAllowed,
@@ -109,6 +116,7 @@ class ImportSession extends ChangeNotifier {
   ImportStage? _stage;
   ImportApp? _app;
   ImportProblem? _problem;
+  String? _holds;
   ImportPlan? _plan;
   ImportResult? _result;
   ImportRead? _read;
@@ -125,6 +133,10 @@ class ImportSession extends ChangeNotifier {
   ImportStage? get stage => _stage;
   ImportApp? get app => _app;
   ImportProblem? get problem => _problem;
+
+  /// What the files hold instead, when they aren't the chosen app's export
+  /// and the source could tell: "iCloud Photos".
+  String? get holds => _holds;
   ImportPlan? get plan => _plan;
   ImportResult? get result => _result;
   int get done => _done;
@@ -163,6 +175,7 @@ class ImportSession extends ChangeNotifier {
     if (_stage == ImportStage.reading || _stage == ImportStage.writing) return;
     await _release();
     _problem = null;
+    _holds = null;
     _plan = null;
     _result = null;
     _undone = false;
@@ -182,18 +195,23 @@ class ImportSession extends ChangeNotifier {
     _readingFrom = source;
     _notify();
     bool current() => !_closed && reading == _reading;
+    void counted(int done, int total) {
+      if (!current()) return;
+      _done = done;
+      _total = total;
+      _notify();
+    }
+
     final ImportRead read;
     try {
-      read = source is ImportDirectSource
-          ? await source.readHere(
-              progress: (done, total) {
-                if (!current()) return;
-                _done = done;
-                _total = total;
-                _notify();
-              },
-            )
-          : await source.read(inputs);
+      read = switch (source) {
+        ImportDirectSource() => await source.readHere(progress: counted),
+        ImportCountingSource() => await source.readCounting(
+          inputs,
+          progress: counted,
+        ),
+        _ => await source.read(inputs),
+      };
     } on Exception catch (e) {
       if (!current()) return;
       _readingFrom = null;
@@ -202,8 +220,10 @@ class ImportSession extends ChangeNotifier {
         _notify();
         return;
       }
+      if (e is ImportNotThisApp) _holds = e.holds;
       _problem = switch (e) {
         ImportNotThisApp() => ImportProblem.notThisApp,
+        ImportUnfamiliar() => ImportProblem.unfamiliar,
         ImportNotAllowed() => ImportProblem.notAllowed,
         ImportUnreachable() => ImportProblem.unreachable,
         ImportSignedOut() => ImportProblem.signedOut,
@@ -387,6 +407,7 @@ class ImportSession extends ChangeNotifier {
     _stage = null;
     _app = null;
     _problem = null;
+    _holds = null;
     _plan = null;
     _result = null;
     _undone = false;
