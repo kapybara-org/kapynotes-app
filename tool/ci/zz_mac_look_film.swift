@@ -85,11 +85,14 @@ func setSystem(dark: Bool) {
   say("system is now \(systemStyle())")
 }
 
-func quitAll() {
+/// Ends the app with its window still open: as Quit does when [quit], else
+/// as a crash or a force quit does.
+func quitAll(quit: Bool = false) {
   for app in NSRunningApplication.runningApplications(withBundleIdentifier: bundleID) {
-    app.forceTerminate()
-    let end = Date().addingTimeInterval(10)
+    if quit { app.terminate() } else { app.forceTerminate() }
+    let end = Date().addingTimeInterval(20)
     while !app.isTerminated && Date() < end { spin(0.1) }
+    if !app.isTerminated { app.forceTerminate() }
   }
   spin(1)
 }
@@ -115,9 +118,10 @@ func forget() {
 }
 
 /// Launches the app and watches for its window for [seconds]; films the
-/// screen meanwhile when [film] names the film.
-func start(_ name: String, film: Bool, seconds: Double) {
-  quitAll()
+/// screen meanwhile when [film]. The app is left running with its window
+/// open, for the next start to end as it chooses.
+func start(_ name: String, film: Bool, seconds: Double, quitBefore: Bool = true) {
+  quitAll(quit: quitBefore)
   try? FileManager.default.removeItem(atPath: marksFile)
   let before = remembered()
   var recorder: Process?
@@ -151,8 +155,8 @@ func start(_ name: String, film: Bool, seconds: Double) {
   say(
     "\(name): system \(systemStyle()), remembered before \(before), after \(remembered()), "
       + "window first on screen \(first.map { "at \($0) ms" } ?? "never") bounds \(bounds), "
-      + "film \(film ? "\(name).mov, launched \(Int(launched.timeIntervalSince1970 * 1000))" : "none"), marks: \(marks)")
-  quitAll()
+      + "film \(film ? "\(name).mov, launched \(Int(launched.timeIntervalSince1970 * 1000))" : "none"), "
+      + "after the app was \(quitBefore ? "quit" : "force-quit with its window open"), marks: \(marks)")
   recorder?.waitUntilExit()
 }
 
@@ -164,20 +168,24 @@ setSystem(dark: false)
 seed(look: "dark")
 forget()
 start("prime-dark", film: false, seconds: 12)
-for take in 1...2 { start("dark-app-light-mac-\(take)", film: true, seconds: 8) }
+start("dark-app-light-mac-after-quit", film: true, seconds: 8)
+start("dark-app-light-mac-after-window-left-open", film: true, seconds: 8, quitBefore: false)
 
 // A light app on a dark Mac, the same way.
+quitAll()
 setSystem(dark: true)
 seed(look: "light")
-start("prime-light", film: false, seconds: 12)
-for take in 1...2 { start("light-app-dark-mac-\(take)", film: true, seconds: 8) }
+start("prime-light", film: false, seconds: 12, quitBefore: false)
+start("light-app-dark-mac-after-quit", film: true, seconds: 8)
+start("light-app-dark-mac-after-window-left-open", film: true, seconds: 8, quitBefore: false)
 
 // A first launch remembers nothing and follows the system: a dark app on a
 // light Mac shows light until Flutter draws.
+quitAll()
 setSystem(dark: false)
 seed(look: "dark")
 forget()
-start("first-launch-dark-app-light-mac", film: true, seconds: 8)
+start("first-launch-dark-app-light-mac", film: true, seconds: 8, quitBefore: false)
 
 quitAll()
 setSystem(dark: false)
