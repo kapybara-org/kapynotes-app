@@ -16,7 +16,9 @@ const String defaultSummaryInstruction =
 /// can stop somebody rather than let the server refuse them.
 const int instructionMaxChars = 2000;
 
-/// What each preset actually asks for.
+/// What each preset actually asks for, of a model on this device. Kapy AI
+/// Cloud is asked for a post by its network instead (`post`), and writes it
+/// by the server's own post rules.
 ///
 /// Held in the app rather than on the note or the server: this is copy, it
 /// will be improved, and improving it should not need a migration or a
@@ -31,5 +33,13 @@ String instructionFor(VoiceTakeKind kind, {String? custom}) => switch (kind) {
     'Write one LinkedIn post of 80 to 150 words, in the first person. Open '
         'with the point rather than a preamble, then two or three short '
         'paragraphs. No hashtags, no emoji, and none of "excited to share".',
+  VoiceTakeKind.instagram =>
+    'Write one Instagram caption in the first person: two to five short '
+        'lines from the transcript, then at most three hashtags made from '
+        'words said in it.',
+  VoiceTakeKind.threads =>
+    'Write one post for Threads in the first person: one to three short, '
+        'casual sentences of at most 400 characters from the transcript. No '
+        'hashtags.',
   VoiceTakeKind.custom => (custom ?? '').trim(),
 };

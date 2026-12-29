@@ -1,0 +1,90 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/posts.dart';
+import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_parts.dart' show kapyText;
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_post.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'post_marks.dart';
+import 'test_fonts.dart';
+
+/// Posts from a day (KAP-1079), as pictures: My day's Make a post, first
+/// with its cost, on a computer and a phone; the choice of network with
+/// each network's own mark; and a sentence its note doesn't hold, marked
+/// "Not in your note", with the quiet Another post row under it.
+void main() {
+  setUpAll(loadTestFonts);
+
+  const day =
+      'My day\nRan 5k after work, first run in a while. The team shipped the '
+      'export fix before lunch.';
+
+  for (final brightness in Brightness.values) {
+    testWidgets('a post, ${brightness.name}', (tester) async {
+      tester.view
+        ..physicalSize = const Size(420, 360)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: brightness == Brightness.dark
+              ? KapyTheme.dark()
+              : KapyTheme.light(),
+          home: Builder(
+            builder: (context) => ColoredBox(
+              color: context.palette.surfaceBackground,
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  key: const ValueKey('post-golden'),
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: [
+                        MakePostChip(onPressed: null, credit: true),
+                        MakePostChip(onPressed: null, credit: false),
+                        MakePostChip(
+                          onPressed: null,
+                          credit: true,
+                          touch: true,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+                    PostNetworkChoice(
+                      chosen: PostNetwork.linkedin,
+                      written: const {PostNetwork.linkedin, PostNetwork.x},
+                      onPick: (_) {},
+                    ),
+                    const SizedBox(height: 14),
+                    KapyPostText(
+                      'Ran 5k after work, first run in a while. We raised a '
+                      'big funding round from investors.',
+                      note: day,
+                      style: kapyText(15, 22, context.palette.textPrimary),
+                    ),
+                    const SizedBox(height: 14),
+                    AnotherPostRow(
+                      label: 'the export fix',
+                      credit: true,
+                      onTap: () {},
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await loadPostMarks(tester, find.byKey(const ValueKey('post-golden')));
+      await expectLater(
+        find.byType(ColoredBox).first,
+        matchesGoldenFile('goldens/kapy_ai_post_${brightness.name}.png'),
+      );
+    });
+  }
+}

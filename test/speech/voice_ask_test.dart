@@ -4,11 +4,13 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/ai/posts.dart';
 import 'package:kapy_notes/ai/recording_translation.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/speech/languages.dart';
+import 'package:kapy_notes/speech/summarizer.dart' show RewriteQuestion;
 import 'package:kapy_notes/ui/editor/voice_chip.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_picker.dart';
 import 'package:kapy_notes/ui/voice_note_ask.dart';
@@ -111,7 +113,7 @@ Widget _window(
   bool asSheet = false,
   VoiceChipState state = VoiceChipState.done,
   void Function(String text)? onInsert,
-  Future<String> Function(String instruction)? onRewrite,
+  Future<String> Function(String instruction, {String? post})? onRewrite,
   void Function(NoteVoiceRef next)? onChanged,
   RecentLanguages? recents,
   Future<void> Function()? onUpgrade,
@@ -225,7 +227,7 @@ void main() {
       'one', (tester) async {
     await _show(
       tester,
-      _window(FakeKapyAi(pro: true), onRewrite: (_) async => ''),
+      _window(FakeKapyAi(pro: true), onRewrite: (_, {post}) async => ''),
     );
     // The fade comes in the frame after the row first measures itself.
     await tester.pump();
@@ -271,7 +273,7 @@ void main() {
       onDesktop(tester);
       await _show(
         tester,
-        _window(FakeKapyAi(pro: true), onRewrite: (_) async => ''),
+        _window(FakeKapyAi(pro: true), onRewrite: (_, {post}) async => ''),
       );
       final first = left(tester, 'What did we decide?');
       final gesture = await mouse(tester, starters);
@@ -344,7 +346,7 @@ void main() {
       onDesktop(tester);
       await _show(
         tester,
-        _window(FakeKapyAi(pro: true), onRewrite: (_) async => ''),
+        _window(FakeKapyAi(pro: true), onRewrite: (_, {post}) async => ''),
       );
       final row = tester.getRect(starters);
       final last = find.text('Your own words…');
@@ -891,12 +893,12 @@ void main() {
   });
 
   group('posts', () {
-    late List<String> asked;
+    late List<({String instruction, String? post})> asked;
     late NoteVoiceRef? saved;
     var written = 0;
 
-    Future<String> write(String instruction) async {
-      asked.add(instruction);
+    Future<String> write(String instruction, {String? post}) async {
+      asked.add((instruction: instruction, post: post));
       written++;
       return 'Post number $written.';
     }
@@ -909,16 +911,17 @@ void main() {
 
     double left(WidgetTester tester, String label) =>
         tester.getTopLeft(find.text(label)).dx;
+    final networks = find.byKey(const ValueKey('post-networks'));
+    Finder network(String wire) => find.byKey(ValueKey('post-network-$wire'));
 
-    testWidgets('sit among the questions in the starters, in order', (
+    testWidgets('one Make a post sits among the questions, without a cost', (
       tester,
     ) async {
       await _show(tester, _window(FakeKapyAi(), onRewrite: write));
       final labels = [
         'What did we decide?',
-        'Create X post',
+        'Make a post',
         'What are the next steps?',
-        'Create LinkedIn post',
         'What did Arjun ask for?',
         'Your own words…',
       ];
@@ -934,30 +937,44 @@ void main() {
           reason: labels[i],
         );
       }
-      expect(find.text('MAKE SOMETHING FROM THIS'), findsNothing);
+      expect(find.text('Make a post'), findsOneWidget);
+      expect(find.textContaining('credit'), findsNothing);
+      expect(find.text('Create X post'), findsNothing);
+      expect(find.text('Create LinkedIn post'), findsNothing);
     });
 
     testWidgets(
-      'a starter writes one into the drawer, where it can be tried again or removed',
+      'Make a post writes one for the last network, by the post rules, and '
+      'keeps it in the drawer, where it can be tried again or removed',
       (tester) async {
+        final ai = FakeKapyAi()..network = PostNetwork.threads;
         await _show(
           tester,
           _window(
-            FakeKapyAi(),
+            ai,
             onRewrite: write,
             onChanged: (next) => saved = next,
             onInsert: (_) {},
           ),
         );
-        await tester.tap(find.text('Create X post'));
+        await tester.tap(find.text('Make a post'));
         await tester.pumpAndSettle();
-        expect(asked.single, contains('260 characters'));
+        expect(asked.single.post, 'threads');
         expect(
-          find.descendant(of: _drawer, matching: find.text('Create X post')),
+          find.descendant(of: _drawer, matching: find.text('Post for Threads')),
           findsOneWidget,
         );
+        expect(
+          find.descendant(
+            of: _drawer,
+            matching: find.byKey(const ValueKey('post-mark-threads')),
+          ),
+          findsWidgets,
+        );
         expect(find.text('Post number 1.'), findsOneWidget);
-        expect(saved!.takes.single.kind, VoiceTakeKind.x);
+        expect(find.text('14 of 500 characters'), findsOneWidget);
+        expect(saved!.takes.single.kind, VoiceTakeKind.threads);
+        expect(networks, findsOneWidget);
         for (final key in [
           'voice-ask-insert',
           'voice-ask-copy',
@@ -982,7 +999,7 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('voice-ask-again')));
         await tester.pumpAndSettle();
         expect(asked, hasLength(2));
-        expect(asked.last, asked.first, reason: 'the same instruction');
+        expect(asked.last, asked.first, reason: 'the same network');
         expect(find.text('Post number 2.'), findsOneWidget);
         expect(saved!.takes, hasLength(2));
 
@@ -990,15 +1007,100 @@ void main() {
         await tester.pumpAndSettle();
         expect(saved!.takes.single.text, 'Post number 1.');
         expect(_drawer, findsNothing);
-
-        await tester.ensureVisible(find.text('Create LinkedIn post'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Create LinkedIn post'));
-        await tester.pumpAndSettle();
-        expect(asked.last, contains('LinkedIn'));
-        expect(saved!.takes.last.kind, VoiceTakeKind.linkedin);
       },
     );
+
+    testWidgets(
+      'another network writes a new post; one written already comes back '
+      'without writing again',
+      (tester) async {
+        await _show(
+          tester,
+          _window(
+            FakeKapyAi(),
+            onRewrite: write,
+            onChanged: (next) => saved = next,
+          ),
+        );
+        await tester.tap(find.text('Make a post'));
+        await tester.pumpAndSettle();
+        expect(asked.single.post, 'linkedin');
+        expect(saved!.takes.single.kind, VoiceTakeKind.linkedin);
+        expect(find.byKey(const ValueKey('post-size')), findsNothing);
+
+        await tester.tap(network('x'));
+        await tester.pumpAndSettle();
+        expect(asked.last.post, 'x');
+        expect(find.text('Post for X'), findsOneWidget);
+        expect(find.text('Post number 2.'), findsOneWidget);
+        expect(find.text('14 of 280 characters'), findsOneWidget);
+        expect(saved!.takes.last.kind, VoiceTakeKind.x);
+
+        await tester.tap(network('linkedin'));
+        await tester.pumpAndSettle();
+        expect(asked, hasLength(2), reason: 'LinkedIn was written already');
+        expect(find.text('Post number 1.'), findsOneWidget);
+
+        await tester.tap(network('instagram'));
+        await tester.pumpAndSettle();
+        expect(asked.last.post, 'instagram');
+        expect(find.text('Instagram caption'), findsWidgets);
+        final instagram = saved!.takes.last;
+        expect(instagram.kind, VoiceTakeKind.instagram);
+        expect(instagram.toJson()['kind'], 'custom');
+        expect(instagram.toJson()['instruction'], instagramTakeMarker);
+        expect(saved!.takes, hasLength(3));
+      },
+    );
+
+    testWidgets(
+      'a recording too thin to post asks one question, kept nowhere',
+      (tester) async {
+        await _show(
+          tester,
+          _window(
+            FakeKapyAi(),
+            onRewrite: (instruction, {post}) async =>
+                throw const RewriteQuestion('What were the calls about?'),
+            onChanged: (next) => saved = next,
+          ),
+        );
+        await tester.tap(find.text('Make a post'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('voice-ask-post-question')),
+          findsOneWidget,
+        );
+        expect(find.text('What were the calls about?'), findsOneWidget);
+        expect(find.byKey(const ValueKey('voice-ask-again')), findsNothing);
+        expect(find.text('Try again'), findsNothing);
+        expect(saved, isNull);
+      },
+    );
+
+    testWidgets('a sentence the recording never said is marked, not dropped', (
+      tester,
+    ) async {
+      const said = 'Thanks for jumping on before Friday.';
+      const added = 'We raised a big funding round from investors today.';
+      await _show(
+        tester,
+        _window(
+          FakeKapyAi(),
+          onRewrite: (instruction, {post}) async => '$said $added',
+        ),
+      );
+      await tester.tap(find.text('Make a post'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('post-not-in-note')), findsOneWidget);
+      expect(find.text('Not in your note'), findsOneWidget);
+      final shown = tester
+          .widget<Text>(find.byKey(const ValueKey('post-text')))
+          .textSpan!
+          .toPlainText();
+      expect(shown, contains(said));
+      expect(shown, contains(added));
+    });
 
     testWidgets('Your own words… takes the instruction from the bar', (
       tester,
@@ -1054,8 +1156,11 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('voice-ask-send')));
       await tester.pumpAndSettle();
-      expect(asked.single, 'A two-line update for the team');
+      expect(asked.single.instruction, 'A two-line update for the team');
+      expect(asked.single.post, isNull, reason: 'an instruction, not a post');
       expect(saved!.takes.single.instruction, 'A two-line update for the team');
+      expect(networks, findsNothing);
+      expect(find.byKey(const ValueKey('post-text')), findsNothing);
       expect(
         find.descendant(
           of: _drawer,
@@ -1065,54 +1170,66 @@ void main() {
       );
     });
 
-    testWidgets('Earlier lists old takes beside the questions, newest first', (
-      tester,
-    ) async {
-      final ref = _recording();
-      final withTakes = ref
-          .withTake(
-            VoiceTake(
-              kind: VoiceTakeKind.x,
-              text: 'Reworking our pricing page.',
-              engine: 'test',
-              at: DateTime(2026, 11, 19, 10, 50).millisecondsSinceEpoch,
-            ),
-          )
-          .withTake(
-            VoiceTake(
-              kind: VoiceTakeKind.custom,
-              instruction: 'A two-line update for the team',
-              text: 'Pricing page: annual first.',
-              engine: 'test',
-              at: DateTime(2026, 11, 19, 10, 31).millisecondsSinceEpoch,
-            ),
-          );
-      final ai = FakeKapyAi(
-        chatList: [
-          _chat('c1', 'What did Arjun ask for?', answer: 'Three things.'),
-        ],
-      );
-      await _show(tester, _window(ai, ref: withTakes, onRewrite: write));
-      expect(find.text('Reworking our pricing page.'), findsNothing);
-      await tester.tap(_earlier);
-      await tester.pumpAndSettle();
-      final rows = [
-        'Create X post',
-        'What did Arjun ask for?',
-        'A two-line update for the team',
-      ];
-      for (var i = 1; i < rows.length; i++) {
-        expect(
-          tester.getTopLeft(find.text(rows[i])).dy,
-          greaterThan(tester.getTopLeft(find.text(rows[i - 1])).dy),
-          reason: rows[i],
+    testWidgets(
+      'Earlier lists old takes beside the questions, newest first, and '
+      'posts written before still show',
+      (tester) async {
+        final ref = _recording();
+        final withTakes = ref
+            .withTake(
+              VoiceTake(
+                kind: VoiceTakeKind.x,
+                text: 'Reworking our pricing page.',
+                engine: 'test',
+                at: DateTime(2026, 11, 19, 10, 50).millisecondsSinceEpoch,
+              ),
+            )
+            .withTake(
+              VoiceTake(
+                kind: VoiceTakeKind.custom,
+                instruction: 'A two-line update for the team',
+                text: 'Pricing page: annual first.',
+                engine: 'test',
+                at: DateTime(2026, 11, 19, 10, 31).millisecondsSinceEpoch,
+              ),
+            );
+        final ai = FakeKapyAi(
+          chatList: [
+            _chat('c1', 'What did Arjun ask for?', answer: 'Three things.'),
+          ],
         );
-      }
-      await tester.tap(find.text('Create X post'));
-      await tester.pumpAndSettle();
-      expect(find.text('Reworking our pricing page.'), findsOneWidget);
-      expect(find.byKey(const ValueKey('voice-ask-again')), findsOneWidget);
-    });
+        await _show(tester, _window(ai, ref: withTakes, onRewrite: write));
+        expect(find.text('Reworking our pricing page.'), findsNothing);
+        await tester.tap(_earlier);
+        await tester.pumpAndSettle();
+        final rows = [
+          'Post for X',
+          'What did Arjun ask for?',
+          'A two-line update for the team',
+        ];
+        for (var i = 1; i < rows.length; i++) {
+          expect(
+            tester.getTopLeft(find.text(rows[i])).dy,
+            greaterThan(tester.getTopLeft(find.text(rows[i - 1])).dy),
+            reason: rows[i],
+          );
+        }
+        expect(find.byKey(const ValueKey('post-mark-x')), findsOneWidget);
+        await tester.tap(find.text('Post for X'));
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('Reworking our pricing page.'),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('post-not-in-note')),
+          findsOneWidget,
+          reason: 'an old post is checked against the recording too',
+        );
+        expect(find.byKey(const ValueKey('voice-ask-again')), findsOneWidget);
+        expect(networks, findsOneWidget);
+      },
+    );
 
     testWidgets('keep working in a hidden note, where questions are off', (
       tester,
@@ -1128,11 +1245,11 @@ void main() {
       );
       expect(find.text('What did we decide?'), findsNothing);
       expect(find.text('Your own words…'), findsNothing);
-      expect(find.text('Create LinkedIn post'), findsOneWidget);
+      expect(find.text('Make a post'), findsOneWidget);
       expect(_hint(tester), 'What should it create?');
-      await tester.tap(find.text('Create X post'));
+      await tester.tap(find.text('Make a post'));
       await tester.pumpAndSettle();
-      expect(saved!.takes.single.kind, VoiceTakeKind.x);
+      expect(saved!.takes.single.kind, VoiceTakeKind.linkedin);
     });
 
     testWidgets('keep working when Kapy AI is out of answers', (tester) async {
@@ -1142,7 +1259,7 @@ void main() {
         tester,
         _window(ai, onRewrite: write, onChanged: (next) => saved = next),
       );
-      await tester.tap(find.text('Create X post'));
+      await tester.tap(find.text('Make a post'));
       await tester.pumpAndSettle();
       expect(saved!.takes.single.text, 'Post number 1.');
       expect(find.textContaining('No credits left'), findsNothing);
@@ -1194,7 +1311,7 @@ void main() {
     final chip = find.byKey(const ValueKey('voice-ask-translate'));
     final more = find.byKey(const ValueKey('voice-ask-translate-more'));
     final picker = find.byKey(const ValueKey('voice-translate-picker'));
-    Future<String> write(String instruction) async => 'A post.';
+    Future<String> write(String instruction, {String? post}) async => 'A post.';
 
     double left(WidgetTester tester, Finder finder) =>
         tester.getTopLeft(finder).dx;

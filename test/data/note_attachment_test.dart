@@ -549,4 +549,146 @@ void main() {
       }
     });
   });
+
+  group('a post on a recording for Instagram or Threads (KAP-1079)', () {
+    VoiceTake take(VoiceTakeKind kind, int at, {String? instruction}) =>
+        VoiceTake(
+          kind: kind,
+          text: 'post $at',
+          engine: 'e',
+          at: at,
+          instruction: instruction,
+        );
+
+    NoteVoiceRef recording() => NoteVoiceRef(
+      offset: 0,
+      hash: 'v',
+      key: Uint8List(32),
+      bytes: 2048,
+      durationMs: 5000,
+      takes: [
+        take(VoiceTakeKind.x, 1),
+        take(VoiceTakeKind.linkedin, 2),
+        take(VoiceTakeKind.instagram, 3),
+        take(VoiceTakeKind.threads, 4),
+        take(VoiceTakeKind.custom, 5, instruction: 'A haiku'),
+      ],
+    );
+
+    Map<String, Object?> json(Object value) =>
+        jsonDecode(jsonEncode(value)) as Map<String, Object?>;
+
+    test('every kind is written as one released builds read: x, linkedin '
+        'or custom', () {
+      for (final kind in VoiceTakeKind.values) {
+        expect(
+          take(kind, 1).toJson()['kind'],
+          isIn(const ['x', 'linkedin', 'custom']),
+          reason: kind.name,
+        );
+      }
+      expect(take(VoiceTakeKind.instagram, 1).toJson(), {
+        'kind': 'custom',
+        'text': 'post 1',
+        'engine': 'e',
+        'at': 1,
+        'instruction': 'Instagram caption',
+      });
+      expect(
+        take(VoiceTakeKind.threads, 1).toJson()['instruction'],
+        'Post for Threads',
+      );
+      expect(
+        take(VoiceTakeKind.x, 1).toJson().containsKey('instruction'),
+        isFalse,
+      );
+    });
+
+    test('both markers come back as their networks, and every take as it '
+        'was', () {
+      final back =
+          NoteAttachmentRef.fromJson(json(recording().toJson()))!
+              as NoteVoiceRef;
+      expect(
+        [for (final kept in back.takes) kept.kind],
+        [
+          VoiceTakeKind.x,
+          VoiceTakeKind.linkedin,
+          VoiceTakeKind.instagram,
+          VoiceTakeKind.threads,
+          VoiceTakeKind.custom,
+        ],
+      );
+      expect(back.takes[2].instruction, isNull);
+      expect(back.takes[4].instruction, 'A haiku');
+      expect(back.takes.map((kept) => kept.text), [
+        for (var at = 1; at <= 5; at++) 'post $at',
+      ]);
+      expect(instagramTakeMarker, 'Instagram caption');
+      expect(threadsTakeMarker, 'Post for Threads');
+    });
+
+    test('only an exact marker on a custom take is a network', () {
+      VoiceTakeKind read(Object kind, String instruction) =>
+          VoiceTake.fromJson({
+            'kind': kind,
+            'text': 'A post.',
+            'engine': 'e',
+            'at': 1,
+            'instruction': instruction,
+          })!.kind;
+      expect(read('custom', 'Instagram caption'), VoiceTakeKind.instagram);
+      expect(read('custom', 'Post for Threads'), VoiceTakeKind.threads);
+      for (final near in [
+        'instagram caption',
+        'Instagram Caption',
+        ' Instagram caption',
+        'Instagram caption ',
+        'Post for threads',
+        'An Instagram caption',
+      ]) {
+        expect(read('custom', near), VoiceTakeKind.custom, reason: near);
+      }
+      expect(read('x', 'Post for Threads'), VoiceTakeKind.x);
+      expect(read('linkedin', 'Instagram caption'), VoiceTakeKind.linkedin);
+      expect(
+        VoiceTake.fromJson({
+          'kind': 'instagram',
+          'text': 'A post.',
+          'engine': 'e',
+          'at': 1,
+        }),
+        isNull,
+        reason: 'a kind of its own is never written, so never read',
+      );
+    });
+
+    test('1.30 keeps them as custom takes titled by the marker, and what it '
+        'writes back is the same post here', () {
+      final record = json(recording().toJson());
+      final read = v1_30.NoteAttachmentRef.fromJson(record)!;
+      final takes = (read as v1_30.NoteVoiceRef).takes;
+      expect(takes, hasLength(5), reason: 'nothing is dropped');
+      expect(takes[2].kind, v1_30.VoiceTakeKind.custom);
+      expect(takes[2].instruction, 'Instagram caption');
+      expect(takes[3].kind, v1_30.VoiceTakeKind.custom);
+      expect(takes[3].instruction, 'Post for Threads');
+
+      final back =
+          NoteAttachmentRef.fromJson(json(read.toJson()))! as NoteVoiceRef;
+      expect(back, recording());
+      expect(back.takes[2].kind, VoiceTakeKind.instagram);
+      expect(back.takes[3].kind, VoiceTakeKind.threads);
+    });
+
+    test('they share the six takes a recording keeps, newest kept', () {
+      var ref = recording();
+      ref = ref
+          .withTake(take(VoiceTakeKind.threads, 6))
+          .withTake(take(VoiceTakeKind.instagram, 7));
+      expect(ref.takes, hasLength(NoteVoiceRef.maxTakes));
+      expect(ref.takes.first.at, 2);
+      expect(ref.takes.last.kind, VoiceTakeKind.instagram);
+    });
+  });
 }

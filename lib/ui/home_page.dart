@@ -177,6 +177,7 @@ import 'kapy_ai/kapy_ai_mentions.dart' show KapyMentionPlace;
 import 'kapy_ai/kapy_ai_attach.dart' show kapyAttachFiles;
 import 'kapy_ai/kapy_ai_media.dart';
 import 'kapy_ai/kapy_ai_panel.dart';
+import 'kapy_ai/kapy_ai_post.dart' show MakePostChip;
 import 'kapy_ai/kapy_ai_talk.dart';
 import 'kapy_ai/kapy_ask_bar.dart';
 import 'kapy_ai/kapy_ai_quick.dart';
@@ -2689,11 +2690,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             ),
       onRewrite: widget.summarizer == null || ref.transcript == null
           ? null
-          : (instruction) => widget.summarizer!.rewrite(
+          : (instruction, {post}) => widget.summarizer!.rewrite(
               text: ref.transcript!.text,
               lang: ref.transcript!.lang,
               instruction: instruction,
               jobId: ref.transcript!.jobId,
+              post: post,
             ),
       summaryInstruction: widget.voicePrefs?.effectiveSummaryInstruction,
       onSaveSummaryInstruction: widget.voicePrefs == null
@@ -6573,6 +6575,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// The search fields' words follow the Settings switch, so they are drawn
   /// again when it changes.
   void _onKapyAi() {
+    // Make a post asked from anywhere, My day's chip or the Share sheet's
+    // More, shows its chat, where the draft opens once written.
+    if (_kapyAi?.takePostAsked() != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (_kapySheet != null || (_kapyPanel.isOpen && !_onPhone)) {
+          _kapyPanel.closeDraft();
+          return;
+        }
+        _openKapyAi(aboutNote: false);
+      });
+    }
     if (_kapyAiOn == _kapyAiWasOn) return;
     unawaited(_shares.tellKapyAi(on: _kapyAiOn));
     setState(() => _kapyAiWasOn = _kapyAiOn);
@@ -6721,6 +6735,29 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     FocusManager.instance.primaryFocus?.unfocus();
     _kapyPanel.open(noteId: noteId, period: period, draft: draft);
     _showKapySheet(ai, rest: fromNote && noteId != null, typing: typing);
+  }
+
+  /// Make a post, under the words of a day's My day note (KAP-1079): never
+  /// on a meeting's note or a hidden one, nor while Kapy AI is off. Until
+  /// the first post it says what one costs on Kapy AI Cloud.
+  Widget? _makePostChip(Note note, {required bool touch}) {
+    final ai = _kapyAi;
+    if (ai == null ||
+        !ai.enabled ||
+        !isDayEntry(note) ||
+        note.isHidden ||
+        widget.days?.meetingOf(note.id) != null ||
+        !ai.canMakePost(note.id)) {
+      return null;
+    }
+    return ListenableBuilder(
+      listenable: ai,
+      builder: (context, _) => MakePostChip(
+        touch: touch,
+        credit: !ai.postsMade && ai.defaultModel.kind == KapyModelKind.cloud,
+        onPressed: ai.answering ? null : () => unawaited(ai.makePost(note.id)),
+      ),
+    );
   }
 
   /// Keeps what is typed as Kapy AI opens for its field, which takes the
@@ -13953,6 +13990,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               ? () => unawaited(_openAskBox(note: note))
               : null,
           askRoom: _asksAboutNote(note) ? _notePillRoom : 0,
+          underWords: _makePostChip(note, touch: true),
           resultsVisible: true,
           calculationsHidden: widget.notes.calculationsHidden(note.id),
           onCalculations: (calculates) => _sayCalculates(note.id, calculates),
@@ -14073,6 +14111,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               _publishPreparedImage(note.id, staged, prepared),
           engine: widget.engines.engine,
           highlighter: widget.engines.highlighter,
+          underWords: _makePostChip(note, touch: !AppPlatform.hasPointer),
           resultsVisible: widget.prefs.resultsVisible,
           calculationsHidden: widget.notes.calculationsHidden(note.id),
           onCalculations: (calculates) => _sayCalculates(note.id, calculates),

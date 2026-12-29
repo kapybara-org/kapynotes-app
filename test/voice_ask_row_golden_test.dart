@@ -93,7 +93,7 @@ void main() {
                         onSignIn: () {},
                         onUpgrade: () async {},
                       ),
-                      onRewrite: (_) async => '',
+                      onRewrite: (_, {post}) async => '',
                     ),
                   ),
                 ),

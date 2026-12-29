@@ -604,6 +604,17 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   /// Another chat on screen, from the chats or a question that started one,
   /// carries its own chip.
   void _followChat() {
+    // A post just written opens its draft (KAP-1079).
+    if (!_ai.answering) {
+      if (_ai.takePostWritten() case final written?
+          when written.chatId == _ai.current?.id) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _ai.current?.id == written.chatId) {
+            _openDraft(written.draftId);
+          }
+        });
+      }
+    }
     if (_askedFromDraft) {
       // A notice that holds up a change asked for shows in the chat.
       if (_ai.pending != null) {

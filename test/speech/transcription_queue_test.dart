@@ -200,6 +200,7 @@ class FakeSpeechApi implements SpeechApi {
     required String lang,
     required String text,
     required String instruction,
+    String? post,
   }) async {
     rewriteInstructions.add(instruction);
     return RewriteResult(

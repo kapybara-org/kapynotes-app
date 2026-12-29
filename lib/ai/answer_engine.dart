@@ -8,6 +8,7 @@ import 'model_day.dart';
 import 'kapy_ai.dart';
 import 'lookups.dart';
 import 'note_actions.dart';
+import 'posts.dart';
 import 'retrieval.dart';
 
 /// A picture a question sends: a photo, a drawing, a still from a video or a
@@ -50,6 +51,7 @@ class AnswerRequest {
     this.rememberCheck = false,
     this.handles,
     this.changesDraft = false,
+    this.post,
   });
 
   final String question;
@@ -121,6 +123,11 @@ class AnswerRequest {
   /// note of its own titled "Page: " and its title. A model told no
   /// [richRules] is told how to write it again.
   final bool changesDraft;
+
+  /// For a post from a day (KAP-1079): the network it is written for.
+  /// Kapy AI Cloud adds its post rules from the request's `post`; every
+  /// other model is told [postRulesFor] after the rest.
+  final PostNetwork? post;
 
   static const int maxHistory = 16;
 
@@ -325,6 +332,7 @@ String answerInstructions(
   bool memories = false,
   bool rich = false,
   bool draft = false,
+  PostNetwork? post,
 }) =>
     'You are Kapy AI, in the Kapy Notes app. Answer the person\'s question '
     'from their notes together with your own general knowledge: explain, '
@@ -350,7 +358,8 @@ String answerInstructions(
     '${memories ? '$_memoriesRule ' : ''}'
     '${draft && !rich ? '$_draftRule ' : ''}'
     'Today is ${modelDay(today)}.'
-    '${rich ? '\n\n$richRules' : ''}';
+    '${rich ? '\n\n$richRules' : ''}'
+    '${post == null ? '' : '\n\n${rich ? '' : '$_postPageRule\n'}${postRulesFor(post)}'}';
 
 /// What a model that may write a rich answer is told it may show beyond
 /// Markdown: pages, charts, sums, diagrams, links to notes by ref and the
@@ -385,6 +394,7 @@ String instructionsFor(AnswerRequest request, {bool pictures = false}) {
       memories: memories,
       rich: request.handles != null,
       draft: request.changesDraft,
+      post: request.post,
     );
   }
   return '${actInstructions(markdownNote: act.markdownNote, target: act.target != null, today: request.today, actions: act.actions)}'
@@ -399,6 +409,11 @@ const _draftRule =
     'starting "Page: ". Write the whole page again, changed as asked and '
     'otherwise as it was: a line ":::page " followed by the same title, then '
     'the page in Markdown, then a line holding only ":::".';
+
+/// How a model told no [richRules] writes a post's page.
+const _postPageRule =
+    'Write a post as a page: a line ":::page " followed by its title on that '
+    'same line, then the post, then a line holding only ":::".';
 
 const _memoriesRule =
     'Between <memories> and </memories> are things the person asked you to '

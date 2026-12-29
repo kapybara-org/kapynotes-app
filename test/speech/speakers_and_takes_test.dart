@@ -162,8 +162,11 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('a preset writes a post and keeps it', (tester) async {
+    testWidgets('Make a post writes one for its network and keeps it', (
+      tester,
+    ) async {
       String? asked;
+      String? network;
       NoteVoiceRef? saved;
       await open(
         tester,
@@ -171,20 +174,22 @@ void main() {
           recording(transcript: conversation(), summary: aSummary()),
           actions: VoiceNoteActions(
             onChanged: (next) => saved = next,
-            onRewrite: (instruction) async {
+            onRewrite: (instruction, {post}) async {
               asked = instruction;
+              network = post;
               return 'Shipped the export fix today.';
             },
           ),
         ),
       );
 
-      await tester.tap(find.text('Create X post'));
+      await tester.tap(find.text('Make a post'));
       await tester.pumpAndSettle();
 
-      expect(asked, contains('260 characters'));
+      expect(network, 'linkedin', reason: 'the server writes it by its rules');
+      expect(asked, contains('LinkedIn'), reason: "a device model's words");
       expect(find.text('Shipped the export fix today.'), findsOneWidget);
-      expect(saved!.takes.single.kind, VoiceTakeKind.x);
+      expect(saved!.takes.single.kind, VoiceTakeKind.linkedin);
       expect(saved!.takes.single.text, 'Shipped the export fix today.');
     });
 
@@ -199,7 +204,7 @@ void main() {
           recording(transcript: conversation(), summary: aSummary()),
           actions: VoiceNoteActions(
             onChanged: (next) => saved = next,
-            onRewrite: (instruction) async {
+            onRewrite: (instruction, {post}) async {
               asked = instruction;
               return 'A note to the team.';
             },
@@ -228,12 +233,12 @@ void main() {
           recording(transcript: conversation(), summary: aSummary()),
           actions: VoiceNoteActions(
             onChanged: (next) => saved = next,
-            onRewrite: (instruction) async => throw StateError('nope'),
+            onRewrite: (instruction, {post}) async => throw StateError('nope'),
           ),
         ),
       );
 
-      await tester.tap(find.text('Create X post'));
+      await tester.tap(find.text('Make a post'));
       await tester.pumpAndSettle();
 
       expect(find.textContaining('did not work'), findsOneWidget);
@@ -250,15 +255,16 @@ void main() {
           recording(transcript: monologue(), summary: aSummary()),
           actions: VoiceNoteActions(
             onChanged: (_) {},
-            onRewrite: (instruction) async => throw const SummarizerUnavailable(
-              SummarizerReadiness.unsupported,
-              'Transcribe this recording again to write from it.',
-            ),
+            onRewrite: (instruction, {post}) async =>
+                throw const SummarizerUnavailable(
+                  SummarizerReadiness.unsupported,
+                  'Transcribe this recording again to write from it.',
+                ),
           ),
         ),
       );
 
-      await tester.tap(find.text('Create X post'));
+      await tester.tap(find.text('Make a post'));
       await tester.pumpAndSettle();
       expect(
         find.text('Transcribe this recording again to write from it.'),
@@ -275,16 +281,17 @@ void main() {
           recording(transcript: conversation(), summary: aSummary()),
           actions: VoiceNoteActions(
             onChanged: (_) {},
-            onRewrite: (instruction) async => throw const SyncRefusedException(
-              409,
-              SpeechCodes.summariesExhausted,
-              {'resetsAt': '2026-10-01T00:00:00.000Z'},
-            ),
+            onRewrite: (instruction, {post}) async =>
+                throw const SyncRefusedException(
+                  409,
+                  SpeechCodes.summariesExhausted,
+                  {'resetsAt': '2026-10-01T00:00:00.000Z'},
+                ),
           ),
         ),
       );
 
-      await tester.tap(find.text('Create X post'));
+      await tester.tap(find.text('Make a post'));
       await tester.pumpAndSettle();
 
       expect(find.textContaining('Cloud summaries reset on'), findsOneWidget);
@@ -298,10 +305,12 @@ void main() {
         tester,
         harness(
           recording(summary: aSummary()),
-          actions: VoiceNoteActions(onRewrite: (instruction) async => 'x'),
+          actions: VoiceNoteActions(
+            onRewrite: (instruction, {post}) async => 'x',
+          ),
         ),
       );
-      expect(find.text('Create X post'), findsNothing);
+      expect(find.text('Make a post'), findsNothing);
       expect(find.byType(TextField), findsNothing);
     });
   });
@@ -385,7 +394,7 @@ void main() {
             ref,
             actions: VoiceNoteActions(
               onChanged: (_) {},
-              onRewrite: (_) async => 'x',
+              onRewrite: (_, {post}) async => 'x',
               summaryInstruction: defaultSummaryInstruction,
               onSaveSummaryInstruction: (_) {},
             ),
@@ -394,7 +403,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // The summary tab, with everything on it, and the starters under it.
-        expect(find.text('Create X post'), findsOneWidget);
+        expect(find.text('Make a post'), findsOneWidget);
         expect(find.byKey(const ValueKey('voice-ask-earlier')), findsOneWidget);
         expect(find.text('Instructions'), findsOneWidget);
         expect(tester.takeException(), isNull);

@@ -96,12 +96,29 @@ abstract class Summarizer {
   ///
   /// Free text rather than a title and points because the answer is meant to
   /// be copied out whole.
+  ///
+  /// [post] asks a summariser that knows the networks (the server's) for a
+  /// post for that network instead (KAP-1079); one that doesn't writes from
+  /// [instruction]. A recording too thin to post throws [RewriteQuestion].
   Future<String> rewrite({
     required String text,
     required String lang,
     required String instruction,
     String? jobId,
+    String? post,
   });
+}
+
+/// A post asked of a recording that holds too little to post: [question]
+/// is the one question that would make it worth one. Shown as a question,
+/// never kept as a take.
+class RewriteQuestion implements Exception {
+  const RewriteQuestion(this.question);
+
+  final String question;
+
+  @override
+  String toString() => 'RewriteQuestion';
 }
 
 /// Raised when a summariser was asked to work and cannot.
@@ -202,6 +219,7 @@ class DeviceSummarizer implements Summarizer {
     required String lang,
     required String instruction,
     String? jobId,
+    String? post,
   }) async {
     final chosen = await _ready(lang);
     return chosen.rewrite(
@@ -209,6 +227,7 @@ class DeviceSummarizer implements Summarizer {
       lang: lang,
       instruction: instruction,
       jobId: jobId,
+      post: post,
     );
   }
 
@@ -293,11 +312,13 @@ class RoutingSummarizer implements Summarizer {
     required String lang,
     required String instruction,
     String? jobId,
+    String? post,
   }) => _chosen.rewrite(
     text: text,
     lang: lang,
     instruction: instruction,
     jobId: jobId,
+    post: post,
   );
 }
 

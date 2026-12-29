@@ -8,6 +8,7 @@ import '../../ai/answer_handles.dart';
 import '../../ai/answer_markdown.dart';
 import '../../ai/kapy_ai.dart';
 import '../../ai/kapy_pages.dart';
+import '../../ai/posts.dart';
 import '../../core/platform.dart';
 import '../../core/region_time.dart';
 import '../../core/theme.dart';
@@ -19,6 +20,7 @@ import '../floating_glass.dart';
 import 'kapy_ai_links.dart';
 import 'kapy_ai_markdown.dart';
 import 'kapy_ai_parts.dart';
+import 'kapy_ai_post.dart';
 
 /// Drafts: what Kapy AI writes for the person to keep, a ":::page" in an
 /// answer. In the chat it is a card of one fixed height; opened, it is the
@@ -406,6 +408,7 @@ class _KapyDraftViewState extends State<KapyDraftView> {
       _askedStarted = true;
     } else if (_askedStarted) {
       _asked = _askedStarted = false;
+      _writingFor = null;
     }
   }
 
@@ -825,9 +828,18 @@ class _KapyDraftViewState extends State<KapyDraftView> {
         streaming: true,
         style: reading,
       );
+    } else if (draft!.network != null) {
+      // A post is words that go out as the person's: plain, with what its
+      // note doesn't hold marked.
+      content = KapyPostText(
+        draft.text,
+        key: ValueKey('kapy-ai-draft-text-${draft.messageId}'),
+        style: reading,
+        note: draft.edited ? null : _ai.postNoteText(chat, widget.draftId),
+      );
     } else {
       content = KapyAiMarkdown(
-        draft!.text,
+        draft.text,
         key: ValueKey('kapy-ai-draft-text-${draft.messageId}'),
         sources: _ai.linkSources(chat, message!),
         style: reading,
@@ -869,7 +881,22 @@ class _KapyDraftViewState extends State<KapyDraftView> {
                   ],
                 ),
         ),
+        if (_postOf(versions) case final network?) ...[
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: PostNetworkChoice(
+              chosen: writing != null ? _writingFor ?? network : network,
+              written: {for (final version in versions) ?version.network},
+              touch: _phone,
+              onPick: writing != null || _editing || _ai.answering
+                  ? null
+                  : (picked) => _pickNetwork(chat, versions, picked),
+            ),
+          ),
+        ],
         content,
+        if (!_editing && writing == null && draft?.network != null)
+          ..._postFoot(chat, draft!, message!),
       ],
     );
     // Changed by hand on a phone there is no field under it, so its words
@@ -887,6 +914,78 @@ class _KapyDraftViewState extends State<KapyDraftView> {
           ? column
           : SelectionArea(contextMenuBuilder: kapySelectionMenu, child: column),
     );
+  }
+
+  /// The network the version on screen is written for, while the draft is
+  /// a post.
+  PostNetwork? _postOf(List<KapyDraft> versions) {
+    if (versions.isEmpty || versions.first.network == null) return null;
+    final at = versions.indexWhere((draft) => draft.messageId == _shown);
+    return versions[at < 0 ? versions.length - 1 : at].network ??
+        versions.lastWhere((draft) => draft.network != null).network;
+  }
+
+  /// The network a version being written is for, picked here.
+  PostNetwork? _writingFor;
+
+  /// A network already written shows its version again, free; another
+  /// writes the next version for it, counted as any question is.
+  void _pickNetwork(
+    KapyChat chat,
+    List<KapyDraft> versions,
+    PostNetwork network,
+  ) {
+    final written = versions
+        .where((draft) => draft.network == network)
+        .lastOrNull;
+    if (written != null) {
+      setState(() => _shown = written.messageId);
+      return;
+    }
+    setState(() {
+      _asked = true;
+      _askedStarted = false;
+      _writingFor = network;
+    });
+    unawaited(_ai.writePostFor(chat, widget.draftId, network));
+  }
+
+  /// Under a post: how long it is, and the quiet row that offers another
+  /// post from the same day when the answer named one and every word of it
+  /// is the note's.
+  List<Widget> _postFoot(KapyChat chat, KapyDraft draft, KapyMessage message) {
+    final palette = context.palette;
+    final network = draft.network!;
+    final words = postWordsOf(AnswerHandles.words(draft.text));
+    final count = words.runes.length;
+    final size = network == PostNetwork.x || network == PostNetwork.threads
+        ? '$count of ${network.limit} characters'
+        : draftSize(answerBlocks(draft.text));
+    final note = _ai.postNoteText(chat, widget.draftId);
+    final label = anotherPostIn(message.text);
+    final another = label != null && note != null && tracesTo(label, note)
+        ? label
+        : null;
+    return [
+      const SizedBox(height: 14),
+      Text(
+        size,
+        key: const ValueKey('post-size'),
+        style: kapyText(12, 16, palette.textTertiary),
+      ),
+      if (another != null) ...[
+        const SizedBox(height: 10),
+        AnotherPostRow(
+          label: another,
+          credit: chat.model.kind == KapyModelKind.cloud,
+          onTap: _ai.answering
+              ? null
+              : () => unawaited(
+                  _ai.makeAnotherPost(chat, widget.draftId, another),
+                ),
+        ),
+      ],
+    ];
   }
 
   void _saveEdit(KapyChat chat) {
@@ -1059,7 +1158,7 @@ class _KapyDraftViewState extends State<KapyDraftView> {
       _asked = true;
       _askedStarted = false;
     });
-    unawaited(_ai.askAboutDraft(chat, widget.draftId, words));
+    unawaited(_ai.askAboutDraft(chat, widget.draftId, words, version: _shown));
   }
 }
 

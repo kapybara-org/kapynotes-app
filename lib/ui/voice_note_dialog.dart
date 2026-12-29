@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../ai/posts.dart' show takeNetwork;
 import '../audio/noise_removals.dart';
 import '../audio/voice_export.dart';
 import '../audio/voice_player.dart';
@@ -74,7 +75,11 @@ class VoiceNoteActions {
   /// Throws on failure, and the message is shown as written: the summariser
   /// layer already says whether the fix is signing in, downloading a model,
   /// or turning on a system setting.
-  final Future<String> Function(String instruction)? onRewrite;
+  ///
+  /// With [post], the network of a post (KAP-1079), the server writes it by
+  /// its own post rules; a recording too thin for one throws
+  /// [RewriteQuestion].
+  final Future<String> Function(String instruction, {String? post})? onRewrite;
 
   /// Saves how summaries should be written from now on. Null clears it back
   /// to the app's own wording.
@@ -744,6 +749,7 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
     final transcript = _ref.transcript!;
     final text = await widget.actions.onRewrite!(
       instructionFor(kind, custom: instruction),
+      post: takeNetwork(kind)?.wire,
     );
     final take = VoiceTake(
       kind: kind,

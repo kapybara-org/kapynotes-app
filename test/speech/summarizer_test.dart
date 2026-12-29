@@ -42,6 +42,7 @@ class _Fake implements Summarizer {
     required String lang,
     required String instruction,
     String? jobId,
+    String? post,
   }) async {
     rewrites++;
     lastInstruction = instruction;

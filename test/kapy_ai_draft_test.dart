@@ -1,7 +1,10 @@
+import 'dart:ui' show Tristate;
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/answer_markdown.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/ai/posts.dart';
 import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_draft.dart';
@@ -10,6 +13,7 @@ import 'package:kapy_notes/ui/kapy_ai/kapy_ai_parts.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_kapy_ai.dart';
+import 'post_marks.dart';
 import 'test_fonts.dart';
 
 /// Drafts beside the chat (KAP-1068): the card in the chat, fixed while it
@@ -682,6 +686,120 @@ void main() {
     });
   });
 
+  group('a post (KAP-1079)', () {
+    const day =
+        'My day\nRan 5k after work, first run in a while. The team shipped '
+        'the export fix before lunch.';
+    const said = 'Ran 5k after work, first run in a while.';
+    const added = 'We raised a big funding round from investors.';
+
+    String post(
+      PostNetwork network,
+      String text, {
+      String? another = 'the export fix',
+    }) =>
+        ':::page ${network.title} {#p1 post=${network.wire}}\n$text\n:::'
+        '${another == null ? '' : '\nAnother post: $another'}';
+
+    List<KapyMessage> posts({
+      String? another = 'the export fix',
+      bool withX = false,
+    }) => [
+      _question('q1', 'Make a post from my day.'),
+      _answer(
+        'a1',
+        post(PostNetwork.linkedin, '$said $added', another: another),
+      ),
+      if (withX) ...[
+        _question('q2', 'The same post for X.'),
+        _answer('a2', post(PostNetwork.x, said, another: null)),
+      ],
+    ];
+
+    FakeKapyAi postAi(List<KapyMessage> messages, {bool readable = true}) =>
+        _ai(messages)..postNotesText = {if (readable) 'p1': day};
+
+    Future<void> openPost(WidgetTester tester, FakeKapyAi ai) async {
+      tester.view
+        ..physicalSize = const Size(600, 1000)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_app(_panel(ai, _controller())));
+      await tester.tap(_key('kapy-ai-draft-card-p1').last);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('chooses its network, marks what the note never said, and '
+        'offers the story it left out, for a credit', (tester) async {
+      final ai = postAi(posts());
+      await openPost(tester, ai);
+      expect(_key('post-networks'), findsOneWidget);
+      for (final network in PostNetwork.values) {
+        expect(_key('post-network-${network.wire}'), findsOneWidget);
+        expect(_key('post-mark-${network.wire}'), findsOneWidget);
+      }
+      expect(
+        tester
+            .getSemantics(_key('post-network-linkedin'))
+            .flagsCollection
+            .isSelected,
+        Tristate.isTrue,
+      );
+      expect(_key('post-not-in-note'), findsOneWidget);
+      expect(find.text('Not in your note'), findsOneWidget);
+      final shown = tester
+          .widget<Text>(_key('post-text'))
+          .textSpan!
+          .toPlainText();
+      expect(shown, contains(said));
+      expect(shown, contains(added), reason: 'nothing is dropped');
+      expect(shown, isNot(contains('Another post')));
+      expect(
+        find.text('Another post from this day: the export fix'),
+        findsOneWidget,
+      );
+      expect(find.text(' · 1 credit ›'), findsOneWidget);
+
+      await tester.tap(_key('post-another'));
+      await tester.pump();
+      expect(ai.calls, contains('makeAnotherPost:c1:p1:the export fix'));
+
+      await tester.tap(_key('post-network-x'));
+      await tester.pump();
+      expect(ai.calls, contains('writePostFor:c1:p1:x'));
+    });
+
+    testWidgets('a network written already comes back without asking, and X '
+        'counts its characters', (tester) async {
+      final ai = postAi(posts(withX: true));
+      await openPost(tester, ai);
+      expect(find.text('${said.length} of 280 characters'), findsOneWidget);
+      expect(_key('post-another'), findsNothing);
+
+      await tester.tap(_key('post-network-linkedin'));
+      await tester.pumpAndSettle();
+      expect(
+        ai.calls.where((call) => call.startsWith('writePostFor')),
+        isEmpty,
+      );
+      expect(_key('post-not-in-note'), findsOneWidget);
+      expect(find.textContaining('of 280 characters'), findsNothing);
+    });
+
+    testWidgets('a story label the note never said is no row', (tester) async {
+      await openPost(tester, postAi(posts(another: 'a big funding round')));
+      expect(_key('post-another'), findsNothing);
+    });
+
+    testWidgets('while its note is hidden and locked, nothing is checked or '
+        'offered from it', (tester) async {
+      await openPost(tester, postAi(posts(), readable: false));
+      expect(_key('post-networks'), findsOneWidget);
+      expect(_key('post-not-in-note'), findsNothing);
+      expect(_key('post-another'), findsNothing);
+    });
+  });
+
   group('the chats’ search', () {
     test('a match in a draft reads without its marks or its id', () {
       final chat = _chat(_oneVersion);
@@ -710,6 +828,7 @@ void main() {
       required bool phone,
       double? width,
       double height = 860,
+      bool marks = false,
     }) async {
       width ??= phone ? 390.0 : 380.0;
       tester.view.physicalSize = Size(width + 40, height + 40);
@@ -744,6 +863,7 @@ void main() {
       for (var i = 0; i < 40; i++) {
         await tester.pump(const Duration(milliseconds: 16));
       }
+      if (marks) await loadPostMarks(tester, find.byKey(frame));
       await expectLater(
         find.byKey(frame),
         matchesGoldenFile('goldens/kapy_ai_draft_$name.png'),
@@ -807,6 +927,58 @@ void main() {
               brightness: brightness,
               phone: false,
               width: 488,
+            );
+          });
+        }
+        if (!phone) {
+          testWidgets('a post beside the chat, ${brightness.name}', (
+            tester,
+          ) async {
+            const day =
+                'My day\nRan 5k after work, first run in a while. The team '
+                'shipped the export fix before lunch.';
+            final ai = _ai([
+              _question('q1', 'Make a post from my day.'),
+              _answer(
+                'a1',
+                ':::page Post for LinkedIn {#p1 post=linkedin}\n'
+                    'Ran 5k after work, first run in a while. It felt good to '
+                    'be out. We raised a big funding round from investors.\n'
+                    ':::\nAnother post: the export fix',
+              ),
+              _question('q2', 'The same post for X.'),
+              _answer(
+                'a2',
+                ':::page Post for X {#p1 post=x}\n'
+                    'Ran 5k after work, first run in a while.\n:::',
+              ),
+            ])..postNotesText = {'p1': day};
+            await shoot(
+              tester,
+              'post_beside_${brightness.name}',
+              (context) => KapyDraftView(
+                kapyAi: ai,
+                chatId: 'c1',
+                draftId: 'p1',
+                layout: KapyDraftLayout.beside,
+                noteBeside: (id: 'n1', title: 'My day'),
+                onClose: () {},
+                onOpenNote: (_) {},
+                now: () => _now,
+              ),
+              brightness: brightness,
+              phone: false,
+              width: 488,
+              height: 560,
+              marks: true,
+            );
+            await tester.tap(_key('post-network-linkedin'));
+            await tester.pumpAndSettle();
+            await expectLater(
+              find.byKey(frame),
+              matchesGoldenFile(
+                'goldens/kapy_ai_draft_post_marked_${brightness.name}.png',
+              ),
             );
           });
         }

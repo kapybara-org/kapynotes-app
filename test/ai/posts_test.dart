@@ -1,0 +1,339 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/posts.dart';
+import 'package:kapy_notes/data/note_attachment.dart' show VoiceTakeKind;
+
+/// Posts from a day (KAP-1079): the check that marks a sentence "Not in
+/// your note", the "Another post" line, the one re-ask, and the addresses
+/// Share opens.
+
+const _good =
+    'Finally shipped the new onboarding today. It took three weeks. The team '
+    'stayed late on Monday to fix the last bugs and I was really proud of '
+    'them.\nWent for a run after work, first one in a while. Felt good.';
+
+const _client =
+    'Spent the morning with Mehta Textiles, our biggest client, walking them '
+    'through the new dashboard. Rakesh Mehta loved the export feature and '
+    'asked for a Hindi version.\nThey signed the renewal for another year.\n'
+    'Afternoon was planning the Pune launch with Ananya.';
+
+const _hinglish =
+    'Aaj ka din accha tha. Subah gym gaya, phir office mein client '
+    'presentation thi, sab ko pasand aayi.\nShaam ko Mom ke saath chai pi, '
+    'bahut time baad.\nThoda thak gaya hoon but khush hoon.';
+
+const _hindi =
+    'आज का दिन अच्छा था। सुबह जिम गया, फिर ऑफिस में क्लाइंट प्रेज़ेंटेशन थी, सबको '
+    'पसंद आई। शाम को माँ के साथ चाय पी।';
+
+List<String> _flagged(String post, String note) => [
+  for (final sentence in notInNote(post, note))
+    post.substring(sentence.start, sentence.end),
+];
+
+void main() {
+  group('Not in your note', () {
+    test('a post made of what was said passes, joined and reordered', () {
+      expect(
+        _flagged(
+          'It took three weeks, but we finally shipped the new onboarding '
+          'today.\n\nThe team stayed late on Monday to fix the last bugs, and '
+          'I was really proud of them.',
+          _good,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('a lesson the person never said is flagged', () {
+      expect(
+        _flagged(
+          'Finally shipped the new onboarding today. Good days are the ones '
+          'where the work you shipped actually gets used.',
+          _good,
+        ),
+        [
+          'Good days are the ones where the work you shipped actually gets used.',
+        ],
+      );
+    });
+
+    test('the words in place of a name, and the thanks, are no addition', () {
+      expect(
+        _flagged(
+          'They signed the renewal for another year. A client loved the '
+          'export feature.\n\nThank you, Rakesh Mehta.',
+          _client,
+        ),
+        isEmpty,
+      );
+      expect(
+        _flagged('Thank you, Rakesh Mehta — good to have your trust.', _client),
+        hasLength(1),
+      );
+    });
+
+    test('one new word alone is not enough to flag', () {
+      expect(
+        _flagged('Thank you, Rakesh Mehta, for the support.', _client),
+        isEmpty,
+      );
+    });
+
+    test('hashtags are no sentence, and a light stem traces words', () {
+      expect(
+        _flagged(
+          'Shipping the new onboarding took three weeks.\n\n#onboarding #team',
+          _good,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('Hinglish, in Latin script', () {
+      expect(
+        _flagged(
+          'Shaam ko Mom ke saath chai pi, bahut time baad. Thoda thak gaya '
+          'hoon but khush hoon.',
+          _hinglish,
+        ),
+        isEmpty,
+      );
+      expect(
+        _flagged(
+          'Shaam ko Mom ke saath chai pi. Zindagi ki sabse yaadgaar shaam thi.',
+          _hinglish,
+        ),
+        ['Zindagi ki sabse yaadgaar shaam thi.'],
+      );
+    });
+
+    test('Devanagari, split into words by Unicode', () {
+      expect(postWords('शाम को माँ के साथ चाय पी।'), [
+        'शाम',
+        'को',
+        'माँ',
+        'के',
+        'साथ',
+        'चाय',
+        'पी',
+      ]);
+      expect(_flagged('शाम को माँ के साथ चाय पी।', _hindi), isEmpty);
+      expect(
+        _flagged(
+          'शाम को माँ के साथ चाय पी। यह मेरी ज़िंदगी का सबसे यादगार पल था।',
+          _hindi,
+        ),
+        ['यह मेरी ज़िंदगी का सबसे यादगार पल था।'],
+      );
+    });
+
+    test('sentences keep where they stand in the post', () {
+      const post = 'One two.\nThree four five. Six — seven';
+      expect(
+        [for (final s in postSentences(post)) post.substring(s.start, s.end)],
+        ['One two.', 'Three four five.', 'Six', 'seven'],
+      );
+    });
+  });
+
+  group('the one re-ask', () {
+    const post =
+        'Finally shipped the new onboarding today. Good days are the ones '
+        'where the work you shipped actually gets used.';
+
+    test('asks for each flagged sentence, a line each', () {
+      final flagged = notInNote(post, _good);
+      final question = reaskQuestion('My day', [
+        for (final s in flagged) post.substring(s.start, s.end),
+      ]);
+      expect(question, contains('"My day"'));
+      expect(
+        question.split('\n').last,
+        'Good days are the ones where the work you shipped actually gets used.',
+      );
+    });
+
+    test('a rewrite the note holds takes the sentence\'s place', () {
+      final flagged = notInNote(post, _good);
+      expect(
+        withRewrites(post, flagged, 'It took three weeks.', _good),
+        'Finally shipped the new onboarding today. It took three weeks.',
+      );
+    });
+
+    test('a rewrite that still adds is left out, and the sentence stays', () {
+      final flagged = notInNote(post, _good);
+      expect(
+        withRewrites(
+          post,
+          flagged,
+          'Shipping matters more than anything.',
+          _good,
+        ),
+        post,
+      );
+      expect(withRewrites(post, flagged, 'one\ntwo', _good), post);
+      expect(withRewrites(post, flagged, ':::page Hi', _good), post);
+    });
+  });
+
+  group('Another post', () {
+    String answer(String after) =>
+        'Here it is.\n\n:::page Post for LinkedIn {#k7f2 post=linkedin}\n'
+        'It took three weeks.\n:::\n$after';
+
+    test('the line after the page is read, untrusted, on one line', () {
+      expect(
+        anotherPostIn(answer('Another post: the run after work')),
+        'the run after work',
+      );
+      expect(
+        anotherPostIn(answer('Another post: **the run** after work.')),
+        'the run after work',
+      );
+      expect(
+        anotherPostIn(answer('Another post: "the run after work"')),
+        'the run after work',
+      );
+      expect(
+        anotherPostIn(answer('Another post: the run\u202e after work')),
+        'the run after work',
+      );
+    });
+
+    test('nothing else counts: before the page, or not the last line', () {
+      expect(anotherPostIn(answer('')), isNull);
+      expect(anotherPostIn(answer('Something else entirely')), isNull);
+      expect(
+        anotherPostIn(answer('Another post: the run\nAnd one more line')),
+        isNull,
+      );
+      expect(anotherPostIn('Another post: the run'), isNull);
+      expect(anotherPostIn(answer('Another post:   ')), isNull);
+    });
+
+    test('a long label ends in "…", never reworded', () {
+      final long = List.filled(20, 'walked').join(' ');
+      final label = anotherPostIn(answer('Another post: $long'))!;
+      expect(label.runes.length, lessThanOrEqualTo(anotherLabelMost));
+      expect(label, endsWith('…'));
+      expect(long.startsWith(label.substring(0, label.length - 1)), isTrue);
+    });
+
+    test('it shows only when every word of it traces to the note', () {
+      expect(tracesTo('the run after work', _good), isTrue);
+      expect(tracesTo('Went for a run after work', _good), isTrue);
+      expect(tracesTo('the marathon after work', _good), isFalse);
+      expect(tracesTo('the', _good), isFalse);
+      expect(tracesTo('Shaam ko Mom ke saath chai', _hinglish), isTrue);
+      expect(tracesTo('माँ के साथ चाय', _hindi), isTrue);
+      expect(tracesTo('माँ के साथ कॉफ़ी', _hindi), isFalse);
+      expect(tracesTo('Went for a run after wo…', _good), isTrue);
+    });
+
+    test('the chat shows a post without the line', () {
+      expect(
+        withoutAnotherPost(answer('Another post: the run after work')),
+        answer('').trimRight(),
+      );
+    });
+  });
+
+  group('asked in words', () {
+    test('"make a post from my day" is Make a post', () {
+      expect(askedForPost('make a post from my day'), isNotNull);
+      expect(askedForPost('Make a post from my day')!.network, isNull);
+      expect(
+        askedForPost('Turn my day into a LinkedIn post')!.network,
+        PostNetwork.linkedin,
+      );
+      expect(
+        askedForPost('write an instagram caption from today')!.network,
+        PostNetwork.instagram,
+      );
+      expect(askedForPost('What did I post about last week?'), isNull);
+      expect(askedForPost('Plan my day'), isNull);
+    });
+  });
+
+  group('the networks', () {
+    test('each has its contract name, its title and its version label', () {
+      expect(
+        [for (final n in PostNetwork.values) n.wire],
+        ['linkedin', 'x', 'instagram', 'threads'],
+      );
+      expect(PostNetwork.instagram.title, 'Instagram caption');
+      expect(PostNetwork.ofTitle('post for x'), PostNetwork.x);
+      expect(PostNetwork.parse('threads'), PostNetwork.threads);
+      expect(PostNetwork.parse('facebook'), isNull);
+    });
+
+    test('the rules name the network, as the server says it', () {
+      expect(
+        postRulesFor(PostNetwork.instagram),
+        endsWith(
+          'The post asked for is for Instagram, even when the question '
+          'doesn\'t name a network: follow the Instagram rule above and title '
+          'its page "Instagram caption".',
+        ),
+      );
+      expect(postRulesFor(PostNetwork.x), startsWith(postRules));
+    });
+
+    test('a draft is titled by its day', () {
+      expect(postDraftTitle(DateTime(2027, 1, 8)), 'Post from Fri 8 Jan');
+    });
+  });
+
+  group('Share', () {
+    test('X and Threads open with the text in, a line break as %0A', () {
+      const text = 'Shipped it.\nThree weeks & a bit: 100% done?';
+      final x = postIntentUri(PostNetwork.x, text)!;
+      expect(
+        x.toString(),
+        'https://x.com/intent/post?text=${Uri.encodeQueryComponent(text)}',
+      );
+      expect(x.toString(), contains('%0A'));
+      expect(x.queryParameters['text'], text);
+      final threads = postIntentUri(PostNetwork.threads, text)!;
+      expect(threads.host, 'www.threads.com');
+      expect(threads.path, '/intent/post');
+      expect(threads.queryParameters['text'], text);
+    });
+
+    test('LinkedIn and Instagram have no address that writes a post', () {
+      expect(postIntentUri(PostNetwork.linkedin, 'Hi'), isNull);
+      expect(postIntentUri(PostNetwork.instagram, 'Hi'), isNull);
+      expect(linkedInFeed.toString(), 'https://www.linkedin.com/feed/');
+      expect(
+        postShareFirst(PostNetwork.linkedin, 'Hi'),
+        PostShareFirst.copyThenOpen,
+      );
+      expect(postShareFirst(PostNetwork.instagram, 'Hi'), PostShareFirst.copy);
+    });
+
+    test('a post past the network\'s length is copied, not opened', () {
+      expect(postShareFirst(PostNetwork.x, 'a' * 280), PostShareFirst.open);
+      expect(postIntentUri(PostNetwork.x, 'a' * 281), isNull);
+      expect(postShareFirst(PostNetwork.x, 'a' * 281), PostShareFirst.copy);
+      expect(
+        postShareFirst(PostNetwork.threads, 'a' * 500),
+        PostShareFirst.open,
+      );
+      expect(
+        postShareFirst(PostNetwork.threads, 'a' * 501),
+        PostShareFirst.copy,
+      );
+    });
+  });
+
+  group("a recording's posts", () {
+    test('each network is kept as its own kind of take, and back', () {
+      for (final network in PostNetwork.values) {
+        expect(takeNetwork(takeKindFor(network)), network);
+      }
+      expect(takeNetwork(VoiceTakeKind.custom), isNull);
+    });
+  });
+}
