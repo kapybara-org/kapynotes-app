@@ -155,6 +155,7 @@ void main() {
           1000 / binding.platformDispatcher.views.first.display.refreshRate;
 
       Future<void> motion(String what, Future<void> Function() moves) async {
+        await logLine('GLASS-MOTION $what, $name');
         final frames = <FrameTiming>[];
         void count(List<FrameTiming> timings) => frames.addAll(timings);
         expect(
@@ -173,8 +174,7 @@ void main() {
         if (frames.isEmpty) return;
         final build = [for (final f in frames) ms(f.buildDuration)]..sort();
         final raster = [for (final f in frames) ms(f.rasterDuration)]..sort();
-        // ignore: avoid_print
-        print(
+        await logLine(
           'GLASS-MOTION-FRAMES ${jsonEncode({'motion': what, 'appearance': name, 'frames': frames.length, 'budget_ms': budget, 'build_p50_ms': at(build, 0.5), 'build_p90_ms': at(build, 0.9), 'build_worst_ms': build.last, 'raster_p50_ms': at(raster, 0.5), 'raster_p90_ms': at(raster, 0.9), 'raster_worst_ms': raster.last, 'over_budget': frames.where((f) => ms(f.totalSpan) > budget).length})}',
         );
       }
