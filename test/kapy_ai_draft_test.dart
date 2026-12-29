@@ -773,6 +773,10 @@ void main() {
       expect(_key('post-mark-linkedin'), findsNothing);
       for (final network in PostNetwork.values) {
         expect(_key('post-network-${network.wire}'), findsOneWidget);
+        if (network == PostNetwork.x && marks.single == 1) {
+          expect(_key('post-network-label-x'), findsNothing);
+          continue;
+        }
         expect(
           tester
               .renderObject<RenderParagraph>(

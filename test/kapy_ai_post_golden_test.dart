@@ -21,7 +21,8 @@ void main() {
       'export fix before lunch.';
 
   testWidgets('the four networks keep their names whole, at a phone\'s '
-      'width and wider, at one height', (tester) async {
+      'width and wider, at one height: X by its mark alone, the others 5 px '
+      'from theirs, all marks from 330 wide, or none', (tester) async {
     for (final touch in [false, true]) {
       for (var width = 300.0; width <= 700; width += 2) {
         await tester.pumpWidget(
@@ -41,18 +42,46 @@ void main() {
           ),
         );
         final heights = <double>{};
+        final marked = {
+          for (final network in PostNetwork.values.where(PostMark.has))
+            find
+                .byKey(ValueKey('post-mark-${network.wire}'))
+                .evaluate()
+                .isNotEmpty,
+        };
+        expect(marked, hasLength(1), reason: 'all marks or none, at $width');
+        if (width >= 330) {
+          expect(marked.single, isTrue, reason: 'marks at $width');
+        }
         for (final network in PostNetwork.values) {
           final label = find.byKey(
             ValueKey('post-network-label-${network.wire}'),
           );
-          expect(
-            tester.renderObject<RenderParagraph>(label).didExceedMaxLines,
-            isFalse,
-            reason: '${network.label} at $width, touch: $touch',
-          );
+          final mark = find.byKey(ValueKey('post-mark-${network.wire}'));
+          if (network == PostNetwork.x) {
+            expect(
+              label.evaluate().length + mark.evaluate().length,
+              1,
+              reason: "X's mark is its letter: mark or name, at $width",
+            );
+          }
+          if (label.evaluate().isNotEmpty) {
+            expect(
+              tester.renderObject<RenderParagraph>(label).didExceedMaxLines,
+              isFalse,
+              reason: '${network.label} at $width, touch: $touch',
+            );
+            if (mark.evaluate().isNotEmpty) {
+              expect(
+                tester.getRect(label).left - tester.getRect(mark).right,
+                moreOrLessEquals(PostNetworkChoice.markGap),
+                reason: '${network.label} at $width',
+              );
+            }
+          }
           if (width >= 400) {
             expect(
-              find.byKey(ValueKey('post-mark-${network.wire}')),
+              mark,
               PostMark.has(network) ? findsOneWidget : findsNothing,
               reason: 'the marks stand where there is room, at $width',
             );

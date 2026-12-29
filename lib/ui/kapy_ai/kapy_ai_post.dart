@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/services.dart' show ByteData;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
@@ -108,8 +106,10 @@ String withClassFills(String svg) {
   });
 }
 
-/// The small segmented choice of network on a post's draft: LinkedIn, X,
-/// Instagram and Threads, each with its mark. The chosen one is the
+/// The small segmented choice of network on a post's draft: LinkedIn by
+/// its name, X by its mark alone, which is its letter, and Instagram and
+/// Threads by mark and name. Where the four don't fit so, every mark goes
+/// and the names stay. The chosen one is the
 /// version on screen; [written] are those with a version already, which
 /// come back for free, and the rest write one for a credit.
 class PostNetworkChoice extends StatelessWidget {
@@ -151,23 +151,23 @@ class PostNetworkChoice extends StatelessWidget {
                 network: _labelWidth(context, network),
             };
             final share = box.maxWidth / PostNetwork.values.length;
-            final widest = needs.values.reduce(math.max);
-            final roomy = widest + _markRoom + _segmentInset <= share;
-            final marks =
-                roomy || widest + _markRoom - 2 + _tightInset <= share;
-            final even = marks || widest + _segmentInset <= share;
+            double need(PostNetwork network, {required bool marks}) =>
+                _need(network, needs[network]!, marks: marks) + _segmentInset;
+            bool fits(bool marks) =>
+                PostNetwork.values
+                    .map((network) => need(network, marks: marks))
+                    .reduce((a, b) => a + b) <=
+                box.maxWidth;
+            final marks = fits(true);
+            final even = PostNetwork.values.every(
+              (network) => need(network, marks: marks) <= share,
+            );
             return Row(
               children: [
                 for (final network in PostNetwork.values)
                   Expanded(
-                    flex: even ? 1 : (needs[network]! + _segmentInset).ceil(),
-                    child: _segment(
-                      context,
-                      network,
-                      height - 6,
-                      mark: marks,
-                      tight: !roomy,
-                    ),
+                    flex: even ? 1 : need(network, marks: marks).ceil(),
+                    child: _segment(context, network, height - 6, mark: marks),
                   ),
               ],
             );
@@ -177,13 +177,23 @@ class PostNetworkChoice extends StatelessWidget {
     );
   }
 
-  /// Each segment's inset at either end, together, and where room is
-  /// short.
+  /// Each segment's inset at either end, together.
   static const double _segmentInset = 2 * 4 + 1;
-  static const double _tightInset = 2 * 1 + 1;
 
-  /// A segment's mark and the gap after it.
-  double get _markRoom => (touch ? 14 : 12) + 4;
+  /// The gap between a mark and its network's name.
+  static const double markGap = 5;
+
+  double get _markSize => touch ? 14 : 12;
+
+  /// Whether [network]'s name stands beside its mark: X's mark is its
+  /// letter, so it stands alone.
+  static bool _named(PostNetwork network) => network != PostNetwork.x;
+
+  /// What [network]'s segment holds, [label] wide, with or without marks.
+  double _need(PostNetwork network, double label, {required bool marks}) {
+    if (!marks || !PostMark.has(network)) return label;
+    return _named(network) ? _markSize + markGap + label : _markSize;
+  }
 
   TextStyle _labelStyle(CalcPalette palette, {required bool on}) => kapyText(
     touch ? 13 : 12,
@@ -208,19 +218,19 @@ class PostNetworkChoice extends StatelessWidget {
     return width;
   }
 
-  /// One network: its mark, where all four fit whole with theirs, closer
-  /// in where room is short, and its name, which never shortens while the
+  /// One network: its mark, where all four fit whole with theirs, and its
+  /// name, but for X's beside its mark, which never shortens while the
   /// four fit whole without marks.
   Widget _segment(
     BuildContext context,
     PostNetwork network,
     double height, {
     required bool mark,
-    required bool tight,
   }) {
     final palette = context.palette;
     final on = network == chosen;
     final pick = onPick;
+    final shown = mark && PostMark.has(network);
     return Semantics(
       button: true,
       selected: on,
@@ -240,23 +250,24 @@ class PostNetworkChoice extends StatelessWidget {
           child: SizedBox(
             height: height,
             child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: tight ? 1 : 4),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  if (mark && PostMark.has(network)) ...[
-                    PostMark(network, size: touch ? 14 : 12),
-                    SizedBox(width: tight ? 2 : 4),
+                  if (shown) ...[
+                    PostMark(network, size: _markSize),
+                    if (_named(network)) const SizedBox(width: markGap),
                   ],
-                  Flexible(
-                    child: Text(
-                      network.label,
-                      key: ValueKey('post-network-label-${network.wire}'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: _labelStyle(palette, on: on),
+                  if (!shown || _named(network))
+                    Flexible(
+                      child: Text(
+                        network.label,
+                        key: ValueKey('post-network-label-${network.wire}'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: _labelStyle(palette, on: on),
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
