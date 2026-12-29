@@ -1129,7 +1129,8 @@ jobs:
 
           step "1. The speech model, through Settings › Voice"
           front; keys "," "command down"; sleep 4
-          for v in "Voice" "Voice notes" "Voice & meetings"; do ax xpress "$v" >/dev/null && { echo "opened Settings › $v"; break; }; done
+          typed "offline speech"; sleep 2; pic m2a-settings-search; code 36; sleep 3
+          ax exact Download >/dev/null || for v in "Voice notes" "Voice"; do ax xpress "$v" >/dev/null && { echo "opened Settings › $v"; break; }; done
           sleep 3; pic m2-settings-voice; ax dump > "$O/m2-settings-voice-ax.txt"
           echo "offline speech row: $(ax find 'Offline speech' | head -1 | cut -c1-120)"
           model=none
