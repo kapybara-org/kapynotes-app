@@ -881,6 +881,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _layoutWas = _windowLayout;
+    FullScreenMedia.changes.addListener(_onFullScreenMedia);
     FocusManager.instance.addListener(_syncStatusBar);
     NoteDraggable.carrying.addListener(_onCarrying);
     CalendarDraggable.carrying.addListener(_onCalendarCarrying);
@@ -1055,6 +1056,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     WindowChrome.fullScreen.removeListener(_onFullScreen);
     if (_statusBarHidden) unawaited(StatusBar.setHidden(false));
     WidgetsBinding.instance.removeObserver(this);
+    FullScreenMedia.changes.removeListener(_onFullScreenMedia);
     widget.notes.removeListener(_onNotesChanged);
     widget.prefs.removeListener(_onTopChanged);
     widget.prefs.removeListener(_focusModeChanged);
@@ -1150,6 +1152,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   @override
   void didChangeMetrics() {
     _syncStatusBar();
+    _releaseHeldLayout();
     final layout = _windowLayout;
     if (mounted && layout != _layoutWas) {
       final was = _layoutWas;
@@ -2685,11 +2688,63 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
-  /// The layout the window has (see [windowLayoutOf]). Read from the window
-  /// because selection is also reconciled, and the list shown, outside build.
-  WindowLayout get _windowLayout {
+  /// The layout the window has (see [windowLayoutOf]), or the one held under
+  /// a full-screen photo or video. Read from the window because selection is
+  /// also reconciled, and the list shown, outside build.
+  WindowLayout get _windowLayout => _heldLayout ?? _layoutOfWindow;
+
+  WindowLayout get _layoutOfWindow {
     final view = WidgetsBinding.instance.platformDispatcher.views.first;
     return windowLayoutOf(zoomedSizeOf(view), view.displayFeatures);
+  }
+
+  bool get _windowSideways {
+    final size =
+        WidgetsBinding.instance.platformDispatcher.views.first.physicalSize;
+    return size.width > size.height;
+  }
+
+  /// The layout kept under a full-screen photo or video on a phone or
+  /// tablet, and the window's size and insets with it, while the phone turns
+  /// with it. So the note under it is the same page, laid out as it was, at
+  /// the same place, when it closes: built again for the turned window, or
+  /// only laid out at its width, the note would come back somewhere else.
+  /// Held after it closes until the window has its layout again, as a phone
+  /// stands upright, or has turned since.
+  WindowLayout? _heldLayout;
+  MediaQueryData? _heldWindow;
+
+  /// Whether the window was on its side as the photo or video closed.
+  bool? _sidewaysAtClose;
+
+  void _onFullScreenMedia() {
+    if (!mounted || !AppPlatform.isMobile) return;
+    if (FullScreenMedia.isOpen) {
+      _heldLayout ??= _layoutOfWindow;
+      _heldWindow ??= MediaQuery.of(context);
+      _sidewaysAtClose = null;
+    } else if (_heldLayout != null) {
+      _sidewaysAtClose = _windowSideways;
+      _releaseHeldLayout();
+    }
+  }
+
+  void _releaseHeldLayout() {
+    final held = _heldLayout;
+    if (held == null || FullScreenMedia.isOpen) return;
+    if (_layoutOfWindow != held && _windowSideways == _sidewaysAtClose) {
+      return;
+    }
+    _heldLayout = _sidewaysAtClose = _heldWindow = null;
+    if (!mounted) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+    } else {
+      setState(() {});
+    }
   }
 
   /// The phone's layout or the regular one, both showing one note at a time
@@ -8791,7 +8846,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ),
         );
 
-        if (!AppPlatform.isDesktop) return content;
+        if (!AppPlatform.isDesktop) {
+          return _HeldWindow(held: _heldWindow, child: content);
+        }
         return ListenableBuilder(
           listenable: _shortcutSources,
           builder: (context, _) => _DesktopShortcuts(
@@ -14018,3 +14075,43 @@ class _HomeKapyHost implements KapyHost {
 
 /// A note made to record into, and the tab in front it was made from.
 typedef _MadeToRecordInto = ({String noteId, String? tabId});
+
+/// The home page as a full-screen photo or video over it left it: laid out
+/// at the window's [held] size and insets while one is held, and at the
+/// window's own otherwise. Always the same widgets, so that holding and
+/// letting go keep every page under it.
+class _HeldWindow extends StatelessWidget {
+  const _HeldWindow({required this.held, required this.child});
+
+  final MediaQueryData? held;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final window = MediaQuery.of(context);
+    final held = this.held;
+    return ClipRect(
+      clipBehavior: held == null ? Clip.none : Clip.hardEdge,
+      child: OverflowBox(
+        alignment: Alignment.topLeft,
+        minWidth: held?.size.width,
+        maxWidth: held?.size.width,
+        minHeight: held?.size.height,
+        maxHeight: held?.size.height,
+        child: MediaQuery(
+          data: held == null
+              ? window
+              : window.copyWith(
+                  size: held.size,
+                  padding: held.padding,
+                  viewPadding: held.viewPadding,
+                  viewInsets: held.viewInsets,
+                  systemGestureInsets: held.systemGestureInsets,
+                  displayFeatures: held.displayFeatures,
+                ),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
