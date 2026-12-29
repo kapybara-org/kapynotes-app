@@ -275,6 +275,10 @@ class MeetingControl extends ChangeNotifier {
   CalendarEvent? _meeting;
   int _lookup = 0;
 
+  /// The meeting on the calendar being recorded, or asked about; null for
+  /// a call no meeting is on, and until it has been looked up.
+  CalendarEvent? get meeting => _meeting;
+
   bool _started = false;
   bool _byItself = false;
   String? _line;
@@ -322,14 +326,19 @@ class MeetingControl extends ChangeNotifier {
   /// Record, from the question: it starts at once. With "Offer a line for
   /// the chat" on in Settings, the line is copied as it starts. Where the
   /// recording could have no note, nothing is recorded and [noRoom] says
-  /// why.
-  Future<void> record() async {
+  /// why. From a meeting's note, [meeting] is that note's meeting, which
+  /// the recording is then of and goes into.
+  Future<void> record({CalendarEvent? meeting}) async {
     if (!_canRecord) return;
     if (hasRoom case final room? when !await room()) {
       noRoom?.call();
       return;
     }
     if (!_canRecord) return;
+    if (meeting != null) {
+      _lookup++;
+      _meeting = meeting;
+    }
     final state = recorder.value;
     await _record(state is Asked ? state.call : null);
   }
