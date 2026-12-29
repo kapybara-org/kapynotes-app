@@ -10,6 +10,7 @@ import '../../billing/billing.dart';
 import '../../billing/entitlements.dart';
 import '../../billing/plan_terms.dart';
 import '../../billing/purchase_store.dart';
+import '../../core/desktop_integration.dart';
 import '../../core/haptics.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
@@ -45,6 +46,10 @@ import 'onboarding_art.dart';
 /// Signing in is a page of its own along the way, not a step.
 enum OnboardingStep { welcome, appearance, import, kapyAi, checkIn, pro, done }
 
+/// All set's line about the login item, beside its switch.
+const String opensAtLoginWords =
+    'Open with your computer, so reminders come on time';
+
 /// Shows the first-run steps over the app: a window on a desktop, full-screen
 /// pages on a phone. Returns when they are done or skipped. With [replay],
 /// they are played again from Settings, every step there is.
@@ -54,6 +59,7 @@ Future<void> showOnboarding(
   required Future<bool> Function(BuildContext context) onImport,
   Account? account,
   KapyAi? kapyAi,
+  DesktopIntegration? integration,
   bool replay = false,
 }) => showGeneralDialog<void>(
   context: context,
@@ -66,6 +72,7 @@ Future<void> showOnboarding(
     prefs: prefs,
     account: account,
     kapyAi: kapyAi,
+    integration: integration,
     onImport: onImport,
     replay: replay,
     onFinish: () => Navigator.of(context).pop(),
@@ -94,6 +101,7 @@ class FirstRunSteps extends StatefulWidget {
     required this.child,
     this.account,
     this.kapyAi,
+    this.integration,
     this.held = false,
   });
 
@@ -107,6 +115,9 @@ class FirstRunSteps extends StatefulWidget {
   final TaskLibrary? tasks;
   final Account? account;
   final KapyAi? kapyAi;
+
+  /// Whether the computer opens Kapy Notes at login, which All set says.
+  final DesktopIntegration? integration;
   final Widget child;
 
   /// A launch that has the person writing already, with text typed before
@@ -123,7 +134,10 @@ class _FirstRunStepsState extends State<FirstRunSteps> {
     super.initState();
     final onboarding = Onboarding(widget.store);
     if (widget.held || !onboarding.setupDue) return;
-    if (AppPlatform.isDesktop) unawaited(_seeWhatsNew());
+    if (AppPlatform.isDesktop) {
+      unawaited(_seeWhatsNew());
+      widget.prefs.expectClosedToTray();
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       await showOnboarding(
@@ -131,6 +145,7 @@ class _FirstRunStepsState extends State<FirstRunSteps> {
         prefs: widget.prefs,
         account: widget.account,
         kapyAi: widget.kapyAi,
+        integration: widget.integration,
         onImport: (context) => showImportNotes(
           context,
           notes: widget.notes,
@@ -228,12 +243,17 @@ class OnboardingFlow extends StatefulWidget {
     required this.onFinish,
     this.account,
     this.kapyAi,
+    this.integration,
     this.replay = false,
   });
 
   final LayoutPrefs prefs;
   final Account? account;
   final KapyAi? kapyAi;
+
+  /// The login item All set shows with its switch, on a computer that can
+  /// open Kapy Notes at login.
+  final DesktopIntegration? integration;
   final Future<bool> Function(BuildContext context) onImport;
 
   /// The steps' own sign-in, for the Pro page an Import over them opens from
@@ -623,7 +643,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         child: Container(
           key: _step == OnboardingStep.pro
               ? const ValueKey('onboarding-pro-picture')
-              : null,
+              : const ValueKey('onboarding-picture'),
           height: visualHeight,
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
@@ -647,6 +667,11 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         ),
       ),
     );
+    // The least the picture shows before it is left out. Make it yours'
+    // phone runs off the panel's foot, which may cross its body but never
+    // its note: the panel reaches past the total's row, 174 pt down, with
+    // room under it.
+    final least = _art == OnboardingArt.appearance ? 186.0 : 100.0;
     final words = SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
       child: _words(context, phone: true),
@@ -697,25 +722,32 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                           ),
                         )
                       else ...[
-                        if (_step == OnboardingStep.pro &&
-                            !dropsVisual(constraints.maxHeight))
-                          // Pro's picture gives way to its words, so the
-                          // price, the trial and Terms show whole on a short
+                        if (!dropsVisual(constraints.maxHeight))
+                          // The picture gives way to the words, so what a
+                          // step says and offers shows whole on a short
                           // phone.
                           Expanded(
                             child: CustomMultiChildLayout(
-                              delegate: _PictureGivesWay(visualHeight + 4),
+                              delegate: _PictureGivesWay(
+                                visualHeight + 4,
+                                least: least,
+                              ),
                               children: [
-                                LayoutId(id: #picture, child: picture),
+                                LayoutId(
+                                  id: #picture,
+                                  child: LayoutBuilder(
+                                    builder: (context, room) =>
+                                        room.maxHeight < least
+                                        ? const SizedBox.shrink()
+                                        : picture,
+                                  ),
+                                ),
                                 LayoutId(id: #words, child: words),
                               ],
                             ),
                           )
-                        else ...[
-                          if (!dropsVisual(constraints.maxHeight))
-                            Flexible(flex: 0, child: picture),
+                        else
                           Expanded(child: Center(child: words)),
-                        ],
                         Padding(
                           padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                           child: _actions(context, phone: true),
@@ -1006,8 +1038,68 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         OnboardingStep.kapyAi => _kapyAiSwitch(context, phone: phone),
         OnboardingStep.checkIn => _checkInTime(context, phone: phone),
         OnboardingStep.pro => _plans(context, phone: phone),
+        OnboardingStep.done
+            when AppPlatform.isDesktop &&
+                (widget.integration?.loginItemSupported ?? false) =>
+          _opensAtLogin(context, widget.integration!),
         _ => null,
       };
+
+  // ------------------------------------------------------------------ done
+
+  /// One line that Kapy Notes opens with the computer, so reminders come,
+  /// with the switch that changes it beside it (KAP-1049).
+  Widget _opensAtLogin(BuildContext context, DesktopIntegration integration) {
+    final p = context.palette;
+    return ListenableBuilder(
+      listenable: integration,
+      builder: (context, _) {
+        final on = integration.loginItemEnabled;
+        // As wide as its one line, up to the column's width.
+        return ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: IntrinsicWidth(
+            child: Material(
+              color: p.cardBackground,
+              borderRadius: BorderRadius.circular(AppRadii.group),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                key: const ValueKey('onboarding-login-item'),
+                onTap: () => unawaited(integration.setLoginItemEnabled(!on)),
+                child: Semantics(
+                  toggled: on,
+                  label: opensAtLoginWords,
+                  excludeSemantics: true,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            opensAtLoginWords,
+                            style: TextRole.row.inColor(
+                              p.textPrimary,
+                              line: 18,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        SettingsSwitch(value: on),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
 
   // ---------------------------------------------------------------- kapyAi
 
@@ -1739,11 +1831,10 @@ class _PlanCard extends StatelessWidget {
 /// and the picture what is left of [full], down to [least], and none below
 /// it. The words centre in the room under the picture, as a step's do.
 class _PictureGivesWay extends MultiChildLayoutDelegate {
-  _PictureGivesWay(this.full);
+  _PictureGivesWay(this.full, {required this.least});
 
   final double full;
-
-  static const double least = 100;
+  final double least;
 
   @override
   void performLayout(Size size) {
@@ -1763,5 +1854,6 @@ class _PictureGivesWay extends MultiChildLayoutDelegate {
   }
 
   @override
-  bool shouldRelayout(_PictureGivesWay old) => full != old.full;
+  bool shouldRelayout(_PictureGivesWay old) =>
+      full != old.full || least != old.least;
 }

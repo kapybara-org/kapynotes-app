@@ -62,6 +62,7 @@
 		C1A0B1C30000000000000002 /* AppleCalendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B1C30000000000000001 /* AppleCalendar.swift */; };
 		C1A0B1340000000000000002 /* MenuBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B1340000000000000001 /* MenuBar.swift */; };
 		C1A0B0470000000000000002 /* ContrastSetting.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B0470000000000000001 /* ContrastSetting.swift */; };
+		C1A0B1100000000000000002 /* OneCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B1100000000000000001 /* OneCopy.swift */; };
 		C1A0B0D70000000000000002 /* ReduceTransparency.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B0D70000000000000001 /* ReduceTransparency.swift */; };
 		C1A0B00D0000000000000002 /* AppUpdater.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B00D0000000000000001 /* AppUpdater.swift */; };
 		C1A0B00E0000000000000002 /* AccessibilityTextMirror.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B00E0000000000000001 /* AccessibilityTextMirror.swift */; };
@@ -176,6 +177,7 @@
 		C1A0B1C30000000000000001 /* AppleCalendar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleCalendar.swift; sourceTree = "<group>"; };
 		C1A0B1340000000000000001 /* MenuBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBar.swift; sourceTree = "<group>"; };
 		C1A0B0470000000000000001 /* ContrastSetting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContrastSetting.swift; sourceTree = "<group>"; };
+		C1A0B1100000000000000001 /* OneCopy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OneCopy.swift; sourceTree = "<group>"; };
 		C1A0B0D70000000000000001 /* ReduceTransparency.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReduceTransparency.swift; sourceTree = "<group>"; };
 		C1A0B00D0000000000000001 /* AppUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdater.swift; sourceTree = "<group>"; };
 		C1A0B00E0000000000000001 /* AccessibilityTextMirror.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessibilityTextMirror.swift; sourceTree = "<group>"; };
@@ -328,6 +330,7 @@
 				C1A0B1C30000000000000001 /* AppleCalendar.swift */,
 				C1A0B1340000000000000001 /* MenuBar.swift */,
 				C1A0B0470000000000000001 /* ContrastSetting.swift */,
+				C1A0B1100000000000000001 /* OneCopy.swift */,
 				C1A0B0D70000000000000001 /* ReduceTransparency.swift */,
 				C1A0B00D0000000000000001 /* AppUpdater.swift */,
 				C1A0B0020000000000000001 /* RichClipboard.swift */,
@@ -752,6 +755,7 @@
 				C1A0B1C30000000000000002 /* AppleCalendar.swift in Sources */,
 				C1A0B1340000000000000002 /* MenuBar.swift in Sources */,
 				C1A0B0470000000000000002 /* ContrastSetting.swift in Sources */,
+				C1A0B1100000000000000002 /* OneCopy.swift in Sources */,
 				C1A0B0D70000000000000002 /* ReduceTransparency.swift in Sources */,
 				C1A0B00D0000000000000002 /* AppUpdater.swift in Sources */,
 				C1A0B0020000000000000002 /* RichClipboard.swift in Sources */,

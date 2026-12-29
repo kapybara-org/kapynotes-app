@@ -746,10 +746,24 @@ void main() {
     );
   });
 
+  // The quiet is timed on real timers, so what is checked is when each
+  // change came, read off one stopwatch, never that a change hasn't come by
+  // a given wait: a machine that stalls between starting a timer and the
+  // test's next step only makes a wait longer (KAPY-339's Suite 52395273766).
   group('nobody heard for a while', () {
     const quiet = Duration(milliseconds: 400);
     const answer = Duration(milliseconds: 300);
     late MeetingRecorder quietly;
+    late Stopwatch watch;
+
+    /// When "Still in the call?" came up, and when the recording ended.
+    late List<Duration> asks;
+    late List<Duration> ends;
+
+    bool asking() => switch (quietly.value) {
+      Recording(:final stillThere) => stillThere,
+      _ => false,
+    };
 
     setUp(() async {
       audio.watchesVoices = true;
@@ -762,13 +776,37 @@ void main() {
         sense: CallSense(hold: Duration.zero),
       );
       addTearDown(quietly.dispose);
+      watch = Stopwatch()..start();
+      asks = [];
+      ends = [];
+      var asked = false;
+      quietly.addListener(() {
+        if (asking() && !asked) asks.add(watch.elapsed);
+        asked = asking();
+        if (quietly.value is Ended) ends.add(watch.elapsed);
+      });
       await quietly.init();
     });
 
-    bool asking() => switch (quietly.value) {
-      Recording(:final stillThere) => stillThere,
-      _ => false,
-    };
+    /// The first "Still in the call?" after [after].
+    Future<Duration> askedAfter(Duration after) async {
+      final by = watch.elapsed + const Duration(seconds: 10);
+      while (watch.elapsed < by) {
+        for (final at in asks) {
+          if (at > after) return at;
+        }
+        await settle(const Duration(milliseconds: 10));
+      }
+      fail('never asked after $after');
+    }
+
+    /// No sooner than [quiet] after [from]: a timer never fires early.
+    void timedFrom(Duration asked, Duration from, {Duration wait = quiet}) =>
+        expect(
+          asked - from,
+          greaterThanOrEqualTo(wait - const Duration(milliseconds: 2)),
+          reason: 'asked ${asked - from} after, not $wait',
+        );
 
     Future<Ended> ended() async {
       final done = Completer<Ended>();
@@ -789,63 +827,77 @@ void main() {
 
     test('asks "Still in the call?", then stops by itself and keeps what '
         'it has, saying why', () async {
+      final started = watch.elapsed;
       await quietly.record(call: _zoom);
       audio.play(const Duration(seconds: 2));
-      await settle(quiet ~/ 2);
-      expect(asking(), isFalse);
-      await settle(quiet ~/ 2 + const Duration(milliseconds: 60));
-      expect(asking(), isTrue);
-      expect(quietly.value, isA<Recording>(), reason: 'still recording');
+      final asked = await askedAfter(Duration.zero);
+      timedFrom(asked, started);
+      expect(asks, hasLength(1));
 
       final end = await ended();
       expect(end.reason, EndReason.quiet);
       expect(end.tracks, isNotNull);
       expect(end.tracks!.stoppedQuiet, isTrue);
       expect(audio.calledLog.last, 'stop');
+      timedFrom(ends.single, asked, wait: answer);
     });
 
     test('voices on either track keep it from asking; loudness alone '
         'does not', () async {
+      final started = watch.elapsed;
       await quietly.record(call: _zoom);
       audio.play(const Duration(seconds: 2));
+      final voices = <Duration>[];
       for (var i = 0; i < 6; i++) {
         await settle(const Duration(milliseconds: 80));
         audio.soundLevel(0.5);
+        voices.add(watch.elapsed);
         audio.voice(i.isEven ? MeetingTrack.call : MeetingTrack.room);
       }
-      expect(asking(), isFalse);
-      for (var i = 0; i < 8; i++) {
+      // Only a stall longer than [quiet] between two voices could ask.
+      for (final at in asks) {
+        timedFrom(at, voices.lastWhere((v) => v < at, orElse: () => started));
+      }
+      final heard = watch.elapsed;
+      final loud = asks.length;
+      // Loud right up to the ask: loudness that kept it from asking would
+      // leave it never asking, and a stall only brings the ask sooner.
+      final by = heard + const Duration(seconds: 10);
+      while (asks.length == loud) {
+        if (watch.elapsed > by) fail('a fan kept it from asking');
         await settle(const Duration(milliseconds: 60));
         audio.soundLevel(0.8);
       }
-      expect(asking(), isTrue, reason: 'a fan is loud, and nobody');
+      final asked = asks[loud];
+      expect(asks, hasLength(loud + 1), reason: 'a fan is loud, and nobody');
+      timedFrom(asked, voices.last);
     });
 
     test('someone speaking, or Keep recording, answers it and times the '
         'quiet again', () async {
       await quietly.record(call: _zoom);
       audio.play(const Duration(seconds: 2));
-      await settle(quiet + const Duration(milliseconds: 60));
-      expect(asking(), isTrue);
+      await askedAfter(Duration.zero);
+      final spoke = watch.elapsed;
       audio.voice(MeetingTrack.room);
       await settle();
       expect(asking(), isFalse);
 
-      await settle(quiet + const Duration(milliseconds: 60));
-      expect(asking(), isTrue);
+      final asked = await askedAfter(spoke);
+      timedFrom(asked, spoke);
+      final answered = watch.elapsed;
       quietly.keepRecording();
       expect(asking(), isFalse);
-      await settle(answer + const Duration(milliseconds: 20));
-      expect(quietly.value, isA<Recording>(), reason: 'not stopped');
-      expect(asking(), isFalse, reason: 'the quiet is timed from the answer');
-      await settle(quiet - answer + const Duration(milliseconds: 60));
-      expect(asking(), isTrue);
+      final again = await askedAfter(answered);
+      timedFrom(again, answered);
+      expect(ends, isEmpty, reason: 'Keep recording kept it going');
+      expect(quietly.value, isA<Recording>());
     });
 
     test('Stop while asked keeps it as stopped by the person', () async {
       await quietly.record(call: _zoom);
       audio.play(const Duration(seconds: 2));
-      await settle(quiet + const Duration(milliseconds: 60));
+      await askedAfter(Duration.zero);
       expect(asking(), isTrue);
       await quietly.stop();
       final end = quietly.value as Ended;
@@ -855,20 +907,26 @@ void main() {
 
     test('off the record never counts as quiet; back on it, the quiet is '
         'timed from then', () async {
-      // Checked a quarter of the way in, so a busy machine has three
-      // quarters of [quiet] to spare before a real timer fires early.
       await quietly.record(call: _zoom);
       audio.play(const Duration(seconds: 1));
       await settle(quiet ~/ 4);
+      final before = asks.length;
       await quietly.pause();
+      final paused = watch.elapsed;
       await settle(quiet + answer + const Duration(milliseconds: 50));
       expect(quietly.value, isA<OffTheRecord>());
+      final resumed = watch.elapsed;
+      expect(
+        asks.where((at) => at > paused),
+        isEmpty,
+        reason: 'never asked off the record',
+      );
       await quietly.resume();
       audio.play(const Duration(seconds: 1));
-      await settle(quiet ~/ 4);
-      expect(asking(), isFalse);
-      await settle(quiet + const Duration(milliseconds: 60));
-      expect(asking(), isTrue);
+      final asked = await askedAfter(resumed);
+      timedFrom(asked, resumed);
+      expect(asks, hasLength(before + 1));
+      expect(ends, isEmpty);
     });
 
     test('where voices aren\'t told apart, it never asks', () async {
@@ -877,7 +935,7 @@ void main() {
       audio.play(const Duration(seconds: 2));
       await settle(quiet + answer + const Duration(milliseconds: 80));
       expect(quietly.value, isA<Recording>());
-      expect(asking(), isFalse);
+      expect(asks, isEmpty);
     });
   });
 

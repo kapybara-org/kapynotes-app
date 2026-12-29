@@ -82,7 +82,7 @@ jobs:
           FLUTTER_XCODE_DEVELOPMENT_TEAM: ''
         run: |
           read -ra tests <<< "$TESTS"
-          if [[ " $TESTS " == *voice_recording_test.dart* || " $TESTS " == *meeting_calls_test.dart* ]]; then
+          if [[ " $TESTS " == *voice_recording_test.dart* || " $TESTS " == *meeting_calls_test.dart* || " $TESTS " == *mac_login_launch.sh* ]]; then
             bash tool/ci/mac_microphone.sh
           fi
           if [[ " $TESTS " == *meeting_calls_test.dart* ]]; then

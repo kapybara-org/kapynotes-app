@@ -9,6 +9,7 @@ import 'package:kapy_notes/core/editor_font.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
+import 'package:kapy_notes/data/kapy_peek_day.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
@@ -78,6 +79,7 @@ Widget _editor(
   writingFont: WritingFont.clean,
   pageWidth: pageWidth,
   shortcuts: ShortcutPrefs(_MemoryStore())..load(),
+  pagePeekDay: KapyPeekDay.page(_MemoryStore(), today: () => 1),
 );
 
 Widget _page(

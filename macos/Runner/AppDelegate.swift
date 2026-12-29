@@ -3,6 +3,27 @@ import FlutterMacOS
 
 @main
 class AppDelegate: FlutterAppDelegate {
+  /// Only now is the event that launched the app the current one, so the
+  /// nib leaves the window off screen and it comes up here. A launch at login
+  /// leaves it there and starts the app without it: the app starts in the
+  /// menu bar, and lib/main.dart shows the window when Keep running is off
+  /// (KAP-1049). Shown from the nib, it was on screen for a frame before this
+  /// could put it away. FlutterAppDelegate has no version of this to call.
+  /// While another copy is running, the window waits off screen too: this
+  /// copy may only bring that one forward and quit, or show its "already
+  /// open" page, and if it opens the notes after all, as after an update's
+  /// restart, lib/main.dart shows the window as it does for any start that
+  /// isn't at login.
+  override func applicationDidFinishLaunching(_ notification: Notification) {
+    let window = NSApp.windows.first(where: { $0 is MainFlutterWindow }) as? MainFlutterWindow
+    let atLogin = LoginItem.readLaunchEvent()
+    if atLogin || OneCopy.otherCopy() != nil {
+      window?.runOffScreen()
+    } else {
+      window?.makeKeyAndOrderFront(nil)
+    }
+  }
+
   override func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
     // Keep the lightweight app alive so its global shortcut can reopen the
     // window after the user clicks the red close button. Quit still exits.
