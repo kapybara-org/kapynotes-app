@@ -95,6 +95,44 @@ class _CalendarSidebarState extends State<CalendarSidebar> {
   /// scrolls instead.
   static const int _leastRows = 3;
 
+  /// The task just added from Add a task… that the list shows: its row
+  /// takes the wash Tasks gives a new row, and comes into view.
+  String? _washId;
+  final _washKey = GlobalKey();
+
+  /// Ends the wash once it has faded, so a row built again later, as a
+  /// fold or another list brings it back, doesn't wash a second time.
+  Timer? _washEnd;
+
+  @override
+  void dispose() {
+    _washEnd?.cancel();
+    super.dispose();
+  }
+
+  void _added(String id) {
+    setState(() => _washId = id);
+    _washEnd?.cancel();
+    _washEnd = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _washId = null);
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      for (final policy in [
+        ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+      ]) {
+        final row = _washKey.currentContext;
+        if (!mounted || row == null || !row.mounted) return;
+        await Scrollable.ensureVisible(
+          row,
+          alignmentPolicy: policy,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
   void _measure() {
     if (!mounted) return;
     final height = _top.currentContext?.size?.height;
@@ -135,7 +173,12 @@ class _CalendarSidebarState extends State<CalendarSidebar> {
         ),
         if (widget.tasks case final tasks?) ...[
           const SizedBox(height: AppSpace.s8),
-          _AddTask(tasks: tasks, memory: widget.memory, today: today),
+          _AddTask(
+            tasks: tasks,
+            memory: widget.memory,
+            today: today,
+            onAdded: _added,
+          ),
         ],
         const SizedBox(height: AppSpace.s8),
       ],
@@ -169,6 +212,8 @@ class _CalendarSidebarState extends State<CalendarSidebar> {
                       sidebar: widget,
                       today: today,
                       scrolls: roomy,
+                      washId: _washId,
+                      washKey: _washKey,
                     ),
                   );
                   if (roomy) {
@@ -369,7 +414,13 @@ class _Groups extends StatefulWidget {
     required this.sidebar,
     required this.today,
     required this.scrolls,
+    this.washId,
+    this.washKey,
   });
+
+  /// The row just added, and the key it is found by to bring it into view.
+  final String? washId;
+  final GlobalKey? washKey;
 
   final CalendarTaskList list;
   final List<AgendaTask> tasks;
@@ -452,7 +503,10 @@ class _GroupsState extends State<_Groups> {
         if (!_folded(group.noteId))
           for (final task in group.tasks)
             _TaskRow(
-              key: ValueKey('calendar-side-row-${task.id}'),
+              key: task.id == widget.washId
+                  ? widget.washKey
+                  : ValueKey('calendar-side-row-${task.id}'),
+              wash: task.id == widget.washId,
               task: task,
               sidebar: widget.sidebar,
               today: widget.today,
@@ -464,6 +518,18 @@ class _GroupsState extends State<_Groups> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: children,
+      );
+    }
+    // Today's rows are all laid out, so a task just added there can be
+    // brought into view wherever its note puts it.
+    if (widget.list == CalendarTaskList.today) {
+      return SingleChildScrollView(
+        key: const ValueKey('calendar-groups-scroll'),
+        padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: children,
+        ),
       );
     }
     return ListView(
@@ -585,8 +651,11 @@ class _TaskRow extends StatefulWidget {
     required this.sidebar,
     required this.today,
     required this.toPlan,
+    this.wash = false,
   });
 
+  /// Just added: a sage wash that fades, as on Tasks.
+  final bool wash;
   final AgendaTask task;
   final CalendarSidebar sidebar;
   final DateTime today;
@@ -754,15 +823,31 @@ class _TaskRowState extends State<_TaskRow> {
             ),
           )
         : row;
+    final washed = TweenAnimationBuilder<double>(
+      tween: Tween(begin: widget.wash ? 1 : 0, end: 0),
+      duration: const Duration(seconds: 2),
+      curve: Curves.easeIn,
+      builder: (context, wash, child) => wash > 0
+          ? DecoratedBox(
+              key: const ValueKey('calendar-side-wash'),
+              decoration: BoxDecoration(
+                color: palette.tonalBackground.withValues(alpha: wash),
+                borderRadius: BorderRadius.circular(AppRadii.control),
+              ),
+              child: child,
+            )
+          : child!,
+      child: framed,
+    );
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: task.done
-          ? framed
+          ? washed
           : CalendarDraggable(
               drag: TaskDrag(task),
               label: task.words,
-              child: framed,
+              child: washed,
             ),
     );
   }
@@ -775,8 +860,11 @@ class _AddTask extends StatefulWidget {
     required this.tasks,
     required this.memory,
     required this.today,
+    required this.onAdded,
   });
 
+  /// A task added that the list on show holds.
+  final ValueChanged<String> onAdded;
   final CalendarSidebarTasks tasks;
   final CalendarMemory memory;
   final DateTime today;
@@ -837,7 +925,10 @@ class _AddTaskState extends State<_AddTask> {
     );
     if (id == null || !mounted) return;
     final inToday = _controller.openIn(null).any((item) => item.id == id);
-    if (inToday && widget.memory.taskList == CalendarTaskList.today) return;
+    if (inToday && widget.memory.taskList == CalendarTaskList.today) {
+      widget.onAdded(id);
+      return;
+    }
     Toast.show(context, switch (time) {
       _ when inToday => 'Added to Today',
       final time? =>

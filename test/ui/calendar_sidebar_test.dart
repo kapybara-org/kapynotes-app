@@ -90,6 +90,7 @@ void main() {
     Size size = const Size(1440, 900),
     double width = 340,
     CalendarRegion region = monday24,
+    bool live = false,
   }) async {
     final memory = memoryAt(calendarNow)..showDay(calendarToday);
     final board = tasks.read();
@@ -104,24 +105,28 @@ void main() {
       size: size,
       SizedBox(
         width: width,
-        child: CalendarSidebar(
-          memory: memory,
-          source: null,
-          agenda: agenda,
-          actions: ActionLog().actions,
-          now: () => calendarNow,
-          tasks: CalendarSidebarTasks(
-            controller: tasks,
-            today: today ?? board.open,
-            labelOf: (note) => note.title,
-            folds: folds,
-          ),
-          windowBar: SidebarWindowBar(
-            title: 'Calendar',
-            count: 0,
-            noun: 'task',
-            countLabel: 'to plan',
-            onHide: () {},
+        child: ListenableBuilder(
+          // As the page has it: Today follows the list as tasks join it.
+          listenable: live ? tasks : const AlwaysStoppedAnimation(0),
+          builder: (context, _) => CalendarSidebar(
+            memory: memory,
+            source: null,
+            agenda: agenda,
+            actions: ActionLog().actions,
+            now: () => calendarNow,
+            tasks: CalendarSidebarTasks(
+              controller: tasks,
+              today: today ?? (live ? tasks.read().open : board.open),
+              labelOf: (note) => note.title,
+              folds: folds,
+            ),
+            windowBar: SidebarWindowBar(
+              title: 'Calendar',
+              count: 0,
+              noun: 'task',
+              countLabel: 'to plan',
+              onHide: () {},
+            ),
           ),
         ),
       ),
@@ -200,6 +205,47 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 6));
       await add(tester, 'Water the plants', on: DateTime(2026, 12, 12));
       expect(find.text('Added for Sat 12 Dec'), findsOneWidget);
+    }, variant: onMac);
+
+    testWidgets('in a Today list longer than the sidebar, the new row comes '
+        'into view with the wash Tasks gives it, and no toast (KAP-1090)', (
+      tester,
+    ) async {
+      await setUpTasks();
+      notes.create(
+        body: [
+          'Errands',
+          for (var i = 1; i <= 24; i++) '☐ Errand $i',
+        ].join('\n'),
+      );
+      await tester.runAsync(tasks.reconcileNow);
+      final memory = await pump(
+        tester,
+        size: const Size(1000, 625),
+        live: true,
+      );
+      await add(tester, 'Buy milk');
+      await tester.pump();
+      expect(key('calendar-side-wash'), findsOneWidget);
+      await tester.pumpAndSettle();
+      final row = find.text('Buy milk');
+      expect(row, findsOneWidget);
+      final view = tester.getRect(key('calendar-groups-scroll'));
+      final at = tester.getRect(row);
+      expect(at.top, greaterThanOrEqualTo(view.top));
+      expect(at.bottom, lessThanOrEqualTo(view.bottom));
+      expect(find.text('Added to Today'), findsNothing);
+      await tester.pump(const Duration(seconds: 3));
+      expect(
+        key('calendar-side-wash'),
+        findsNothing,
+        reason: 'the wash has faded after two seconds',
+      );
+      memory.showTaskList(CalendarTaskList.toPlan);
+      await tester.pumpAndSettle();
+      memory.showTaskList(CalendarTaskList.today);
+      await tester.pump();
+      expect(key('calendar-side-wash'), findsNothing, reason: 'it washes once');
     }, variant: onMac);
 
     testWidgets('with no day, off today\'s list: Added to To plan', (
