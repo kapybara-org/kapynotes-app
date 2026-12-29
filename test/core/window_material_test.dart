@@ -48,7 +48,11 @@ void main() {
     },
   );
 
-  for (final platform in [TargetPlatform.windows, TargetPlatform.linux]) {
+  for (final platform in [
+    TargetPlatform.windows,
+    TargetPlatform.linux,
+    TargetPlatform.macOS,
+  ]) {
     test('on ${platform.name}, each change is sent once', () async {
       on(platform);
       await WindowMaterial.setTitleBar(Brightness.dark);
@@ -59,12 +63,8 @@ void main() {
     });
   }
 
-  test('elsewhere the title bar is left alone', () async {
-    for (final platform in [
-      TargetPlatform.macOS,
-      TargetPlatform.iOS,
-      TargetPlatform.android,
-    ]) {
+  test('on a phone there is no title bar to give', () async {
+    for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
       on(platform);
       await WindowMaterial.setTitleBar(Brightness.dark);
     }

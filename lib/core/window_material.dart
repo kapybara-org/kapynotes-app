@@ -50,14 +50,16 @@ class WindowMaterial {
   /// nothing sends nothing.
   static Brightness? _titleBar;
 
-  /// Gives the title bar the theme's [brightness] on Windows and Linux, where
-  /// the runner draws it: Windows' caption, and the GTK header bar the Linux
-  /// runner uses under GNOME. Left alone, both take the desktop's own light
-  /// or dark, which is wrong whenever Kapy Notes is set to Light or Dark
-  /// against it. On macOS the window has no title bar of its own, and on a
-  /// phone there is none.
+  /// Gives the window's own frame the theme's [brightness] on the desktop:
+  /// Windows' caption, the GTK header bar the Linux runner uses under GNOME,
+  /// and the material under the Mac window, which the Mac runner also keeps
+  /// for the next launch because that window shows before Dart runs. Left
+  /// alone, each takes the desktop's own light or dark, which is wrong
+  /// whenever Kapy Notes is set to Light or Dark against it. A phone has no
+  /// window of its own.
   static Future<void> setTitleBar(Brightness brightness) async {
-    final drawn = AppPlatform.isWindows || AppPlatform.isLinux;
+    final drawn =
+        AppPlatform.isWindows || AppPlatform.isLinux || AppPlatform.isMacOS;
     if (!drawn || brightness == _titleBar) return;
     _titleBar = brightness;
     try {

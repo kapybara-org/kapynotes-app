@@ -18,6 +18,10 @@ import FlutterMacOS
 /// default, and a note left floating beside another app is exactly when the
 /// glass is wanted.
 ///
+/// The material wears the app's light or dark (setTitleBar), not the
+/// system's, and keeps it for the next launch, whose window shows before Dart
+/// can say.
+///
 /// Reduce Transparency in System Settings still wins. AppKit flattens every
 /// vibrant material to an opaque colour while it is on, and the Flutter side
 /// puts its opaque paint back at the same time.
@@ -67,12 +71,36 @@ enum WindowMaterial {
     }
   }
 
+  /// Where the app's last light or dark is kept for the next launch: the
+  /// window shows before Dart runs, so only the runner can give the material
+  /// the app's look in that moment instead of the system's.
+  private static let darkKey = "windowMaterialDark"
+
+  /// Puts the material on the light or dark the app last asked for, before
+  /// the window shows. A first launch follows the system, as before.
+  static func restoreAppearance(to view: NSVisualEffectView) {
+    guard let dark = UserDefaults.standard.object(forKey: darkKey) as? Bool else { return }
+    view.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+  }
+
   private static func handle(
     _ call: FlutterMethodCall,
     view: NSVisualEffectView,
     _ result: @escaping FlutterResult
   ) {
     switch call.method {
+    case "setTitleBar":
+      guard
+        let arguments = call.arguments as? [String: Any],
+        let dark = arguments["dark"] as? Bool
+      else {
+        result(FlutterError(code: "bad-arguments", message: "Expected a dark flag.", details: nil))
+        return
+      }
+      view.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+      UserDefaults.standard.set(dark, forKey: darkKey)
+      result(nil)
+
     case "setGlass":
       guard
         let arguments = call.arguments as? [String: Any],
