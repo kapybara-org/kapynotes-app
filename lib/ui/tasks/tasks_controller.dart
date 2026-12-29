@@ -38,6 +38,15 @@ class TasksController extends ChangeNotifier {
 
   void requestSheet(String taskId) =>
       sheetRequest.value = (id: taskId, seq: ++_sheetSeq);
+
+  /// Words Search asked the Tasks screen to find, from its "Show all N in
+  /// Tasks". Cleared once the screen has taken them, as [sheetRequest].
+  final ValueNotifier<({String text, int seq})?> findRequest = ValueNotifier(
+    null,
+  );
+
+  void requestFind(String text) =>
+      findRequest.value = (text: text, seq: ++_sheetSeq);
   TasksController({
     required this.notes,
     required this.library,
@@ -67,6 +76,7 @@ class TasksController extends ChangeNotifier {
     if (library.isLoaded) {
       final resets = index.takeRepeatResets(_canEmpty);
       if (resets.isNotEmpty) scheduleMicrotask(() => _emptyBoxes(resets));
+      if (_aside != null) scheduleMicrotask(_checkAside);
     }
     notifyListeners();
   }
@@ -107,6 +117,7 @@ class TasksController extends ChangeNotifier {
   @override
   void dispose() {
     sheetRequest.dispose();
+    findRequest.dispose();
     _sources.removeListener(_changed);
     super.dispose();
   }
@@ -613,6 +624,7 @@ class TasksController extends ChangeNotifier {
 
   /// Back in at the end of the list, without its dot. Returns its new place.
   int sendToEnd(TaskItem item) {
+    _added.removeWhere((each) => each.id == item.id);
     final at = _stamp();
     _change(
       item,
@@ -752,6 +764,7 @@ class TasksController extends ChangeNotifier {
 
   /// Chosen: a dot, so it waits in Up next or is your choice so far.
   void dot(TaskItem item) {
+    _added.removeWhere((each) => each.id == item.id);
     final at = _stamp();
     _change(
       item,
@@ -762,6 +775,7 @@ class TasksController extends ChangeNotifier {
   /// The end of a pass: [item] is Do now, with its dot. Any other task left
   /// as Do now, in whichever note, is cleared, whatever the view shows.
   void doNow(TaskItem item) {
+    _added.removeWhere((each) => each.id == item.id);
     final at = _stamp();
     for (final other in read().open) {
       if (other.entry.doNow.v && other.id != item.id) {
@@ -853,11 +867,14 @@ class TasksController extends ChangeNotifier {
     );
   }
 
-  /// Forgets where the pair had got to, as when the filter changes.
+  /// Forgets where the pair had got to, as when the filter changes, and
+  /// what a task started out of turn set aside.
   void forgetPair() {
     _seenUpTo = null;
     _since = null;
     _justDone = null;
+    _aside = null;
+    _resumed = null;
   }
 
   /// ← or a click on the left card: your choice so far stays.
@@ -892,7 +909,18 @@ class TasksController extends ChangeNotifier {
   /// since you chose; with none, the first task in Up next is Do now. When
   /// the tick can't be written, nothing moves on.
   Future<void> finish(TaskItem item, {String? noteId}) async {
-    final began = item.entry.doNow.v ? item.entry.doNow.at : _stamp();
+    final aside = _aside?.id == item.id ? _aside : null;
+    if (aside != null) {
+      _aside = null;
+      if (!await setDone(item, done: true)) {
+        _aside = aside;
+        return;
+      }
+      return _resume(aside);
+    }
+    final resumed = _resumed?.id == item.id ? _resumed : null;
+    final began =
+        resumed?.began ?? (item.entry.doNow.v ? item.entry.doNow.at : _stamp());
     final chosen = library.chosenOver;
     final listEnd = chosen?.id == item.id ? chosen!.end : 0;
     if (!await setDone(item, done: true)) return;
@@ -905,6 +933,12 @@ class TasksController extends ChangeNotifier {
   /// Not finished: Do now goes to the end of the list, and the first task in
   /// Up next takes its place without asking.
   void notFinished(TaskItem item, {String? noteId}) {
+    final aside = _aside?.id == item.id ? _aside : null;
+    if (aside != null) {
+      _aside = null;
+      sendToEnd(item);
+      return _resume(aside);
+    }
     _seenUpTo = null;
     final listEnd = _listEnd();
     final sent = sendToEnd(item);
@@ -928,8 +962,136 @@ class TasksController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Do now, from a row's menu. Whatever was Do now waits in Up next.
-  void makeDoNow(TaskItem item) => startWith(item);
+  /// Do now, out of turn: from a row, its menu, Just added, the add row or
+  /// Find a task. Whatever was Do now, or the round of choosing under way,
+  /// is set aside, and comes back once this task is finished, not
+  /// finished, ticked, removed or put on a later day.
+  void makeDoNow(TaskItem item) {
+    final entry = index.byId(item.id);
+    if (entry == null || item.doNow) return;
+    final aside = _aside;
+    if (aside == null) {
+      final current = read().open.where((each) => each.doNow).firstOrNull;
+      _aside = _Aside(
+        id: item.id,
+        hadDot: entry.dot.v,
+        seenUpTo: _seenUpTo,
+        since: _since,
+        justDone: _justDone,
+        doNow: current?.id,
+        began: current == null
+            ? null
+            : _resumed?.id == current.id
+            ? _resumed!.began
+            : current.entry.doNow.at,
+        chosen: library.chosenOver,
+      );
+    } else {
+      // One started out of turn over another: the first waits in Up next,
+      // as any Do now does, and the same round waits for both.
+      aside
+        ..id = item.id
+        ..hadDot = entry.dot.v;
+    }
+    library.chosenOver = (id: item.id, end: _listEnd());
+    doNow(item);
+  }
+
+  /// What a task started out of turn set aside, while it is Do now.
+  _Aside? _aside;
+
+  /// The task that was Do now before one started out of turn, back as Do
+  /// now, with when it first began, so its Done asks about the same tasks.
+  ({String id, int began})? _resumed;
+
+  /// Brings back what [_aside] holds once its task is no longer Do now
+  /// today: ticked, removed, or put on a later day. A task that took Do now
+  /// under a new id, as new first words give it, is still the same one.
+  void _checkAside() {
+    final aside = _aside;
+    if (aside == null || !library.isLoaded) return;
+    final doing = read().open
+        .where((each) => each.doNow && !(waits?.call(each) ?? false))
+        .firstOrNull;
+    if (doing != null) {
+      if (doing.id != aside.id && doing.id != aside.doNow) aside.id = doing.id;
+      return;
+    }
+    _aside = null;
+    _resume(aside);
+  }
+
+  /// The round of choosing, or the Do now, that [aside] set aside, back
+  /// where it was.
+  void _resume(_Aside aside) {
+    _seenUpTo = aside.seenUpTo;
+    _since = aside.since;
+    _justDone = aside.justDone;
+    final left = read().byId(aside.id);
+    if (left != null && !left.line.done && left.doNow) {
+      final at = _stamp();
+      _change(
+        left,
+        (e) => e.copyWith(
+          dot: Stamped(aside.hadDot, at),
+          doNow: Stamped(false, at),
+        ),
+      );
+    }
+    final back = aside.doNow == null ? null : read().byId(aside.doNow!);
+    final free = !read().open.any((each) => each.doNow);
+    if (back != null &&
+        free &&
+        !back.line.done &&
+        !(waits?.call(back) ?? false)) {
+      doNow(back);
+      library.chosenOver = aside.chosen;
+      if (aside.began case final began?) {
+        _resumed = (id: back.id, began: began);
+      }
+    }
+    notifyListeners();
+  }
+
+  // What was just added from Tasks, newest first, held in memory like the
+  // pair's place: nothing here is stored or synced.
+  final List<({String id, DateTime day})> _added = [];
+
+  /// How many tasks Just added holds at most.
+  static const int justAddedMost = 3;
+
+  /// [id] was just added from Tasks' add row: it heads Just added, and the
+  /// oldest there beyond [justAddedMost] takes its place on the list again.
+  void noteAdded(String id) {
+    final at = now();
+    _added
+      ..removeWhere((each) => each.id == id)
+      ..insert(0, (id: id, day: DateTime(at.year, at.month, at.day)));
+    if (_added.length > justAddedMost) {
+      _added.removeRange(justAddedMost, _added.length);
+    }
+    notifyListeners();
+  }
+
+  /// The tasks just added that Today under [noteId] shows as such, newest
+  /// first. One leaves for good once it is picked, Do now, done, on a later
+  /// day or sent to the end, and all leave when the day does.
+  List<TaskItem> justAddedIn(String? noteId) {
+    final at = now();
+    final today = DateTime(at.year, at.month, at.day);
+    final board = read();
+    _added.removeWhere((each) {
+      final item = board.byId(each.id);
+      return each.day != today ||
+          item == null ||
+          item.line.done ||
+          item.dotted ||
+          item.doNow ||
+          (waits?.call(item) ?? false);
+    });
+    final open = {for (final item in openIn(noteId)) item.id: item};
+    return [for (final each in _added) ?open[each.id]];
+  }
 
   /// Move to the end, from a row's menu.
   void moveToEnd(TaskItem item) => sendToEnd(item);
@@ -949,6 +1111,31 @@ class TasksController extends ChangeNotifier {
     }
     notifyListeners();
   }
+}
+
+/// What starting a task out of turn set aside: the round of choosing where
+/// it had got to, and the task that was Do now with when it began.
+class _Aside {
+  _Aside({
+    required this.id,
+    required this.hadDot,
+    required this.seenUpTo,
+    required this.since,
+    required this.justDone,
+    required this.doNow,
+    required this.began,
+    required this.chosen,
+  });
+
+  /// The task started out of turn, and whether it was picked before.
+  String id;
+  bool hadDot;
+  final TaskItem? seenUpTo;
+  final int? since;
+  final String? justDone;
+  final String? doNow;
+  final int? began;
+  final ({String id, int end})? chosen;
 }
 
 /// What a repeating task's tick did, for its toast and its Undo.

@@ -651,6 +651,53 @@ void main() {
     );
   });
 
+  testWidgets('tasks added today come first among the matches, newest '
+      'first, and more than fit end with "Show all N in Tasks", which opens '
+      'Find a task with the words (KAP-1090)', (tester) async {
+    final store = memory = _MemoryStore();
+    var clock = DateTime(2026, 11, 16, 9);
+    notes = NotesStore(store, now: () => clock);
+    shortcuts = ShortcutPrefs(store)..load();
+    final library = TaskLibrary(
+      notes: notes,
+      store: store,
+      storage: MemoryDocStorage(),
+      now: () => clock,
+    );
+    await notes.load();
+    await library.load();
+    final tasks = TasksController(
+      notes: notes,
+      library: library,
+      canEdit: (_) => true,
+      now: () => clock,
+    );
+    addTearDown(() {
+      tasks.dispose();
+      library.dispose();
+    });
+    final trip = notes.create(
+      body:
+          'Trip\n☐ Pack the boots\n☐ Pack the maps\n☐ Pack the tent\n'
+          '☐ Pack the stove',
+    );
+    await tester.runAsync(tasks.reconcileNow);
+    clock = DateTime(2026, 11, 17, 9);
+    await tester.runAsync(() => tasks.add('Pack the snacks', noteId: trip.id));
+    board = tasks.read();
+    chosen = null;
+    await pumpMenu(tester);
+    await type(tester, 'pack');
+
+    expect(row('Pack the snacks'), findsOneWidget);
+    expect(row('Pack the boots'), findsOneWidget);
+    expect(row('Pack the maps'), findsOneWidget);
+    expect(row('Pack the stove'), findsNothing);
+    await tester.tap(find.text('Show all 5 in Tasks'));
+    await tester.pump();
+    expect((chosen! as FindTasksChoice).text, 'pack');
+  });
+
   testWidgets('Return opens the first result, and the arrows move first', (
     tester,
   ) async {

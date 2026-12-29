@@ -11496,9 +11496,11 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    // No note is in front of you on Tasks, so F is left unbound there, while
-    // the page's other keys still answer.
-    testWidgets('F opens nothing on Tasks', (tester) async {
+    // No note is in front of you on Tasks, so F finds a task there
+    // (KAP-1090), while the page's other keys still answer.
+    testWidgets('F opens Find a task on Tasks, not a note\'s find bar', (
+      tester,
+    ) async {
       await pumpWithPair(tester);
       await tester.tap(find.byKey(const ValueKey('rail-tasks')));
       await tester.pumpAndSettle();
@@ -11510,9 +11512,13 @@ void main() {
       final handled = await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
       await tester.sendKeyUpEvent(modifier);
       await tester.pumpAndSettle();
-      expect(handled, isFalse);
+      expect(handled, isTrue);
+      expect(find.byKey(const ValueKey('tasks-find-field')), findsOneWidget);
       expect(find.byKey(const ValueKey('note-find-bar')), findsNothing);
       expect(find.byKey(const ValueKey('command-menu')), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('tasks-find-field')), findsNothing);
 
       await press(tester, ShortcutAction.findNotes);
       expect(find.byKey(const ValueKey('command-menu')), findsOneWidget);
