@@ -138,12 +138,25 @@ final _postOf = RegExp(
   r'\btweet\s+(?:about|on|from|that|saying)\b',
 );
 
-/// Asking what to post: "what could I post about this week?", "what
-/// should we post on LinkedIn?", "what to post today".
+/// Asking about their own posting, which counts only as a post to write
+/// about something or for a network, since a question that could mean
+/// either is answered: "what could I post about this week?", "what should
+/// we post on LinkedIn?", "is this worth posting on LinkedIn?", "LinkedIn
+/// pe kya post karu?". Posting a letter, a parcel, a job, a comment, bail or
+/// a guard never asks for one: "what's the cheapest way to post a letter?",
+/// "should I post the job on LinkedIn?".
 final _whatToPost = RegExp(
   r'\bwhat\b[^.?!]*\b(?:(?:could|should|can|might|shall)\s+(?:i|we)|'
-  r'(?:i|we)\s+(?:could|should|can|might|shall)|to)\s+(?:post|tweet)\b',
+  r'(?:i|we)\s+(?:could|should|can|might|shall)|to)\s+(?:post|tweet)'
+  '(?:\\s+(?:something|anything))?\\s+(?:about\\b|$_toNetwork)|'
+  r'\b(?:worth|should\s+(?:i|we)|could\s+(?:i|we)|can\s+(?:i|we)|'
+  r'shall\s+(?:i|we))\b[^.?!]*?\b(?:post|posting|tweet|tweeting)'
+  '(?:\\s+(?:this|it|that))?\\s+$_toNetwork|'
+  '\\b(?:$_networks)\\s+(?:pe|par)\\s+(?:kya|kuch)\\s+(?:post|tweet)\\b',
 );
+
+/// A network a post is for: "on LinkedIn", "for X".
+const _toNetwork = '(?:on|to|for)\\s+(?:$_networks)\\b';
 
 PostNetwork? _networkIn(String text) {
   if (RegExp(r'\blinked ?in\b').hasMatch(text)) return PostNetwork.linkedin;

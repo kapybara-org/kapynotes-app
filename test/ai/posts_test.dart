@@ -296,14 +296,20 @@ void main() {
         ('Draft two posts about the offsite', null),
         ('What should we post on LinkedIn?', PostNetwork.linkedin),
         ('Write a post on X about the release', PostNetwork.x),
+        ('what to post on Threads', PostNetwork.threads),
+        ('What should I post for LinkedIn?', PostNetwork.linkedin),
+        ('Is this worth posting on LinkedIn?', PostNetwork.linkedin),
+        ('Should I post this on X?', PostNetwork.x),
+        ('LinkedIn pe kya post karu?', PostNetwork.linkedin),
       ]) {
         expect(askedForPost(question), isNotNull, reason: question);
         expect(askedForPost(question)!.network, network, reason: question);
       }
     });
 
-    test('a post office, posting a letter, or a question about a post asks '
-        'for none', () {
+    test('a post office, posting a letter, a parcel, a job, a comment, bail '
+        'or a guard, a question about a post, or one that could mean either, '
+        'asks for none: it is answered', () {
       for (final question in [
         'Post the letter to Ravi',
         'Add the post office to my errands',
@@ -315,6 +321,16 @@ void main() {
         'Make tasks from this',
         'Write the follow-up to Ravi',
         'Summarise my email threads',
+        "What's the cheapest way to post a letter to Delhi?",
+        'What time should I post the parcel by?',
+        'What should I post to Ravi?',
+        'Should I post the job on LinkedIn?',
+        'What should I post as a comment on the design doc?',
+        'What do I need to post bail?',
+        'Where should we post a guard tonight?',
+        'letter kaise post karu',
+        'parcel kab post karna hai?',
+        'What should I post today?',
       ]) {
         expect(askedForPost(question), isNull, reason: question);
       }
