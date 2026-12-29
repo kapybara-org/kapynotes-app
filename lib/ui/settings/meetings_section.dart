@@ -28,29 +28,30 @@ extension _MeetingsSection on _SettingsDialogState {
                   'repeating meeting keeps it.'
             : meetingsNeedPactl,
       ),
-      _Group('During a call', [
-        _Setting(
-          'meeting-place',
-          'Where Kapy shows',
-          about: 'Where Kapy shows while a call is on',
-          keywords: const ['pill', 'corner', 'top of the screen', 'notch'],
-          value: _placeLabel(place),
-          reset: _resetTo(
-            place,
-            MeetingPlace.topEdge,
-            (value) => prefs.place = value,
-          ),
-          row: _MeetingPlaceRow(
-            selected: place,
-            onSelected: (value) => prefs.place = value,
-            onReset: _resetTo(
+      if (!prefs.controlIsNotification)
+        _Group('During a call', [
+          _Setting(
+            'meeting-place',
+            'Where Kapy shows',
+            about: 'Where Kapy shows while a call is on',
+            keywords: const ['pill', 'corner', 'top of the screen', 'notch'],
+            value: _placeLabel(place),
+            reset: _resetTo(
               place,
               MeetingPlace.topEdge,
               (value) => prefs.place = value,
             ),
+            row: _MeetingPlaceRow(
+              selected: place,
+              onSelected: (value) => prefs.place = value,
+              onReset: _resetTo(
+                place,
+                MeetingPlace.topEdge,
+                (value) => prefs.place = value,
+              ),
+            ),
           ),
-        ),
-      ]),
+        ]),
       _Group(
         'Which calls',
         [
@@ -205,10 +206,16 @@ extension _MeetingsSection on _SettingsDialogState {
       builder: (context) => AlertDialog(
         key: const ValueKey('meeting-every-call-sheet'),
         title: const Text('Record every call without asking?'),
-        content: const Text(
-          'Telling the others is up to you. The red dot stays at the top of '
-          'the screen while Kapy records, and if “Offer a line for the chat” '
-          'is on, the line is still copied for you at every call.',
+        content: Text(
+          prefs.controlIsNotification
+              ? 'Telling the others is up to you. A notification stays while '
+                    'Kapy records, with buttons to go off the record or stop, '
+                    'and if “Offer a line for the chat” is on, the line is '
+                    'still copied for you at every call.'
+              : 'Telling the others is up to you. The red dot stays at the top '
+                    'of the screen while Kapy records, and if “Offer a line for '
+                    'the chat” is on, the line is still copied for you at every '
+                    'call.',
         ),
         actions: [
           TextButton(

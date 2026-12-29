@@ -1128,6 +1128,8 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       panel: MeetingControlPanel.supported,
       notifications: _linuxNotifications(),
     );
+    if (!mounted) return;
+    prefs.controlIsNotification = surface == MeetingSurface.notification;
     if (surface == MeetingSurface.none) {
       if (!mounted) return;
       final sense = _meetingSense = CallSense();

@@ -176,6 +176,16 @@ class MeetingPrefs extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// True where the control is a desktop notification, not a window of its
+  /// own: GNOME on Wayland. Found out at each start, never kept.
+  bool get controlIsNotification => _controlIsNotification;
+  bool _controlIsNotification = false;
+  set controlIsNotification(bool value) {
+    if (_controlIsNotification == value) return;
+    _controlIsNotification = value;
+    notifyListeners();
+  }
+
   /// Whether the person was asked, once, before Record by itself with any
   /// call counting recorded every call without a question.
   bool get everyCallAsked => _flag('everyCallAsked', false);
