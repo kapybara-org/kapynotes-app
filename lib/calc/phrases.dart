@@ -373,6 +373,16 @@ class Phrases {
     r'(?<![\p{L}\p{M}\p{N}.])(rs)(\.?\s*)(?=\d)',
   );
 
+  /// A currency's code in capitals right before an amount, as in 'INR 20'
+  /// and 'USD 1,200.50', which reads as the amount in that currency, as
+  /// '20 INR' does, so a sum after it keeps the currency: 'INR 20 + 5' is
+  /// 25 INR. A code that is also a word, as 'TRY', is left as it is.
+  static final RegExp _codeBefore = RegExp(
+    r'(?<![\p{L}\p{M}\p{N}.])([A-Z]{3})\s*'
+    r'(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?![\p{L}\p{M}\p{N}.,])',
+    unicode: true,
+  );
+
   static bool _writesRupees(Match m) =>
       m.group(1) != 'RS' || m.group(2)!.isNotEmpty;
 
@@ -446,6 +456,13 @@ class Phrases {
       final scale = _scales[m.group(2)!.toLowerCase()]!;
       final amount = double.parse(m.group(1)!) * scale;
       return '$amount inr in $target';
+    });
+    written = written.replaceAllMapped(_codeBefore, (m) {
+      final code = m.group(1)!;
+      return isoCurrencyCodes.contains(code) &&
+              !wordLikeCurrencyCodes.contains(code)
+          ? '${m.group(2)} $code'
+          : m.group(0)!;
     });
     written = written.replaceAllMapped(_compoundAmount, (m) {
       final code = _majors[m.group(2)!.toLowerCase()]!;
