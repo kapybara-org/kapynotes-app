@@ -19,7 +19,8 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<!-- kapynotes://join/<token> and kapynotes://space/<token>, which the join
-	     pages' "Open in Kapy Notes" button opens. Scheme only: universal links
+	     pages' "Open in Kapy Notes" button opens, and kapynotes://add#<to-dos>,
+	     a shared page's Add to my to-dos. Scheme only: universal links
 	     would need an associated-domains entitlement, and a Developer ID build
 	     carrying that without a matching provisioning profile will not launch. -->
 	<key>CFBundleURLTypes</key>

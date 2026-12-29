@@ -2008,6 +2008,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                     meetingLineEdits: _meetingLineEdits.stream,
                     meetingNotesToRead: _meetingNotesToRead.stream,
                     meetingNotesToShare: _meetingNotesToShare.stream,
+                    addLinks: widget.deepLinks,
                     meetingControl: _meetingControl,
                     meetingNotes: _meetingNotes,
                     meetingKeptDays: () => _meetingPrefs?.keepSound?.inDays,

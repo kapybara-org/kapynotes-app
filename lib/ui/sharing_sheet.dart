@@ -95,12 +95,17 @@ Future<void> undoSharing(
 /// Asks before a sharing change: a sheet on a phone, the centred alert on a
 /// Mac or a PC. With [option], a box ticked to start with, whose answer comes
 /// back. Null means the person said no; without [option], yes is true.
+/// [details] go under [body], scrolling when they are long, and [body] is
+/// then their quiet caption. [main]: the action is the screen's one main
+/// action, filled on a phone as it is on a Mac or a PC.
 Future<bool?> askFirst(
   BuildContext context, {
   required String title,
   required String body,
   required String action,
   String? option,
+  Widget? details,
+  bool main = false,
   String cancel = 'Cancel',
 }) {
   final ask = _AskFirst(
@@ -108,6 +113,8 @@ Future<bool?> askFirst(
     body: body,
     action: action,
     option: option,
+    details: details,
+    main: main,
     cancel: cancel,
   );
   return showSheetOrDialog<bool>(
@@ -122,6 +129,8 @@ class _AskFirst extends StatefulWidget {
     required this.body,
     required this.action,
     required this.option,
+    required this.details,
+    required this.main,
     required this.cancel,
   });
 
@@ -129,6 +138,8 @@ class _AskFirst extends StatefulWidget {
   final String body;
   final String action;
   final String? option;
+  final Widget? details;
+  final bool main;
 
   /// What saying no is called: Cancel, or what it keeps.
   final String cancel;
@@ -146,6 +157,7 @@ class _AskFirstState extends State<_AskFirst> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final option = widget.option;
+    final details = widget.details;
     if (!AppPlatform.isMobile) {
       final style = chromeStyle(
         size: AppTypeScale.control,
@@ -162,7 +174,16 @@ class _AskFirstState extends State<_AskFirst> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(widget.body, style: style),
+              Text(
+                widget.body,
+                style: details == null
+                    ? style
+                    : style.copyWith(color: palette.textSecondary),
+              ),
+              if (details != null) ...[
+                const SizedBox(height: 10),
+                Flexible(child: SingleChildScrollView(child: details)),
+              ],
               if (option != null) ...[
                 const SizedBox(height: 10),
                 _OptionRow(
@@ -221,6 +242,7 @@ class _AskFirstState extends State<_AskFirst> {
               color: palette.textSecondary,
             ),
           ),
+          if (details != null) ...[const SizedBox(height: 10), details],
           if (option != null) ...[
             const SizedBox(height: 10),
             _OptionRow(
@@ -249,21 +271,35 @@ class _AskFirstState extends State<_AskFirst> {
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: TextButton(
-                  key: const ValueKey('sharing-ask-ok'),
-                  onPressed: _answer,
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size.fromHeight(44),
-                    backgroundColor: palette.tonalBackground,
-                    foregroundColor: palette.tonalForeground,
-                    textStyle: TextRole.title.inColor(
-                      palette.tonalForeground,
-                      touch: false,
-                    ),
-                    shape: shape,
-                  ),
-                  child: Text(widget.action),
-                ),
+                child: widget.main
+                    ? FilledButton(
+                        key: const ValueKey('sharing-ask-ok'),
+                        onPressed: _answer,
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size.fromHeight(44),
+                          textStyle: TextRole.title.inColor(
+                            palette.textPrimary,
+                            touch: false,
+                          ),
+                          shape: shape,
+                        ),
+                        child: Text(widget.action),
+                      )
+                    : TextButton(
+                        key: const ValueKey('sharing-ask-ok'),
+                        onPressed: _answer,
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size.fromHeight(44),
+                          backgroundColor: palette.tonalBackground,
+                          foregroundColor: palette.tonalForeground,
+                          textStyle: TextRole.title.inColor(
+                            palette.tonalForeground,
+                            touch: false,
+                          ),
+                          shape: shape,
+                        ),
+                        child: Text(widget.action),
+                      ),
               ),
             ],
           ),

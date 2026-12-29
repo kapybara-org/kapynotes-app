@@ -54,6 +54,7 @@ import '../meetings/meeting_recorder.dart' show InProgress, OffTheRecord;
 import '../meetings/meeting_notes.dart';
 import '../meetings/meeting_player.dart';
 import '../audio/linux_voice_player.dart';
+import 'add_todos_ask.dart';
 import 'meetings/meeting_block.dart';
 import 'meetings/meeting_transcript.dart';
 import '../export/note_export.dart';
@@ -63,7 +64,9 @@ import '../speech/local_model_store.dart';
 import '../speech/summarizer.dart';
 import '../speech/transcriber.dart';
 import '../speech/transcription_queue.dart';
+import '../core/add_link.dart';
 import '../core/app_zoom.dart';
+import '../core/deep_links.dart';
 import '../core/desktop_integration.dart';
 import '../core/escape_key.dart';
 import '../core/haptics.dart';
@@ -310,6 +313,7 @@ class HomePage extends StatefulWidget {
     this.folders,
     this.days,
     this.reminderTaps,
+    this.addLinks,
     this.openingNoteId,
     required this.store,
     this.welcomeNoteId,
@@ -370,6 +374,10 @@ class HomePage extends StatefulWidget {
   /// Taps on reminders, for a phone's page to open: its note, or Tasks with
   /// the task's Details. Null on a desktop, whose window opens them.
   final ReminderTaps? reminderTaps;
+
+  /// Links that opened the app, for the to-dos a shared page hands over
+  /// with Add to my to-dos. Null in tests that don't need them.
+  final DeepLinks? addLinks;
 
   /// The note this launch opens on, ahead of the one it would: a reminder's,
   /// tapped with the app closed, on its own day and, on a phone, over the
@@ -1098,6 +1106,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.recording?.onFinished = _deliverRecording;
     widget.recording?.addListener(_onRecordingChanged);
     widget.reminderTaps?.addListener(_openReminderTap);
+    widget.addLinks?.addListener(_addLinkArrived);
     _reconcileSelection();
     // Keep timers and mascot work behind the first editable frame.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1112,6 +1121,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // camera over the picture the user just chose.
       unawaited(_runInitialImageAndWidgetActions());
       _openReminderTap();
+      _addLinkArrived();
       unawaited(_takeShares(sweep: true));
     });
   }
@@ -1133,6 +1143,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     NoteDraggable.carrying.removeListener(_onCarrying);
     CalendarDraggable.carrying.removeListener(_onCalendarCarrying);
     widget.reminderTaps?.removeListener(_openReminderTap);
+    widget.addLinks?.removeListener(_addLinkArrived);
     unawaited(_meetingLineEdits?.cancel());
     unawaited(_meetingNotesToRead?.cancel());
     unawaited(_meetingNotesToShare?.cancel());
@@ -4662,6 +4673,50 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           .readMeetings(start, end)
           .then((events) => open(named(events)), onError: (_) => open(null)),
     );
+  }
+
+  bool _askingToAdd = false;
+
+  void _addLinkArrived() => unawaited(_offerTodos());
+
+  /// To-dos a shared page's link handed over, once the page is up: shown
+  /// first, and added only with Add, as a new note Tasks reads.
+  Future<void> _offerTodos() async {
+    final links = widget.addLinks;
+    if (_askingToAdd || !mounted || links?.pendingAdd == null) return;
+    switch (links!.takeAdd()) {
+      case null:
+        return;
+      case AddLinkEmpty():
+        Toast.show(context, 'This link doesn’t hold any to-dos.');
+      case AddLinkTodos(:final todos):
+        _askingToAdd = true;
+        try {
+          if (await askToAddTodos(context, todos) && mounted) {
+            await _addTodos(todos);
+          }
+        } finally {
+          _askingToAdd = false;
+        }
+        // Another may have arrived while that one was asking.
+        if (mounted) unawaited(_offerTodos());
+    }
+  }
+
+  /// Writes [todos] as a new note's checklist, with their days.
+  Future<void> _addTodos(AddTodos todos) async {
+    if (!(_noteLimit?.canCreate ?? true)) {
+      await _explainNoteLimit(creating: true);
+      return;
+    }
+    final note = widget.notes.create(
+      body: addTodosNoteBody(todos, markdown: widget.prefs.markdownEnabled),
+      authored: false,
+    );
+    await _taskController?.dayTasksInOrder(note.id, [
+      for (final item in todos.items) item.due,
+    ]);
+    if (mounted) Toast.show(context, 'Added to Tasks');
   }
 
   /// A phone's tapped reminder, once the page is up: its note, Tasks with
