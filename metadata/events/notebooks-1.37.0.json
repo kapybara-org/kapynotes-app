@@ -5,6 +5,7 @@
   "priority": "HIGH",
   "purchaseRequirement": "NO_COST_ASSOCIATED",
   "primaryLocale": "en-US",
+  "deepLink": "kapynotes://notebooks",
   "start": "2026-12-31",
   "startIfSentOn": "2026-12-29",
   "days": 30,

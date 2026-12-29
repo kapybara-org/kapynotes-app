@@ -29,6 +29,8 @@ name: Store listing
 #   app_store_send_for_review
 #                      packaging/asc_store_pages.py submit: sends the event and
 #                      the pages to App Review. Chosen alone, never with a write.
+#   send_pages_only    with app_store_send_for_review: the pages alone; the
+#                      event is left as it is.
 #   app_store_review_status
 #                      packaging/asc_store_pages.py status: where the event,
 #                      the pages and their review stand. Reads only.
@@ -66,6 +68,10 @@ on:
         required: false
       app_store_send_for_review:
         description: Send the in-app event and the custom product pages to App Review (alone, with no other part)
+        type: boolean
+        default: false
+      send_pages_only:
+        description: With app_store_send_for_review, send only the custom product pages and leave the event as it is
         type: boolean
         default: false
       app_store_review_status:
@@ -113,9 +119,14 @@ jobs:
           PAGES: ${{ inputs.app_store_pages }}
           SEND: ${{ inputs.app_store_send_for_review }}
           STATUS: ${{ inputs.app_store_review_status }}
+          PAGES_ONLY: ${{ inputs.send_pages_only }}
           START: ${{ inputs.event_start }}
+          DRY: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
+          echo "play=$PLAY app_store_promo=$PROMO app_store_version=$ASC_VERSION version=${VER:-}"
+          echo "app_store_event=$EVENT app_store_pages=$PAGES event_start=${START:-} app_store_send_for_review=$SEND send_pages_only=$PAGES_ONLY app_store_review_status=$STATUS"
+          echo "dry_run=$DRY"
           if [ "$PLAY" != true ] && [ "$PROMO" != true ] && [ "$ASC_VERSION" != true ] && [ "$EVENT" != true ] \
               && [ "$PAGES" != true ] && [ "$SEND" != true ] && [ "$STATUS" != true ]; then
             echo "::error::Choose at least one part"
@@ -124,6 +135,10 @@ jobs:
           if [ "$SEND" = true ] && { [ "$PLAY" = true ] || [ "$PROMO" = true ] || [ "$ASC_VERSION" = true ] \
               || [ "$EVENT" = true ] || [ "$PAGES" = true ]; }; then
             echo "::error::app_store_send_for_review runs alone, after the written event and pages were looked at"
+            exit 1
+          fi
+          if [ "$PAGES_ONLY" = true ] && [ "$SEND" != true ]; then
+            echo "::error::send_pages_only goes with app_store_send_for_review"
             exit 1
           fi
           if [ -n "$START" ] && ! [[ "$START" =~ ^20[0-9]{2}-[01][0-9]-[0-3][0-9]$ ]]; then
@@ -256,7 +271,8 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_APPSTORE_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_APPSTORE_ISSUER_ID }}
           START: ${{ inputs.event_start }}
-        run: ASC_KEY_PATH="$RUNNER_TEMP/AuthKey.p8" python3 packaging/asc_store_pages.py submit ${DRY_RUN:+--dry-run}
+          PAGES_ONLY: ${{ inputs.send_pages_only && 'true' || '' }}
+        run: ASC_KEY_PATH="$RUNNER_TEMP/AuthKey.p8" python3 packaging/asc_store_pages.py submit ${DRY_RUN:+--dry-run} ${PAGES_ONLY:+--pages-only}
 
       - name: Where the event and the pages stand
         if: ${{ !cancelled() && inputs.app_store_review_status }}

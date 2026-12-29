@@ -8,13 +8,15 @@
 #   packaging/asc_store_pages.py event    write the in-app event in metadata/events/
 #   packaging/asc_store_pages.py pages    write the custom product pages in metadata/pages/
 #   packaging/asc_store_pages.py submit   send the event and the pages to App Review
+#                                         (--pages-only: the pages alone; the event is left as it is)
 #   packaging/asc_store_pages.py status   print where the event and the pages stand
 #
 #   --dry-run   event, pages and submit print what they would do and write nothing
 #
 # event: metadata/events/EVENT.json names the event (its referenceName finds
-# it again), its badge, purpose, priority, purchase requirement, text and two
-# pictures. It starts at 00:00 on its start day in each territory's own time,
+# it again), its badge, purpose, priority, purchase requirement, deep link
+# (Apple sends no event without one, and it must open the event's place in
+# the app), text and two pictures. It starts at 00:00 on its start day in each territory's own time,
 # as metadata/events/territory-zones.json gives it, ends "days" later at the
 # same hour, and shows from "shownDaysBefore" days before. The start day is
 # the file's "start" when the event is sent on "startIfSentOn", and one day
@@ -31,7 +33,9 @@
 # approved but not shown in search is made visible.
 #
 # submit puts the event and every page's unsent version in one review
-# submission and sends it. It refuses an event whose schedule isn't 00:00 on
+# submission and sends it, reusing a submission Apple holds unsent with
+# nothing else in it. If Apple refuses an item, the items this run added are
+# taken out again, so no half-filled submission is left behind. It refuses an event whose schedule isn't 00:00 on
 # today's start day in every territory: run event again first.
 #
 # Nothing here reads or writes an App Store version, its texts or any
@@ -68,7 +72,8 @@ PRIORITIES = {"HIGH", "NORMAL"}
 EVENT_TEXT_LIMITS = {"name": 30, "shortDescription": 50, "longDescription": 120}
 EVENT_ART = {"card": ("EVENT_CARD", (1920, 1080), (3840, 2160)),
              "details": ("EVENT_DETAILS_PAGE", (1080, 1920), (2160, 3840))}
-EVENT_ATTRIBUTES = ("badge", "purpose", "priority", "purchaseRequirement", "primaryLocale")
+EVENT_ATTRIBUTES = ("badge", "purpose", "priority", "purchaseRequirement", "primaryLocale", "deepLink")
+DEEP_LINK_SCHEME = "kapynotes://"
 EVENT_EDITABLE = {"DRAFT", "READY_FOR_REVIEW", "REJECTED"}
 EVENT_LONGEST_DAYS = 31
 EVENT_SHOWN_EARLIEST_DAYS = 14
@@ -104,12 +109,17 @@ def event_files():
 def event_copy():
     path = event_files()
     event = asc_listing.load(path)
-    for field in ("referenceName", "badge", "purpose", "priority", "purchaseRequirement", "primaryLocale",
+    for field in ("referenceName", "badge", "purpose", "priority", "purchaseRequirement", "primaryLocale", "deepLink",
                   "start", "startIfSentOn", "days", "shownDaysBefore", "localizations", "card", "details"):
         if field not in event:
             stop(f"{rel(path)} has no {field}")
     if event["badge"] not in BADGES:
         stop(f"{rel(path)}: badge {event['badge']} is not one of Apple's")
+    link = event["deepLink"]
+    if not isinstance(link, str) or not link.startswith(DEEP_LINK_SCHEME) or len(link) == len(DEEP_LINK_SCHEME) \
+            or any(ch.isspace() for ch in link):
+        stop(f"{rel(path)}: deepLink must be a {DEEP_LINK_SCHEME} link to the event's place in the app; "
+             "Apple sends no event without one")
     if event["purpose"] not in PURPOSES or event["priority"] not in PRIORITIES:
         stop(f"{rel(path)}: purpose or priority is not one of Apple's")
     if not 1 <= int(event["days"]) <= EVENT_LONGEST_DAYS:
@@ -265,8 +275,8 @@ def page_copies():
 
 def check(_dry_run):
     event = event_copy()
-    print(f"event {event['referenceName']!r} ({event['badge']}), {len(event['localizations'])} "
-          f"locale(s), starting {start_day(event)} for {event['days']} days; pictures within Apple's sizes")
+    print(f"event {event['referenceName']!r} ({event['badge']}, link {event['deepLink']}), "
+          f"{len(event['localizations'])} locale(s), starting {start_day(event)} for {event['days']} days; pictures within Apple's sizes")
     sample = schedules(event, sorted(zones()))
     print(f"  {len(sample)} local start(s) across every territory in territory-zones.json")
     for page in page_copies():
@@ -364,8 +374,6 @@ def event_changes(wanted, held):
               if field != "territorySchedules" and held.get(field) != value}
     if by_territory(held.get("territorySchedules")) != by_territory(wanted["territorySchedules"]):
         change["territorySchedules"] = wanted["territorySchedules"]
-    if held.get("deepLink"):
-        change["deepLink"] = None
     return change
 
 
@@ -707,15 +715,19 @@ def pages(dry_run):
 # submit and status -----------------------------------------------------------
 
 
-def submit_items():
+def submit_items(pages_only=False):
     """(kind, id, label) for the event and each page's unsent version."""
     items = []
     copy = event_copy()
-    held = find_event(copy["referenceName"])
-    if held is None:
+    held = None if pages_only else find_event(copy["referenceName"])
+    if pages_only:
+        print(f"event {copy['referenceName']!r} is left as it is (pages only)")
+    elif held is None:
         stop("the event isn't in App Store Connect yet; run event first. Nothing was sent.")
-    state = held["attributes"].get("eventState")
-    if state in {"DRAFT", "READY_FOR_REVIEW", "REJECTED"}:
+    state = held["attributes"].get("eventState") if held else None
+    if pages_only:
+        pass
+    elif state in {"DRAFT", "READY_FOR_REVIEW", "REJECTED"}:
         starts = local_starts(held["attributes"].get("territorySchedules"))
         if not starts:
             stop("the event has no schedule; run event first. Nothing was sent.")
@@ -756,8 +768,8 @@ def submission_holds(submission_id):
     return held
 
 
-def submit(dry_run):
-    items = submit_items()
+def submit(dry_run, pages_only=False):
+    items = submit_items(pages_only)
     if not items:
         print("nothing to send")
         return
@@ -789,17 +801,25 @@ def submit(dry_run):
             "relationships": {"app": {"data": {"type": "apps", "id": APP}}},
         }})["data"]["id"]
         holds = []
-    for kind, item_id, _name in items:
-        if (kind, item_id) in holds:
-            continue
-        plural = {"appEvent": "appEvents", "appCustomProductPageVersion": "appCustomProductPageVersions"}[kind]
-        call("POST", "/v1/reviewSubmissionItems", {"data": {
-            "type": "reviewSubmissionItems",
-            "relationships": {
-                "reviewSubmission": {"data": {"type": "reviewSubmissions", "id": submission_id}},
-                kind: {"data": {"type": plural, "id": item_id}},
-            },
-        }})
+    added = []
+    try:
+        for kind, item_id, _name in items:
+            if (kind, item_id) in holds:
+                continue
+            plural = {"appEvent": "appEvents", "appCustomProductPageVersion": "appCustomProductPageVersions"}[kind]
+            added.append(call("POST", "/v1/reviewSubmissionItems", {"data": {
+                "type": "reviewSubmissionItems",
+                "relationships": {
+                    "reviewSubmission": {"data": {"type": "reviewSubmissions", "id": submission_id}},
+                    kind: {"data": {"type": plural, "id": item_id}},
+                },
+            }})["data"]["id"])
+    except SystemExit as refused:
+        for item_id in added:
+            call("DELETE", f"/v1/reviewSubmissionItems/{item_id}")
+        print(f"Apple refused an item; the {len(added)} item(s) this run added were taken out again and "
+              f"review submission {submission_id} is left unsent and empty of them. Nothing was sent.")
+        raise refused
     if sorted(submission_holds(submission_id)) != sorted((kind, item_id) for kind, item_id, _n in items):
         stop(f"review submission {submission_id} doesn't hold exactly the event and pages; it is left unsent")
     result = call("PATCH", f"/v1/reviewSubmissions/{submission_id}", {"data": {
@@ -836,7 +856,12 @@ MODES = {"check": check, "event": event, "pages": pages, "submit": submit, "stat
 if __name__ == "__main__":
     args = sys.argv[1:]
     dry = "--dry-run" in args
-    args = [arg for arg in args if arg != "--dry-run"]
-    if len(args) != 1 or args[0] not in MODES:
-        raise SystemExit(f"usage: packaging/asc_store_pages.py {'|'.join(MODES)} [--dry-run]")
-    MODES[args[0]](dry)
+    only = "--pages-only" in args
+    args = [arg for arg in args if arg not in ("--dry-run", "--pages-only")]
+    if len(args) != 1 or args[0] not in MODES or (only and args[0] != "submit"):
+        raise SystemExit(f"usage: packaging/asc_store_pages.py {'|'.join(MODES)} [--dry-run] "
+                         "(submit also takes --pages-only)")
+    if only:
+        submit(dry, pages_only=True)
+    else:
+        MODES[args[0]](dry)

@@ -35,6 +35,7 @@ class FakeStore:
         self.next_id = 0
         self.ignore_event_patch = False
         self.split_schedules = False
+        self.refuse_events = False
 
     def new_id(self, prefix):
         self.next_id += 1
@@ -248,19 +249,28 @@ class FakeStore:
             self.submissions[submission_id] = {"state": "READY_FOR_REVIEW", "items": []}
             return 201, {"data": {"id": submission_id}}
         if parts[0] == "reviewSubmissions" and parts[2:] == ["items"]:
-            return 200, {"data": [self.item(f"item-{n}", {"state": "READY_FOR_REVIEW"},
+            return 200, {"data": [self.item(row_id, {"state": "READY_FOR_REVIEW"},
                                             **({kind: {"type": kind + "s", "id": item_id}} if kind != "other" else {}))
-                                  for n, (kind, item_id) in enumerate(self.submissions[parts[1]]["items"])]}
+                                  for kind, item_id, row_id in self.submissions[parts[1]]["items"]]}
         if parts == ["reviewSubmissionItems"] and method == "POST":
             relations = body["data"]["relationships"]
             [kind] = [k for k in relations if k != "reviewSubmission"]
-            self.submissions[rel("reviewSubmission")]["items"].append((kind, relations[kind]["data"]["id"]))
-            return 201, {"data": {"id": self.new_id("item")}}
+            target = relations[kind]["data"]["id"]
+            if kind == "appEvent" and (self.refuse_events or not self.events[target].get("deepLink")):
+                return 409, {"errors": [{"code": "ENTITY_ERROR.ATTRIBUTE.REQUIRED",
+                                         "detail": "You must provide a value for the attribute 'deepLink'"}]}
+            item_id = self.new_id("item")
+            self.submissions[rel("reviewSubmission")]["items"].append((kind, target, item_id))
+            return 201, {"data": {"id": item_id}}
+        if parts[0] == "reviewSubmissionItems" and len(parts) == 2 and method == "DELETE":
+            for submission in self.submissions.values():
+                submission["items"] = [item for item in submission["items"] if item[2] != parts[1]]
+            return 204, None
         if parts[0] == "reviewSubmissions" and len(parts) == 2 and method == "PATCH":
             submission = self.submissions[parts[1]]
             assert attributes == {"submitted": True}
             submission["state"] = "WAITING_FOR_REVIEW"
-            for kind, item_id in submission["items"]:
+            for kind, item_id, _row in submission["items"]:
                 if kind == "appEvent":
                     self.events[item_id]["eventState"] = "WAITING_FOR_REVIEW"
                 elif kind == "appCustomProductPageVersion":
@@ -566,7 +576,7 @@ class AscStorePagesTest(unittest.TestCase):
         self.assertIsNone(failed, out)
         [submission] = self.api.submissions.values()
         self.assertEqual(submission["state"], "WAITING_FOR_REVIEW")
-        self.assertEqual(sorted(kind for kind, _ in submission["items"]),
+        self.assertEqual(sorted(kind for kind, _, _ in submission["items"]),
                          ["appCustomProductPageVersion"] * 3 + ["appEvent"])
         self.assertIn("WAITING_FOR_REVIEW", out)
 
@@ -580,7 +590,7 @@ class AscStorePagesTest(unittest.TestCase):
 
     def test_submit_refuses_an_open_submission_holding_something_else(self):
         self.write_everything()
-        self.api.submissions["sub-x"] = {"state": "READY_FOR_REVIEW", "items": [("appStoreVersion", "v-1")]}
+        self.api.submissions["sub-x"] = {"state": "READY_FOR_REVIEW", "items": [("appStoreVersion", "v-1", "row-1")]}
         before = len(self.api.writes())
         _, failed = self.run_mode("submit")
         self.assertIn("holds something else", failed)
@@ -588,7 +598,7 @@ class AscStorePagesTest(unittest.TestCase):
 
     def test_submit_counts_an_item_it_cannot_read_as_something_else(self):
         self.write_everything()
-        self.api.submissions["sub-x"] = {"state": "READY_FOR_REVIEW", "items": [("other", "iap-1")]}
+        self.api.submissions["sub-x"] = {"state": "READY_FOR_REVIEW", "items": [("other", "iap-1", "row-1")]}
         _, failed = self.run_mode("submit")
         self.assertIn("holds something else", failed)
 
@@ -606,6 +616,66 @@ class AscStorePagesTest(unittest.TestCase):
         self.assertEqual(list(self.api.submissions), [submission_id])
         self.assertEqual(submission["state"], "WAITING_FOR_REVIEW")
         self.assertEqual(len(submission["items"]), 4)
+
+    def test_submit_pages_only_leaves_the_event_and_fills_the_empty_unsent_submission(self):
+        self.write_everything()
+        [event] = self.api.events.values()
+        before = dict(event)
+        self.api.submissions["sub-left"] = {"state": "READY_FOR_REVIEW", "items": []}
+        writes = len(self.api.writes())
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            pages.submit(False, pages_only=True)
+        self.assertEqual(list(self.api.submissions), ["sub-left"])
+        submission = self.api.submissions["sub-left"]
+        self.assertEqual(submission["state"], "WAITING_FOR_REVIEW")
+        self.assertEqual(sorted(kind for kind, _, _ in submission["items"]), ["appCustomProductPageVersion"] * 3)
+        self.assertEqual(event, before)
+        self.assertEqual([path for _, path in self.api.writes()[writes:] if "appEvent" in path], [])
+        self.assertIn("left as it is (pages only)", out.getvalue())
+        self.assertNotIn("sends event", out.getvalue())
+
+    def test_an_item_apple_refuses_is_taken_out_with_the_ones_added_before_it(self):
+        self.write_everything()
+        self.api.refuse_events = True
+        original = pages.submit_items
+
+        def pages_first():
+            items = original()
+            return sorted(items, key=lambda item: item[0] == "appEvent")
+
+        self.patch(pages, "submit_items", lambda pages_only=False: pages_first())
+        out, failed = self.run_mode("submit")
+        self.assertIn("409", failed)
+        self.assertIn("taken out again", out)
+        [submission] = self.api.submissions.values()
+        self.assertEqual((submission["state"], submission["items"]), ("READY_FOR_REVIEW", []))
+        self.assertTrue(all(v["state"] == "PREPARE_FOR_SUBMISSION" for v in self.api.versions.values()))
+
+    def test_an_event_without_a_deep_link_is_refused_before_any_request(self):
+        load = asc_listing.load
+
+        def no_link(path):
+            found = load(path)
+            if path.startswith(pages.EVENTS) and "referenceName" in found:
+                found["deepLink"] = ""
+            return found
+
+        self.patch(asc_listing, "load", no_link)
+        out, failed = self.run_mode("check")
+        self.assertIn("deepLink", failed)
+        _, failed = self.run_mode("event")
+        self.assertIn("Apple sends no event without one", failed)
+        self.assertEqual(self.api.requests, [])
+
+    def test_the_event_is_written_with_its_deep_link(self):
+        self.run_mode("event")
+        [event] = self.api.events.values()
+        self.assertEqual(event["deepLink"], "kapynotes://notebooks")
+        event["deepLink"] = None
+        out, failed = self.run_mode("event")
+        self.assertIsNone(failed, out)
+        self.assertIn("changes: deepLink", out)
+        self.assertEqual(event["deepLink"], "kapynotes://notebooks")
 
     def test_status_reads_only(self):
         self.write_everything()
