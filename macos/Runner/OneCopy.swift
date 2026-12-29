@@ -6,33 +6,137 @@ import FlutterMacOS
 /// one finds their lock taken.
 ///
 /// The other copy is found by our bundle id, which the Mac App Store's copy
-/// and the one from our site share, and opened again where it is, which
-/// activates it and shows its window as a click on its Dock icon would.
+/// and the one from our site share. It is asked twice to come forward as a
+/// click on its Dock icon would bring it: by a distributed notification
+/// addressed to its process, which every copy from 1.39.2 answers wherever it
+/// runs from, and by LaunchServices opening it again where it is, which
+/// earlier copies answer too. This copy then waits to see it in front with a
+/// window on screen before it says so: the caller quits on that answer, and
+/// a request still on its way when the process ends never arrives.
 enum OneCopy {
   static let channelName = "kapynotes/one_copy"
 
+  /// The distributed notification a second copy posts, its object the
+  /// process id of the copy it asks to come forward. A sandboxed app may post
+  /// one only without a userInfo, so the address goes in the object.
+  static let showName = Notification.Name("com.kapybara.kapynotes.one-copy.show")
+
+  /// How long a second copy waits to see the other in front before it shows
+  /// its own "already open" page instead.
+  static let patience: TimeInterval = 4
+
+  private static var showObserver: NSObjectProtocol?
+
   static func register(with messenger: FlutterBinaryMessenger) -> FlutterMethodChannel {
+    listenForShow()
     let channel = FlutterMethodChannel(name: channelName, binaryMessenger: messenger)
     channel.setMethodCallHandler { call, result in
       guard call.method == "showOther" else {
         result(FlutterMethodNotImplemented)
         return
       }
-      result(showOther())
+      showOther { result($0) }
     }
     return channel
   }
 
-  private static func showOther() -> Bool {
+  /// Another copy of Kapy Notes, the one that has the notes open if any
+  /// copy does.
+  static func otherCopy() -> NSRunningApplication? {
     let me = ProcessInfo.processInfo.processIdentifier
-    guard let id = Bundle.main.bundleIdentifier,
-      let other = NSRunningApplication.runningApplications(withBundleIdentifier: id)
-        .first(where: { $0.processIdentifier != me && !$0.isTerminated }),
-      let url = other.bundleURL
+    guard let id = Bundle.main.bundleIdentifier else { return nil }
+    return NSRunningApplication.runningApplications(withBundleIdentifier: id)
+      .first(where: { $0.processIdentifier != me && !$0.isTerminated })
+  }
+
+  /// Comes forward when a second copy asks: active, and the window on
+  /// screen, as the Dock icon's click (AppDelegate's reopen) brings it.
+  private static func listenForShow() {
+    guard showObserver == nil else { return }
+    showObserver = DistributedNotificationCenter.default().addObserver(
+      forName: showName,
+      object: String(ProcessInfo.processInfo.processIdentifier),
+      queue: .main
+    ) { _ in
+      NSLog("KapyNotes: another copy asked this one to come forward")
+      NSApp.unhide(nil)
+      if #available(macOS 14.0, *) {
+        NSApp.activate()
+      } else {
+        NSApp.activate(ignoringOtherApps: true)
+      }
+      let window = NSApp.windows.first(where: { $0 is MainFlutterWindow })
+      let handled =
+        NSApp.delegate?.applicationShouldHandleReopen?(
+          NSApp, hasVisibleWindows: window?.isVisible ?? false) ?? true
+      // What AppKit does after a reopen the delegate lets through: a
+      // minimised window comes back from the Dock.
+      if handled, let window = window, window.isMiniaturized {
+        window.deminiaturize(nil)
+      }
+    }
+  }
+
+  /// Answers true once the other copy is active with a window on screen,
+  /// false when there is none or it hasn't come forward in [patience].
+  private static func showOther(_ done: @escaping (Bool) -> Void) {
+    guard let other = otherCopy() else { return done(false) }
+    let pid = other.processIdentifier
+    if #available(macOS 14.0, *) {
+      NSApp.yieldActivation(to: other)
+    }
+    DistributedNotificationCenter.default().postNotificationName(
+      showName, object: String(pid), userInfo: nil, deliverImmediately: true)
+    if let url = other.bundleURL {
+      let configuration = NSWorkspace.OpenConfiguration()
+      configuration.activates = true
+      NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, error in
+        if let error = error {
+          NSLog("KapyNotes: LaunchServices could not open the other copy: %@", "\(error)")
+        }
+      }
+    }
+    let started = Date()
+    func look() {
+      if other.isTerminated { return done(false) }
+      if other.isActive && hasWindowOnScreen(pid) {
+        NSLog("KapyNotes: the other copy is in front after %.0f ms",
+          Date().timeIntervalSince(started) * 1000)
+        return done(true)
+      }
+      if Date().timeIntervalSince(started) >= patience {
+        NSLog("KapyNotes: the other copy did not come forward (active %@)",
+          other.isActive ? "yes" : "no")
+        return done(false)
+      }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: look)
+    }
+    look()
+  }
+
+  /// The levels the notes window sits at: the ordinary one, and the
+  /// floating one Keep on top gives it (WindowPin).
+  private static let windowLayers: Set<Int> = [
+    Int(CGWindowLevelForKey(.normalWindow)), Int(CGWindowLevelForKey(.floatingWindow)),
+  ]
+
+  /// A window of [pid]'s at the notes window's level, on screen and of a size
+  /// a person can see: the window list carries owners and bounds without the
+  /// screen recording permission.
+  private static func hasWindowOnScreen(_ pid: pid_t) -> Bool {
+    guard
+      let windows = CGWindowListCopyWindowInfo(
+        [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+        as? [[String: Any]]
     else { return false }
-    let configuration = NSWorkspace.OpenConfiguration()
-    configuration.activates = true
-    NSWorkspace.shared.openApplication(at: url, configuration: configuration)
-    return true
+    return windows.contains { window in
+      guard (window[kCGWindowOwnerPID as String] as? Int).map({ pid_t($0) }) == pid,
+        let layer = window[kCGWindowLayer as String] as? Int,
+        windowLayers.contains(layer),
+        let bounds = window[kCGWindowBounds as String] as? [String: Any],
+        let width = bounds["Width"] as? Double, let height = bounds["Height"] as? Double
+      else { return false }
+      return width >= 200 && height >= 200
+    }
   }
 }
