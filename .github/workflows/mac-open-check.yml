@@ -61,6 +61,8 @@ env:
 
 jobs:
   open:
+    # Read on this DMG in run 52497659038; this push runs `meeting` alone.
+    if: false
     runs-on: xcode-27
     timeout-minutes: 58
     steps:
@@ -1119,8 +1121,11 @@ jobs:
           within 60 spctl --assess --type execute -vvv "$app"; echo "spctl exit $?"
           for k in NSMicrophoneUsageDescription NSAudioCaptureUsageDescription NSSpeechRecognitionUsageDescription; do echo "Info.plist $k: $(/usr/libexec/PlistBuddy -c "Print $k" "$app/Contents/Info.plist" 2>&1)"; done
           codesign -d --entitlements - --xml "$app" 2>/dev/null | plutil -p - | grep -iE "audio|microphone|sandbox"
-          open "$app"; sleep 8
+          open "$app" > "$O/open.txt" 2>&1 & opid=$!
+          sleep 8; shot m0-on-open
+          echo "-- Gatekeeper's question: $(osa 'tell application "System Events" to tell process "CoreServicesUIAgent" to get {name of every window, value of every static text of every window, name of every button of every window}' | tr '\n' ' ' | cut -c1-300)"
           for i in 1 2 3 4 5 6; do osa 'tell application "System Events" to tell process "CoreServicesUIAgent" to click button "Open" of window 1' >/dev/null && { echo "pressed Open on Gatekeeper's question"; break; }; sleep 1; done
+          sleep 3; kill "$opid" 2>/dev/null
           pid=""; haswin() { [ -n "$pid" ] && within 20 /tmp/wins | grep -qE "pid=$pid[[:space:]]+layer=0"; }
           winup() { local i; for i in $(seq 1 ${1:-30}); do pid=$(pgrep -x "$exe" | head -1); haswin && return 0; sleep 1; done; return 1; }
           winup 40 && echo "up with its window as pid $pid" || echo "NO WINDOW"
@@ -1220,7 +1225,7 @@ jobs:
           cp "$mf/meeting.json" "$O/kept/" 2>/dev/null
           if ax xpress Play >/dev/null || ax press Play >/dev/null; then sleep 3; pic m13-playing; echo "meeting: Play beside the note: $(ax exact Pause >/dev/null && echo 'playing (Pause shown)' || echo 'NO Pause after Play')" | tee -a "$GITHUB_STEP_SUMMARY"; ax xpress Pause >/dev/null
           else echo "meeting: NO Play beside the note" | tee -a "$GITHUB_STEP_SUMMARY"; fi
-          rig zoom/quit >/dev/null; curl -s http://127.0.0.1:47393/log > "$O/rig-log.txt"; pkill -x "$exe"
+          rig zoom/quit >/dev/null; curl -s --max-time 30 http://127.0.0.1:47393/log > "$O/rig-log.txt"; pkill -x "$exe"
 
       - uses: actions/upload-artifact@v4
         if: always()
