@@ -426,6 +426,10 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   /// in the chat.
   bool _askedFromDraft = false;
 
+  /// Whether that answer has started: the question shows in the chat a
+  /// moment before it does, or before a notice holds it up.
+  bool _draftAnswerStarted = false;
+
   /// The draft open from the chat on screen.
   String? get _shownDraft => widget.controller.shownDraft(_ai.current?.id);
 
@@ -603,10 +607,12 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     if (_askedFromDraft) {
       // A notice that holds up a change asked for shows in the chat.
       if (_ai.pending != null) {
-        _askedFromDraft = false;
+        _askedFromDraft = _draftAnswerStarted = false;
         widget.controller.closeDraft();
-      } else if (!_ai.answering) {
-        _askedFromDraft = false;
+      } else if (_ai.answering) {
+        _draftAnswerStarted = true;
+      } else if (_draftAnswerStarted) {
+        _askedFromDraft = _draftAnswerStarted = false;
       }
     }
     final chat = _ai.current;
@@ -663,6 +669,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
         files.isEmpty &&
         (period != null || widget.controller.mentions.isEmpty)) {
       _askedFromDraft = true;
+      _draftAnswerStarted = false;
       unawaited(_ai.askAboutDraft(chat, drafting, question));
       return;
     }

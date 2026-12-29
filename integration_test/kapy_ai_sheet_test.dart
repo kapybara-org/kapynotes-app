@@ -15,6 +15,10 @@
 // the change card under the answer. Each is a
 // screenshot in build/screenshots, and a device shot where
 // tool/ci/phone_screenshots.sh names the device.
+//
+// A draft (KAP-1068): its card in an answer opens it over everything, Chat
+// goes back to the chat where it was, and so does the system's back, after
+// which the sheet behaves as it always has.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/app.dart';
@@ -325,4 +329,128 @@ void main() {
       await screenshot('kapy-ai-sheet-1x-change-dark', device: true);
     });
   }
+  testWidgets('a draft opens from its card over everything, and goes back', (
+    tester,
+  ) async {
+    kapyAiAvailable = true;
+    final today = DateTime.now();
+    final asked = DateTime(today.year, today.month, today.day, 10, 14);
+    final store = _MemoryStore();
+    store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
+    final notes = NotesStore(store, now: () => asked);
+    final tags = TagStore(store);
+    final prefs = LayoutPrefs(store)..load();
+    await notes.load();
+    await tags.load();
+    notes.create(body: 'Sintra ideas\nSkip Monserrate if it rains\nPena early');
+    final ai = FakeKapyAi(pro: true)..set(model: KapyModel.cloud);
+    await tester.pumpWidget(
+      KapyNotesApp(
+        store: store,
+        storeUpdates: quietStoreUpdates(store),
+        notes: notes,
+        rates: offlineRates(store),
+        prefs: prefs,
+        shortcuts: ShortcutPrefs(store)..load(),
+        tags: tags,
+        kapyAi: ai,
+      ),
+    );
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+
+    Future<void> until(bool Function() ready, String what) async {
+      for (var i = 0; i < 100 && !ready(); i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(ready(), isTrue, reason: 'waited 10 s for $what');
+      await tester.pumpAndSettle();
+    }
+
+    final back = find.byKey(const ValueKey('note-back'));
+    if (back.evaluate().isNotEmpty) {
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.widgetWithText(NoteRow, 'Sintra ideas'));
+    await tester.pumpAndSettle();
+    FocusManager.instance.primaryFocus?.unfocus();
+    await settleKeyboard(tester, up: false);
+    final pill = find.byKey(const ValueKey('kapy-note-pill-ask'));
+    await until(() => pill.evaluate().isNotEmpty, 'the note’s Ask pill');
+    binding.shouldPropagateDevicePointerEvents = true;
+    addTearDown(() => binding.shouldPropagateDevicePointerEvents = false);
+    await tester.tap(pill);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sum it up'));
+    final sheet = find.byKey(const ValueKey('kapy-ai-sheet'));
+    await until(() => sheet.evaluate().isNotEmpty, 'the Kapy AI sheet');
+    binding.shouldPropagateDevicePointerEvents = false;
+
+    const plan =
+        'Here’s Saturday, with Pena first:\n\n'
+        ':::page Sintra, Saturday {#s4t1}\n'
+        '- [ ] Train from Rossio at 9:11 AM\n'
+        '- [ ] Pena Palace, from 10:15 AM\n'
+        '- [ ] Moorish Castle on the walk down\n'
+        '- [ ] Lunch in the old town\n'
+        '- [ ] Monserrate, only if it is dry\n'
+        '- [ ] Train back by 6 PM\n'
+        ':::';
+    ai.set(
+      answering: false,
+      current: KapyChat(
+        id: 'sintra',
+        title: 'Sintra',
+        createdAt: asked,
+        updatedAt: asked,
+        model: KapyModel.cloud,
+        messages: [
+          KapyMessage(
+            id: 'q',
+            role: KapyRole.user,
+            text: 'Make that into a plan for the day.',
+            at: asked,
+          ),
+          KapyMessage(
+            id: 'a',
+            role: KapyRole.assistant,
+            text: plan,
+            at: asked,
+            model: KapyModel.cloud,
+          ),
+        ],
+      ),
+    );
+    final card = find.byKey(const ValueKey('kapy-ai-draft-card-s4t1'));
+    await until(() => card.evaluate().isNotEmpty, 'the draft’s card');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await settleKeyboard(tester, up: false);
+    await Scrollable.ensureVisible(tester.element(card), alignment: 0.5);
+    await tester.pumpAndSettle();
+    final cardAt = tester.getRect(card);
+
+    final screen = find.byKey(const ValueKey('kapy-ai-draft-screen'));
+    await tester.tap(card);
+    await until(() => screen.evaluate().isNotEmpty, 'the draft');
+    expect(find.text('Sintra, Saturday'), findsOneWidget);
+    expect(find.text('Version 1 of 1'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await screenshot('kapy-ai-phone-draft', device: true);
+
+    await tester.tap(find.byKey(const ValueKey('kapy-ai-draft-back')));
+    await until(() => screen.evaluate().isEmpty, 'the chat again');
+    expect(sheet, findsOneWidget);
+    expect(tester.getRect(card), cardAt, reason: 'the chat where it was');
+
+    // The system's back, Android's button or an iPhone's swipe, closes the
+    // draft first, and then the sheet as it always has.
+    await tester.tap(card);
+    await until(() => screen.evaluate().isNotEmpty, 'the draft again');
+    await tester.binding.handlePopRoute();
+    await until(() => screen.evaluate().isEmpty, 'the chat after back');
+    expect(sheet, findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await until(() => sheet.evaluate().isEmpty, 'the note after back');
+    expect(find.byType(NoteField), findsOneWidget);
+  });
 }

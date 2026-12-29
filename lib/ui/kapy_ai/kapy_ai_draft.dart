@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -66,9 +67,9 @@ String kapyDraftWriting(int lines) =>
 /// A draft's card in the chat: its icon, its title, and what it holds,
 /// "Draft · 8 to-dos and a table"; while it is written, "Writing the draft ·
 /// 9 lines so far". One height whatever it holds, so nothing under or above
-/// it moves as the draft streams or once it is done. [shown] while the
-/// draft is open beside the chat, which the card then says in place of its
-/// arrow.
+/// it moves as the draft streams or once it is done; only larger text makes
+/// it taller, for its two lines. [shown] while the draft is open beside the
+/// chat, which the card then says in place of its arrow.
 class KapyDraftCard extends StatelessWidget {
   const KapyDraftCard({
     super.key,
@@ -87,9 +88,21 @@ class KapyDraftCard extends StatelessWidget {
   /// The phone's sizes, whatever the device; null takes the device's.
   final bool? touch;
 
-  /// The card's height beside a pointer, and on a phone.
+  /// The card's height beside a pointer, and on a phone, at the text's
+  /// usual size.
   static const double height = 60;
   static const double touchHeight = 62;
+
+  /// The card's height at the text size of [context]: its two lines, as
+  /// tall as the text makes them, and the room around them.
+  static double heightOf(BuildContext context, {required bool phone}) {
+    final scaler = MediaQuery.textScalerOf(context);
+    double line(double size, double line) => scaler.scale(size) * line / size;
+    final words = phone
+        ? line(15, 20) + 2 + line(13, 16)
+        : line(14, 18) + 2 + line(12, 16);
+    return math.max(phone ? touchHeight : height, 24 + words);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -105,7 +118,7 @@ class KapyDraftCard extends StatelessWidget {
       key: ValueKey(
         writing ? 'kapy-ai-draft-writing' : 'kapy-ai-draft-card-${page.id}',
       ),
-      height: phone ? touchHeight : height,
+      height: heightOf(context, phone: phone),
       child: Material(
         color: shown ? palette.controlBackground : palette.cardBackground,
         shape: RoundedRectangleBorder(
@@ -342,6 +355,10 @@ class _KapyDraftViewState extends State<KapyDraftView> {
   final _ask = TextEditingController();
   bool _asked = false;
 
+  /// Whether that answer has started: the question shows in the chat a
+  /// moment before it does, or before a notice holds it up.
+  bool _askedStarted = false;
+
   KapyAi get _ai => widget.kapyAi;
   bool get _beside => widget.layout == KapyDraftLayout.beside;
   bool get _phone => widget.layout == KapyDraftLayout.screen;
@@ -351,6 +368,7 @@ class _KapyDraftViewState extends State<KapyDraftView> {
     super.initState();
     _ask.addListener(_typed);
     _edit.addListener(_typed);
+    _ai.addListener(_followAsked);
   }
 
   @override
@@ -365,6 +383,7 @@ class _KapyDraftViewState extends State<KapyDraftView> {
 
   @override
   void dispose() {
+    _ai.removeListener(_followAsked);
     _edit.dispose();
     _editFocus.dispose();
     _ask.dispose();
@@ -372,6 +391,23 @@ class _KapyDraftViewState extends State<KapyDraftView> {
   }
 
   void _typed() => setState(() {});
+
+  /// Follows a change asked from a phone's own field until its answer is
+  /// written. Held up by a notice, such as no credits left or no
+  /// connection, it goes back to the chat, where the notice shows.
+  void _followAsked() {
+    if (!_asked) return;
+    if (_ai.pending != null) {
+      _asked = _askedStarted = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onClose();
+      });
+    } else if (_ai.answering) {
+      _askedStarted = true;
+    } else if (_askedStarted) {
+      _asked = _askedStarted = false;
+    }
+  }
 
   KapyChat? get _chat {
     final current = _ai.current;
@@ -409,7 +445,6 @@ class _KapyDraftViewState extends State<KapyDraftView> {
           : draftVersions(chat.messages, widget.draftId);
       if (_count != null && versions.length != _count) _shown = null;
       _count = versions.length;
-      if (!_ai.answering) _asked = false;
       final writing = _editing ? null : _writing(versions.lastOrNull);
       if (chat == null || (versions.isEmpty && writing == null)) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -425,7 +460,7 @@ class _KapyDraftViewState extends State<KapyDraftView> {
           : chat.messages.firstWhere((m) => m.id == draft.messageId);
       // In the panel it lies on the panel, where the chat was; beside the
       // chat and on a phone it is a page of its own.
-      return Material(
+      final view = Material(
         key: const ValueKey('kapy-ai-draft'),
         type: widget.layout == KapyDraftLayout.panel
             ? MaterialType.transparency
@@ -449,10 +484,20 @@ class _KapyDraftViewState extends State<KapyDraftView> {
                   writing: writing,
                 ),
               ),
-              if (_phone) _phoneField(chat),
+              if (_phone && !_editing) _phoneField(chat),
             ],
           ),
         ),
+      );
+      if (!_phone) return view;
+      // On a phone the system's back, a swipe or Android's button, leaves a
+      // change by hand first, as Cancel does, and then the draft.
+      return PopScope(
+        canPop: !_editing,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && _editing) setState(() => _editing = false);
+        },
+        child: view,
       );
     },
   );
@@ -496,29 +541,31 @@ class _KapyDraftViewState extends State<KapyDraftView> {
     if (_editing) {
       final typed = _edit.text.trim();
       final changed = typed.isNotEmpty && typed != draft?.text.trim();
-      return SizedBox(
-        key: const ValueKey('kapy-ai-draft-header'),
-        height: _beside ? 56 : 48,
-        child: Padding(
-          padding: EdgeInsets.only(left: _beside ? 20 : 12, right: 12),
-          child: Row(
-            children: [
-              KapyAiButton(
-                'Cancel',
-                key: const ValueKey('kapy-ai-draft-edit-cancel'),
-                quiet: true,
-                onPressed: () => setState(() => _editing = false),
-              ),
-              const Spacer(),
-              KapyAiButton(
-                'Save',
-                key: const ValueKey('kapy-ai-draft-edit-save'),
-                filled: true,
-                onPressed: changed && !_ai.answering
-                    ? () => _saveEdit(chat)
-                    : null,
-              ),
-            ],
+      return _bar(
+        SizedBox(
+          key: const ValueKey('kapy-ai-draft-header'),
+          height: _beside ? 56 : 48,
+          child: Padding(
+            padding: EdgeInsets.only(left: _beside ? 20 : 12, right: 12),
+            child: Row(
+              children: [
+                KapyAiButton(
+                  'Cancel',
+                  key: const ValueKey('kapy-ai-draft-edit-cancel'),
+                  quiet: true,
+                  onPressed: () => setState(() => _editing = false),
+                ),
+                const Spacer(),
+                KapyAiButton(
+                  'Save',
+                  key: const ValueKey('kapy-ai-draft-edit-save'),
+                  filled: true,
+                  onPressed: changed && !_ai.answering
+                      ? () => _saveEdit(chat)
+                      : null,
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -584,55 +631,72 @@ class _KapyDraftViewState extends State<KapyDraftView> {
         ),
       );
     }
-    return SizedBox(
-      key: const ValueKey('kapy-ai-draft-header'),
-      height: 48,
-      child: Padding(
-        padding: const EdgeInsets.only(left: 8, right: 12),
-        child: Row(
-          children: [
-            Semantics(
-              button: true,
-              label: 'Back to the chat',
-              excludeSemantics: true,
-              child: InkWell(
-                key: const ValueKey('kapy-ai-draft-back'),
-                borderRadius: BorderRadius.circular(AppRadii.control),
-                onTap: widget.onClose,
-                child: SizedBox(
-                  height: 40,
-                  child: Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        KapyIcon(
-                          KapyIcons.chevronLeftRounded,
-                          size: 20,
-                          color: palette.textPrimary,
-                        ),
-                        const SizedBox(width: 2),
-                        Text(
-                          'Chat',
-                          style: kapyText(
-                            _phone ? 16 : 14,
-                            20,
-                            palette.textPrimary,
+    return _bar(
+      SizedBox(
+        key: const ValueKey('kapy-ai-draft-header'),
+        height: 48,
+        child: Padding(
+          padding: const EdgeInsets.only(left: 8, right: 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Semantics(
+                    button: true,
+                    label: 'Back to the chat',
+                    excludeSemantics: true,
+                    child: InkWell(
+                      key: const ValueKey('kapy-ai-draft-back'),
+                      borderRadius: BorderRadius.circular(AppRadii.control),
+                      onTap: widget.onClose,
+                      child: SizedBox(
+                        height: 40,
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              KapyIcon(
+                                KapyIcons.chevronLeftRounded,
+                                size: 20,
+                                color: palette.textPrimary,
+                              ),
+                              const SizedBox(width: 2),
+                              Flexible(
+                                child: Text(
+                                  'Chat',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: kapyText(
+                                    _phone ? 16 : 14,
+                                    20,
+                                    palette.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-            const Spacer(),
-            ...actions,
-          ],
+              ...actions,
+            ],
+          ),
         ),
       ),
     );
   }
+
+  /// The header in the panel and on a phone, whose words grow with the
+  /// person's text size only so far, as the phone's note header does, so
+  /// Chat and Save as a note keep to one row.
+  Widget _bar(Widget header) => _beside
+      ? header
+      : MediaQuery.withClampedTextScaling(maxScaleFactor: 1.3, child: header);
 
   void _startEditing(KapyDraft draft) {
     _edit.value = TextEditingValue(
@@ -808,11 +872,17 @@ class _KapyDraftViewState extends State<KapyDraftView> {
         content,
       ],
     );
+    // Changed by hand on a phone there is no field under it, so its words
+    // end above the screen's foot.
+    final foot =
+        _phone && _editing && MediaQuery.viewInsetsOf(context).bottom == 0
+        ? MediaQuery.paddingOf(context).bottom
+        : 0.0;
     return SingleChildScrollView(
       key: const ValueKey('kapy-ai-draft-scroll'),
       padding: _beside
           ? const EdgeInsets.fromLTRB(36, 18, 36, 24)
-          : const EdgeInsets.fromLTRB(22, 14, 22, 24),
+          : EdgeInsets.fromLTRB(22, 14, 22, 24 + foot),
       child: _editing
           ? column
           : SelectionArea(contextMenuBuilder: kapySelectionMenu, child: column),
@@ -904,13 +974,15 @@ class _KapyDraftViewState extends State<KapyDraftView> {
   }
 
   /// A phone's own field under the draft, floating over its foot: what it
-  /// asks goes with the draft, and changes it.
+  /// asks goes with the draft, and changes it. It sits just above the
+  /// keyboard while that is up, and otherwise clear of the system's bar.
   Widget _phoneField(KapyChat chat) {
     final palette = context.palette;
     final canSend = _ask.text.trim().isNotEmpty && !_ai.answering;
     final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final foot = math.max(30.0, MediaQuery.paddingOf(context).bottom);
     return Padding(
-      padding: EdgeInsets.fromLTRB(10, 8, 10, keyboard ? 8 : 30),
+      padding: EdgeInsets.fromLTRB(10, 8, 10, keyboard ? 8 : foot),
       child: FloatingGlass(
         key: const ValueKey('kapy-ai-draft-field-card'),
         role: GlassRole.thick,
@@ -983,7 +1055,10 @@ class _KapyDraftViewState extends State<KapyDraftView> {
     final words = _ask.text.trim();
     if (words.isEmpty || _ai.answering) return;
     _ask.clear();
-    setState(() => _asked = true);
+    setState(() {
+      _asked = true;
+      _askedStarted = false;
+    });
     unawaited(_ai.askAboutDraft(chat, widget.draftId, words));
   }
 }
@@ -1047,7 +1122,10 @@ class _SaveButton extends StatelessWidget {
 }
 
 /// Opens a draft over everything on a phone: the draft, and a field that
-/// asks to change it. The future ends when it closes.
+/// asks to change it, which stays above the keyboard while the draft
+/// scrolls. The chat stays as it was under it, scrolled where it was, for
+/// Chat and the system's back to go back to. The future ends when it
+/// closes.
 Future<void> showKapyDraftScreen(
   BuildContext context, {
   required KapyAi kapyAi,
@@ -1057,28 +1135,48 @@ Future<void> showKapyDraftScreen(
   String? version,
   KapyDraftNoteBeside? noteBeside,
   DateTime Function() now = DateTime.now,
-}) => Navigator.of(context, rootNavigator: true).push(
-  MaterialPageRoute<void>(
+}) {
+  final navigator = Navigator.of(context, rootNavigator: true);
+  late final MaterialPageRoute<void> route;
+  // Whatever lies over the draft, such as Save as a note's menu, goes with
+  // it. Once the draft has gone, as before a toast's Open, nothing does.
+  void close() {
+    if (!route.isActive) return;
+    navigator
+      ..popUntil((other) => other == route)
+      ..pop();
+  }
+
+  route = MaterialPageRoute<void>(
     builder: (context) => Scaffold(
       key: const ValueKey('kapy-ai-draft-screen'),
       backgroundColor: context.palette.editorBackground,
-      body: SafeArea(
-        bottom: false,
-        child: KapyDraftView(
-          kapyAi: kapyAi,
-          chatId: chatId,
-          draftId: draftId,
-          version: version,
-          layout: KapyDraftLayout.screen,
-          noteBeside: noteBeside,
-          now: now,
-          onClose: () => Navigator.of(context).maybePop(),
-          onOpenNote: (id) {
-            Navigator.of(context).pop();
-            onOpenNote(id);
-          },
+      // The draft makes room for the keyboard itself, so its field knows
+      // the keyboard is up.
+      resizeToAvoidBottomInset: false,
+      body: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: SafeArea(
+          bottom: false,
+          child: KapyDraftView(
+            kapyAi: kapyAi,
+            chatId: chatId,
+            draftId: draftId,
+            version: version,
+            layout: KapyDraftLayout.screen,
+            noteBeside: noteBeside,
+            now: now,
+            onClose: close,
+            onOpenNote: (id) {
+              close();
+              onOpenNote(id);
+            },
+          ),
         ),
       ),
     ),
-  ),
-);
+  );
+  return navigator.push(route);
+}
