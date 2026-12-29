@@ -1021,6 +1021,20 @@ List<NoteAttachmentRef> _imageAttachments() {
   ];
 }
 
+/// From an open ⋯ menu, Share, then Save as a file at its foot (inside
+/// More when More holds it).
+Future<void> saveAsFile(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('page-more-share')));
+  await tester.pumpAndSettle();
+  final more = find.byKey(const ValueKey('share-out-more'));
+  if (more.evaluate().isNotEmpty) {
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+  }
+  await tester.tap(find.byKey(const ValueKey('share-save-file')));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   setUpAll(() async {
     await loadTestFonts();
@@ -1300,7 +1314,7 @@ void main() {
       );
     });
 
-    testWidgets('desktop ${brightness.name} note menu with Export', (
+    testWidgets('desktop ${brightness.name} note menu, then Save as a file', (
       tester,
     ) async {
       await pumpForGolden(
@@ -1314,8 +1328,7 @@ void main() {
         find.byType(KapyNotesApp),
         matchesGoldenFile('goldens/desktop_${brightness.name}_note_menu.png'),
       );
-      await tester.tap(find.byKey(const ValueKey('page-more-export')));
-      await tester.pumpAndSettle();
+      await saveAsFile(tester);
       await expectLater(
         find.byType(KapyNotesApp),
         matchesGoldenFile(
@@ -3681,7 +3694,7 @@ void main() {
         testWidgets('phone export chooser, $name', (tester) async {
           await pumpPhone(tester);
           await tapAndSettle(tester, 'page-more');
-          await tapAndSettle(tester, 'page-more-export');
+          await saveAsFile(tester);
           await matches('export_chooser');
         });
       }
