@@ -1519,25 +1519,28 @@ abstract class KapyAi extends ChangeNotifier {
   PostNetwork get postNetwork => PostNetwork.linkedin;
 
   /// Whether a post has been asked for on this device before: until then
-  /// My day's Make a post says what one costs.
+  /// Make a post says what one costs.
   bool get postsMade => false;
 
-  /// Whether Make a post can start from the note [noteId]: a day's My day
-  /// note with something in it, not hidden, archived or deleted, while
-  /// Kapy AI is on and there are notes to read.
+  /// Whether Make a post is offered on the note [noteId]: a day's My day
+  /// with something in it, or any other note of [postNoteWords] words or
+  /// more, never hidden, archived or deleted, while Kapy AI is on and there
+  /// are notes to read.
   bool canMakePost(String noteId) => false;
 
   /// Make a post: a new chat asks for a post from the note [noteId] for
   /// [network], or [postNetwork], counted as any question is. Its answer is
-  /// a draft titled “Post from Fri 8 Jan”, its day's, whose versions are
-  /// networks, or on a thin day one question. The window shows the chat at once
+  /// a draft titled “Post from Fri 8 Jan” for a day's My day and “Post from
+  /// Lisbon trip”, its name's, for any other note, whose versions are networks, or on a
+  /// thin note one question. The window shows the chat at once
   /// ([takePostAsked]) and the panel the draft once written
-  /// ([takePostWritten]). My day's chip, the one Share sheet's More and
-  /// the words "make a post from my day" all come here.
+  /// ([takePostWritten]). My day's chip, Share's More and Kapy AI's
+  /// suggestion come here; a post asked for in words in any chat is asked
+  /// the same way, from the notes it is about.
   Future<void> makePost(String noteId, {PostNetwork? network}) async {}
 
   /// The next version of the post draft [draftId] of [chat], written for
-  /// [network] from the same day, counted as any question is. A network
+  /// [network] from the same notes, counted as any question is. A network
   /// already written shows its version again instead, which costs nothing
   /// and needs no call.
   Future<void> writePostFor(
@@ -1546,20 +1549,21 @@ abstract class KapyAi extends ChangeNotifier {
     PostNetwork network,
   ) async {}
 
-  /// "Another post": a new post on [chat] from the day [draftId] came from,
-  /// about the story [label] names, when every word of it is the note's.
+  /// "Another post": a new post on [chat] from the notes [draftId] came
+  /// from, about the story [label] names, when every word of it is theirs.
   Future<void> makeAnotherPost(
     KapyChat chat,
     String draftId,
     String label,
   ) async {}
 
-  /// The note the post draft [draftId] of [chat] came from, while Kapy AI
-  /// may read it; null for any other draft, or a note hidden or gone since.
-  String? postSource(KapyChat chat, String draftId) => null;
+  /// The notes the post draft [draftId] of [chat] came from, while Kapy AI
+  /// may read each; empty for any other draft, or when one is hidden or
+  /// gone since.
+  List<String> postSources(KapyChat chat, String draftId) => const [];
 
-  /// That note's words, for the check that marks a sentence "Not in your
-  /// note" and traces "Another post"; null while it can't be read.
+  /// Those notes' words, for the check that marks a sentence "Not in your
+  /// note" and traces "Another post"; null while one can't be read.
   String? postNoteText(KapyChat chat, String draftId) => null;
 
   /// The chat of a post just asked for, for the window to show: once.

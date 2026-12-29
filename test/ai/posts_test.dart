@@ -280,6 +280,54 @@ void main() {
       expect(askedForPost('What did I post about last week?'), isNull);
       expect(askedForPost('Plan my day'), isNull);
     });
+
+    test('a post asked for from any note, in any words, with its network', () {
+      for (final (question, network) in [
+        ('Turn this into a LinkedIn post', PostNetwork.linkedin),
+        ('write a tweet about the Lisbon trip', PostNetwork.x),
+        ('what could I post about this week?', null),
+        ('is par LinkedIn post banao', PostNetwork.linkedin),
+        ('Make a post from this note.', null),
+        (
+          'Can you write a post for Threads about the launch?',
+          PostNetwork.threads,
+        ),
+        ('Make an Instagram caption from the trip', PostNetwork.instagram),
+        ('Draft two posts about the offsite', null),
+        ('What should we post on LinkedIn?', PostNetwork.linkedin),
+        ('Write a post on X about the release', PostNetwork.x),
+      ]) {
+        expect(askedForPost(question), isNotNull, reason: question);
+        expect(askedForPost(question)!.network, network, reason: question);
+      }
+    });
+
+    test('a post office, posting a letter, or a question about a post asks '
+        'for none', () {
+      for (final question in [
+        'Post the letter to Ravi',
+        'Add the post office to my errands',
+        'Where is the nearest post office?',
+        'Remind me to post the parcel tomorrow',
+        'What did the LinkedIn post say?',
+        'Did my tweet about the launch do well?',
+        'Find my notes about Instagram',
+        'Make tasks from this',
+        'Write the follow-up to Ravi',
+        'Summarise my email threads',
+      ]) {
+        expect(askedForPost(question), isNull, reason: question);
+      }
+    });
+
+    test('a note is titled by its name', () {
+      expect(postNoteTitle('Lisbon trip'), 'Post from Lisbon trip');
+      expect(postNoteQuestion, 'Make a post from this note.');
+      expect(
+        postStoryQuestion('the tram ride', day: false),
+        'Make a post from this note about “the tram ride”.',
+      );
+    });
   });
 
   group('the networks', () {

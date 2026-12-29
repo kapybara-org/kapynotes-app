@@ -23,6 +23,12 @@ final _usage = {
   'resetsAt': testNow.add(const Duration(days: 14)).toUtc().toIso8601String(),
 };
 
+const _lisbon =
+    'Lisbon trip\nFlew in on Friday with Meera. We walked up to the castle '
+    'at sunset and ate grilled sardines by the river. The old tram was packed '
+    'but worth it. Saturday was the tile museum, then a long lunch in Alfama '
+    'that ran until the evening.';
+
 const _day =
     'My day\nRan 5k after work, first run in a while. The team shipped the '
     'export fix before lunch.';
@@ -60,6 +66,12 @@ void main() {
       noteJson('trip', 'Lisbon trip\nflights booked, plumber Friday'),
       noteJson('hidden-day', 'My day\nA secret day', hidden: true),
       noteJson('empty-day', 'My day'),
+      noteJson('lisbon', _lisbon),
+      noteJson(
+        'hidden-lisbon',
+        _lisbon.replaceAll('Lisbon', 'Porto'),
+        hidden: true,
+      ),
     ], store: store);
     final ai = KapyAiController(
       store: store,
@@ -103,19 +115,19 @@ void main() {
   String draftOf(KapyChat chat) =>
       answerBlocks(chat.messages.last.text).whereType<AnswerPage>().first.id!;
 
-  test(
-    'starts only from a My day with words in it, never a hidden one',
-    () async {
-      final ai = await build();
-      expect(ai.canMakePost('day'), isTrue);
-      expect(ai.canMakePost('trip'), isFalse);
-      expect(ai.canMakePost('hidden-day'), isFalse);
-      expect(ai.canMakePost('empty-day'), isFalse);
-      expect(ai.canMakePost('gone'), isFalse);
-      await ai.makePost('hidden-day');
-      expect(asked(), isEmpty);
-    },
-  );
+  test('starts from a My day with words in it, or any note with enough of '
+      'them, never a hidden one', () async {
+    final ai = await build();
+    expect(ai.canMakePost('day'), isTrue);
+    expect(ai.canMakePost('lisbon'), isTrue, reason: 'enough words');
+    expect(ai.canMakePost('trip'), isFalse, reason: 'too few words');
+    expect(ai.canMakePost('hidden-lisbon'), isFalse);
+    expect(ai.canMakePost('hidden-day'), isFalse);
+    expect(ai.canMakePost('empty-day'), isFalse);
+    expect(ai.canMakePost('gone'), isFalse);
+    await ai.makePost('hidden-day');
+    expect(asked(), isEmpty);
+  });
 
   test('sends that day alone, rich, with its network, and nothing else: no '
       'memories, search or lookups', () async {
@@ -154,7 +166,7 @@ void main() {
     expect(written?.draftId, draft);
     final versions = draftVersions(chat.messages, draft);
     expect(versions.single.network, PostNetwork.linkedin);
-    expect(ai.postSource(chat, draft), 'day');
+    expect(ai.postSources(chat, draft), ['day']);
     expect(ai.postNoteText(chat, draft), _day);
     expect(anotherPostIn(chat.messages.last.text), 'the export fix');
   });
@@ -278,5 +290,106 @@ void main() {
     );
     final notes = (asked().single['notes']! as List).cast<Map>();
     expect(notes.map((note) => note['text']), [contains('Ran 5k')]);
+  });
+
+  group('from any note', () {
+    List<Map> notesSent() =>
+        (asked().last['notes']! as List).cast<Map<String, Object?>>();
+
+    test("Make a post on an ordinary note is called after it, and asks "
+        '"Make a post from this note."', () async {
+      final ai = await build();
+      cloudSays = () =>
+          _post('Post for LinkedIn', 'We walked up to the castle at sunset.');
+      await ai.makePost('lisbon');
+      if (ai.pending != null) await ai.proceed();
+      expect(asked().single['question'], postNoteQuestion);
+      expect(asked().single['post'], 'linkedin');
+      expect(notesSent().map((note) => note['text']), [contains('sardines')]);
+      final chat = ai.current!;
+      final draft = draftOf(chat);
+      expect(latestDraft(chat.messages, draft)!.title, 'Post from Lisbon trip');
+      expect(ai.postSources(chat, draft), ['lisbon']);
+      expect(ai.postNoteText(chat, draft), contains('sardines'));
+    });
+
+    test('asked in a chat about the open note, it is made from that note '
+        'alone, for the network named', () async {
+      final ai = await build();
+      cloudSays = () =>
+          _post('Post for X', 'The old tram was packed but worth it.');
+      await ai.ask('Turn this into a tweet', onScreen: 'lisbon');
+      if (ai.pending != null) await ai.proceed();
+      expect(asked().single['post'], 'x');
+      expect(asked().single['question'], 'Turn this into a tweet');
+      expect(notesSent().map((note) => note['text']), [contains('sardines')]);
+      expect(jsonEncode(asked().single), isNot(contains('Ran 5k')));
+      expect(ai.postNetwork, PostNetwork.x);
+      final draft = draftOf(ai.current!);
+      expect(
+        latestDraft(ai.current!.messages, draft)!.title,
+        'Post from Lisbon trip',
+      );
+    });
+
+    test(
+      'asked about something, it is made from the notes Kapy AI finds',
+      () async {
+        final ai = await build();
+        cloudSays = () =>
+            _post('Post for X', 'Ate grilled sardines by the river.');
+        await ai.ask('write a tweet about the Lisbon trip');
+        if (ai.pending != null) await ai.proceed();
+        expect(asked().single['post'], 'x');
+        expect(
+          notesSent().map((note) => note['text']),
+          contains(contains('sardines')),
+        );
+        expect(jsonEncode(asked().single), isNot(contains('Ran 5k')));
+        final draft = draftOf(ai.current!);
+        expect(ai.postSources(ai.current!, draft), contains('lisbon'));
+      },
+    );
+
+    test('a hidden note is never posted from, even asked in words: the '
+        'question is no post, and the note is never sent', () async {
+      final ai = await build();
+      await ai.ask('Turn this into a LinkedIn post', onScreen: 'hidden-lisbon');
+      if (ai.pending != null) await ai.proceed();
+      for (final body in asked()) {
+        expect(body.containsKey('post'), isFalse);
+        expect(jsonEncode(body), isNot(contains('Porto')));
+      }
+      expect(ai.takePostWritten(), isNull);
+    });
+
+    test('posting a letter is no post', () async {
+      final ai = await build();
+      await ai.ask('Remind me to post the letter to Ravi');
+      if (ai.pending != null) await ai.proceed();
+      expect([
+        for (final body in asked()) body.containsKey('post'),
+      ], everyElement(isFalse));
+    });
+
+    test('Another post from a note asks of that note', () async {
+      final ai = await build();
+      cloudSays = () => _post(
+        'Post for LinkedIn',
+        'We walked up to the castle at sunset.',
+        another: 'the tile museum',
+      );
+      await ai.makePost('lisbon');
+      if (ai.pending != null) await ai.proceed();
+      final draft = draftOf(ai.current!);
+      cloudSays = () =>
+          _post('Post for LinkedIn', 'Saturday was the tile museum.');
+      await ai.makeAnotherPost(ai.current!, draft, 'the tile museum');
+      expect(asked(), hasLength(2));
+      expect(
+        asked().last['question'],
+        postStoryQuestion('the tile museum', day: false),
+      );
+    });
   });
 }

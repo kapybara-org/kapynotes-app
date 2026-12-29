@@ -10,7 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../ai/kapy_ai.dart';
 import '../../ai/period_scope.dart';
-import '../../ai/posts.dart' show PostNetwork;
+import '../../ai/posts.dart' show PostNetwork, postSuggestion;
 import '../../ai/talk/kapy_talk.dart';
 import '../../audio/dictation.dart';
 import '../../audio/microphone_settings.dart';
@@ -338,6 +338,7 @@ class KapyAiPanel extends StatefulWidget {
     this.onTalkEnded,
     this.addTalkTime,
     this.talkTimeChanges,
+    this.offersPost,
   });
 
   final bool compact;
@@ -358,6 +359,10 @@ class KapyAiPanel extends StatefulWidget {
 
   /// Fires when what [addTalkTime] answers may have changed.
   final Listenable? talkTimeChanges;
+
+  /// Whether the note [noteId] offers Make a post among the suggestions:
+  /// enough words, and no meeting's or hidden note.
+  final bool Function(String noteId)? offersPost;
 
   /// The composer's mic; none without one.
   final DictationController? dictation;
@@ -1982,6 +1987,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                 'Summarise this note',
                 'What’s still open here?',
                 ?_ai.suggestionFor(noteId),
+                if (widget.offersPost?.call(noteId) ?? false) postSuggestion,
               ],
         onAsk: _ask,
       );

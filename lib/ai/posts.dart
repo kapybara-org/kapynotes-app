@@ -1,10 +1,11 @@
-/// Posts from a day (KAP-1079): Kapy AI writes what the person said about
-/// their day as a post for LinkedIn, X, Instagram or Threads, as a draft in
-/// a chat. The network is the version's label; the app checks every
+/// Posts (KAP-1079): Kapy AI writes what the person said, in a day's My day
+/// or any note of theirs, as a post for LinkedIn, X, Instagram or Threads,
+/// as a draft in a chat. The network is the version's label; the app checks every
 /// sentence against the note it came from, and never posts anything.
 library;
 
 import '../data/note_attachment.dart' show VoiceTakeKind;
+import 'note_actions.dart' show askedSentences, asksToDo;
 
 /// Whether Kapy AI Cloud is asked again for a sentence a post's note
 /// doesn't hold. Off while its server counts that re-ask as a question of
@@ -48,13 +49,21 @@ enum PostNetwork {
   }
 }
 
-/// The question Make a post asks, as it stands in the chat. The network
-/// comes from the request's `post`.
+/// The question Make a post asks of a day's My day, as it stands in the
+/// chat. The network comes from the request's `post`.
 const String postQuestion = 'Make a post from my day.';
 
-/// The question "Another post" asks, for the story [label] names.
-String postStoryQuestion(String label) =>
-    'Make a post from my day about “$label”.';
+/// The question Make a post asks of any other note.
+const String postNoteQuestion = 'Make a post from this note.';
+
+/// Make a post among Kapy AI's suggestions on a note: asked, it is a post
+/// from that note ([askedForPost]).
+const String postSuggestion = 'Make a post from this note';
+
+/// The question "Another post" asks, for the story [label] names: of the
+/// day, or of the notes the post came from.
+String postStoryQuestion(String label, {bool day = true}) =>
+    'Make a post from ${day ? 'my day' : 'this note'} about “$label”.';
 
 /// The question the choice of [network] asks, for the next version.
 String postNetworkQuestion(PostNetwork network) =>
@@ -63,6 +72,14 @@ String postNetworkQuestion(PostNetwork network) =>
 /// The title a post's draft carries: "Post from Fri 8 Jan".
 String postDraftTitle(DateTime day) =>
     'Post from ${_weekdays[day.weekday - 1]} ${day.day} ${_months[day.month - 1]}';
+
+/// The title of a post's draft from a note or notes [name] names: "Post
+/// from Lisbon trip", "Post from this week".
+String postNoteTitle(String name) => 'Post from $name';
+
+/// The fewest words a note other than My day holds for Make a post to be
+/// offered on it: fewer is too little to post.
+const int postNoteWords = 30;
 
 const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const _months = [
@@ -80,26 +97,68 @@ const _months = [
   'Dec',
 ];
 
-/// Whether [question], typed to Kapy AI, asks for a post from the day:
-/// "make a post from my day", "turn my day into a LinkedIn post". The
-/// network it names, if any, comes with it.
+/// Whether [question], typed to Kapy AI, asks for a post, and the network
+/// it names, if any. A sentence asks for one when it asks Kapy AI to make
+/// something ([asksToDo], as a change is told from a question) and what it
+/// asks for is a post: "turn this into a LinkedIn post", "write a tweet
+/// about the Lisbon trip", "is par LinkedIn post banao". Asking what to post
+/// asks for one too: "what could I post about this week?". "Post the
+/// letter" and "the post office" ask for none.
 ({PostNetwork? network})? askedForPost(String question) {
-  final text = question.toLowerCase();
-  if (!_postAsk.hasMatch(text) || !_fromDay.hasMatch(text)) return null;
-  PostNetwork? network;
-  if (RegExp(r'\blinked ?in\b').hasMatch(text)) {
-    network = PostNetwork.linkedin;
-  } else if (RegExp(r'\binsta(gram)?\b').hasMatch(text)) {
-    network = PostNetwork.instagram;
-  } else if (RegExp(r'\bthreads\b').hasMatch(text)) {
-    network = PostNetwork.threads;
-  } else if (RegExp(r'\b(x|twitter|tweet)\b').hasMatch(text)) {
-    network = PostNetwork.x;
+  for (final sentence in askedSentences(question)) {
+    final text = sentence.toLowerCase().replaceAll('’', "'");
+    final network = _networkIn(text);
+    final made =
+        (_aPost.hasMatch(text) || _postOf.hasMatch(text)) && asksToDo(sentence);
+    if (made || _whatToPost.hasMatch(text)) return (network: network);
   }
-  return (network: network);
+  return null;
 }
 
-final _postAsk = RegExp(r'\b(post|caption|tweet)\b');
+/// Whether [question] asks for a post from the day itself: "my day",
+/// "today".
+bool asksForPostFromDay(String question) =>
+    _fromDay.hasMatch(question.toLowerCase());
+
+const _networks = r'linked ?in|x|twitter|insta(?:gram)?|threads';
+
+/// A post as a thing to make: "a post", "a LinkedIn post", "two tweets",
+/// "an Instagram caption", standing alone or followed by what it is for or
+/// about, never by a word that makes it something else ("a post office").
+final _aPost = RegExp(
+  '\\b(?:a|an|one|ek|another|some|two|three|$_networks)\\s+'
+  '(?:(?:$_networks)\\s+)?(?:posts?|tweets?|captions?)\\b'
+  r'(?=\s*$|\s*[.,!?;:।]|\s+(?:for|about|from|on|of|in|to|that|which|'
+  r'saying|with|and|out|banao|bana|banaiye|likho|likh|likhiye|karo|do)\b)',
+);
+
+/// A post named by its network: "post for LinkedIn", "tweet about it".
+final _postOf = RegExp(
+  '\\b(?:posts?|captions?)\\s+(?:for|on|to)\\s+(?:$_networks)\\b|'
+  r'\btweet\s+(?:about|on|from|that|saying)\b',
+);
+
+/// Asking what to post: "what could I post about this week?", "what
+/// should we post on LinkedIn?", "what to post today".
+final _whatToPost = RegExp(
+  r'\bwhat\b[^.?!]*\b(?:(?:could|should|can|might|shall)\s+(?:i|we)|'
+  r'(?:i|we)\s+(?:could|should|can|might|shall)|to)\s+(?:post|tweet)\b',
+);
+
+PostNetwork? _networkIn(String text) {
+  if (RegExp(r'\blinked ?in\b').hasMatch(text)) return PostNetwork.linkedin;
+  if (RegExp(r'\binsta(gram)?\b|\bcaptions?\b').hasMatch(text)) {
+    return PostNetwork.instagram;
+  }
+  if (RegExp(r'\bthreads\b').hasMatch(text)) return PostNetwork.threads;
+  if (RegExp(
+    r'\b(twitter|tweets?)\b|\b(on|for|to)\s+x\b|\bx\s+posts?\b',
+  ).hasMatch(text)) {
+    return PostNetwork.x;
+  }
+  return null;
+}
+
 final _fromDay = RegExp(r'\b(my|the|today.?s|this) day\b|\btoday\b');
 
 /// The rules a model is told for a post for [network], word for word the

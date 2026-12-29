@@ -245,16 +245,23 @@ RegExp _words(List<String> words) => RegExp(
 /// change in a sentence that asks something only when it is used to ask:
 /// "number the lines?" does, "What's Dr. Rao's phone number?" and "Mera
 /// Aadhaar number kya hai?" don't.
-bool asksForChange(String question) =>
-    question.split(_sentenceEnd).any((sentence) {
-      final found = _changeWords.allMatches(sentence).toList();
-      if (found.isEmpty) return false;
-      if (_asks(sentence) && !_endsAsking.hasMatch(sentence)) return false;
-      bool thing(RegExpMatch match) =>
-          _alsoThings.contains(match[0]!.toLowerCase());
-      if (!found.every(thing) || !_questioning(sentence)) return true;
-      return found.any((match) => _usedToAsk(sentence, match));
-    });
+bool asksForChange(String question) => askedSentences(question).any(asksToDo);
+
+/// [question]'s sentences, as [asksForChange] reads them one by one.
+List<String> askedSentences(String question) => question.split(_sentenceEnd);
+
+/// Whether [sentence], one of [askedSentences], asks Kapy AI to do or make
+/// something rather than asking something: [asksForChange]'s judgement of
+/// one sentence.
+bool asksToDo(String sentence) {
+  final found = _changeWords.allMatches(sentence).toList();
+  if (found.isEmpty) return false;
+  if (_asks(sentence) && !_endsAsking.hasMatch(sentence)) return false;
+  bool thing(RegExpMatch match) =>
+      _alsoThings.contains(match[0]!.toLowerCase());
+  if (!found.every(thing) || !_questioning(sentence)) return true;
+  return found.any((match) => _usedToAsk(sentence, match));
+}
 
 /// Change words that also name a thing: a phone number, the day's tasks, a
 /// file, a record.
@@ -373,8 +380,9 @@ final _actsOn = RegExp(
 final _endsAsking = RegExp(
   '(?<![\\p{L}\\p{M}\\p{N}])(?:dena|dijiye|dijie|kar do|de do|dila do|'
   'jod do|likh do|bana do|daal do|dal do|laga do|hata do|badal do|bhar do|'
-  'karo|karna|dilana|dilao|देना|दीजिए|कर दो|दे दो|दिला दो|जोड़ दो|लिख दो|'
-  'बना दो|डाल दो|लगा दो|हटा दो|बदल दो|करो|करना|दिलाना|'
+  'karo|karna|dilana|dilao|banao|banaiye|likho|likhiye|देना|दीजिए|कर दो|'
+  'दे दो|दिला दो|जोड़ दो|लिख दो|बना दो|डाल दो|लगा दो|हटा दो|बदल दो|करो|करना|'
+  'दिलाना|बनाओ|बनाइए|लिखो|लिखिए|'
   'दिलाओ|दिलाइए)[\\s.!।]*\$',
   caseSensitive: false,
   unicode: true,

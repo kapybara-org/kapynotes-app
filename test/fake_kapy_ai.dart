@@ -257,8 +257,8 @@ class FakeKapyAi extends KapyAi {
   ) async => calls.add('makeAnotherPost:${chat.id}:$draftId:$label');
 
   @override
-  String? postSource(KapyChat chat, String draftId) =>
-      postNotesText.containsKey(draftId) ? 'day' : null;
+  List<String> postSources(KapyChat chat, String draftId) =>
+      postNotesText.containsKey(draftId) ? const ['day'] : const [];
 
   @override
   String? postNoteText(KapyChat chat, String draftId) => postNotesText[draftId];

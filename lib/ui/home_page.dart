@@ -7011,10 +7011,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// Make a post, under the words of a day's My day note (KAP-1079): never
   /// on a meeting's note or a hidden one, nor while Kapy AI is off. Until
-  /// the first post it says what one costs on Kapy AI Cloud.
+  /// the first post it says what one costs on Kapy AI Cloud. Any other note
+  /// offers it in Share's More and among Kapy AI's suggestions.
   Widget? _makePostChip(Note note, {required bool touch}) {
     final ai = _kapyAi;
-    if (ai == null || !_canMakePost(note)) return null;
+    if (ai == null || !isDayEntry(note) || !_canMakePost(note)) return null;
     return ListenableBuilder(
       listenable: ai,
       builder: (context, _) => MakePostChip(
@@ -7025,14 +7026,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  /// Whether [note] makes a post, from its chip or its Share: a day's My
-  /// day note, never a meeting's or a hidden one, nor while Kapy AI is off.
+  /// Whether [note] offers Make a post, from My day's chip, Share or Kapy
+  /// AI's suggestions: a day's My day with words, or a note with enough of
+  /// them, never a meeting's or a hidden one, nor while Kapy AI is off.
   bool _canMakePost(Note note) {
     final ai = _kapyAi;
     return ai != null &&
         ai.enabled &&
-        isDayEntry(note) &&
         !note.isHidden &&
+        !_meetingWritten(note) &&
         widget.days?.meetingOf(note.id) == null &&
         ai.canMakePost(note.id);
   }
@@ -7160,6 +7162,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               : null,
           addTalkTime: () => addTalkTimeFrom(context, widget.account?.billing),
           talkTimeChanges: widget.account?.billing,
+          offersPost: (noteId) => switch (widget.notes.byId(noteId)) {
+            final note? => _canMakePost(note),
+            null => false,
+          },
         ),
       ),
     );
@@ -12823,7 +12829,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             : note != null && _meetingWritten(note)
             ? kapyMeetingSuggestions(person: person)
             : note != null
-            ? kapyNoteSuggestions(person: person)
+            ? kapyNoteSuggestions(person: person, post: _canMakePost(note))
             : kapyPageSuggestions(page, _pageFacts(ai)),
         viewLabel: note == null && period == null ? _askViewLabel : null,
         dictation: _dictation,

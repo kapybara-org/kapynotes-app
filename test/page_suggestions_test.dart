@@ -162,6 +162,18 @@ void main() {
     expect(texts(kapyNoteSuggestions()), ['Make tasks from this', 'Sum it up']);
   });
 
+  test('a note with enough words to post from: Make a post, within three', () {
+    expect(texts(kapyNoteSuggestions(post: true)), [
+      'Make tasks from this',
+      'Sum it up',
+      'Make a post from this note',
+    ]);
+    expect(
+      kapyNoteSuggestions(person: 'Arjun', post: true),
+      hasLength(kapyMostSuggestions),
+    );
+  });
+
   test("a meeting's note: the follow-up, what was agreed, what was missed", () {
     expect(texts(kapyMeetingSuggestions(person: ' Priya ')), [
       'Write the follow-up to Priya',

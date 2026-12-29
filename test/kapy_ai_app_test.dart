@@ -4245,6 +4245,24 @@ void main() {
       expect(chip, findsNothing);
     });
 
+    testWidgets("another note offers it in Share's More instead, and makes "
+        'the post from that note', (tester) async {
+      final note = notes.create(body: 'Trip budget\nflights 420');
+      ai.postNotes = {note.id};
+      await _pump(tester);
+      expect(open(tester), contains(note.id));
+      await tester.tap(find.byKey(const ValueKey('page-more')).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('page-more-share')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('share-post-button')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('share-out-more')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('share-post')));
+      await tester.pumpAndSettle();
+      expect(ai.calls, contains('makePost:${note.id}'));
+    });
+
     testWidgets("never on a My day it can't start from", (tester) async {
       final note = myDay(readable: false);
       await _pump(tester);

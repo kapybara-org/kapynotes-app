@@ -122,6 +122,7 @@ KapyAiPanel _panel(
   void Function(String)? onOpenNote,
   bool compact = false,
   bool inSheet = false,
+  bool Function(String noteId)? offersPost,
 }) => KapyAiPanel(
   kapyAi: ai,
   controller: controller,
@@ -137,6 +138,7 @@ KapyAiPanel _panel(
   onUpgrade: onUpgrade == null ? null : () async => onUpgrade(),
   onClose: onClose ?? controller.close,
   now: () => _now,
+  offersPost: offersPost,
 );
 
 void main() {
@@ -843,6 +845,23 @@ void main() {
       await tester.pump();
 
       expect(ai.calls, ['ask:Find my notes about Lisbon:']);
+    });
+
+    testWidgets('a note with enough words suggests Make a post, which asks '
+        'about that note', (tester) async {
+      final ai = FakeKapyAi();
+      final controller = KapyAiPanelController()..open(noteId: 'n1');
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_harness(_panel(ai, controller)));
+      expect(find.text('Make a post from this note'), findsNothing);
+
+      await tester.pumpWidget(
+        _harness(_panel(ai, controller, offersPost: (id) => id == 'n1')),
+      );
+      await tester.tap(find.text('Make a post from this note'));
+      await tester.pump();
+
+      expect(ai.calls, ['ask:Make a post from this note:n1']);
     });
 
     testWidgets('Esc closes the picker first, then the panel', (tester) async {

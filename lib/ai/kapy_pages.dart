@@ -113,21 +113,20 @@ KapyDraft? postVersion(
     if (draft.network == network) draft,
 ].lastOrNull;
 
-/// The note the post draft [id] of [messages] was made from: the note the
-/// question that asked for its first version picked. Null for a draft that
-/// is no post.
-String? postSourceOf(List<KapyMessage> messages, String id) {
+/// The notes the post [id], a draft, was made from: those the question
+/// that wrote its first version named. Empty for a draft that isn't a post.
+List<String> postSourceOf(List<KapyMessage> messages, String id) {
   final first = draftVersions(messages, id).firstOrNull;
-  if (first == null || first.network == null) return null;
+  if (first == null || first.network == null) return const [];
   final at = messages.indexWhere((message) => message.id == first.messageId);
   for (final message in messages.take(at).toList().reversed) {
     if (message.role != KapyRole.user) continue;
-    return message.mentions
-        .where((mention) => mention.kind == KapyMentionKind.note)
-        .firstOrNull
-        ?.id;
+    return [
+      for (final mention in message.mentions)
+        if (mention.kind == KapyMentionKind.note) mention.id,
+    ];
   }
-  return null;
+  return const [];
 }
 
 /// The draft [answer] holds as [question], a draft changed by hand, says
