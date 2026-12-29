@@ -71,6 +71,10 @@ enum ImportProblem {
   /// The files were that app's, but held nothing to import.
   nothing,
 
+  /// The files were that app's, but laid out in a way its reader doesn't
+  /// know.
+  unfamiliar,
+
   /// The person hasn't let Kapy Notes read the app on this device.
   notAllowed,
 
@@ -219,6 +223,7 @@ class ImportSession extends ChangeNotifier {
       if (e is ImportNotThisApp) _holds = e.holds;
       _problem = switch (e) {
         ImportNotThisApp() => ImportProblem.notThisApp,
+        ImportUnfamiliar() => ImportProblem.unfamiliar,
         ImportNotAllowed() => ImportProblem.notAllowed,
         ImportUnreachable() => ImportProblem.unreachable,
         ImportSignedOut() => ImportProblem.signedOut,

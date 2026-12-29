@@ -357,6 +357,11 @@ class _ImportNotesState extends State<ImportNotes> {
         },
         words.which,
       ),
+      ImportProblem.unfamiliar => (
+        'Kapy Notes can’t read this copy yet',
+        'It’s laid out differently from the copies Kapy Notes knows, so '
+            'nothing was imported.',
+      ),
       ImportProblem.unknown => (
         'Kapy Notes can’t tell which app made this',
         'Pick the app it came from, then choose the files.',

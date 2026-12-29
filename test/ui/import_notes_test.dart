@@ -953,6 +953,25 @@ void main() {
       );
     });
 
+    testWidgets('a copy laid out another way imports nothing and says so', (
+      tester,
+    ) async {
+      final path = copy('iCloud Notes.zip', {
+        'iCloud Notes/Notes/Paint.txt': 'Paint\nThe shed',
+        'iCloud Notes/Notes/Bills.txt': 'Bills\nWater',
+      });
+      await chooseCopy(tester, [path]);
+      expect(find.text('Kapy Notes can’t read this copy yet'), findsOneWidget);
+      expect(
+        find.text(
+          'It’s laid out differently from the copies Kapy Notes knows, so '
+          'nothing was imported.',
+        ),
+        findsOneWidget,
+      );
+      expect(notes.allNotes, isEmpty);
+    });
+
     testWidgets('another part of Apple’s copy says which file to choose', (
       tester,
     ) async {

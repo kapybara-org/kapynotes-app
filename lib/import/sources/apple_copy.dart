@@ -128,14 +128,21 @@ class AppleCopySource extends ImportCountingSource {
     }
     // A note's folder holds a text file named for it. Failing that, a
     // folder with text in it and no such folder below is taken as a note.
+    // Text that fits neither, at the top of the copy or several to a
+    // folder with none named for it, means a layout this doesn't know.
     final named = <String>{};
     final loose = <String>{};
+    final stray = <String>[];
     for (final MapEntry(key: dir, value: inside) in byDir.entries) {
-      if (dir.isEmpty) continue;
-      if (inside.any((path) => _isText(path) && _namedFor(path, dir))) {
+      final texts = inside.where(_isText).toList();
+      if (dir.isEmpty) {
+        stray.addAll(texts);
+      } else if (texts.any((path) => _namedFor(path, dir))) {
         named.add(dir);
-      } else if (inside.any(_isText)) {
+      } else if (texts.length == 1) {
         loose.add(dir);
+      } else if (texts.isNotEmpty) {
+        stray.addAll(texts);
       }
     }
     final noteDirs = {
@@ -146,7 +153,10 @@ class AppleCopySource extends ImportCountingSource {
       for (final dir in {...named, ...loose}) ..._ancestors(dir),
     };
     for (final dir in loose) {
-      if (!above.contains(dir) && !_ancestors(dir).any(noteDirs.contains)) {
+      if (_ancestors(dir).any(noteDirs.contains)) continue;
+      if (above.contains(dir)) {
+        stray.addAll(byDir[dir]!.where(_isText));
+      } else {
         noteDirs.add(dir);
       }
     }
@@ -179,10 +189,32 @@ class AppleCopySource extends ImportCountingSource {
       throw ImportNotThisApp(app, holds: holds);
     }
 
+    void unfamiliar() {
+      for (final entries in open) {
+        entries.release();
+      }
+      throw ImportUnfamiliar(app);
+    }
+
+    final placed = stray.where(
+      (path) => _ancestors(path).any(noteDirs.contains),
+    );
+    if (stray.length > placed.length) unfamiliar();
+    if (noteDirs.isEmpty &&
+        files.keys.any((path) => !path.toLowerCase().endsWith('.csv'))) {
+      unfamiliar();
+    }
+
     final within = <String, List<String>>{};
     for (final path in files.keys) {
       final dir = _ancestors(path).where(noteDirs.contains).firstOrNull;
-      if (dir != null) within.putIfAbsent(dir, () => []).add(path);
+      if (dir != null) {
+        within.putIfAbsent(dir, () => []).add(path);
+      } else if (!path.toLowerCase().endsWith('.csv')) {
+        skipped.add(
+          ImportSkip(ImportSkipReason.unreadable, name: _leafOf(path)),
+        );
+      }
     }
 
     final found = <_Found>[];
@@ -226,6 +258,16 @@ class AppleCopySource extends ImportCountingSource {
     }
 
     final offset = _match(found, rows);
+    // Notes Apple's table lists that no folder brought, beyond what an
+    // untitled or doubled note can account for.
+    final missing =
+        rows.where((row) => !row.claimed && !row.deleted).length -
+        found.where((note) => note.row == null).length;
+    if (missing > 0 && partsOf <= 1) {
+      for (var i = 0; i < missing; i++) {
+        skipped.add(const ImportSkip(ImportSkipReason.unreadable));
+      }
+    }
 
     final notes = <ImportedNote>[];
     final keys = <String, int>{};

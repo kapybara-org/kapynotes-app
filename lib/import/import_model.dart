@@ -282,6 +282,15 @@ class ImportNotThisApp implements Exception {
   final String? holds;
 }
 
+/// Thrown by a source when the inputs are its app's, but laid out in a way
+/// it doesn't know, so that reading them would bring only some of the notes
+/// or bring them wrongly.
+class ImportUnfamiliar implements Exception {
+  const ImportUnfamiliar(this.app);
+
+  final ImportApp app;
+}
+
 /// Thrown by a source that reads an app on this device when the person
 /// hasn't let Kapy Notes read it.
 class ImportNotAllowed implements Exception {

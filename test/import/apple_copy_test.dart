@@ -100,7 +100,6 @@ void main() {
           2,
           3,
         ],
-        'iCloud Notes/Notes/Shopping-2024-03-01T08:00:00Z.txt': 'stray',
         'iCloud Notes/Notes/Shopping/Shopping-2024-03-01T08:00:00Z.txt':
             'Shopping\nEggs\nMilk',
       }),
@@ -463,6 +462,100 @@ void main() {
       expect(keys(zipped).toSet(), hasLength(2));
     },
   );
+
+  group('a copy laid out another way is refused rather than half read', () {
+    for (final (what, files) in [
+      (
+        'a note’s words without a folder of their own',
+        {
+          'iCloud Notes/Notes/Paint.txt': 'Paint\nThe shed',
+          'iCloud Notes/Notes/Bills.txt': 'Bills\nWater',
+        },
+      ),
+      (
+        'words at the top of the copy',
+        {
+          'iCloud Notes/Read me.txt': 'About this copy',
+          'iCloud Notes/Notes/Paint/Paint.txt': 'Paint\nThe shed',
+        },
+      ),
+      (
+        'words beside the notes’ folders',
+        {
+          'iCloud Notes/Notes/Bills.txt': 'Bills\nWater',
+          'iCloud Notes/Notes/Paint/Paint.txt': 'Paint\nThe shed',
+        },
+      ),
+      (
+        'notes kept as something other than text',
+        {
+          'iCloud Notes/Notes Details.csv': _details([
+            [
+              'Paint',
+              '01-31-2025 10:11:12',
+              '01-31-2025 10:11:12',
+              'false',
+              'false',
+              'false',
+              '',
+            ],
+          ]),
+          'iCloud Notes/Notes/Paint/Paint.html': '<p>Paint</p>',
+        },
+      ),
+    ]) {
+      test(what, () async {
+        await expectLater(
+          source.read([_zip('iCloud Notes.zip', files)]),
+          throwsA(isA<ImportUnfamiliar>()),
+        );
+      });
+    }
+  });
+
+  test('notes Apple’s table lists that no folder brings are counted', () async {
+    final read = await source.read([
+      _zip('iCloud Notes.zip', {
+        'iCloud Notes/Notes Details.csv': _details([
+          for (final title in ['Paint', 'Bills', 'Trip'])
+            [
+              title,
+              '01-31-2025 10:11:12',
+              '01-31-2025 10:11:12',
+              'false',
+              'false',
+              'false',
+              '',
+            ],
+        ]),
+        'iCloud Notes/Notes/Paint/Paint.txt': 'Paint\nThe shed',
+      }),
+    ]);
+    expect(read.notes, hasLength(1));
+    expect(
+      [for (final s in read.skipped) (s.reason, s.name)],
+      [
+        (ImportSkipReason.unreadable, null),
+        (ImportSkipReason.unreadable, null),
+      ],
+    );
+    await read.cleanUp?.call();
+  });
+
+  test('a file outside every note is named as left out', () async {
+    final read = await source.read([
+      _zip('iCloud Notes.zip', {
+        'iCloud Notes/Notes/Cover.jpg': _png,
+        'iCloud Notes/Notes/Paint/Paint.txt': 'Paint\nThe shed',
+      }),
+    ]);
+    expect(read.notes, hasLength(1));
+    expect(
+      [for (final s in read.skipped) (s.reason, s.name)],
+      [(ImportSkipReason.unreadable, 'Cover.jpg')],
+    );
+    await read.cleanUp?.call();
+  });
 
   test('counts the notes as it reads them', () async {
     final heard = <(int, int)>[];

@@ -33,8 +33,10 @@ class ImportDropTarget extends StatefulWidget {
 class _ImportDropTargetState extends State<ImportDropTarget> {
   bool _hovering = false;
 
+  bool get _onTop => mounted && (ModalRoute.isCurrentOf(context) ?? true);
+
   void _hover(Offset global) {
-    final hovering = !ImageDropTarget.covers(global);
+    final hovering = _onTop && !ImageDropTarget.covers(global);
     if (hovering != _hovering) setState(() => _hovering = hovering);
   }
 
@@ -47,7 +49,7 @@ class _ImportDropTargetState extends State<ImportDropTarget> {
       onDragExited: (_) => setState(() => _hovering = false),
       onDragDone: (details) {
         setState(() => _hovering = false);
-        if (ImageDropTarget.covers(details.globalPosition)) return;
+        if (!_onTop || ImageDropTarget.covers(details.globalPosition)) return;
         final inputs = [
           for (final file in details.files) ImportInput(file.path),
         ];
