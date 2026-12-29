@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/shared_sign.dart';
 
@@ -25,6 +26,19 @@ void main() {
     expect(
       const SharedSign(page: false, withPeople: true, people: 2).icon,
       KapyIcons.groupOutlined,
+    );
+  });
+
+  test('As it was says the day when it is not today', () {
+    final now = DateTime(2027, 3, 1, 9, 30);
+    String at(DateTime put) => pageAsItWas(put, now: now);
+    final clock = clockTime(DateTime(2027, 3, 1, 12, 10));
+    expect(at(DateTime(2027, 3, 1, 0, 5)), startsWith('As it was at '));
+    expect(at(DateTime(2027, 2, 28, 12, 10)), 'As it was yesterday, $clock');
+    expect(at(DateTime(2027, 1, 8, 12, 10)), 'As it was on Fri 8 Jan, $clock');
+    expect(
+      at(DateTime(2026, 12, 18, 12, 10)),
+      'As it was on Fri 18 Dec 2026, $clock',
     );
   });
 }

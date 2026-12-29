@@ -942,9 +942,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ),
     );
     _meetingNotesToRead = widget.meetingNotesToRead?.listen(_readMeetingNote);
-    _meetingNotesToShare = widget.meetingNotesToShare?.listen(
-      _shareMeetingNote,
-    );
+    _meetingNotesToShare = widget.meetingNotesToShare?.listen(_openWithShare);
     FocusManager.instance.addListener(_syncStatusBar);
     FocusManager.instance.addListener(_endReading);
     _wireMeetings();
@@ -4590,7 +4588,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// Opens [id] there to be read, then its Share over it.
-  void _shareMeetingNote(String id) {
+  void _openWithShare(String id) {
     if (widget.notes.byId(id) == null) return;
     _readMeetingNote(id);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -8244,6 +8242,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         tags: widget.tags,
         listedTags: _listedTags,
         onOpenNote: _select,
+        onShareNote: _openWithShare,
         onImportNotes: _importNotes,
         onReplayIntro: () => replayIntro = true,
         closesOnceSignedIn: closesOnceSignedIn,

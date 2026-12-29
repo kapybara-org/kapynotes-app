@@ -11,7 +11,6 @@ import '../core/haptics.dart';
 import '../core/platform.dart';
 import '../core/system_share.dart';
 import '../core/popup_keyboard.dart';
-import '../core/region_time.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
 import '../data/note.dart';
@@ -40,6 +39,7 @@ import 'join/space_link_panel.dart';
 import 'profile_avatar.dart';
 import 'safety_dialogs.dart';
 import 'sharing_sheet.dart';
+import 'shared_sign.dart' show pageAsItWas;
 import 'tonal_button.dart';
 
 /// What leaves the app from Share beside the people: the thing as text for a
@@ -4017,7 +4017,7 @@ class _PageRow extends StatelessWidget {
                   children: [
                     if (changed && page.link != null && at != null) ...[
                       Text(
-                        'As it was at ${clockTime(at.toLocal())} · ',
+                        '${pageAsItWas(at.toLocal(), now: DateTime.now())} · ',
                         style: quiet,
                       ),
                       _InlineAction(

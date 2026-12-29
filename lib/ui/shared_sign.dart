@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/region_time.dart';
 import '../core/theme.dart';
 import '../data/note.dart';
 import '../pages/note_pages.dart';
 import '../sync/sharing.dart';
 import '../sync/spaces.dart' show SpaceMember;
+import 'sidebar_timestamp.dart';
 
 /// What of a note is out: a page anyone with its link can open, and the
 /// people it is shared with. One small sign says so, the same in the list
@@ -64,6 +66,24 @@ class SharedSign {
 
   @override
   int get hashCode => Object.hash(page, withPeople, people);
+}
+
+/// When a page was last put, for a note that changed since, on the reader's
+/// clock: As it was at 12:10, As it was yesterday, 12:10, or As it was on
+/// Fri 8 Jan, 12:10.
+String pageAsItWas(DateTime at, {required DateTime now}) {
+  final day = DateTime(at.year, at.month, at.day);
+  final today = DateTime(now.year, now.month, now.day);
+  final clock = clockTime(at);
+  return switch (DateTime.utc(
+    today.year,
+    today.month,
+    today.day,
+  ).difference(DateTime.utc(day.year, day.month, day.day)).inDays) {
+    0 => 'As it was at $clock',
+    1 => 'As it was yesterday, $clock',
+    _ => 'As it was on ${SidebarTimestamp.shortDay(day, now: today)}, $clock',
+  };
 }
 
 /// The sign at the top of a note, under its title: what is out, and
