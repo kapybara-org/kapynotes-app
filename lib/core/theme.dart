@@ -423,6 +423,9 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
       desk: desk.copyWith(
         line: _mix(desk.side, ink, dark ? 0.42 : 0.52),
         shadowEdge: _mix(desk.raised, ink, dark ? 0.42 : 0.52),
+        count: _mix(desk.count, ink, 0.45),
+        past: _mix(desk.past, ink, 0.5),
+        overdue: _mix(desk.overdue, extreme, 0.3),
       ),
       increasedContrast: true,
     );
@@ -820,7 +823,15 @@ class DeskRoles {
     required this.shadow,
     required this.shadowEdge,
     required this.coverEdge,
+    required this.count,
+    required this.past,
+    required this.pastWash,
+    required this.overdue,
   });
+
+  /// A tag's dot beside a note's name, and the pie it becomes once one of
+  /// the note's to-dos is done.
+  static const double tagDot = 7;
 
   /// The one surface the rail and the sidebar share.
   final Color side;
@@ -853,6 +864,23 @@ class DeskRoles {
   /// The edge round a notebook's cover, so a pale one holds its shape.
   final Color coverEdge;
 
+  /// A count beside a name in the sidebar ("Lisbon trip 3", "Today 8"):
+  /// the tertiary grey, at 4.5:1 or better on [side] and [hover]. On
+  /// [selected] a count takes [CalcPalette.textSecondary], as a row's time
+  /// does.
+  final Color count;
+
+  /// The words of something that is over, as an ended meeting on the
+  /// calendar: at 4.5:1 or better on [pastWash].
+  final Color past;
+
+  /// What an ended meeting's colour is laid over, so it reads as over
+  /// beside the full colour of what is still to come.
+  final Color pastWash;
+
+  /// A time gone by with its task still open, as words: the danger red.
+  final Color overdue;
+
   /// The one shadow anything floating casts: a 0.5 px edge, a soft 8/24
   /// fall and a 1/2 contact shadow.
   List<BoxShadow> get floating => [
@@ -872,6 +900,10 @@ class DeskRoles {
     Color? shadow,
     Color? shadowEdge,
     Color? coverEdge,
+    Color? count,
+    Color? past,
+    Color? pastWash,
+    Color? overdue,
   }) => DeskRoles(
     side: side ?? this.side,
     raised: raised ?? this.raised,
@@ -883,6 +915,10 @@ class DeskRoles {
     shadow: shadow ?? this.shadow,
     shadowEdge: shadowEdge ?? this.shadowEdge,
     coverEdge: coverEdge ?? this.coverEdge,
+    count: count ?? this.count,
+    past: past ?? this.past,
+    pastWash: pastWash ?? this.pastWash,
+    overdue: overdue ?? this.overdue,
   );
 
   DeskRoles lerp(DeskRoles other, double t) {
@@ -898,6 +934,10 @@ class DeskRoles {
       shadow: mix(shadow, other.shadow),
       shadowEdge: mix(shadowEdge, other.shadowEdge),
       coverEdge: mix(coverEdge, other.coverEdge),
+      count: mix(count, other.count),
+      past: mix(past, other.past),
+      pastWash: mix(pastWash, other.pastWash),
+      overdue: mix(overdue, other.overdue),
     );
   }
 }
@@ -3091,6 +3131,7 @@ CalcPalette _fromTones(_Tones t) {
   );
   Color code(Color ink) => _legible(ink, [t.card], toward: t.text);
   final danger = dark ? _dangerDark : _dangerLight;
+  final pastWash = _mix(t.pane, t.text, dark ? 0.07 : 0.05);
   final wash = t.text.withValues(alpha: _hoverWashAlpha(dark: dark));
   Color tinted(Color ground) =>
       Color.alphaBlend(danger.withValues(alpha: KapyTheme.tintDanger), ground);
@@ -3207,6 +3248,10 @@ CalcPalette _fromTones(_Tones t) {
       shadow: dark ? const Color(0x99000000) : const Color(0x1F000000),
       shadowEdge: dark ? const Color(0x14FFFFFF) : const Color(0x14000000),
       coverEdge: dark ? const Color(0x1FFFFFFF) : const Color(0x14000000),
+      count: _legible(t.tertiary, [t.window, t.rowHover], toward: t.text),
+      past: _legible(t.secondary, [pastWash, t.pane], toward: t.text),
+      pastWash: pastWash,
+      overdue: dangerText,
     ),
   );
 }
