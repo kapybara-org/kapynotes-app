@@ -648,19 +648,21 @@ class _PairOptionState extends State<_PairOption> {
               padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 14),
               decoration: BoxDecoration(
                 color: ink.card,
-                border: phone
-                    ? Border.all(color: palette.desk.line)
-                    : Border.all(color: lit ? ink.mark : palette.desk.line),
+                border: Border.all(
+                  color: lit && !phone
+                      ? ink.mark
+                      : palette.increasedContrast
+                      ? palette.controlBorder
+                      : palette.desk.line,
+                ),
                 borderRadius: BorderRadius.circular(13),
               ),
-              foregroundDecoration: !phone
-                  ? null
-                  : widget.marked
+              foregroundDecoration: phone && widget.marked
                   ? BoxDecoration(
                       border: Border.all(color: ink.mark),
                       borderRadius: BorderRadius.circular(13),
                     )
-                  : taskContrastEdge(context, 13),
+                  : null,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,

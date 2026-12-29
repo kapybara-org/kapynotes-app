@@ -3519,8 +3519,10 @@ void main() {
       });
     }
 
-    testWidgets('on a phone, Increase contrast outlines the pair\'s choices '
-        'in the theme\'s contrast line, and moves nothing', (tester) async {
+    testWidgets('on a phone, Increase contrast turns the hairline round the '
+        'pair\'s choices into the theme\'s contrast line, and moves nothing', (
+      tester,
+    ) async {
       await canonical(tester);
       final rects = <bool, List<Rect>>{};
       for (final increaseContrast in [false, true]) {
@@ -3530,7 +3532,10 @@ void main() {
         );
         await pumpScreen(tester, phone: true, theme: theme);
         await settle(tester);
-        final line = theme.extension<CalcPalette>()!.controlBorder;
+        final palette = theme.extension<CalcPalette>()!;
+        final line = increaseContrast
+            ? palette.controlBorder
+            : palette.desk.line;
         rects[increaseContrast] = [];
         for (final side in ['tasks-pair-left', 'tasks-pair-right']) {
           final card = find.descendant(
@@ -3542,11 +3547,9 @@ void main() {
             (box.decoration as BoxDecoration?)?.border,
             (box.foregroundDecoration as BoxDecoration?)?.border,
           ].nonNulls;
-          expect(
-            borders,
-            increaseContrast ? [Border.all(color: line)] : isEmpty,
-            reason: '$side, increaseContrast: $increaseContrast',
-          );
+          expect(borders, [
+            Border.all(color: line),
+          ], reason: '$side, increaseContrast: $increaseContrast');
           rects[increaseContrast]!.addAll([
             tester.getRect(card.first),
             tester.getRect(

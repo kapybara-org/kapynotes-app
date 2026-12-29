@@ -218,16 +218,23 @@ class CalendarDay extends StatelessWidget {
       child: Wrap(
         spacing: 8,
         children: [
+          // A phone's today is in orange, then the whole date.
           Text(
             today ? 'Today' : weekdayName(day),
             style: style.text(
               style.head,
-              palette.textPrimary,
+              today && style.forPhone
+                  ? palette.accentText
+                  : palette.textPrimary,
               weight: AppWeight.semibold,
             ),
           ),
           Text(
-            today ? shortDate(day) : dayAndMonth(day),
+            today && style.forPhone
+                ? '${weekdayName(day)}, ${day.day} ${monthName(day)}'
+                : today
+                ? shortDate(day)
+                : dayAndMonth(day),
             style: style.text(style.head, palette.textTertiary),
           ),
         ],

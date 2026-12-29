@@ -3357,7 +3357,10 @@ class _PhoneTaskRow extends StatelessWidget {
                             Row(
                               spacing: 6,
                               children: [
-                                if (!ownNote)
+                                if (!ownNote) ...[
+                                  NoteDot(
+                                    note: label == null ? null : item.note,
+                                  ),
                                   Flexible(
                                     child: Text(
                                       label ?? 'No note',
@@ -3369,6 +3372,7 @@ class _PhoneTaskRow extends StatelessWidget {
                                       style: meta,
                                     ),
                                   ),
+                                ],
                                 if (time != null) ...[
                                   Text(
                                     ownNote ? time : '·  $time',

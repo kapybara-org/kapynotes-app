@@ -53,8 +53,11 @@ void main() {
   }
 
   group('the tab', () {
-    testWidgets('"Calendar", the month, the week from Monday, and the day as '
-        "one list in the panel's order", (tester) async {
+    testWidgets('"Calendar", the month as a filled button, the week from '
+        'Monday in letters with today\'s in orange, "Today" in orange with '
+        "the whole date, and the day as one list in the panel's order", (
+      tester,
+    ) async {
       final source = await boardSource(tester);
       await pumpPhoneCalendar(tester, source: source);
 
@@ -62,7 +65,43 @@ void main() {
       expect(find.text('December'), findsOneWidget);
       expect(key('phone-calendar-month-grid'), findsNothing);
       expect(strip(tester), [7, 8, 9, 10, 11, 12, 13]);
-      expect(find.text('Mon'), findsOneWidget);
+      expect(find.text('M'), findsOneWidget, reason: 'weekday letters');
+      expect(find.text('Mon'), findsNothing);
+      final palette = tester.element(cell(12, 10)).palette;
+      Color colourIn(Finder of, String text) => tester
+          .widget<Text>(find.descendant(of: of, matching: find.text(text)))
+          .style!
+          .color!;
+      expect(
+        colourIn(cell(12, 10), 'T'),
+        palette.accentText,
+        reason: "today's letter in orange",
+      );
+      expect(colourIn(cell(12, 11), 'F'), palette.textTertiary);
+      expect(
+        colourIn(cell(12, 7), '7'),
+        palette.textTertiary,
+        reason: 'a day that is over',
+      );
+      expect(colourIn(cell(12, 11), '11'), palette.textPrimary);
+      expect(
+        tester.widget<Text>(find.text('Today')).style!.color,
+        palette.accentText,
+      );
+      expect(find.text('Thursday, 10 December'), findsOneWidget);
+      final month = tester.widget<Container>(
+        find
+            .descendant(
+              of: key('phone-calendar-month'),
+              matching: find.byType(Container),
+            )
+            .first,
+      );
+      expect(
+        (month.decoration! as BoxDecoration).color,
+        palette.trackBackground,
+        reason: 'the month is a filled button',
+      );
       expect(
         tester.getSemantics(cell(12, 10)),
         matchesSemantics(
