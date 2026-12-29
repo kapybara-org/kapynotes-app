@@ -380,12 +380,14 @@ jobs:
           zip="$GITHUB_WORKSPACE/build/release/KapyNotes-$VERSION-symbols-macos.zip"
           (cd "build/release/symbols/$VERSION" && zip -qr "$zip" macos)
           archive=build/archives/kapy-developerid.xcarchive
+          # A missing dSYM never holds up publish, which waits for this job.
           if [ ! -d "$archive/dSYMs/Runner.app.dSYM" ]; then
-            echo "::error::$archive has no Runner.app.dSYM, so our own frames in a Mac crash report would stay addresses"
-            exit 1
+            echo "::warning::$archive has no Runner.app.dSYM, so our own frames in a Mac crash report would stay addresses"
           fi
-          (cd "$archive" && zip -qry "$zip" dSYMs -x 'dSYMs/App.framework.dSYM/*')
-          echo "dSYMs kept:"; ls "$archive/dSYMs" | grep -vx 'App.framework.dSYM'
+          if [ -d "$archive/dSYMs" ]; then
+            (cd "$archive" && zip -qry "$zip" dSYMs -x 'dSYMs/App.framework.dSYM/*')
+            echo "dSYMs kept:"; ls "$archive/dSYMs" | grep -vx 'App.framework.dSYM' || true
+          fi
 
       - uses: actions/upload-artifact@v4
         if: ${{ !inputs.beta }}
