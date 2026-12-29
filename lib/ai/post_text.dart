@@ -1,30 +1,34 @@
 /// What keeps a post (KAP-1079) to its rules whichever model wrote it, the
 /// app's copy of the server's server/src/post-text.ts: no dash used as a
-/// pause, and the claim check behind "Not in your note". Kapy AI Cloud's
+/// pause, capitals that follow the note, and the claim check behind "Not in
+/// your note". Kapy AI Cloud's
 /// answers already come through the server's; the device's own model and
 /// the person's own accounts come through these. Nothing here logs text.
 library;
 
 const _pauseDashes = '\u2013\u2014\u2015\u2e3a\u2e3b';
 
-final _range = RegExp('(\\d)[ \\t]*[\\u2012$_pauseDashes][ \\t]*(?=\\d)');
+final _range = RegExp(
+  '(\\d)(?:[ \\t]*[\\u2012$_pauseDashes][ \\t]*|[ \\t]+-[ \\t]+)(?=\\d)',
+);
 final _listMark = RegExp('(^|\\n)([ \\t]*)[$_pauseDashes][ \\t]*');
 final _pause = RegExp(
   '[ \\t]*[$_pauseDashes]+[ \\t]*|(?<=\\S)[ \\t]+--?[ \\t]+(?=\\S)|'
-  '(?<=\\S)--(?=\\S)',
+  '(?<=[^\\s-])--(?=[^\\s-])',
 );
 final _closing = RegExp('[)\\]}\'"”’,.;:!?।]');
 final _stop = RegExp('[,.;:!?।]');
 final _opening = RegExp('[(\\[{\'"“‘]');
 
 /// [text] with every dash used as a pause taken out, in any language:
-/// - between two numbers an en or em dash is a range, and becomes "-"
-///   ("25–35");
+/// - between two numbers an en or em dash, or a spaced "-", is a range,
+///   and becomes "-" ("25–35", "2 - 3");
 /// - at the start of a line it is a list mark, and becomes "- ";
 /// - anywhere else an en or em dash, a spaced "-" or "--" between words, is
 ///   a pause: it becomes ", ", or a space after a comma or full stop, or
 ///   goes at the end of a line or before closing punctuation.
-/// A hyphen inside a word ("well-paid") stays.
+/// A hyphen inside a word ("well-paid"), and a run of three or more
+/// ("|---|", "---"), stay.
 String withoutDashes(String text) => text
     .replaceAllMapped(_range, (match) => '${match[1]}-')
     .replaceAllMapped(_listMark, (match) => '${match[1]}${match[2]}- ')
@@ -81,18 +85,176 @@ class DashFilter {
   }
 }
 
-/// [pieces], an answer as it comes, through a [DashFilter]: what a model
-/// writes is shown with no dash as a pause, as the server shows Kapy AI
-/// Cloud's.
-Stream<String> streamWithoutDashes(Stream<String> pieces) async* {
-  final filter = DashFilter();
+// ---------------------------------------------------------------------------
+// Capitals that follow the note
+
+/// How a person's notes use capitals ([noteCase]).
+sealed class NoteCase {
+  const NoteCase();
+}
+
+/// Notes that write capitals ([writesCapitals]): a post gets them too.
+final class NoteCapitals extends NoteCase {
+  const NoteCapitals();
+}
+
+/// Notes in Latin letters written all in lower case, with the words they
+/// write: a post is in lower case too.
+final class NoteLowerCase extends NoteCase {
+  const NoteLowerCase(this.words);
+
+  final Set<String> words;
+}
+
+final _capitalI = RegExp(
+  r"(?<![\p{L}\p{N}'’])I(?![\p{L}\p{N}])",
+  unicode: true,
+);
+final _capitalStart = RegExp(
+  r'(?:^|[.!?]\s+|\n[ \t]*(?:[-*•][ \t]+)?)["“‘(]?\p{Lu}\p{Ll}',
+  unicode: true,
+);
+
+/// Whether [note] writes in capitals: a capital "I", or a capital at the
+/// start of any sentence in Latin letters.
+bool writesCapitals(String note) =>
+    _capitalI.hasMatch(note) || _capitalStart.hasMatch(note);
+
+final _lowerI = RegExp(
+  r"(?<![\p{L}\p{N}'’/.@#-])i(?=(?:['’](?:m|ve|ll|d|s))?(?![\p{L}\p{N}]))",
+  unicode: true,
+);
+final _lowerStart = RegExp(
+  r'(^|[.!?]["”’)]*[ \t]+|\n[ \t]*(?:[-*•][ \t]+)?)(["“‘(]?)(\p{Ll})',
+  unicode: true,
+);
+
+/// [text] with a capital "I" and a capital at the start of each sentence or
+/// line, for a person whose notes write them ([writesCapitals]). A page
+/// fence, a hashtag and a link stay as they are.
+String withCapitals(String text) => text
+    .replaceAll(_lowerI, 'I')
+    .replaceAllMapped(
+      _lowerStart,
+      (match) => '${match[1]}${match[2]}${match[3]!.toUpperCase()}',
+    );
+
+final _latinLower = RegExp('[a-z]');
+final _mixedCase = RegExp(r'\p{Lu}\p{Ll}', unicode: true);
+final _noteWord = RegExp(r'[\p{L}\p{N}]+', unicode: true);
+
+/// How [note] uses capitals: [NoteCapitals] when it writes them; for a note
+/// in Latin letters written all in lower case, [NoteLowerCase]; null for
+/// anything else, such as Devanagari, and a post is left as written.
+NoteCase? noteCase(String note) {
+  if (writesCapitals(note)) return const NoteCapitals();
+  if (!_latinLower.hasMatch(note) || _mixedCase.hasMatch(note)) return null;
+  return NoteLowerCase({
+    for (final match in _noteWord.allMatches(note)) match[0]!,
+  });
+}
+
+final _pronounI = RegExp(
+  r"(?<![\p{L}\p{N}'’/.@#-])[iI](?=(?:['’](?:m|ve|ll|d|s))?(?![\p{L}\p{N}]))",
+  unicode: true,
+);
+final _lineOrEnd = RegExp(r'[^\n]*\n|[^\n]+');
+final _fence = RegExp(r'^[ \t]*:::');
+final _anotherLabel = RegExp(r'^[ \t]*Another\b(?: post:)?');
+final _anyWord = RegExp(r'\p{L}[\p{L}\p{N}]*', unicode: true);
+final _hasCapital = RegExp(r'\p{Lu}', unicode: true);
+final _upperStart = RegExp(
+  r'(^|[.!?]["”’)]*[ \t]+|^[ \t]*(?:[-*•][ \t]+)?)(["“‘(]?)(\p{Lu})'
+  r"(?=\p{Ll}|[ \t,.!?;:'’])",
+  unicode: true,
+);
+
+/// [text] in the case of the person's notes ([noteCase]). For one who
+/// writes capitals, [withCapitals]. For one who writes all in lower case,
+/// every sentence and line starts in lower case, "I" is "i", and a word
+/// their notes write in lower case ("mrr", "tuesday") is written so. An
+/// acronym, the page's fence and the "Another post" label stay.
+String inTheirCase(String text, NoteCase? kind) => switch (kind) {
+  null => text,
+  NoteCapitals() => withCapitals(text),
+  NoteLowerCase(:final words) => [
+    for (final match in _lineOrEnd.allMatches(text))
+      if (match[0]! case final line when _fence.hasMatch(line))
+        line
+      else if (_anotherLabel.firstMatch(match[0]!)?[0] ?? '' case final label)
+        label +
+            match[0]!
+                .substring(label.length)
+                .replaceAll(_pronounI, 'i')
+                .replaceAllMapped(
+                  _anyWord,
+                  (word) =>
+                      _hasCapital.hasMatch(word[0]!) &&
+                          words.contains(word[0]!.toLowerCase())
+                      ? word[0]!.toLowerCase()
+                      : word[0]!,
+                )
+                .replaceAllMapped(
+                  _upperStart,
+                  (start) => '${start[1]}${start[2]}${start[3]!.toLowerCase()}',
+                ),
+  ].join(),
+};
+
+/// [inTheirCase] over an answer that comes in pieces, as [DashFilter]
+/// does: a word at the end of a piece is held until the next shows where
+/// it ends.
+class CaseFilter {
+  CaseFilter(this.kind);
+
+  final NoteCase? kind;
+  String _held = '';
+  String _last = '\n';
+
+  static final _tail = RegExp(r"[\p{L}\p{M}\p{N}'’]*$", unicode: true);
+
+  String push(String piece) {
+    _held += piece;
+    final tail = _tail.firstMatch(_held)!.start;
+    final ready = _held.substring(0, tail);
+    _held = _held.substring(tail);
+    return _show(ready);
+  }
+
+  String end() {
+    final rest = _held;
+    _held = '';
+    return _show(rest);
+  }
+
+  String _show(String ready) {
+    if (ready.isEmpty) return '';
+    final context = _last;
+    final shown = inTheirCase(context + ready, kind).substring(context.length);
+    final all = context + shown;
+    final from = all.lastIndexOf('\n');
+    _last = all.substring(from > all.length - 400 ? from : all.length - 400);
+    return shown;
+  }
+}
+
+/// [pieces], a post as it comes, with no dash as a pause ([DashFilter]) and
+/// in the case of the person's notes ([CaseFilter], from [notes]), as the
+/// server writes Kapy AI Cloud's.
+Stream<String> streamAsTheirs(Stream<String> pieces, String notes) async* {
+  final dashes = DashFilter();
+  final capitals = CaseFilter(noteCase(notes));
   await for (final piece in pieces) {
-    final shown = filter.push(piece);
+    final shown = capitals.push(dashes.push(piece));
     if (shown.isNotEmpty) yield shown;
   }
-  final rest = filter.end();
+  final rest = capitals.push(dashes.end()) + capitals.end();
   if (rest.isNotEmpty) yield rest;
 }
+
+/// [post], written whole, as [streamAsTheirs] writes it.
+String asTheirs(String post, String notes) =>
+    inTheirCase(withoutDashes(post), noteCase(notes));
 
 // ---------------------------------------------------------------------------
 // The claim check ("Not in your note")
@@ -237,7 +399,7 @@ final Set<String> _starters =
             'moved ran wrote built shipped wanted needed felt thought knew learned '
             'learnt left back home work mine yours ours redid '
             'ab aaj phir fir toh to bas sirf kuch isliye isi iss is woh wo usne '
-            'unhone humne maine mera meri mere hamara hamari aapke aapka aap kal sab '
+            'unhone humne maine mera meri mere hamara hamari hamare aapke aapka aap kal sab '
             'sabse pehle jab agar lekin par aur ek yeh ye kya kaise kyun kabhi abhi '
             'haan nahi naya nayi team koi hum aage unka unki uska uski iska apna apni')
         .split(' ')
@@ -326,6 +488,7 @@ final _hashtag = RegExp(r'#[\p{L}\p{M}\p{N}_]+', unicode: true);
 final _camel = RegExp(r'^[A-Z]?[a-z]+[A-Z]');
 final _capital = RegExp(r'^\p{Lu}', unicode: true);
 final _acronym = RegExp(r'^\p{Lu}{2,}$', unicode: true);
+final _pronounStart = RegExp("^I['’]");
 final _ordinal = RegExp(r'^(?:first|second|third|fourth|fifth|tenth)$');
 
 /// The claim check behind "Not in your note": each sentence of [post] that
@@ -360,7 +523,9 @@ List<NewClaim> claimsNotInNote(String post, String source) {
       final isKnown = known.contains(_stem(lower));
       final camel = _camel.hasMatch(word);
       final capital =
-          _capital.hasMatch(word) && !_sentenceStartOk.contains(word);
+          _capital.hasMatch(word) &&
+          !_sentenceStartOk.contains(word) &&
+          !_pronounStart.hasMatch(word);
       final acronym = _acronym.hasMatch(word);
       final day = _times.any((group) => group.contains(lower));
       final opening =

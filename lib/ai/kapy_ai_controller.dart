@@ -1659,7 +1659,10 @@ class KapyAiController extends KapyAi {
           ownInstructions: reaskInstructions,
         ),
       );
-      final fixed = withRewrites(page.text, flagged, rewritten, text);
+      final fixed = inTheirCase(
+        withRewrites(page.text, flagged, rewritten, text),
+        noteCase(_postText(notes)),
+      );
       return fixed == page.text ? said : said.replaceFirst(page.text, fixed);
     } catch (error) {
       debugPrint(
@@ -2604,18 +2607,21 @@ class KapyAiController extends KapyAi {
     KapyEnd? end;
     Object? failure;
     final engine = _engineFor(using);
-    // Kapy AI Cloud's server takes a post's dashes out itself.
-    final dashes =
-        post != null && act == null && using.kind != KapyModelKind.cloud;
+    // Kapy AI Cloud's server writes a post as theirs itself: no dash as a
+    // pause, capitals as their notes have them.
+    final theirs =
+        post != null && act == null && using.kind != KapyModelKind.cloud
+        ? _postNotes(post.noteIds)?.map((note) => note.body).join('\n')
+        : null;
     if (act == null && engine is StreamingAnswerEngine) {
       final pieces = engine.stream(using, request());
       (text, end, failure) = await _written(
         chat.id,
-        dashes ? streamWithoutDashes(pieces) : pieces,
+        theirs == null ? pieces : streamAsTheirs(pieces, theirs),
       );
     } else {
       text = await engine.answer(using, request());
-      if (dashes) text = withoutDashes(text);
+      if (theirs != null) text = asTheirs(text, theirs);
       Haptics.answerStarted();
     }
     final cloud = using.kind == KapyModelKind.cloud;

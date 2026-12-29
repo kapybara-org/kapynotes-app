@@ -1,4 +1,4 @@
-import '../ai/post_text.dart' show withoutDashes;
+import '../ai/post_text.dart' show asTheirs;
 import 'note_summary_text.dart';
 
 /// Where a summary gets written.
@@ -230,9 +230,9 @@ class DeviceSummarizer implements Summarizer {
       jobId: jobId,
       post: post,
     );
-    // A post goes out as the person's: no dash as a pause, as the server
-    // writes Kapy AI Cloud's.
-    return post == null ? written : withoutDashes(written);
+    // A post goes out as the person's: no dash as a pause and capitals as
+    // the recording has them, as the server writes Kapy AI Cloud's.
+    return post == null ? written : asTheirs(written, text);
   }
 
   @override

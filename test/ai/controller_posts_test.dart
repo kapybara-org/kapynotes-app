@@ -62,8 +62,11 @@ void main() {
     device = _Replies();
   });
 
-  Future<KapyAiController> build() async {
+  Future<KapyAiController> build({
+    List<Map<String, Object?>> more = const [],
+  }) async {
     final notes = await notesWith([
+      ...more,
       noteJson('day', _day),
       noteJson('trip', 'Lisbon trip\nflights booked, plumber Friday'),
       noteJson('hidden-day', 'My day\nA secret day', hidden: true),
@@ -303,6 +306,38 @@ void main() {
       await makePost(ai, network: PostNetwork.x);
       expect(device.asked, hasLength(2));
       expect(postText(ai), 'What made the run, the first in a while, good?');
+    });
+
+    test("follows the note's capitals: a note written all in lower case "
+        "gets a post in lower case on the device's model", () async {
+      final ai = await build(
+        more: [
+          noteJson(
+            'cutover',
+            'cutover\nwindow planned for 14h. actual: 40 min. rehearsed it 3x '
+                "on a copy of prod last week, that's why. finished the "
+                'warehouse migration for a logistics client. next one is the '
+                'billing cutover in january, same plan.',
+          ),
+        ],
+      );
+      ai.defaultModel = FakeDeviceModel.apple;
+      device.replies.add(
+        _post(
+          'Post for X',
+          'Window planned for 14h. Actual: 40 min.\nI rehearsed it 3x — '
+              "That's why.",
+        ),
+      );
+      await ai.makePost('cutover', network: PostNetwork.x);
+      if (ai.pending != null) await ai.proceed();
+      expect(
+        postText(ai),
+        contains(
+          "window planned for 14h. actual: 40 min.\ni rehearsed it 3x, "
+          "that's why.",
+        ),
+      );
     });
 
     test("comes out as the device's model writes, piece by piece", () async {
