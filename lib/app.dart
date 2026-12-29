@@ -1885,15 +1885,19 @@ class _KapyNotesAppState extends State<KapyNotesApp>
               MediaQuery.of(context),
               View.of(context),
             );
-            final negativeInset = media.viewInsets.bottom < 0;
+            // A keyboard below nothing, or taller than the window, as a busy
+            // iOS reports for a frame (KAP-994), is no keyboard: the pages
+            // keep their height through it.
+            final keyboard = media.viewInsets.bottom;
+            final noKeyboard = keyboard < 0 || keyboard > media.size.height;
             return MediaQuery(
               data: media.copyWith(
                 textScaler: widget.prefs.appTextSize.applyTo(media.textScaler),
                 highContrast: asks,
-                viewInsets: negativeInset
+                viewInsets: noKeyboard
                     ? media.viewInsets.copyWith(bottom: 0)
                     : null,
-                padding: negativeInset
+                padding: noKeyboard
                     ? media.padding.copyWith(bottom: media.viewPadding.bottom)
                     : null,
               ),
