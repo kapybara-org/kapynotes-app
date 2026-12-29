@@ -6,6 +6,7 @@
 //   displays:<name>               axe displays, kept as <name>-displays.txt
 //   expect-landscape:<name>       the same, failing unless the active screen
 //   expect-portrait:<name>        is in that orientation
+//   openurl:notebooks|calendar    simctl openurl kapynotes://<that>
 //
 // A device shot is the simulator's own screen, from simctl. Everything AXe
 // answers goes to the job's log and build/screenshots/turn-<device>.log.
@@ -79,6 +80,14 @@ Future<void> main() async {
         return displays(what, wanted: 'landscape');
       case 'expect-portrait' when _name.hasMatch(what):
         return displays(what, wanted: 'portrait');
+      case 'openurl' when what == 'notebooks' || what == 'calendar':
+        final (code, out) = await run('xcrun', [
+          'simctl',
+          'openurl',
+          device,
+          'kapynotes://$what',
+        ]);
+        return code == 0 ? null : 'simctl openurl $what exited $code: $out';
     }
     return 'no such action: $action';
   }

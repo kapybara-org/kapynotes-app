@@ -18,7 +18,9 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
+import 'package:kapy_notes/core/deep_links.dart';
 import 'package:kapy_notes/data/blob_store.dart';
+import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
@@ -28,6 +30,7 @@ import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:kapy_notes/ui/editor/note_image_view.dart';
 import 'package:kapy_notes/ui/editor/note_video_view.dart';
+import 'package:kapy_notes/ui/notebook_tree.dart' show NotebookTree;
 import 'package:kapy_notes/ui/phone_upright.dart';
 import 'package:kapy_notes/ui/sidebar.dart' show NoteRow;
 import 'package:material_ui/material_ui.dart';
@@ -110,6 +113,11 @@ void main() {
     store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
     final notes = NotesStore(store, blobs: blobs);
     final prefs = LayoutPrefs(store)..load();
+    final folders = FolderStore(store);
+    await folders.load();
+    folders.create('Trips');
+    final links = DeepLinks.platform();
+    addTearDown(links.dispose);
     await notes.load();
     // Lisbon trip: a dozen lines, then its photo and its video, so the note
     // is scrolled to reach them.
@@ -133,6 +141,8 @@ void main() {
         rates: offlineRates(store),
         prefs: prefs,
         shortcuts: ShortcutPrefs(store)..load(),
+        folders: folders,
+        deepLinks: links,
       ),
     );
     await tester.pumpAndSettle(const Duration(seconds: 1));
@@ -283,6 +293,52 @@ void main() {
       await screenshot('$tag-4-back-upright', device: true);
       expect(tester.takeException(), isNull);
     }
+
+    // kapynotes://notebooks (KAP-1064), with the note open under it: an
+    // iPhone slides the notebook sidebar in over the note, as ☰ does, and an
+    // iPad opens Notebooks beside the page, as the rail's Notebooks does. The
+    // same link again within five seconds does nothing more, and
+    // kapynotes://calendar does nothing at all.
+    final panel = find.byKey(const ValueKey('sidebar-panel'));
+    bool notebooksShown() => phone
+        ? panel.evaluate().isNotEmpty
+        : prefs.foldersShown && find.byType(NotebookTree).evaluate().isNotEmpty;
+    Future<void> link(String to) async {
+      expect(await deviceAction('openurl:$to'), isNull);
+      await settle();
+      await settle();
+      say(
+        'kapynotes://$to: notebooks ${notebooksShown() ? 'shown' : 'not shown'}',
+      );
+    }
+
+    expect(find.byType(NoteEditor), findsOneWidget);
+    expect(notebooksShown(), isFalse);
+    await link('notebooks');
+    expect(notebooksShown(), isTrue, reason: 'kapynotes://notebooks');
+    expect(find.byType(NoteEditor, skipOffstage: false), findsOneWidget);
+    if (phone) expect(noteBack, findsOneWidget, reason: 'the note under it');
+    await screenshot('$tag-5-notebooks-link', device: true);
+
+    await link('notebooks');
+    expect(notebooksShown(), isTrue, reason: 'the same link again');
+    if (phone) expect(noteBack, findsOneWidget);
+
+    if (phone) {
+      await tester.binding.handlePopRoute();
+      await settle();
+      expect(notebooksShown(), isFalse, reason: 'Back closes the sidebar');
+      expect(noteBack, findsOneWidget, reason: 'and the note is still open');
+      expect(find.byType(NoteEditor), findsOneWidget);
+    }
+    await screenshot('$tag-6-notebooks-closed', device: true);
+
+    final shownBefore = notebooksShown();
+    await link('calendar');
+    expect(notebooksShown(), shownBefore, reason: 'kapynotes://calendar');
+    expect(find.byType(NoteEditor), findsOneWidget);
+    if (phone) expect(noteBack, findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
 
