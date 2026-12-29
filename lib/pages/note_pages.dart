@@ -175,7 +175,10 @@ class PageTooBig extends PageRefusal {
 /// The page went while this was under way: switched off, taken down, or its
 /// note deleted.
 class PageGone extends PageRefusal {
-  const PageGone();
+  const PageGone({this.removed = false});
+
+  /// Taken down after a report, rather than switched off or never there.
+  final bool removed;
 }
 
 /// How a note is turned into a page: Share hands this the reading it already
@@ -330,15 +333,26 @@ class NotePages extends ChangeNotifier {
     final record = page?.record;
     if (page == null || record == null) throw const PageGone();
     if (note.isHidden || note.isTrashed) throw const PageGone();
-    final next = await _put(
-      id: page.id,
-      noteId: note.id,
-      key: record.key,
-      update: record.update + 1,
-      parts: parts ?? record.parts,
-      draft: draft,
-      before: record.pictures,
-    );
+    final PageRecord next;
+    try {
+      next = await _put(
+        id: page.id,
+        noteId: note.id,
+        key: record.key,
+        update: record.update + 1,
+        parts: parts ?? record.parts,
+        draft: draft,
+        before: record.pictures,
+      );
+    } on PageGone {
+      // Off already, from another device or a takedown: the next press
+      // makes a new page.
+      if (identical(_byNote[note.id], page)) {
+        _byNote.remove(note.id);
+        notifyListeners();
+      }
+      rethrow;
+    }
     _byNote[note.id] = LivePage(
       id: page.id,
       noteId: note.id,
@@ -550,7 +564,9 @@ class NotePages extends ChangeNotifier {
         );
     }
     if (error.status == 402) return const PagesNeedPro();
-    if (error.status == 404 || error.status == 410) return const PageGone();
+    if (error.status == 404 || error.status == 410) {
+      return PageGone(removed: body['state'] == 'removed');
+    }
     throw error;
   }
 }

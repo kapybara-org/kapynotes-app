@@ -20,6 +20,9 @@ import 'package:flutter/services.dart'
         SystemUiOverlayStyle;
 import 'package:material_ui/material_ui.dart';
 
+import '../ai/note_media.dart' show drawingPicture;
+import '../pages/page_builder.dart';
+import '../pages/page_document.dart' show PageKind;
 import '../audio/noise_removals.dart';
 import '../calendar/calendar_agenda.dart';
 import '../calendar/calendar_model.dart';
@@ -6351,6 +6354,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         note: note,
         sharing: account?.sharing,
         billing: account?.billing,
+        pages: account?.pages,
         out: _shareOut(note),
         myDay: myDay,
         subtitle: myDay ? '${Note.dayEntryTitle} · ${shortDate(day)}' : null,
@@ -6369,6 +6373,30 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   ShareOut _shareOut(Note note) => ShareOut(
     text: () async => renderNoteShareText(_exportRequest(note).read()),
     saveAsFile: () => _exportNote(note),
+    page: SharePage(
+      kind: PageKind.note,
+      leftOut: PageLeftOut.of(_exportRequest(note).read()),
+      draft: (parts) => ({required id, required update}) {
+        final now = widget.notes.byId(note.id) ?? note;
+        return buildPageDraft(
+          print: _exportRequest(now).read(),
+          id: id,
+          update: update,
+          sender: switch (widget.account?.user?.name.trim()) {
+            final String name when name.isNotEmpty => name,
+            _ => null,
+          },
+          now: DateTime.now().toUtc(),
+          bytesOf: widget.notes.blobs.read,
+          drawing: () async => switch (now.drawing) {
+            final drawing? when !drawing.isEmpty => drawingPicture(
+              drawing.elements,
+            ),
+            _ => null,
+          },
+        );
+      },
+    ),
   );
 
   /// What stands between this account and sharing, as the step Account & sync

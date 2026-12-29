@@ -10,16 +10,21 @@ import '../core/haptics.dart';
 import '../core/platform.dart';
 import '../core/system_share.dart';
 import '../core/popup_keyboard.dart';
+import '../core/region_time.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
 import '../data/note.dart';
 import '../images/image_clipboard.dart';
+import '../pages/note_pages.dart';
+import '../pages/page_builder.dart';
+import '../pages/page_document.dart';
 import '../sync/joining.dart';
 import '../sync/presence.dart';
 import '../sync/safety.dart';
 import '../sync/sharing.dart';
 import '../sync/spaces.dart';
-import '../sync/sync_api.dart' show SyncRefusedException;
+import '../sync/sync_api.dart'
+    show SyncRefusedException, SyncTransientException;
 import 'account/encryption_pane.dart' show changeDate;
 import 'billing/pro_sheet.dart';
 import 'control_surface.dart';
@@ -43,7 +48,12 @@ class ShareOut {
     this.saveAsFile,
     this.makePost,
     this.postSpendsCredit = false,
+    this.page,
   });
+
+  /// The note as a page anyone with the link can open. Null where the thing
+  /// can't be a page.
+  final SharePage? page;
 
   /// The thing as plain text, for Copy as text and Other apps….
   final Future<String> Function() text;
@@ -58,6 +68,25 @@ class ShareOut {
 
   /// Whether Kapy AI Cloud writes the post, so a credit would be spent.
   final bool postSpendsCredit;
+}
+
+/// How a note becomes a page: the draft made when Copy link or Update is
+/// pressed, never when Share opens, and what would stay out of it.
+class SharePage {
+  const SharePage({
+    required this.kind,
+    required this.draft,
+    this.leftOut = PageLeftOut.none,
+  });
+
+  final PageKind kind;
+
+  /// The note as it is when pressed, with a meeting's [MeetingParts].
+  final PageDraftMaker Function(MeetingParts? parts) draft;
+
+  /// What stays in the note, as far as is known before its pictures are
+  /// read.
+  final PageLeftOut leftOut;
 }
 
 /// Whether Make a post stands in Share. Off until Kapy AI's post draft is in
@@ -88,6 +117,7 @@ Future<void> showShareDialog(
   required Sharing? sharing,
   required ShareOut out,
   Billing? billing,
+  NotePages? pages,
   String? subtitle,
   bool myDay = false,
   VoidCallback? onSignIn,
@@ -99,6 +129,7 @@ Future<void> showShareDialog(
       note: note,
       sharing: sharing,
       billing: billing,
+      pages: pages,
       out: out,
       subtitle: subtitle,
       myDay: myDay,
@@ -181,6 +212,7 @@ class _NoteShareSheet extends StatefulWidget {
     required this.note,
     required this.sharing,
     required this.billing,
+    required this.pages,
     required this.out,
     required this.subtitle,
     required this.myDay,
@@ -189,6 +221,10 @@ class _NoteShareSheet extends StatefulWidget {
   });
 
   final Note note;
+
+  /// The account's pages. Null, or off on the server, leaves the page out
+  /// of the sheet.
+  final NotePages? pages;
 
   /// Null while signed out: the sheet then offers Sign in in place of the
   /// people and the link, and everything else works as it does signed in.
@@ -218,7 +254,12 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
   _Audience _audience = _Audience.thisNote;
   bool _busy = false;
   bool _proAsked = false;
+  bool _pagesProAsked = false;
   String? _error;
+
+  /// What stayed out of the page this sheet last made or updated, exactly:
+  /// before that, [SharePage.leftOut]'s guess.
+  PageLeftOut? _leftOut;
   String? _notice;
   String? _loadedLinkOf;
 
@@ -245,15 +286,20 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
     super.initState();
     widget.sharing?.addListener(_changed);
     widget.sharing?.presenceChanges.addListener(_changed);
+    widget.pages?.addListener(_changed);
     _focus.addListener(_changed);
     _rows.addListener(_changed);
     if (widget.sharing != null) unawaited(_refreshQuietly());
+    if (widget.pages case final pages? when !pages.loaded) {
+      unawaited(pages.refresh().catchError((Object _) {}));
+    }
   }
 
   @override
   void dispose() {
     widget.sharing?.removeListener(_changed);
     widget.sharing?.presenceChanges.removeListener(_changed);
+    widget.pages?.removeListener(_changed);
     _focus.removeListener(_changed);
     _rows.removeListener(_changed);
     _focus.dispose();
@@ -307,7 +353,13 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
       }
       if (mounted && notice != null) setState(() => _notice = notice);
     } catch (error) {
-      if (mounted) setState(() => _error = describeSharingError(error));
+      if (!mounted) return;
+      setState(
+        () => _error = switch (error) {
+          _PageWords(:final words) => words,
+          _ => describeSharingError(error),
+        },
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -723,29 +775,6 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
     }
   }
 
-  /// Copy link: the link that's out already, or a new one made for this
-  /// press, copied either way. Nothing is made by opening the sheet.
-  Future<void> _copyOrMakeLink(Joining joining) async {
-    final space = _space;
-    final made = space == null ? null : joining.linkOf(space.id);
-    if (made != null) {
-      await _copyLinkOf(made);
-      return;
-    }
-    final host = context;
-    await _run(() async {
-      final link = space == null
-          ? await _makeLinkFor(joining)
-          : await joining.makeLink(
-              space.id,
-              role: SpaceRole.viewer,
-              approval: false,
-            );
-      await Clipboard.setData(ClipboardData(text: link.url.toString()));
-      if (host.mounted) Toast.show(host, 'Link copied');
-    });
-  }
-
   /// Switch off, asked first: everyone who has the link loses it, and a new
   /// one is a new link.
   Future<void> _switchOffLink(Joining joining) async {
@@ -767,27 +796,6 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
       Haptics.switched();
       if (host.mounted) Toast.show(host, 'The link is off');
     });
-  }
-
-  /// A note shared by link: a space of its own, its link, then the note, so
-  /// the link opens this note and nothing shared before it.
-  Future<JoinLink> _makeLinkFor(Joining joining) async {
-    if (_note.isHidden) {
-      throw const SyncRefusedException(409, 'hidden-note', {});
-    }
-    final space = await _sharing.createSpace(kLinkSpaceName);
-    try {
-      final link = await joining.makeLink(
-        space.id,
-        role: SpaceRole.viewer,
-        approval: false,
-      );
-      await _sharing.shareNote(_note.id, spaceId: space.id);
-      return link;
-    } catch (_) {
-      await _endQuietly(space.id);
-      rethrow;
-    }
   }
 
   /// Ends a space this sheet just made for nobody. Best effort: if it cannot
@@ -1034,20 +1042,154 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
           onCancelInvite: (invite) => _cancelInvite(space, invite),
         ),
       ],
-      if (joining != null) ...[
+      if (_joinLink(space, joining) case final link?) ...[
         const _OrDivider(),
         _LinkRow(
-          link: space == null ? null : joining.linkOf(space.id),
+          link: link,
           enabled: enabled,
           opensMore: (space?.liveNotes ?? 0) > 1
               ? 'The link opens ${_notesPhrase(space!.liveNotes)} here, not '
                     'only this one.'
               : null,
-          onCopy: () => _copyOrMakeLink(joining),
-          onSwitchOff: () => _switchOffLink(joining),
+          onCopy: () => _copyLinkOf(link),
+          onSwitchOff: () => _switchOffLink(joining!),
         ),
+      ] else if (_pageShown) ...[
+        const _OrDivider(),
+        _PageRow(
+          page: widget.pages!.pageOf(_note.id),
+          changed: _changedSincePage,
+          enabled: !_busy,
+          leftOut: (_leftOut ?? widget.out.page!.leftOut).line,
+          onCopy: _copyPageLink,
+          onUpdate: _updatePage,
+          onSwitchOff: _switchOffPage,
+        ),
+        if (_pagesProAsked) ...[
+          const SizedBox(height: 12),
+          _StatePanel(
+            key: const ValueKey('share-pages-pro'),
+            icon: KapyIcons.linkRounded,
+            title: 'Pages are part of Pro',
+            body:
+                'Make a page of any note that anyone can open, without the '
+                'app.',
+            action: FilledButton(
+              onPressed: () => showProSheet(context, billing: widget.billing!),
+              child: const Text('See Pro'),
+            ),
+          ),
+        ],
       ],
     ];
+  }
+
+  // -------------------------------------------------------------------------
+  // The page
+  // -------------------------------------------------------------------------
+
+  /// A link made before pages, on the space the note is shared in: it keeps
+  /// its row, with Switch off, and is the only link the sheet shows.
+  JoinLink? _joinLink(Space? space, Joining? joining) =>
+      space == null || joining == null ? null : joining.linkOf(space.id);
+
+  /// Whether the sheet offers the note as a page: the server has pages on,
+  /// the note can be one, and it is this account's to publish.
+  bool get _pageShown =>
+      (widget.pages?.on ?? false) &&
+      widget.out.page != null &&
+      !_note.isHidden &&
+      _isOwner;
+
+  /// Whether the note changed after its page was last put.
+  bool get _changedSincePage {
+    final at = widget.pages?.pageOf(_note.id)?.updatedAt;
+    return at != null && _note.updatedAt.isAfter(at);
+  }
+
+  /// The draft maker [SharePage] gives, keeping what it says stayed out.
+  PageDraftMaker _drafting(MeetingParts? parts) {
+    final make = widget.out.page!.draft(parts);
+    return ({required id, required update}) async {
+      final draft = await make(id: id, update: update);
+      if (mounted) setState(() => _leftOut = draft.leftOut);
+      return draft;
+    };
+  }
+
+  /// Copy link: the page's link when it's out, or a page made for this
+  /// press. Nothing is made by opening the sheet.
+  Future<void> _copyPageLink() async {
+    final pages = widget.pages!;
+    final host = context;
+    if (pages.pageOf(_note.id)?.link case final link?) {
+      await Clipboard.setData(ClipboardData(text: link.toString()));
+      if (host.mounted) Toast.show(host, 'Link copied');
+      return;
+    }
+    await _runPage(() async {
+      final link = await pages.make(
+        _note,
+        kind: widget.out.page!.kind,
+        draft: _drafting(null),
+      );
+      await Clipboard.setData(ClipboardData(text: link.toString()));
+      if (host.mounted) Toast.show(host, 'Link copied');
+    });
+  }
+
+  /// Update: the note as it is now, behind the same link.
+  Future<void> _updatePage() async {
+    final pages = widget.pages!;
+    final host = context;
+    final parts = pages.pageOf(_note.id)?.record?.parts;
+    await _runPage(() async {
+      await pages.update(_note, draft: _drafting(parts));
+      if (!host.mounted) return;
+      Toast.show(host, 'The page shows the note as it is now');
+    });
+  }
+
+  /// Switch off, asked first: the link stops opening for everyone, and a
+  /// new one is a new link.
+  Future<void> _switchOffPage() async {
+    final ok = await askFirst(
+      context,
+      title: 'Switch off the link?',
+      body:
+          'The page stops opening for everyone who has the link. Switching '
+          'it on again makes a new link.',
+      action: 'Switch off',
+      cancel: 'Keep it on',
+    );
+    if (ok != true || !mounted) return;
+    final host = context;
+    await _runPage(() async {
+      await widget.pages!.switchOff(_note.id);
+      Haptics.switched();
+      if (host.mounted) Toast.show(host, 'The link is off');
+    });
+  }
+
+  /// One page action, through [_run] for the sharing terms, with what the
+  /// server refused said in the sheet's own words.
+  Future<void> _runPage(Future<void> Function() action) async {
+    setState(() => _pagesProAsked = false);
+    await _run(() async {
+      try {
+        await action();
+      } on PagesNeedPro {
+        if (mounted) setState(() => _pagesProAsked = true);
+      } on PagesOff {
+        // The row has gone with the server's answer: nothing to say.
+      } on PageRefusal catch (refusal) {
+        throw _PageWords(_pageRefusalWords(refusal));
+      } on SyncTransientException {
+        throw const _PageWords(
+          'You’re offline. The page can be made once you’re back online.',
+        );
+      }
+    });
   }
 
   /// What a chip says: the person's name where this account knows it.
@@ -3305,8 +3447,8 @@ class _IconRow extends StatelessWidget {
   }
 }
 
-/// The link, in its one form: who can open it, and Copy link. Once it's
-/// out, the same row switches it off.
+/// A link made before pages, to the space the note is shared in: who can
+/// open it, Switch off and Copy link, as it stood before.
 class _LinkRow extends StatelessWidget {
   const _LinkRow({
     required this.link,
@@ -3316,8 +3458,7 @@ class _LinkRow extends StatelessWidget {
     this.opensMore,
   });
 
-  /// The link that's out, or null before Copy link makes one.
-  final JoinLink? link;
+  final JoinLink link;
   final bool enabled;
   final VoidCallback onCopy;
   final VoidCallback onSwitchOff;
@@ -3335,30 +3476,22 @@ class _LinkRow extends StatelessWidget {
       children: [
         _IconRow(
           icon: KapyIcons.linkRounded,
-          title: link?.role == SpaceRole.member
+          title: link.role == SpaceRole.member
               ? 'Anyone with the link can edit'
               : 'Anyone with the link can view',
-          detail: link == null
-              ? const Text(
-                  'Opens in any browser, no app needed',
-                  key: ValueKey('share-link-detail'),
-                )
-              : Wrap(
-                  key: const ValueKey('share-link-detail'),
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (link.approval)
-                      Text(
-                        'They ask to join, and you let them in · ',
-                        style: quiet,
-                      ),
-                    _InlineAction(
-                      key: const ValueKey('share-link-off'),
-                      label: 'Switch off',
-                      onTap: enabled ? onSwitchOff : null,
-                    ),
-                  ],
-                ),
+          detail: Wrap(
+            key: const ValueKey('share-link-detail'),
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (link.approval)
+                Text('They ask to join, and you let them in · ', style: quiet),
+              _InlineAction(
+                key: const ValueKey('share-link-off'),
+                label: 'Switch off',
+                onTap: enabled ? onSwitchOff : null,
+              ),
+            ],
+          ),
           trailing: TonalButton(
             key: const ValueKey('share-link-copy'),
             neutral: true,
@@ -3381,6 +3514,140 @@ class _LinkRow extends StatelessWidget {
                   child: Text(
                     opensMore,
                     key: const ValueKey('share-link-scope'),
+                    style: TextRole.meta.inColor(palette.textSecondary),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// What the sheet says when the server refused a page, in words.md's words.
+String _pageRefusalWords(PageRefusal refusal) => switch (refusal) {
+  PageLimitReached(:final limit, :final max) => switch (limit) {
+    'live' =>
+      'You have $max pages switched on. Switch one off to make another.',
+    'new-per-day' => 'That’s $max new pages today. You can make more tomorrow.',
+    'pictures' =>
+      'Your pages hold a lot of pictures already. Switch off a page with '
+          'pictures to make room.',
+    'updates-per-day' =>
+      'That’s $max updates today. You can update it again tomorrow.',
+    _ =>
+      'This note is too big for a page. Fewer or smaller pictures would fit.',
+  },
+  PageTooBig() =>
+    'This note is too big for a page. Fewer or smaller pictures would fit.',
+  PagesBlocked() =>
+    'You can’t make pages on this account. Write to hello@kapynotes.com if '
+        'you think this is wrong.',
+  PageGone(removed: true) => 'This page was taken down after a report.',
+  PageGone() => 'This page is off now. Copy link makes a new one.',
+  PagesNeedPro() || PagesOff() => 'That did not work.',
+};
+
+/// A page refusal in its words, through the sheet's one place for errors.
+class _PageWords implements Exception {
+  const _PageWords(this.words);
+
+  final String words;
+}
+
+/// The note as a page: who can open it, and Copy link. Once it's out, when
+/// it was put, Update when the note has changed since, and Switch off.
+class _PageRow extends StatelessWidget {
+  const _PageRow({
+    required this.page,
+    required this.changed,
+    required this.enabled,
+    required this.leftOut,
+    required this.onCopy,
+    required this.onUpdate,
+    required this.onSwitchOff,
+  });
+
+  /// The page that's out, or null before Copy link makes one.
+  final LivePage? page;
+  final bool changed;
+  final bool enabled;
+
+  /// What stays in the note, in one sentence; null when nothing does.
+  final String? leftOut;
+  final VoidCallback onCopy;
+  final VoidCallback onUpdate;
+  final VoidCallback onSwitchOff;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final page = this.page;
+    final phone = _OnPhone.of(context);
+    final quiet = TextRole.meta.inColor(palette.textSecondary);
+    final off = _InlineAction(
+      key: const ValueKey('share-link-off'),
+      label: 'Switch off',
+      onTap: enabled ? onSwitchOff : null,
+    );
+    final at = page?.updatedAt;
+    return Column(
+      key: const ValueKey('share-link'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _IconRow(
+          icon: KapyIcons.linkRounded,
+          title: 'Anyone with the link can view',
+          detail: page == null
+              ? const Text(
+                  'Opens in any browser, no app needed',
+                  key: ValueKey('share-link-detail'),
+                )
+              : Wrap(
+                  key: const ValueKey('share-link-detail'),
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (changed && page.link != null && at != null) ...[
+                      Text(
+                        'As it was at ${clockTime(at.toLocal())} · ',
+                        style: quiet,
+                      ),
+                      _InlineAction(
+                        key: const ValueKey('share-link-update'),
+                        label: 'Update',
+                        onTap: enabled ? onUpdate : null,
+                      ),
+                      Text(' · ', style: quiet),
+                    ],
+                    off,
+                  ],
+                ),
+          // A page whose key this device can't open can only go off.
+          trailing: page != null && page.link == null
+              ? null
+              : TonalButton(
+                  key: const ValueKey('share-link-copy'),
+                  neutral: true,
+                  onPressed: enabled ? onCopy : null,
+                  label: 'Copy link',
+                ),
+        ),
+        if (leftOut case final leftOut?)
+          Padding(
+            padding: EdgeInsets.only(top: phone ? 2 : 4),
+            child: Row(
+              children: [
+                KapyIcon(
+                  KapyIcons.infoOutlined,
+                  size: phone ? 16 : 14,
+                  color: palette.textSecondary,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    leftOut,
+                    key: const ValueKey('share-link-left-out'),
                     style: TextRole.meta.inColor(palette.textSecondary),
                   ),
                 ),

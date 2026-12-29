@@ -27,6 +27,9 @@ import 'package:kapy_notes/ui/home_page.dart' show forgottenMessage;
 import 'package:kapy_notes/ui/note_picks.dart';
 import 'package:kapy_notes/ui/profile_avatar.dart';
 import 'package:kapy_notes/ui/share_dialog.dart';
+import 'package:kapy_notes/pages/page_builder.dart';
+import 'package:kapy_notes/pages/page_document.dart' show PageKind;
+import 'package:kapy_notes/pages/page_wire.dart' show pageLimitCode;
 import 'package:kapy_notes/ui/sharing_sheet.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/tonal_button.dart';
@@ -87,8 +90,16 @@ void main() {
     Device device, {
     Billing? billing,
     Joining? joining,
+    bool pages = true,
+    PageLeftOut leftOut = PageLeftOut.none,
   }) async {
-    final page = opener(note, device.sharing, billing: billing);
+    final page = opener(
+      note,
+      device.sharing,
+      billing: billing,
+      pages: pages ? device.pages : null,
+      leftOut: leftOut,
+    );
     await tester.pumpWidget(
       joining == null
           ? page
@@ -1411,7 +1422,12 @@ void main() {
           await alice.sharing.shareNoteWith(pending.id, email: bob.email);
         });
         final copied = captureClipboard(tester);
-        await openSheet(tester, alice.notes.byId(pending.id)!, alice);
+        await openSheet(
+          tester,
+          alice.notes.byId(pending.id)!,
+          alice,
+          pages: false,
+        );
 
         final token = server.outbox.single.token;
         final menu = find.byKey(ValueKey('invite-menu-$token'));
@@ -2596,7 +2612,7 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
-  group('the invite link', () {
+  group('a link made before pages', () {
     late Note note;
     late String spaceId;
 
@@ -2613,11 +2629,30 @@ void main() {
           spaceId = space.id;
         });
 
-    testWidgets('is one row: Copy link makes the link on that press and '
-        'copies it, and Switch off asks first', (tester) async {
+    /// The joining endpoints, answering that [spaceId] has a link out
+    /// already, made by 1.40's Copy link.
+    FakeSend withOldLink() =>
+        FakeSend()
+          ..fallback = (method, path, payload) =>
+              method == 'GET' && path == 'spaces/$spaceId/link'
+              ? {
+                  'link': {
+                    'token': 'tok-old',
+                    'url': 'https://kapynotes.com/space/tok-old',
+                    'role': 'viewer',
+                    'approval': false,
+                    'expiresAt': null,
+                  },
+                }
+              : null;
+
+    testWidgets('keeps its row: Copy link copies it and makes nothing, and '
+        'once Switch off is answered the page row stands in its place', (
+      tester,
+    ) async {
       await sharedWithBob(tester);
       final copied = captureClipboard(tester);
-      final send = FakeSend();
+      final send = withOldLink();
       final joining = joiningOver(send);
       addTearDown(joining.dispose);
 
@@ -2628,41 +2663,21 @@ void main() {
         joining: joining,
       );
       await tester.pumpAndSettle();
-      // Opening the sheet makes nothing.
+      expect(find.byKey(const ValueKey('share-link')), findsOneWidget);
+      expect(find.byKey(const ValueKey('share-link-off')), findsOneWidget);
+
+      await tester.runAsync(() async {
+        await tester.tap(find.byKey(const ValueKey('share-link-copy')));
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
+      await tester.pumpAndSettle();
+      expect(copied, ['https://kapynotes.com/space/tok-old']);
       expect(send.calls.where((call) => call.$1 == 'PUT'), isEmpty);
-      expect(find.text('Anyone with the link can view'), findsOneWidget);
-      expect(find.byKey(const ValueKey('share-link-off')), findsNothing);
-
-      await tester.runAsync(() async {
-        await tester.tap(find.byKey(const ValueKey('share-link-copy')));
-        await Future<void>.delayed(const Duration(milliseconds: 400));
-      });
-      await tester.pumpAndSettle();
-
-      final made = send.calls.singleWhere((call) => call.$1 == 'PUT');
-      expect(made.$3, {'role': 'viewer', 'approval': false});
-      expect(copied.single, 'https://kapynotes.com/space/tok-1');
-      expect(find.textContaining('Link copied'), findsOneWidget);
-
-      // A second Copy link copies the same link, and makes nothing new.
-      await tester.runAsync(() async {
-        await tester.tap(find.byKey(const ValueKey('share-link-copy')));
-        await Future<void>.delayed(const Duration(milliseconds: 400));
-      });
-      await tester.pumpAndSettle();
-      expect(send.calls.where((call) => call.$1 == 'PUT'), hasLength(1));
-      expect(copied, List.filled(2, 'https://kapynotes.com/space/tok-1'));
+      expect(server.pages, isEmpty);
 
       await tester.tap(find.byKey(const ValueKey('share-link-off')));
       await tester.pumpAndSettle();
       expect(find.text('Switch off the link?'), findsOneWidget);
-      expect(find.text('Keep it on'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('sharing-ask-cancel')));
-      await tester.pumpAndSettle();
-      expect(send.sawPath('DELETE', 'spaces/$spaceId/link'), isFalse);
-
-      await tester.tap(find.byKey(const ValueKey('share-link-off')));
-      await tester.pumpAndSettle();
       await tester.runAsync(() async {
         await tester.tap(find.byKey(const ValueKey('sharing-ask-ok')));
         await Future<void>.delayed(const Duration(milliseconds: 400));
@@ -2670,7 +2685,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(send.sawPath('DELETE', 'spaces/$spaceId/link'), isTrue);
       expect(find.textContaining('The link is off'), findsOneWidget);
-      expect(find.byKey(const ValueKey('share-link-off')), findsNothing);
+      // Only one link row ever: now the page's, not yet made.
+      expect(find.byKey(const ValueKey('share-link')), findsOneWidget);
+      expect(find.text('Opens in any browser, no app needed'), findsOneWidget);
     });
 
     testWidgets('says when it opens more than this note', (tester) async {
@@ -2681,8 +2698,7 @@ void main() {
           spaceId: spaceId,
         );
       });
-      final copied = captureClipboard(tester);
-      final joining = joiningOver(FakeSend());
+      final joining = joiningOver(withOldLink());
       addTearDown(joining.dispose);
       await openSheet(
         tester,
@@ -2691,25 +2707,203 @@ void main() {
         joining: joining,
       );
       await tester.pumpAndSettle();
-
-      // Before Copy link is pressed, since that makes the link.
-      expect(copied, isEmpty);
       expect(
         find.textContaining('The link opens both notes here'),
         findsOneWidget,
       );
+    });
+  });
 
+  group('the page', () {
+    late Note note;
+
+    Future<void> aNote(WidgetTester tester) => tester.runAsync(() async {
+      await alice.boot();
+      note = alice.notes.create(body: 'Lisbon trip\nPack light.');
+      await alice.sync.syncNow();
+    });
+
+    Future<void> press(WidgetTester tester, String key) async {
       await tester.runAsync(() async {
-        await tester.tap(find.byKey(const ValueKey('share-link-copy')));
-        await Future<void>.delayed(const Duration(milliseconds: 400));
+        await tester.tap(find.byKey(ValueKey(key)));
+        await Future<void>.delayed(const Duration(milliseconds: 200));
       });
       await tester.pumpAndSettle();
+    }
 
-      expect(copied, hasLength(1));
+    String detail(WidgetTester tester) => [
+      for (final text in tester.widgetList<Text>(
+        find.descendant(
+          of: find.byKey(const ValueKey('share-link-detail')),
+          matching: find.byType(Text),
+          matchRoot: true,
+        ),
+      ))
+        text.data ?? '',
+    ].join();
+
+    testWidgets('Copy link makes the page on that press and copies its link; '
+        'the next press copies the same one', (tester) async {
+      await aNote(tester);
+      final copied = captureClipboard(tester);
+      await openSheet(tester, note, alice);
+      expect(server.pages, isEmpty, reason: 'opening Share makes nothing');
+      expect(find.text('Anyone with the link can view'), findsOneWidget);
+      expect(detail(tester), 'Opens in any browser, no app needed');
+
+      await press(tester, 'share-link-copy');
+      expect(server.pages, hasLength(1));
+      final id = server.pages.keys.single;
+      expect(copied.single, startsWith('https://kapynotes.com/n/$id#'));
+      expect(find.textContaining('Link copied'), findsOneWidget);
+      expect(detail(tester), 'Switch off');
+
+      await press(tester, 'share-link-copy');
+      expect(server.pages, hasLength(1));
+      expect(copied, [copied.first, copied.first]);
+    });
+
+    testWidgets('once the note changed, the row says when it was put, and '
+        'Update puts it as it is now behind the same link', (tester) async {
+      await aNote(tester);
+      await tester.runAsync(() async {
+        await alice.pages.make(
+          note,
+          kind: PageKind.note,
+          draft: sharePageOf(note).draft(null),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        alice.notes.updateBody(note.id, 'Lisbon trip\nPack lighter.');
+      });
+      final page = server.pages.values.single;
+      await openSheet(tester, alice.notes.byId(note.id)!, alice);
+      expect(detail(tester), startsWith('As it was at '));
+      expect(detail(tester), endsWith(' · Update · Switch off'));
+
+      await press(tester, 'share-link-update');
+      expect(page.updates, 2);
       expect(
-        find.textContaining('The link opens both notes here'),
+        find.textContaining('The page shows the note as it is now'),
         findsOneWidget,
       );
+      expect(detail(tester), 'Switch off');
+    });
+
+    testWidgets('Switch off asks first, then the link stops and the row is '
+        'back to its first form', (tester) async {
+      await aNote(tester);
+      await openSheet(tester, note, alice);
+      await press(tester, 'share-link-copy');
+      final page = server.pages.values.single;
+
+      await tester.tap(find.byKey(const ValueKey('share-link-off')));
+      await tester.pumpAndSettle();
+      expect(find.text('Switch off the link?'), findsOneWidget);
+      expect(find.text('Keep it on'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('sharing-ask-cancel')));
+      await tester.pumpAndSettle();
+      expect(page.off, isFalse);
+
+      await tester.tap(find.byKey(const ValueKey('share-link-off')));
+      await tester.pumpAndSettle();
+      await press(tester, 'sharing-ask-ok');
+      expect(page.off, isTrue);
+      expect(find.textContaining('The link is off'), findsOneWidget);
+      expect(detail(tester), 'Opens in any browser, no app needed');
+    });
+
+    testWidgets('with pages off on the server there is no link row and no '
+        '"or"', (tester) async {
+      server.pagesOn = false;
+      await aNote(tester);
+      await openSheet(tester, note, alice);
+      expect(find.byKey(const ValueKey('share-link')), findsNothing);
+      expect(find.byKey(const ValueKey('share-or')), findsNothing);
+      expect(find.byKey(const ValueKey('share-email')), findsOneWidget);
+    });
+
+    testWidgets('where pages need Pro, Copy link shows Pro’s panel and makes '
+        'nothing', (tester) async {
+      server.pageRefusal = const SyncRefusedException(402, 'pro-required', {});
+      await aNote(tester);
+      await openSheet(tester, note, alice);
+      await press(tester, 'share-link-copy');
+      expect(find.byKey(const ValueKey('share-pages-pro')), findsOneWidget);
+      expect(find.text('Pages are part of Pro'), findsOneWidget);
+      expect(server.pages, isEmpty);
+    });
+
+    testWidgets('a limit says so in its words', (tester) async {
+      server.pageRefusal = const SyncRefusedException(429, pageLimitCode, {
+        'limit': 'live',
+        'max': 50,
+        'left': 0,
+      });
+      await aNote(tester);
+      await openSheet(tester, note, alice);
+      await press(tester, 'share-link-copy');
+      expect(
+        find.text(
+          'You have 50 pages switched on. Switch one off to make another.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a page switched off elsewhere says so on Update, and the '
+        'row starts again', (tester) async {
+      await aNote(tester);
+      await tester.runAsync(() async {
+        await alice.pages.make(
+          note,
+          kind: PageKind.note,
+          draft: sharePageOf(note).draft(null),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        alice.notes.updateBody(note.id, 'Lisbon trip\nPack lighter.');
+      });
+      await openSheet(tester, alice.notes.byId(note.id)!, alice);
+      // Switched off on another device while this sheet was open.
+      server.pages.values.single.off = true;
+      await press(tester, 'share-link-update');
+      expect(
+        find.text('This page is off now. Copy link makes a new one.'),
+        findsOneWidget,
+      );
+      expect(detail(tester), 'Opens in any browser, no app needed');
+    });
+
+    testWidgets('what stays in the note is said under the link', (
+      tester,
+    ) async {
+      await aNote(tester);
+      await openSheet(
+        tester,
+        note,
+        alice,
+        leftOut: const PageLeftOut(pictures: 1, picturesIn: 3, videos: true),
+      );
+      expect(
+        find.text('One picture and videos stay in the note.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a note somebody else shared has no page row', (tester) async {
+      late Note theirs;
+      await tester.runAsync(() async {
+        await alice.boot();
+        await bob.boot();
+        final mine = alice.notes.create(body: 'Trip plan');
+        await alice.sync.syncNow();
+        await alice.sharing.shareNoteWith(mine.id, email: bob.email);
+        await bob.sharing.acceptInvite(server.outbox.single.token);
+        await alice.sync.syncNow();
+        await bob.sync.syncNow();
+        theirs = bob.notes.byId(mine.id)!;
+      });
+      await openSheet(tester, theirs, bob);
+      expect(find.byKey(const ValueKey('share-link')), findsNothing);
     });
   });
 
@@ -2747,11 +2941,13 @@ void main() {
                   context,
                   note: note,
                   sharing: alice.sharing,
+                  pages: alice.pages,
                   myDay: myDay,
                   out: ShareOut(
                     text: () async => note.title,
                     saveAsFile: () async => pressed.add('save'),
                     makePost: () => pressed.add('post'),
+                    page: sharePageOf(note),
                   ),
                 ),
                 child: const Text('open'),
@@ -3594,11 +3790,12 @@ void main() {
     testWidgets('walks from the email field through the people it suggests '
         'to the rest of the dialog', (tester) async {
       await openSheet(tester, await afterSharingWithBobAndCarol(tester), alice);
-      expect(await tab(tester, 7), [
+      expect(await tab(tester, 8), [
         'share-dialog-close',
         'share-email',
         'share-suggest-${bob.email}',
         'share-suggest-${carol.email}',
+        'share-link-copy',
         'share-copy-text',
         'share-done',
         'share-dialog-close',
@@ -3620,9 +3817,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(focused(), 'share-email');
-      expect(await tab(tester, 5), [
+      expect(await tab(tester, 6), [
         'share-role',
         'share-submit-Invite',
+        'share-link-copy',
         'share-copy-text',
         'share-done',
         'share-dialog-close',
@@ -3638,9 +3836,10 @@ void main() {
         await alice.sync.syncNow();
       });
       await openSheet(tester, note, alice);
-      expect(await tab(tester, 5), [
+      expect(await tab(tester, 6), [
         'share-dialog-close',
         'share-email',
+        'share-link-copy',
         'share-copy-text',
         'share-done',
         'share-dialog-close',
@@ -3652,12 +3851,13 @@ void main() {
       await openSheet(tester, await afterSharingWithBobAndCarol(tester), alice);
       await tab(tester, 4);
       expect(focused(), 'share-suggest-${carol.email}');
-      expect(await tab(tester, 8, back: true), [
+      expect(await tab(tester, 9, back: true), [
         'share-suggest-${bob.email}',
         'share-email',
         'share-dialog-close',
         'share-done',
         'share-copy-text',
+        'share-link-copy',
         'share-email',
         'share-dialog-close',
         'share-done',
@@ -3681,7 +3881,7 @@ void main() {
         expect(carolRow, findsOneWidget);
       }
       await tab(tester, 1);
-      expect(focused(), 'share-copy-text');
+      expect(focused(), 'share-link-copy');
       expect(
         tester
             .widget<TextField>(find.byKey(const ValueKey('share-email')))
