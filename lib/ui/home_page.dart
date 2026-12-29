@@ -1574,18 +1574,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// It stops at anything the person could not close themselves, as the
   /// first-run steps and the recovery key's dialogs are built, and at
   /// anything they are typing in, which closing would throw away.
-  Future<bool> _uncoverPage() async {
-    final page = ModalRoute.of(context);
-    if (page == null || page.isCurrent) return true;
-    var stopped = false;
-    Navigator.of(context).popUntil((route) {
-      if (route == page) return true;
-      stopped = _staysOverPage(route);
-      return stopped;
-    });
-    await WidgetsBinding.instance.endOfFrame;
-    return !stopped;
-  }
+  Future<bool> _uncoverPage() async => await _routeLeftOverPage() == null;
 
   /// Whether [route] was built not to be closed from outside, or holds the
   /// text field being typed in, with something typed.
@@ -4376,8 +4365,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
-  /// Closes what is over the page that the person could close themselves,
-  /// as [_uncoverPage] does, and returns what is left over it, or null. The
+  /// Closes what is over the page that the person could close themselves
+  /// (see [_uncoverPage]), and returns what is left over it, or null. The
   /// page is the app's first route; found by that rather than by its
   /// [ModalRoute], whose every change would otherwise build the page again.
   Future<Route<dynamic>?> _routeLeftOverPage() async {
