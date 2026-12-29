@@ -956,9 +956,17 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
                   'Hidden notes are never shared. To share this one, take it '
                   'out of Hidden first.',
             )
-          else if (!owner)
-            ..._memberBody(context, space!)
-          else ...[
+          else if (!owner) ...[
+            ..._memberBody(context, space!),
+            if (_pageOfferedToOwner) ...[
+              const _OrDivider(),
+              Text(
+                'Only the person who shared this note can make a page of it.',
+                key: const ValueKey('share-page-theirs'),
+                style: TextRole.meta.inColor(context.palette.textSecondary),
+              ),
+            ],
+          ] else ...[
             ..._ownerBody(context, space, joining, enabled),
             if (widget.myDay) _PostRow(out: widget.out, quiet: _someoneIn),
           ],
@@ -1229,11 +1237,14 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
 
   /// Whether the sheet offers the note as a page: the server has pages on,
   /// the note can be one, and it is this account's to publish.
-  bool get _pageShown =>
-      (widget.pages?.on ?? false) &&
-      widget.out.page != null &&
-      !_note.isHidden &&
-      _isOwner;
+  bool get _pageShown => _pageOfferable && _isOwner;
+
+  /// Somebody else's note, which only they may make a page of: the sheet
+  /// says so where the link would be.
+  bool get _pageOfferedToOwner => _pageOfferable && !_isOwner;
+
+  bool get _pageOfferable =>
+      (widget.pages?.on ?? false) && widget.out.page != null && !_note.isHidden;
 
   /// Can view, where the note can be a page: the button fills an email in
   /// the person's own mail app with the page's link, and nobody is added

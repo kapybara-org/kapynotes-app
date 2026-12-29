@@ -3204,7 +3204,8 @@ void main() {
       expect(find.byKey(const ValueKey('share-submit-Invite')), findsNothing);
     });
 
-    testWidgets('a note somebody else shared has no page row', (tester) async {
+    testWidgets('a note somebody else shared has no page row, and says '
+        'whose it is to make', (tester) async {
       late Note theirs;
       await tester.runAsync(() async {
         await alice.boot();
@@ -3219,6 +3220,12 @@ void main() {
       });
       await openSheet(tester, theirs, bob);
       expect(find.byKey(const ValueKey('share-link')), findsNothing);
+      expect(
+        find.text(
+          'Only the person who shared this note can make a page of it.',
+        ),
+        findsOneWidget,
+      );
     });
   });
 
