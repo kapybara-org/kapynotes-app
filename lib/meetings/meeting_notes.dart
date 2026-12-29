@@ -476,14 +476,31 @@ class MeetingNotes extends ChangeNotifier {
   /// ended, and is announced if it goes straight into its note.
   Future<void> _placeWaiting({String? fresh}) async {
     final placer = this.placer;
-    if (placer == null || _placing) return;
+    if (placer == null) return;
+    if (_placing) {
+      // Placed by the round under way, once through what it started with.
+      _placeAgain = true;
+      _freshAgain = fresh ?? _freshAgain;
+      return;
+    }
     _placing = true;
     try {
-      await _placeEach(placer, fresh: fresh);
+      var next = fresh;
+      do {
+        _placeAgain = false;
+        _freshAgain = null;
+        await _placeEach(placer, fresh: next);
+        next = _freshAgain;
+      } while (_placeAgain);
     } finally {
       _placing = false;
     }
   }
+
+  /// Whether a recording came to wait while [_placeWaiting] was under way,
+  /// and the one of them that just ended.
+  bool _placeAgain = false;
+  String? _freshAgain;
 
   Future<void> _placeEach(MeetingNotePlacer placer, {String? fresh}) async {
     for (final held in [..._waiting]) {

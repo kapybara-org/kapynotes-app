@@ -941,6 +941,32 @@ void main() {
       expect(only().stage, MeetingNoteStage.done);
     });
 
+    test('two left with no note both get theirs at the next launch', () async {
+      for (final name in [
+        '20270108T101500-a9ee088e',
+        '20270108T141500-b1c2d3e4',
+      ]) {
+        final dir = await _finishedFolder(root, name: name);
+        final manifest = File('${dir.path}/meeting.json');
+        manifest.writeAsStringSync(
+          jsonEncode({
+            ...jsonDecode(manifest.readAsStringSync()) as Map<String, dynamic>,
+            'placed': false,
+          }),
+        );
+      }
+      final made = writer(withFolders: true);
+      final quick = made.placer!;
+      made.placer = (ref, about, event) async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        return quick(ref, about, event);
+      };
+      await nextLaunch(made);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(made.waiting, isEmpty, reason: 'none left waiting');
+      expect(notes.notes, hasLength(2));
+    });
+
     test('its note deleted on purpose stays deleted', () async {
       final dir = await ended();
       final made = writer(withFolders: true);
