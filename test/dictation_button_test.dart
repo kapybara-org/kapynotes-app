@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/audio/dictation.dart';
+import 'package:kapy_notes/audio/microphone_settings.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
@@ -306,6 +307,30 @@ void main() {
       );
       final field = tester.getRect(find.byKey(const ValueKey('kapy-ai-field')));
       expect(card.bottom, lessThan(field.top));
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('the snap says where its microphone is turned on', (
+      tester,
+    ) async {
+      await desktop(tester);
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      AppPlatform.debugIsSnapOverride = true;
+      addTearDown(() => AppPlatform.debugIsSnapOverride = null);
+      microphone.permission = false;
+      final dictation = make();
+      addTearDown(dictation.dispose);
+      await panel(tester, dictation);
+      final refused = find.text('Kapy Notes can’t use the microphone');
+      await _settle(
+        tester,
+        () => refused.evaluate().isNotEmpty,
+        action: () => tester.tap(_mic),
+      );
+      expect(refused, findsOneWidget);
+      expect(find.text(snapMicrophoneOff), findsOneWidget);
+      expect(find.text('Open Settings'), findsNothing);
       debugDefaultTargetPlatformOverride = null;
     });
 

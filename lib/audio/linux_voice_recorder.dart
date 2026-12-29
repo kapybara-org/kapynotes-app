@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../core/platform.dart';
 import 'linux_ffmpeg.dart';
 import 'voice_recorder.dart';
 
@@ -60,8 +61,22 @@ class LinuxVoiceRecorder implements VoiceRecorderBackend {
   int _loudest = 0;
   int _measured = 0;
 
+  /// Linux asks no permission, except in the snap: there the sound server
+  /// lets it record only once its audio-record interface is connected, which
+  /// the store or the person does, and snapd says whether it is.
   @override
-  Future<bool> hasPermission() async => true;
+  Future<bool> hasPermission() async {
+    if (!AppPlatform.isSnap) return true;
+    try {
+      final result = await Process.run('snapctl', [
+        'is-connected',
+        'audio-record',
+      ]);
+      return result.exitCode == 0;
+    } on ProcessException {
+      return true;
+    }
+  }
 
   /// Asks the sound server, through the ffmpeg that would record, what it
   /// can record from. Anything short of a definite "nothing" records as

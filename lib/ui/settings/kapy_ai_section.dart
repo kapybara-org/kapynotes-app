@@ -22,6 +22,11 @@ extension _KapyAiSection on _SettingsDialogState {
         ai.device.status != DeviceModelStatus.unavailable;
     final accounts = [...ai.accounts]
       ..sort((a, b) => a.kind.index.compareTo(b.kind.index));
+    // Codex and Claude Code, where this copy can run them: not on a phone,
+    // in the snap or on Windows (KapyAiController._toolPlatform).
+    final apps = accounts.any(
+      (account) => account.kind != KapyAccountKind.openRouter,
+    );
     final memories = ai.memories;
     return [
       _Group(
@@ -87,7 +92,7 @@ extension _KapyAiSection on _SettingsDialogState {
           _ when ai.device.note != null => ai.device.note,
           DeviceModelStatus.unavailable =>
             'No model on $device. Kapy AI online on Pro still answers, and so '
-                'does an app or account you add.',
+                'does ${apps ? 'an app or account' : 'an account'} you add.',
           _ when ai.isPro =>
             'Kapy AI online is quickest, and Kapy keeps nothing of what it sends to answer you.',
           _ =>
@@ -119,7 +124,9 @@ extension _KapyAiSection on _SettingsDialogState {
       _Group(
         AppPlatform.isMobile
             ? 'Accounts and apps'
-            : 'Answer with an app you already use',
+            : apps
+            ? 'Answer with an app you already use'
+            : 'Answer with an account you already use',
         [
           for (final account in accounts)
             _Setting(
@@ -151,8 +158,10 @@ extension _KapyAiSection on _SettingsDialogState {
         note: AppPlatform.isMobile
             ? 'Use an AI account you already pay for. Apps like Claude Code '
                   'connect on your Mac or PC.'
-            : 'Kapy AI can answer through apps on $device, or with an AI '
-                  'account you already pay for.',
+            : apps
+            ? 'Kapy AI can answer through apps on $device, or with an AI '
+                  'account you already pay for.'
+            : 'Kapy AI can answer with an AI account you already pay for.',
       ),
       _Group(null, [
         _Setting(

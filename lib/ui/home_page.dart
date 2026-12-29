@@ -30,6 +30,7 @@ import '../ai/meeting_brief.dart';
 import '../audio/voice_player.dart';
 import '../audio/dictation.dart';
 import '../audio/linux_voice_recorder.dart';
+import '../audio/microphone_settings.dart';
 import '../audio/voice_recorder.dart';
 import '../audio/voice_recording_controller.dart';
 import '../speech/cloud_transcriber.dart';
@@ -2243,9 +2244,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         progress.dismiss();
       } else {
         // Linux asks no permission, so there a refusal is a capture that
-        // never started: no sound server, or nothing to record from.
+        // never started: no sound server, or nothing to record from. The
+        // snap's microphone is switched off until it is connected.
         progress.error(
-          AppPlatform.isLinux
+          AppPlatform.isSnap
+              ? snapMicrophoneOff
+              : AppPlatform.isLinux
               ? 'Could not open a microphone'
               : 'Kapy Notes needs microphone access to record',
         );
