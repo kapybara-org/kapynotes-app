@@ -1450,15 +1450,17 @@ jobs:
           keys n "command down, shift down"; sleep 3
           typed "Release check task one"; sleep 1; code 36; sleep 3
           keys n "command down, shift down"; sleep 2
-          typed "Release check task two"; sleep 1; code 36; sleep 4
+          typed "Release check task two"; sleep 1; code 36; sleep 3
+          keys n "command down, shift down"; sleep 2
+          typed "Release check task three"; sleep 1; code 36; sleep 4
           fpic t1-just-added; fdump t1
-          ja=$(ax exact 'Just added' 2>/dev/null | head -1); one=$(ax find 'Release check task one' 2>/dev/null | head -1); two=$(ax find 'Release check task two' 2>/dev/null | head -1)
-          line "Tasks: Just added heading: $([[ "$ja" == exact* ]] && echo "yes ($ja)" || echo NO) | task one: ${one:-NOT seen} | task two: ${two:-NOT seen}"
+          ja=$(ax exact 'Just added' 2>/dev/null | head -1); one=$(ax find 'Release check task one' 2>/dev/null | head -1); two=$(ax find 'Release check task three' 2>/dev/null | head -1)
+          line "Tasks: Just added heading: $([[ "$ja" == exact* ]] && echo "yes ($ja)" || echo NO) | task one: ${one:-NOT seen} | task three: ${two:-NOT seen} | the pair: $(ax find 'Which is more important' 2>/dev/null | head -1 | cut -c1-60)"
           yj=$(echo "$ja" | ypos); y2=$(echo "$two" | ypos)
-          line "Tasks: the new task under Just added: $([ -n "$yj" ] && [ -n "$y2" ] && [ "$y2" -gt "$yj" ] && echo "yes (heading y $yj, task two y $y2)" || echo "NO or not judged (heading y '${yj}', task two y '${y2}')")"
-          dn=$(ax press 'Do now, Release check task two' 2>&1 | head -1); sleep 4; fpic t2-do-now; fdump t2
-          two2=$(ax find 'Release check task two' 2>/dev/null | head -1); card=$(ax exact 'Do now' 2>/dev/null | head -1); done_b=$(ax exact 'Done' 2>/dev/null | head -1)
-          line "Tasks: Do now on task two: $dn | then: 'Do now' label ${card:+$(echo "$card" | cut -c1-80)} | Done ${done_b:+shown} | task two now at y $(echo "$two2" | ypos) (was $y2) | Just added at y $(ax exact 'Just added' 2>/dev/null | ypos)"
+          line "Tasks: the new task under Just added: $([ -n "$yj" ] && [ -n "$y2" ] && [ "$y2" -gt "$yj" ] && echo "yes (heading y $yj, task three y $y2)" || echo "NO or not judged (heading y '${yj}', task three y '${y2}')")"
+          dn=$(ax press 'Do now, Release check task three' 2>&1 | head -1); sleep 4; fpic t2-do-now; fdump t2
+          two2=$(ax find 'Release check task three' 2>/dev/null | head -1); card=$(ax exact 'Do now' 2>/dev/null | head -1); done_b=$(ax exact 'Done' 2>/dev/null | head -1)
+          line "Tasks: Do now on task three: $dn | then: 'Do now' label ${card:+$(echo "$card" | cut -c1-80)} | Done ${done_b:+shown} | task three now at y $(echo "$two2" | ypos) (was $y2) | Just added at y $(ax exact 'Just added' 2>/dev/null | ypos)"
           keys f "command down"; sleep 2; typed "task one"; sleep 3; fpic t3-find; fdump t3
           f1=$(ax find 'Release check task one' 2>/dev/null | head -1); f2=$(ax find 'Release check task two' 2>/dev/null | head -1); ff=$(grep -c -i 'Find a task' "$F/t3-ax.txt")
           line "Tasks: Find a task (⌘F, 'task one'): field named Find a task: $([ "$ff" -gt 0 ] && echo yes || echo NO) | task one: $([ -n "$f1" ] && echo found || echo 'NOT found') | task two: $([ -n "$f2" ] && echo 'still shown' || echo 'not shown')"
@@ -1479,7 +1481,7 @@ jobs:
           echo "-- Share on a note: the one sheet (sharing a page is off on the server tonight)"
           front; kc 18 "option down, command down"; sleep 3; keys n "command down"; sleep 2; typed "Shared from the 1.41.0 check"; sleep 3
           sh=$(ax xpress 'Share…' 2>&1 | head -1)
-          [[ "$sh" == pressed* ]] || { ax press 'More' >/dev/null 2>&1; sleep 2; sh="More, then $(ax xpress Share 2>&1 | head -1)"; }
+          [[ "$sh" == pressed* ]] || { ax xpress 'More' >/dev/null 2>&1; sleep 2; sh="More, then $(ax xpress Share 2>&1 | head -1)"; }
           sleep 4; fpic s1-share; fdump s1
           line "Share: $sh"
           line "Share: the sheet says: $(texts s1 40 | grep -v -i -E 'shared from the 1.41.0 check$' | tr '\n' ' ' | cut -c1-900)"
