@@ -50,7 +50,7 @@ permissions:
 
 env:
   # Release day: the v1.40.0 tag's Desktop release run, whose `macos` artifact is the signed DMG.
-  RUN_ID: 'SET-ON-RELEASE-DAY'
+  RUN_ID: '52490408509'
   EXPECT: 1.40.0 (117)
   # KAPY-292's real-call rig (Zoom's test meeting, driven over 127.0.0.1:47393).
   RIG_REF: 138d3add5b4d6504a15d8ccc9cd78c5fb0c8450e
