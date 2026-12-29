@@ -1,3 +1,10 @@
+# One-off (KAPY-116): the real Mac update 1.39.2 -> 1.40.0 through 1.39.2's own
+# About › Update and restart, with a voice note recording when it is pressed.
+# Runs only once 1.40.0's appcast is published. Pass: one copy of TO_VERSION
+# back with its window, the note, settings and Hidden Notes PIN kept, and the
+# voice note in the note, playable, as long as it recorded before the press.
+#
+# Earlier header, from the check this grew out of:
 # One-off (KAPY-116): does a Mac download open on an ordinary Mac?
 # Started only by a push to its own branch; it ships nothing and uses no
 # secrets. Delete with the branch.
@@ -32,7 +39,7 @@ name: Mac update check
 on:
   push:
     branches:
-      - kapy116/mac-update-check
+      - kapy116/mac-update-check-140
 
 permissions:
   actions: read
@@ -40,7 +47,9 @@ permissions:
 
 env:
   # The published version a person has, updated to whatever the appcast offers.
-  FROM_DMG: https://dl.kapynotes.com/downloads/KapyNotes-1.39.0.dmg
+  FROM_DMG: https://dl.kapynotes.com/downloads/KapyNotes-1.39.2.dmg
+  # What the update must arrive at (CFBundleShortVersionString (CFBundleVersion)).
+  TO_VERSION: 1.40.0 (117)
 
 jobs:
   open:
@@ -298,6 +307,16 @@ jobs:
           sudo killall tccd 2>/dev/null || true
           sleep 2
 
+          step "A microphone: BlackHole, Kapy Notes allowed to use it"
+          within 600 brew install --cask blackhole-2ch >/tmp/bh.log 2>&1 && within 300 brew install switchaudio-osx >>/tmp/bh.log 2>&1 || tail -5 /tmp/bh.log
+          sudo launchctl kickstart -k system/com.apple.audio.coreaudiod
+          for i in $(seq 30); do SwitchAudioSource -a -t input 2>/dev/null | grep -q 'BlackHole 2ch' && break; sleep 1; done
+          SwitchAudioSource -t input -s 'BlackHole 2ch'; SwitchAudioSource -t output -s 'BlackHole 2ch'
+          mic="INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version) VALUES ('kTCCServiceMicrophone', 'com.kapybara.kapynotes', 0, 2, 4, 1);"
+          sudo sqlite3 '/Library/Application Support/com.apple.TCC/TCC.db' "$mic"; [ -f "$HOME/Library/Application Support/com.apple.TCC/TCC.db" ] && sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "$mic"
+          sudo killall tccd 2>/dev/null || true; sleep 2
+          echo "input: $(SwitchAudioSource -c -t input)"
+
           step "A real update through the app's own Update"
           reports() { ls ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports 2>/dev/null | grep -i kapy | sort; }
           before=$(reports)
@@ -343,7 +362,16 @@ jobs:
             ax find "What's new" | head -1
             cp "$prefs" /tmp/prefs-before.json 2>/dev/null; echo "settings file before: $(wc -c < /tmp/prefs-before.json 2>/dev/null) bytes"
             ( for i in $(seq 1 45); do p=$(pgrep -x SecurityAgent); w=$(within 5 osascript -e 'tell application "System Events" to get name of every window of (every process whose name is "SecurityAgent")' 2>/dev/null | tr -d '\n'); [ -n "$p$w" ] && echo "$(date +%T) SecurityAgent pid '$p' windows '$w'"; sleep 2; done > /tmp/sagent.txt ) &
-            t1=$(date +%s); ax xpress "Update and restart"
+            echo "-- a voice note recording when Update and restart is pressed"
+            front; code 53; sleep 2; front; ax find 'Kept over the update' | head -1
+            ( for i in $(seq 1 40); do say -a 'BlackHole 2ch' 'This voice note is recorded while Kapy Notes updates itself.'; done ) & talker=$!
+            sleep 1; front; keys r "command down, shift down"; r0=$(date +%s); sleep 4; pic 53b-voice-recording
+            echo "voice note: $(ax find 'Stop' | head -1 | cut -c1-100) | $(ax find 'Recording' | head -1 | cut -c1-100)" | tee -a "$GITHUB_STEP_SUMMARY"
+            sleep 15; keys "," "command down"; sleep 3; ax xpress About; sleep 3
+            for i in $(seq 1 10); do ax exact "Update and restart" >/dev/null && break; sleep 1; done
+            pic 53c-update-while-recording
+            find "$HOME/Library/Containers/com.kapybara.kapynotes" -newermt "@$r0" -type f \( -name '*.m4a' -o -name '*.aac' -o -name '*.caf' -o -name '*.wav' \) ! -path '*meetings*' 2>/dev/null | sed 's/^/   recording file before the press: /'
+            t1=$(date +%s); ax xpress "Update and restart"; recorded=$(( t1 - r0 )); echo "pressed Update and restart ${recorded} s into the voice note" | tee -a "$GITHUB_STEP_SUMMARY"
             for i in $(seq 1 120); do kill -0 "$old" 2>/dev/null || break; sleep 1; done
             echo "the old copy (pid $old) $(kill -0 "$old" 2>/dev/null && echo 'is STILL RUNNING' || echo "quit after $(( $(date +%s) - t1 )) s")"
             new=""; for i in $(seq 1 180); do new=$(pgrep -x "$exe" | head -1); [ -n "$new" ] && [ "$new" != "$old" ] && break; sleep 1; done
@@ -356,6 +384,25 @@ jobs:
             echo "update: copies running $(pgrep -x "$exe" | wc -l | tr -d ' '), frontmost $([ "$(osa 'tell application "System Events" to get unix id of first process whose frontmost is true')" = "$pid" ] && echo 'the updated app' || echo "$(osa 'tell application "System Events" to get name of first process whose frontmost is true')")" | tee -a "$GITHUB_STEP_SUMMARY"
             n=$(ax find 'Kept over the update' | head -1); echo "the note: $n"
             echo "update: note $([[ "$n" == found* ]] && echo kept || echo MISSING)" | tee -a "$GITHUB_STEP_SUMMARY"
+            kill "$talker" 2>/dev/null; pkill -x say 2>/dev/null
+            echo "update: version $(ver), wanted $TO_VERSION: $([ "$(ver)" = "$TO_VERSION" ] && echo right || echo WRONG)" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "-- the voice note after the update"
+            best=0; bestf=""
+            while IFS= read -r f; do
+              d=$(afinfo "$f" 2>/dev/null | awk '/estimated duration/{print $3}'); echo "   $f: ${d:-?} s, $(stat -f %z "$f") bytes"
+              if [ -n "$d" ] && python3 -c "import sys; sys.exit(0 if float('$d') > float('$best') else 1)"; then best=$d; bestf=$f; fi
+            done < <(find "$HOME/Library/Containers/com.kapybara.kapynotes" -newermt "@$r0" -type f \( -name '*.m4a' -o -name '*.aac' -o -name '*.caf' -o -name '*.wav' \) ! -path '*meetings*' 2>/dev/null)
+            [ -n "$bestf" ] && { cp "$bestf" "$O/voice-note-kept.${bestf##*.}"; afconvert -f WAVE -d LEI16 "$bestf" /tmp/vn.wav 2>/dev/null && python3 - /tmp/vn.wav <<'PYV' | tee -a "$GITHUB_STEP_SUMMARY"
+          import sys, wave, array, math
+          w = wave.open(sys.argv[1]); a = array.array('h', w.readframes(w.getnframes()))
+          rms = math.sqrt(sum(x * x for x in a) / max(1, len(a))) / 32768
+          print(f"update: voice note decodes whole: {w.getnframes() / w.getframerate():.1f} s, level {20 * math.log10(max(rms, 1e-9)):.1f} dBFS")
+          PYV
+            }
+            echo "update: voice note kept ${best} s of the ${recorded} s recorded before the press: $(python3 -c "print('whole' if float('$best') >= $recorded - 3 else 'SHORT or MISSING')")" | tee -a "$GITHUB_STEP_SUMMARY"
+            front; ax find 'Kept over the update' >/dev/null; pic 54a-note-with-voice
+            echo "voice note as the app shows it: $(ax find 'Voice' | head -2 | tr '\n' ' ' | cut -c1-200)"
+            if ax xpress Play >/dev/null || ax press Play >/dev/null; then sleep 2; echo "update: Play on the voice note: $(ax exact Pause >/dev/null && echo 'playing (Pause shown)' || echo 'NO Pause after Play')" | tee -a "$GITHUB_STEP_SUMMARY"; pic 54d-voice-playing; ax xpress Pause >/dev/null; else echo "update: NO Play on the voice note" | tee -a "$GITHUB_STEP_SUMMARY"; fi
             python3 - "$prefs" <<'PYX' | tee -a "$GITHUB_STEP_SUMMARY"
           import json, sys
           a = json.load(open('/tmp/prefs-before.json')); b = json.load(open(sys.argv[1]))
