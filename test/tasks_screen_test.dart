@@ -632,49 +632,52 @@ void main() {
       await settle(tester);
     });
 
-    testWidgets('Stop choosing is one quiet line under the foot, a 44 pt '
-        'target on a phone, with ↵ on a desktop; screen readers hear the '
-        'whole task it starts', (tester) async {
-      await setUpTasks(
-        tester,
-        'Errands\n☐ Ask Ana which Sintra palace to skip\n☐ B\n☐ C',
-      );
-      for (final phone in [false, true]) {
-        await pumpScreen(tester, phone: phone);
-        final start = find.byKey(const ValueKey('tasks-start'));
-        final label = find.descendant(
-          of: start,
-          matching: find.text('Stop choosing'),
+    testWidgets(
+      'Stop choosing is one semibold line in ink under the foot, a 44 pt '
+      'target on a phone, with ↵ on a desktop; screen readers hear the '
+      'whole task it starts',
+      (tester) async {
+        await setUpTasks(
+          tester,
+          'Errands\n☐ Ask Ana which Sintra palace to skip\n☐ B\n☐ C',
         );
-        final reason = 'phone: $phone';
-        expect(label, findsOneWidget, reason: reason);
-        expect(
-          find.bySemanticsLabel(
-            'Stop choosing and start Ask Ana which Sintra palace to skip',
-          ),
-          findsOneWidget,
-          reason: reason,
-        );
-        expect(
-          tester.widget<Text>(label).style!.color,
-          TaskInk.of(tester.element(label)).quiet,
-          reason: reason,
-        );
-        expect(tester.getSize(label).height, phone ? 18 : 16, reason: reason);
-        expect(tester.getSize(start).height, phone ? 44 : 28, reason: reason);
-        expect(
-          tester.getTopLeft(label).dx,
-          tester.getTopLeft(find.textContaining('Nothing comes off')).dx,
-          reason: reason,
-        );
-        expect(
-          find.descendant(of: start, matching: find.text('↵')),
-          phone ? findsNothing : findsOneWidget,
-          reason: reason,
-        );
-      }
-      await settle(tester);
-    });
+        for (final phone in [false, true]) {
+          await pumpScreen(tester, phone: phone);
+          final start = find.byKey(const ValueKey('tasks-start'));
+          final label = find.descendant(
+            of: start,
+            matching: find.text('Stop choosing'),
+          );
+          final reason = 'phone: $phone';
+          expect(label, findsOneWidget, reason: reason);
+          expect(
+            find.bySemanticsLabel(
+              'Stop choosing and start Ask Ana which Sintra palace to skip',
+            ),
+            findsOneWidget,
+            reason: reason,
+          );
+          expect(
+            tester.widget<Text>(label).style!.color,
+            TaskInk.of(tester.element(label)).text,
+            reason: reason,
+          );
+          expect(tester.getSize(label).height, phone ? 18 : 16, reason: reason);
+          expect(tester.getSize(start).height, phone ? 44 : 28, reason: reason);
+          expect(
+            tester.getTopLeft(label).dx,
+            tester.getTopLeft(find.textContaining('Nothing comes off')).dx,
+            reason: reason,
+          );
+          expect(
+            find.descendant(of: start, matching: find.text('↵')),
+            phone ? findsNothing : findsOneWidget,
+            reason: reason,
+          );
+        }
+        await settle(tester);
+      },
+    );
 
     testWidgets('every round\'s first pair says how choosing works until a '
         'pick', (tester) async {
@@ -704,6 +707,7 @@ void main() {
         await setUpTasks(tester, errands);
         await pumpScreen(tester);
         final ink = TaskInk.of(tester.element(find.byType(TasksScreen)));
+        final line = tester.element(find.byType(TasksScreen)).palette.desk.line;
         Color edgeOf(String side) {
           final box = tester.widget<Container>(
             find
@@ -719,17 +723,17 @@ void main() {
         }
 
         final start = find.byKey(const ValueKey('tasks-start'));
-        expect(edgeOf('left'), ink.edge);
+        expect(edgeOf('left'), line);
         final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
         addTearDown(mouse.removePointer);
         await mouse.addPointer(location: Offset.zero);
         await mouse.moveTo(tester.getCenter(start));
         await tester.pump();
         expect(edgeOf('left'), ink.mark);
-        expect(edgeOf('right'), ink.edge);
+        expect(edgeOf('right'), line);
         await mouse.moveTo(Offset.zero);
         await tester.pump();
-        expect(edgeOf('left'), ink.edge);
+        expect(edgeOf('left'), line);
 
         FocusManager.instance.highlightStrategy =
             FocusHighlightStrategy.alwaysTraditional;
@@ -747,7 +751,7 @@ void main() {
         await tester.pump();
         await tester.pump();
         expect(edgeOf('left'), ink.mark);
-        expect(edgeOf('right'), ink.edge);
+        expect(edgeOf('right'), line);
 
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);
         await settle(tester);
@@ -1118,6 +1122,60 @@ void main() {
         },
       );
     }
+
+    for (final phone in [false, true]) {
+      testWidgets('a time gone by with the task still open reads in the '
+          'danger colour, as on the calendar; one still to come stays quiet '
+          '(${phone ? 'phone' : 'computer'}, KAP-1067)', (tester) async {
+        await setUpTasks(tester, list(4));
+        tasks.setWhen(
+          item('Errand 3'),
+          TaskTime(DateTime(2026, 11, 17), 8 * 60, alert: false),
+          repeat: null,
+        );
+        tasks.setWhen(
+          item('Errand 4'),
+          TaskTime(DateTime(2026, 11, 17), 18 * 60, alert: false),
+          repeat: null,
+        );
+        await pumpScreen(tester, phone: phone);
+        if (row('Errand 4').evaluate().isEmpty) {
+          await tester.tap(find.byKey(const ValueKey('tasks-more')));
+          await settle(tester);
+        }
+        Color colourOf(String words) => tester
+            .widget<Text>(
+              find.descendant(
+                of: row(words),
+                matching: find.byKey(const ValueKey('task-time')),
+              ),
+            )
+            .style!
+            .color!;
+        final palette = tester.element(find.byType(TasksScreen)).palette;
+        expect(colourOf('Errand 3'), palette.desk.overdue);
+        expect(colourOf('Errand 4'), isNot(palette.desk.overdue));
+        await settle(tester);
+      });
+    }
+
+    testWidgets('each note\'s mark is a round dot, grey without a coloured '
+        'tag, which turns into a pie once one of its to-dos is done '
+        '(KAP-1067)', (tester) async {
+      await setUpTasks(tester, list(3));
+      await pumpScreen(tester);
+      final palette = tester.element(find.byType(TasksScreen)).palette;
+      final dot = tester.widget<Container>(
+        find.byKey(const ValueKey('note-dot')).first,
+      );
+      expect((dot.decoration! as BoxDecoration).color, palette.checkboxBorder);
+      expect((dot.decoration! as BoxDecoration).shape, BoxShape.circle);
+      expect(find.byKey(const ValueKey('note-dot-pie')), findsNothing);
+      await tasks.setDone(item('Errand 1'), done: true);
+      await settle(tester);
+      expect(find.byKey(const ValueKey('note-dot-pie')), findsWidgets);
+      await settle(tester);
+    });
 
     for (final phone in [false, true]) {
       testWidgets('a task ticked today shows no time '
@@ -2933,8 +2991,8 @@ void main() {
     });
 
     testWidgets(
-      'the card with First on your list is the card colour with a 0.5 px '
-      'ring at radius 14, 16 in at the top, sides and bottom (2MND-0)',
+      'the pair is a grey panel at radius 18 with no ring, its two cards '
+      'on it, 16 in at the top, sides and bottom (KAP-1067)',
       (tester) async {
         await setUpTasks(tester, errands);
         await pumpScreen(tester, phone: true);
@@ -2957,11 +3015,22 @@ void main() {
           16,
         );
         final fill = card.decoration! as BoxDecoration;
-        expect(fill.borderRadius, BorderRadius.circular(14));
-        expect(fill.color, KapyTheme.darkPalette.cardBackground);
-        expect(fill.boxShadow, [
-          const BoxShadow(color: Color(0x12FFFFFF), spreadRadius: 0.5),
-        ]);
+        expect(fill.borderRadius, BorderRadius.circular(18));
+        expect(fill.color, KapyTheme.darkPalette.trackBackground);
+        expect(fill.boxShadow, isNull);
+        final option = tester.widget<Container>(
+          find
+              .descendant(
+                of: find.byKey(const ValueKey('tasks-pair-left')),
+                matching: find.byType(Container),
+              )
+              .first,
+        );
+        expect(
+          (option.decoration! as BoxDecoration).color,
+          KapyTheme.darkPalette.cardBackground,
+          reason: 'each card on the panel',
+        );
         await settle(tester);
       },
     );
