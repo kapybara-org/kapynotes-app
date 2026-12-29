@@ -393,6 +393,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   CalendarEvent? _recordedMeeting;
   final _meetingLineEdits = StreamController<void>.broadcast();
   final _meetingNotesToRead = StreamController<String>.broadcast();
+  final _meetingNotesToShare = StreamController<String>.broadcast();
 
   /// Kapy AI, built only in builds that carry it. Held here for the reason
   /// [_localModels] is: closing the panel must not drop a chat mid-answer.
@@ -1210,6 +1211,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
           control: control,
           notifications: _linuxNotifications()!,
           openNote: _openMeetingNote,
+          shareNote: _shareMeetingNote,
           activate: (token) => const MethodChannel(
             'kapynotes/meeting_control',
           ).invokeMethod<void>('activationToken', token),
@@ -1410,6 +1412,16 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     final integration = widget.desktopIntegration;
     if (integration == null) return;
     unawaited(integration.openInWindow((_) => _meetingNotesToRead.add(noteId)));
+  }
+
+  /// Brings the window forward with [noteId] in it and its Share open:
+  /// Notes are ready's Share.
+  void _shareMeetingNote(String noteId) {
+    final integration = widget.desktopIntegration;
+    if (integration == null) return;
+    unawaited(
+      integration.openInWindow((_) => _meetingNotesToShare.add(noteId)),
+    );
   }
 
   /// The summon shortcut while Notes are ready shows: its Open, so it can
@@ -1685,6 +1697,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     _meetingRecorder?.dispose();
     unawaited(_meetingLineEdits.close());
     unawaited(_meetingNotesToRead.close());
+    unawaited(_meetingNotesToShare.close());
     _meetingPrefs?.dispose();
     // Not the injected one: whoever passed it in owns it.
     _recaps?.dispose();
@@ -1976,6 +1989,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                     },
                     meetingLineEdits: _meetingLineEdits.stream,
                     meetingNotesToRead: _meetingNotesToRead.stream,
+                    meetingNotesToShare: _meetingNotesToShare.stream,
                     meetingControl: _meetingControl,
                     meetingNotes: _meetingNotes,
                     meetingKeptDays: () => _meetingPrefs?.keepSound?.inDays,
@@ -2029,6 +2043,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
               onMicrophoneSettings: _openMicrophoneSettings,
               onLanguageSettings: _openSpeechLanguage,
               onOpenNote: _openMeetingNote,
+              onShareNote: _shareMeetingNote,
               increaseContrast: () =>
                   widget.prefs.increaseContrast ?? _systemAsksForContrast,
               contrastChanges: Listenable.merge([

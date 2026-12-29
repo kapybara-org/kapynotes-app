@@ -319,6 +319,7 @@ class HomePage extends StatefulWidget {
     this.meetingAppIcon,
     this.meetingLineEdits,
     this.meetingNotesToRead,
+    this.meetingNotesToShare,
     this.meetingControl,
     this.meetingNotes,
     this.meetingKeptDays,
@@ -417,6 +418,10 @@ class HomePage extends StatefulWidget {
   /// Open on Notes are ready.
   final Stream<String>? meetingNotesToRead;
 
+  /// Each event is a meeting note to open with its Share: Share on Notes
+  /// are ready.
+  final Stream<String>? meetingNotesToShare;
+
   /// The meeting recording the live control shows, on a computer that
   /// records meetings: a meeting note offers Record beside its meeting.
   final MeetingControl? meetingControl;
@@ -510,6 +515,7 @@ Duration untilNextDay(DateTime now) =>
 class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   StreamSubscription<void>? _meetingLineEdits;
   StreamSubscription<String>? _meetingNotesToRead;
+  StreamSubscription<String>? _meetingNotesToShare;
   static const String _pendingImageNoteKey = 'pendingImageNote.v1';
 
   final FocusScopeNode _desktopShortcutFocus = FocusScopeNode(
@@ -934,6 +940,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ),
     );
     _meetingNotesToRead = widget.meetingNotesToRead?.listen(_readMeetingNote);
+    _meetingNotesToShare = widget.meetingNotesToShare?.listen(
+      _shareMeetingNote,
+    );
     FocusManager.instance.addListener(_syncStatusBar);
     FocusManager.instance.addListener(_endReading);
     _wireMeetings();
@@ -1123,6 +1132,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.reminderTaps?.removeListener(_openReminderTap);
     unawaited(_meetingLineEdits?.cancel());
     unawaited(_meetingNotesToRead?.cancel());
+    unawaited(_meetingNotesToShare?.cancel());
     _unwireMeetings(widget);
     _meetingTranscript.dispose();
     _voicePanel.dispose();
@@ -4573,6 +4583,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (mounted) _mountedEditorFor(id)?.showFromTop();
     });
     WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  /// Opens [id] there to be read, then its Share over it.
+  void _shareMeetingNote(String id) {
+    if (widget.notes.byId(id) == null) return;
+    _readMeetingNote(id);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _shareNote(id);
+    });
   }
 
   void _endReading() {
