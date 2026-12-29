@@ -19,6 +19,7 @@ const _covered = {
   'packaging/linux/smoke_test.sh': 'the Linux package check',
   'tool/ci/windows_msix_check.ps1': 'the Microsoft Store check',
   'tool/ci/android_release_check.sh': 'the Android release check',
+  'tool/ci/meeting_linux/gnome/gnome.sh': 'the GNOME meeting check',
 };
 
 /// Files that start a container but never the app in it, and why.
@@ -28,6 +29,8 @@ const _startsNoApp = {
   'packaging/linux/make_apt_key.sh': 'runs sq to make the apt signing key',
   'packaging/test_make_apt_key.py':
       'stands in for docker to test make_apt_key.sh',
+  'tool/ci/meeting_linux/run.sh':
+      'runs the Linux meeting recorder\'s check, never the app',
 };
 
 /// A line that runs the app's binary, bare, by path, or through env, sudo or
@@ -108,6 +111,32 @@ void main() {
     expect(script, contains("Check 'sends no usage count from CI'"));
     expect(script, contains("Check 'no copy it started sent a usage count'"));
   });
+
+  test(
+    'the GNOME meeting check tells the app it is on CI before any start',
+    () {
+      final script = File(
+        'tool/ci/meeting_linux/gnome/gnome.sh',
+      ).readAsStringSync();
+      final told = script.indexOf(RegExp(r'^export CI=true$', multiLine: true));
+      expect(told, greaterThan(0));
+      final starts = RegExp(
+        r'/app/kapynotes\b(?!\.desktop)',
+      ).allMatches(script);
+      expect(starts, isNotEmpty);
+      for (final start in starts) {
+        final line = script.substring(
+          script.lastIndexOf('\n', start.start) + 1,
+          script.indexOf('\n', start.start),
+        );
+        if (line.trimLeft().startsWith('#') || line.contains("sed 's|")) {
+          continue;
+        }
+        expect(start.start, greaterThan(told), reason: line);
+        expect(line, isNot(contains('env -i')), reason: line);
+      }
+    },
+  );
 
   test('no other script starts the app where CI=true cannot reach it', () {
     final found = <String, String>{};

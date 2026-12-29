@@ -23,7 +23,9 @@
 #   after mac_apple_import.sh has filled them, which sets
 #   APPLE_IMPORT_SEEDED=true;
 # - gemma_summary and parakeet_transcribe, which skip themselves without
-#   their models, 2.6 GB and 670 MB.
+#   their models, 2.6 GB and 670 MB;
+# - meeting_control_linux, which drives the Linux runner's own window under
+#   X11 and asks xwininfo where it is.
 #
 # one_copy_mac runs last: it opens a second copy of the app, which quits by
 # itself, and no other file's app should meet it.
@@ -50,6 +52,7 @@ else
       meeting_calls_test.dart) ;;
       apple_import_test.dart) ;;
       gemma_summary_test.dart | parakeet_transcribe_test.dart) ;;
+      meeting_control_linux_test.dart) ;;
       one_copy_mac_test.dart) ;;
       *) tests+=("$test") ;;
     esac

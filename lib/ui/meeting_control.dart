@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../audio/microphone_settings.dart';
 import '../calendar/calendar_model.dart';
 import '../core/meeting_control_panel.dart';
 import '../core/platform.dart';
@@ -185,6 +186,8 @@ String unwrittenWords(String language) =>
 /// Why a recording couldn't start, and what was kept.
 String failureWords(MeetingAudioError error, {required bool splitKept}) {
   final why = switch (error) {
+    MeetingAudioError.microphoneRefused when AppPlatform.isSnap =>
+      '$snapMicrophoneOff.',
     MeetingAudioError.microphoneRefused when AppPlatform.isLinux =>
       'Kapy Notes couldn’t use the microphone.',
     MeetingAudioError.microphoneRefused =>

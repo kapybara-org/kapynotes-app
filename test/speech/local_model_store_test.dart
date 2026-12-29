@@ -143,6 +143,57 @@ void main() {
     if (temp.existsSync()) temp.deleteSync(recursive: true);
   });
 
+  group('where the models go', () {
+    const snap = {
+      'SNAP_USER_DATA': '/home/a/snap/kapy-notes/x3',
+      'SNAP_USER_COMMON': '/home/a/snap/kapy-notes/common',
+    };
+
+    test('a snap with notes of its own keeps them out of its revisions', () {
+      expect(
+        LocalModelStore.modelsParent(
+          support:
+              '/home/a/snap/kapy-notes/x3/.local/share/com.kapybara.kapynotes',
+          snap: true,
+          environment: snap,
+        ),
+        '/home/a/snap/kapy-notes/common',
+      );
+    });
+
+    test('a snap on the notes the .deb keeps uses the models there', () {
+      expect(
+        LocalModelStore.modelsParent(
+          support: '/home/a/.local/share/com.kapybara.kapynotes',
+          snap: true,
+          environment: snap,
+        ),
+        '/home/a/.local/share/com.kapybara.kapynotes',
+      );
+    });
+
+    test('every other copy uses its support folder', () {
+      expect(
+        LocalModelStore.modelsParent(
+          support:
+              '/home/a/snap/kapy-notes/x3/.local/share/com.kapybara.kapynotes',
+          snap: false,
+          environment: snap,
+        ),
+        '/home/a/snap/kapy-notes/x3/.local/share/com.kapybara.kapynotes',
+        reason: 'a .deb started from inside the snap',
+      );
+      expect(
+        LocalModelStore.modelsParent(
+          support: '/home/a/.local/share/com.kapybara.kapynotes',
+          snap: true,
+          environment: const {},
+        ),
+        '/home/a/.local/share/com.kapybara.kapynotes',
+      );
+    });
+  });
+
   LocalModelStore storeFor(LocalSpeechModel model, http.Client client) =>
       LocalModelStore(catalogue: [model], directory: temp, client: client);
 

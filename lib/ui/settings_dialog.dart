@@ -2039,11 +2039,12 @@ class _SettingsDialogState extends State<SettingsDialog>
   }
 
   /// Invitations waiting for an answer. None on Free, where sharing waits
-  /// for Pro and the sidebar shows no count.
+  /// for Pro and the sidebar shows no count; Pro's trial counts them as Pro.
   int get _waitingInvites {
     final account = widget.account;
     if (account == null) return 0;
-    if (!(account.billing?.entitlements?.isPro ?? true)) return 0;
+    final billing = account.billing;
+    if (billing?.entitlements != null && !billing!.hasPro) return 0;
     return account.sharing?.invites.length ?? 0;
   }
 

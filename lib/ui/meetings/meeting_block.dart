@@ -458,7 +458,7 @@ class _Status extends StatelessWidget {
         if (busy)
           const SizedBox.square(
             dimension: 14,
-            child: BusyPie(least: 1 / 12, stepped: true),
+            child: BusyPie(least: 1 / 12),
           )
         else
           KapyIcon(KapyIcons.micRounded, size: 16, color: palette.textTertiary),

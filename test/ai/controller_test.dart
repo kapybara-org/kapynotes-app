@@ -1521,6 +1521,25 @@ void main() {
     );
   });
 
+  test('the snap offers no Codex or Claude Code: it can run neither', () async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+    AppPlatform.debugIsSnapOverride = true;
+    addTearDown(() {
+      AppPlatform.debugTargetPlatformOverride = null;
+      AppPlatform.debugIsSnapOverride = null;
+    });
+    final ai = await build(environment: const {'HOME': '/home/someone'});
+    await settle();
+    expect(ai.accounts.map((a) => a.kind), [KapyAccountKind.openRouter]);
+
+    AppPlatform.debugIsSnapOverride = false;
+    expect(
+      ai.accounts.map((a) => a.kind),
+      contains(KapyAccountKind.codex),
+      reason: 'the .deb on the same computer offers them',
+    );
+  });
+
   group('a model Codex no longer offers', () {
     const gone = KapyModel(
       kind: KapyModelKind.codex,

@@ -18,6 +18,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../support/confirm_buttons.dart';
 import '../test_fonts.dart';
+import '../support/frames.dart';
 
 /// Hands the player a file without touching the disk: real file I/O awaited
 /// inside `testWidgets` runs in a fake-async zone and never completes. The
@@ -73,6 +74,7 @@ Widget harness(
   VoiceChipState state = VoiceChipState.done,
   VoiceNoteActions actions = const VoiceNoteActions(),
   DateTime? recordedAt,
+  bool asSheet = false,
 }) => MaterialApp(
   theme: KapyTheme.dark(),
   home: Scaffold(
@@ -82,6 +84,7 @@ Widget harness(
       player: player,
       actions: actions,
       recordedAt: recordedAt,
+      asSheet: asSheet,
     ),
   ),
 );
@@ -659,6 +662,19 @@ void main() {
     player.dispose();
   });
 
+  testWidgets('while it is written down, the pie asks for a frame a step, not '
+      'one every refresh', (tester) async {
+    final player = VoicePlayer(backend: _FakeBackend(), files: _alreadyHere);
+    await tester.pumpWidget(
+      harness(recording(), player, state: VoiceChipState.transcribing),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(SettingsPie), findsOneWidget);
+    expect(await framesAskedForInASecond(tester), lessThanOrEqualTo(6));
+    await tester.pumpWidget(const SizedBox());
+    player.dispose();
+  });
+
   group('More', () {
     late List<String> copied;
 
@@ -939,8 +955,9 @@ void main() {
     Future<VoicePlayer> phone(
       WidgetTester tester,
       TargetPlatform platform,
-      double width,
-    ) async {
+      double width, {
+      bool asSheet = false,
+    }) async {
       AppPlatform.debugTargetPlatformOverride = platform;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
       tester.view
@@ -954,6 +971,7 @@ void main() {
           recording(transcript: twoLines(), summary: aSummary()),
           player,
           actions: VoiceNoteActions(onInsert: (_) {}),
+          asSheet: asSheet,
         ),
       );
       await tester.pumpAndSettle();
@@ -994,19 +1012,55 @@ void main() {
       }
     }
 
-    testWidgets('at the largest text size, smaller but whole, with nothing '
-        'over the edge', (tester) async {
-      tester.platformDispatcher.textScaleFactorTestValue = 2;
-      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-      await phone(tester, TargetPlatform.android, 360);
-      for (final side in ['Transcript', 'Summary']) {
-        await tester.tap(find.text(side));
+    for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+      testWidgets('on ${platform.name} at the largest text size, search and '
+          'Insert keep their size on their own line under the switch, and a '
+          "transcript's times stay on one line, with nothing over the edge", (
+        tester,
+      ) async {
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await phone(tester, platform, 360, asSheet: true);
+        for (final side in ['Transcript', 'Summary']) {
+          await tester.tap(find.text(side));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: 'on $side');
+          expect(cut(tester, 'Summary'), isFalse, reason: 'on $side');
+          expect(cut(tester, 'Transcript'), isFalse, reason: 'on $side');
+          final insert = find.textContaining('Insert ');
+          expect(
+            tester.getRect(insert).width,
+            closeTo(tester.renderObject<RenderBox>(insert).size.width, 0.5),
+            reason: 'Insert is drawn at the size chosen, on $side',
+          );
+          expect(
+            tester.getRect(insert).top,
+            greaterThanOrEqualTo(tester.getRect(find.text('Summary')).bottom),
+            reason: 'Insert is under the switch, on $side',
+          );
+          expect(tester.getRect(insert).right, lessThanOrEqualTo(360));
+        }
+        await tester.tap(find.text('Transcript'));
         await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull, reason: 'on $side');
-        expect(cut(tester, 'Summary'), isFalse, reason: 'on $side');
-        expect(cut(tester, 'Transcript'), isFalse, reason: 'on $side');
-        onTheLine(tester, 360);
-      }
-    });
+        final search = find.byTooltip('Search transcript');
+        expect(
+          tester.getRect(search).width,
+          closeTo(tester.renderObject<RenderBox>(search).size.width, 0.5),
+          reason: 'search is drawn at the size chosen',
+        );
+        for (final time in ['0:00', '0:30']) {
+          final text = find.descendant(
+            of: find.byType(ListView),
+            matching: find.text(time),
+          );
+          final line = tester.widget<Text>(text).style!;
+          expect(
+            tester.getSize(text).height,
+            closeTo(line.fontSize! * line.height! * 2, 1),
+            reason: '$time is on one line',
+          );
+        }
+      });
+    }
   });
 }

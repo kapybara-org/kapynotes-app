@@ -31,28 +31,13 @@ class AppearanceModes extends StatelessWidget {
     final ground = context.palette;
     final light = KapyTheme.palette(theme, Brightness.light);
     final dark = KapyTheme.palette(theme, Brightness.dark);
-    const lights = [Color(0xFFFF5F57), Color(0xFFFEBC2E), Color(0xFF28C840)];
     const width = 92.0;
     const height = 60.0;
 
     Widget window(AppearanceMode mode) {
       final chosen = mode == selected;
-      BoxDecoration fill(Color Function(CalcPalette p) tone) => BoxDecoration(
-        gradient: LinearGradient(
-          colors: switch (mode) {
-            AppearanceMode.system => [
-              tone(light),
-              tone(light),
-              tone(dark),
-              tone(dark),
-            ],
-            AppearanceMode.light => [tone(light), tone(light)],
-            AppearanceMode.dark => [tone(dark), tone(dark)],
-          },
-          stops: mode == AppearanceMode.system ? const [0, 0.5, 0.5, 1] : null,
-        ),
-      );
-
+      // Each look is a small picture of the app, as Settings draws it, so
+      // Light reads as the app and not as an empty card (KAP-1077).
       final preview = Container(
         key: ValueKey('appearance-window-${mode.name}'),
         width: width,
@@ -66,32 +51,11 @@ class AppearanceModes extends StatelessWidget {
             strokeAlign: BorderSide.strokeAlignOutside,
           ),
         ),
-        decoration: fill(
-          (p) => p.controlBackground,
-        ).copyWith(borderRadius: BorderRadius.circular(5)),
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: Container(
-            height: height / 4,
-            decoration: fill((p) => p.switchTrackOff),
-            padding: const EdgeInsets.only(left: 3),
-            alignment: Alignment.centerLeft,
-            child: Row(
-              children: [
-                if (!phone)
-                  for (final colour in lights) ...[
-                    if (colour != lights.first) const SizedBox(width: 1.5),
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: colour,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const SizedBox.square(dimension: 2),
-                    ),
-                  ],
-              ],
-            ),
-          ),
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(5)),
+        child: KapyWindowPicture(
+          mode == AppearanceMode.dark ? dark : light,
+          right: mode == AppearanceMode.system ? dark : null,
+          lights: !phone,
         ),
       );
       return Semantics(
@@ -143,11 +107,18 @@ class AppearanceModes extends StatelessWidget {
 /// Kapy Notes as a small window in [palette]'s colours: the notes list with
 /// its traffic lights, and a page with a few lines and a result. With
 /// [right], its right half is drawn in that palette instead, as Auto is.
+/// Without [lights], as on a phone, the list has no traffic lights.
 class KapyWindowPicture extends StatelessWidget {
-  const KapyWindowPicture(this.palette, {super.key, this.right});
+  const KapyWindowPicture(
+    this.palette, {
+    super.key,
+    this.right,
+    this.lights = true,
+  });
 
   final CalcPalette palette;
   final CalcPalette? right;
+  final bool lights;
 
   static const _lights = [
     Color(0xFFFF5F57),
@@ -155,7 +126,7 @@ class KapyWindowPicture extends StatelessWidget {
     Color(0xFF28C840),
   ];
 
-  static Widget _window(CalcPalette p) {
+  Widget _window(CalcPalette p) {
     final line = Color.alphaBlend(
       p.textTertiary.withValues(alpha: 0.3),
       p.editorBackground,
@@ -186,28 +157,32 @@ class KapyWindowPicture extends StatelessWidget {
                 children: [
                   SizedBox(
                     height: 3,
-                    child: ClipRect(
-                      child: OverflowBox(
-                        alignment: Alignment.centerLeft,
-                        maxWidth: double.infinity,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            for (final colour in _lights) ...[
-                              if (colour != _lights.first)
-                                const SizedBox(width: 2),
-                              DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: colour,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const SizedBox.square(dimension: 3),
+                    child: !lights
+                        ? null
+                        : ClipRect(
+                            child: OverflowBox(
+                              alignment: Alignment.centerLeft,
+                              maxWidth: double.infinity,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  for (final colour in _lights) ...[
+                                    if (colour != _lights.first)
+                                      const SizedBox(width: 2),
+                                    DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        color: colour,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const SizedBox.square(
+                                        dimension: 3,
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
+                            ),
+                          ),
                   ),
                   const SizedBox(height: 5),
                   bar(0.8, 3),

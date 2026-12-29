@@ -11,6 +11,7 @@ import '../../calendar/calendar_region.dart';
 import '../../calendar/calendar_source.dart';
 import '../../calendar/calendar_times.dart';
 import '../../core/haptics.dart';
+import '../../core/platform.dart';
 import '../../core/theme.dart';
 import 'calendar_day.dart';
 import 'calendar_details.dart';
@@ -21,8 +22,10 @@ import '../tasks/task_marks.dart';
 import '../tasks/task_place.dart' show TaskUndo;
 import '../kapy_ai/kapy_ask_bar.dart' show KapyBarGround, KapyBarRoom;
 import '../context_menu.dart';
+import '../page_taken.dart' show PageTaken, onePage;
 import '../page_toolbar.dart'
     show ActionsRoom, ToolbarActionsRoom, ToolbarCrumb;
+import '../split_view.dart' show PageStart;
 
 /// What can be dragged on the page: a task or a note, never a meeting,
 /// which stays where its calendar puts it.
@@ -72,15 +75,18 @@ bool dropOnCalendar(
 }
 
 /// The span of days [view] shows around [day]: one day, its week, or every
-/// week its month touches.
+/// week its month touches; with [threeDays], Week's three days from [day].
 (DateTime, DateTime) calendarRange(
   CalendarView view,
   DateTime day,
-  CalendarRegion region,
-) {
+  CalendarRegion region, {
+  bool threeDays = false,
+}) {
   switch (view) {
     case CalendarView.day:
       return (dateOf(day), DateTime(day.year, day.month, day.day + 1));
+    case CalendarView.week when threeDays:
+      return (dateOf(day), DateTime(day.year, day.month, day.day + 3));
     case CalendarView.week:
       final start = region.weekOf(day);
       return (start, DateTime(start.year, start.month, start.day + 7));
@@ -327,13 +333,13 @@ class CalendarViewControls extends StatelessWidget {
     required bool travel,
     String prefix = '',
   }) {
-    final unit = memory.view.label.toLowerCase();
+    final unit = memory.labelOf(memory.view).toLowerCase();
     return [
       [
         for (final view in CalendarView.values)
           KapyMenuAction(
             value: '$prefix${view.name}',
-            label: view.label,
+            label: memory.labelOf(view),
             checked: view == memory.view,
           ),
       ],
@@ -384,7 +390,7 @@ class CalendarViewControls extends StatelessWidget {
     listenable: memory,
     builder: (context, _) {
       final palette = context.palette;
-      final unit = memory.view.label.toLowerCase();
+      final unit = memory.labelOf(memory.view).toLowerCase();
       Widget arrow(KapyIconData icon, String tooltip, int by) => Tooltip(
         message: tooltip,
         child: CalendarTap(
@@ -431,7 +437,7 @@ class CalendarViewControls extends StatelessWidget {
                       child: CalendarTap(
                         key: ValueKey('calendar-view-${view.name}'),
                         onTap: () => memory.setView(view),
-                        label: view.label,
+                        label: memory.labelOf(view),
                         radius: 6,
                         hover: view != memory.view,
                         child: Container(
@@ -447,7 +453,7 @@ class CalendarViewControls extends StatelessWidget {
                             widthFactor: 1,
                             heightFactor: 1,
                             child: Text(
-                              view.label,
+                              memory.labelOf(view),
                               style: TextRole.secondary.inColor(
                                 view == memory.view
                                     ? palette.textPrimary
@@ -538,17 +544,23 @@ class _ViewMenuButton extends StatelessWidget {
     final palette = context.palette;
     // As wide as its longest view, so it holds its place as the view
     // changes, unless the row has room for nothing more.
-    final widest = (travel ? [memory.view] : CalendarView.values)
-        .map(
-          (view) => _widthOf(context, view.label, _style(palette.textPrimary)),
-        )
-        .reduce(math.max)
-        .ceilToDouble();
+    // "3 days" widens it only while it shows.
+    final widest =
+        [
+              if (!travel)
+                for (final view in CalendarView.values) view.label,
+              memory.labelOf(memory.view),
+            ]
+            .map(
+              (label) => _widthOf(context, label, _style(palette.textPrimary)),
+            )
+            .reduce(math.max)
+            .ceilToDouble();
     return Builder(
       builder: (context) => CalendarTap(
         key: const ValueKey('calendar-view-menu'),
         onTap: () => _open(context),
-        label: 'View, ${memory.view.label}',
+        label: 'View, ${memory.labelOf(memory.view)}',
         radius: AppRadii.group,
         hover: false,
         child: Container(
@@ -573,7 +585,7 @@ class _ViewMenuButton extends StatelessWidget {
               SizedBox(
                 width: widest,
                 child: Text(
-                  memory.view.label,
+                  memory.labelOf(memory.view),
                   maxLines: 1,
                   softWrap: false,
                   style: _style(palette.textPrimary),
@@ -620,79 +632,80 @@ class CalendarPageBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final region = CalendarRegion.of(context);
     return _OneColumn(
-      builder: (context, narrow) => ListenableBuilder(
-        listenable: memory,
-        builder: (context, _) => CalendarNow(
-          now: now,
-          showsToday: (now) {
-            final (from, to) = calendarRange(memory.view, memory.day, region);
-            final today = dateOf(now);
-            return !today.isBefore(from) && today.isBefore(to);
-          },
-          builder: (context, now) {
-            final (from, to) = calendarRange(memory.view, memory.day, region);
-            return CalendarEvents(
-              source: source,
-              from: from,
-              to: to,
-              builder: (context, events) {
-                final view = _ViewArgs(
-                  memory: memory,
-                  source: source,
-                  agenda: agenda,
-                  times: times,
-                  actions: actions,
-                  now: now,
-                  region: region,
-                  events: events,
-                  from: from,
-                  to: to,
-                  narrow: narrow,
-                );
-                return switch (memory.view) {
-                  CalendarView.day => _DayView(view),
-                  CalendarView.week => _WithPane(
-                    view,
-                    labels: _labelsOf(context),
-                    child: _WeekView(view),
-                  ),
-                  CalendarView.month => _WithPane(
-                    view,
-                    labels: 0,
-                    child: _MonthView(view),
-                  ),
-                };
-              },
-            );
-          },
-        ),
-      ),
+      builder: (context, narrow) {
+        // Week shows three days in a page of one column, on a computer;
+        // the bar's view menu, title and arrows learn it after this frame.
+        final three = narrow && AppPlatform.isDesktop;
+        if (memory.threeDays != three) {
+          WidgetsBinding.instance.addPostFrameCallback(
+            (_) => memory.setThreeDays(three),
+          );
+        }
+        return ListenableBuilder(
+          listenable: memory,
+          builder: (context, _) => CalendarNow(
+            now: now,
+            showsToday: (now) {
+              final (from, to) = calendarRange(
+                memory.view,
+                memory.day,
+                region,
+                threeDays: three,
+              );
+              final today = dateOf(now);
+              return !today.isBefore(from) && today.isBefore(to);
+            },
+            builder: (context, now) {
+              final (from, to) = calendarRange(
+                memory.view,
+                memory.day,
+                region,
+                threeDays: three,
+              );
+              return CalendarEvents(
+                source: source,
+                from: from,
+                to: to,
+                builder: (context, events) {
+                  final view = _ViewArgs(
+                    memory: memory,
+                    source: source,
+                    agenda: agenda,
+                    times: times,
+                    actions: actions,
+                    now: now,
+                    region: region,
+                    events: events,
+                    from: from,
+                    to: to,
+                    narrow: narrow,
+                  );
+                  return switch (memory.view) {
+                    CalendarView.day => _DayView(view),
+                    CalendarView.week => _WithPane(
+                      view,
+                      labels: _labelsOf(context),
+                      child: _WeekView(view),
+                    ),
+                    CalendarView.month => _WithPane(
+                      view,
+                      labels: 0,
+                      child: _MonthView(view),
+                    ),
+                  };
+                },
+              );
+            },
+          ),
+        );
+      },
     );
   }
 }
 
-/// How wide each of Day's halves must be to keep a name of about twenty
-/// letters whole beside its circle, at the default text: its list's inset,
-/// a row's padding and circle, and the words' room, which grows with the
-/// reader's text.
-const double _halfChrome = 90;
-const double _halfWords = 160;
-
-/// How much wider than [calendarOneColumnBelow] the page must grow to go
-/// back to two columns, so a window dragged across the line settles on one
-/// side of it rather than flickering between them.
-const double _oneColumnBand = 20;
-
-/// Below this page width the Calendar is one column (KAP-1051): Day is its
-/// list, as a phone's is, rather than two halves too narrow for a name, and
-/// an open item's pane takes the page in every view, as Kapy AI's does
-/// in a narrow window. About 510 at the default text, so a 600
-/// window beside the rail keeps its two columns and a 500 one doesn't.
-double calendarOneColumnBelow(BuildContext context) =>
-    2 * (_halfChrome + _halfWords * calendarGrowth(context, 13)) + 9;
-
-/// Whether the page is one column, with [_oneColumnBand] of give on the way
-/// back to two.
+/// Whether the page is one column ([onePage]): Day is its list, as a
+/// phone's is, rather than two halves too narrow for a name, Week shows
+/// three days, and an open item's pane takes the page in every view.
 class _OneColumn extends StatefulWidget {
   const _OneColumn({required this.builder});
 
@@ -708,12 +721,33 @@ class _OneColumnState extends State<_OneColumn> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      final below = calendarOneColumnBelow(context);
-      _narrow = box.maxWidth < below + (_narrow ? _oneColumnBand : 0);
+      // By the page's width once the list has settled, as the row decides
+      // ([calendarFitWeek]), so nothing changes while the list slides.
+      final settled =
+          box.maxWidth + PageStart.of(context) - PageStart.settledOf(context);
+      _narrow = onePage(context, settled, was: _narrow);
       return widget.builder(context, _narrow);
     },
   );
 }
+
+/// Settles, as the Calendar's row is laid out above the page, whether Week
+/// shows three days, so the row names it right from the first frame and
+/// the page, laid out after it, agrees: on a computer, where the page once
+/// the list has settled is one column ([onePage]). [rowWidth] is the row's,
+/// which the page under it shares.
+void calendarFitWeek(
+  BuildContext context,
+  CalendarMemory memory,
+  double rowWidth,
+) => memory.fitThreeDays(
+  AppPlatform.isDesktop &&
+      onePage(
+        context,
+        rowWidth - PageStart.settledOf(context),
+        was: memory.threeDays,
+      ),
+);
 
 class _ViewArgs {
   const _ViewArgs({
@@ -741,7 +775,7 @@ class _ViewArgs {
   final DateTime from;
   final DateTime to;
 
-  /// Whether the page is one column: see [calendarOneColumnBelow].
+  /// Whether the page is one column: see [onePage].
   final bool narrow;
 
   List<DateTime> get days => [
@@ -917,23 +951,34 @@ class _Pane extends StatelessWidget {
       20,
       math.max(24, KapyBarRoom.of(context)),
     ),
-    child: CalendarDetails(
-      pick: pick,
-      agenda: args.agenda,
-      events: args.events,
-      source: args.source,
-      actions: args.actions,
-      now: args.now,
-      back: args.backFor(pick, day),
-      onBack: () => args.memory.pickOnPage(null),
-    ),
+    child: _Details(args, pick: pick, day: day),
+  );
+}
+
+/// The open item's Details, under the way back to [day] or to where the
+/// item is.
+class _Details extends StatelessWidget {
+  const _Details(this.args, {required this.pick, required this.day});
+
+  final _ViewArgs args;
+  final CalendarPick pick;
+  final DateTime day;
+
+  @override
+  Widget build(BuildContext context) => CalendarDetails(
+    pick: pick,
+    agenda: args.agenda,
+    events: args.events,
+    source: args.source,
+    actions: args.actions,
+    now: args.now,
+    back: args.backFor(pick, day),
+    onBack: () => args.memory.pickOnPage(null),
   );
 }
 
 /// The open item's pane over the whole page, in a page of one column
-/// (KAP-1051), where beside the view or over part of it would leave the
-/// pane, or the view, too narrow to read. The view stays under it as it
-/// was, so the way back finds it where it was left.
+/// (KAP-1051), as Tasks' takes it (KAP-1076).
 class _PageTaken extends StatelessWidget {
   const _PageTaken(
     this.args, {
@@ -951,29 +996,11 @@ class _PageTaken extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
     final pick = this.pick;
-    final taken = pick != null;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        Offstage(
-          offstage: taken,
-          child: ExcludeFocus(
-            excluding: taken,
-            child: TickerMode(enabled: !taken, child: under),
-          ),
-        ),
-        if (pick != null)
-          KapyBarGround(
-            color: palette.sidebarBackground,
-            child: ColoredBox(
-              key: const ValueKey('calendar-pane'),
-              color: palette.sidebarBackground,
-              child: _Pane(args, pick: pick, day: day),
-            ),
-          ),
-      ],
+    return PageTaken(
+      paneKey: const ValueKey('calendar-pane'),
+      pane: pick == null ? null : _Details(args, pick: pick, day: day),
+      under: under,
     );
   }
 }

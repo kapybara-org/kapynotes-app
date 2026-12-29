@@ -1,0 +1,189 @@
+# The Snap Store's package of Kapy Notes: a strictly confined snap packed
+# from the Linux release tarball (packaging/linux/snap), installed on
+# GitHub's Ubuntu 24.04 runner and checked there (check.sh, then
+# meeting_check.sh for meeting notes, both in packaging/linux/snap), and
+# kept as this run's artifact, for amd64 and arm64.
+#
+# Run it from Actions with a release's tag, such as v1.39.2, to pack that
+# release's own tarballs. An empty tag, as on a pull request, builds the
+# tarball from the branch first, as Desktop CI's linux job does.
+#
+# Nothing here registers, uploads or releases anything, and it needs no
+# secret: desktop-release.yml's snap-publish job does that, and it is off.
+name: Snap
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Release tag, such as v1.39.2. Empty builds the branch
+        required: false
+        default: ''
+  pull_request:
+    paths:
+      - .github/workflows/snap.yml
+      - packaging/linux/snap/**
+      - linux/runner/main.cc
+      - lib/core/platform.dart
+      - packaging/linux/bundled_sources.txt
+      - lib/meetings/linux_*.dart
+
+permissions:
+  contents: read
+
+concurrency:
+  group: snap-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: '3.50.4'
+
+jobs:
+  # The portable tarball the snap is made from: the release's own, or one
+  # built here on Ubuntu 22.04, whose glibc is every package's floor.
+  tarball:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-22.04
+          - arch: aarch64
+            runner: ubuntu-22.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The release's tarball
+        if: inputs.release != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release }}
+        run: |
+          mkdir -p build/release
+          gh release download "$TAG" -p "KapyNotes-*-linux-${{ matrix.arch }}.tar.gz" -D build/release
+
+      - name: Install build dependencies
+        if: inputs.release == ''
+        run: |
+          sudo sh .github/apt-mirrors.sh
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev \
+            libayatana-appindicator3-dev libsecret-1-dev \
+            libpulse-dev make xz-utils curl \
+            patchelf dpkg-dev file desktop-file-utils appstream \
+            openjdk-17-jdk-headless
+          echo "JAVA_HOME=/usr/lib/jvm/java-17-openjdk-$(dpkg --print-architecture)" >> "$GITHUB_ENV"
+
+      - if: inputs.release == '' && matrix.arch == 'x86_64'
+        uses: ./.github/actions/flutter
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+
+      - if: inputs.release == '' && matrix.arch == 'aarch64'
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: '3'
+        with:
+          path: ~/flutter
+          key: flutter-${{ env.FLUTTER_VERSION }}-linux-arm64
+
+      - name: Install Flutter from its release tag
+        if: inputs.release == '' && matrix.arch == 'aarch64'
+        run: |
+          if [ ! -x "$HOME/flutter/bin/flutter" ]; then
+            git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$HOME/flutter"
+          fi
+          echo "$HOME/flutter/bin" >> "$GITHUB_PATH"
+          "$HOME/flutter/bin/flutter" --disable-analytics
+          "$HOME/flutter/bin/flutter" precache --linux
+
+      - if: inputs.release == ''
+        run: flutter pub get
+
+      - if: inputs.release == ''
+        run: bash tool/ci/gemma_natives.sh
+
+      - if: inputs.release == ''
+        uses: actions/cache/restore@v4
+        with:
+          path: build/linux/ffmpeg/${{ matrix.arch }}
+          key: linux-ffmpeg-${{ matrix.runner }}-${{ hashFiles('packaging/linux/build_ffmpeg.sh') }}
+
+      - name: Build the Linux packages
+        if: inputs.release == ''
+        env:
+          FLUTTER: flutter
+        run: packaging/release.sh linux
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snap-tarball-${{ matrix.arch }}
+          path: build/release/KapyNotes-*-linux-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  # Packed on the base's own Ubuntu (core24 is 24.04), on the snap's arch,
+  # then installed and checked on the same runner.
+  snap:
+    needs: tarball
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            snaparch: amd64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            snaparch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: snap-tarball-${{ matrix.arch }}
+          path: tarball
+
+      - name: Install snapcraft and the check's tools
+        run: |
+          sudo sh .github/apt-mirrors.sh
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb x11-utils x11-apps dbus-user-session python3 \
+            pipewire pipewire-pulse wireplumber pulseaudio-utils xdotool imagemagick tesseract-ocr python3-gi
+          sudo snap install snapcraft --classic
+
+      # On the host rather than in LXD: the runner is already a clean
+      # Ubuntu 24.04, and snapcraft's own container would add minutes.
+      - name: Pack
+        env:
+          SNAPCRAFT_BUILD_ENVIRONMENT: host
+        run: sudo -E packaging/linux/snap/build.sh tarball/KapyNotes-*-linux-${{ matrix.arch }}.tar.gz dist
+
+      # The runner's ~/.local is made by root while the image is built. On a
+      # desktop it is the person's own, which snapd needs to mount the notes
+      # folder kapynotes-data names.
+      - name: Install and check
+        run: |
+          sudo chown -R "$(id -u):$(id -g)" dist build
+          ls -ld ~/.local ~/.local/share || true
+          sudo chown "$(id -u):$(id -g)" ~/.local
+          mkdir -p ~/.local/share
+          packaging/linux/snap/check.sh dist/kapy-notes_*_${{ matrix.snaparch }}.snap check-out
+
+      - name: Meeting notes in the snap
+        run: packaging/linux/snap/meeting_check.sh meeting-out
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kapy-notes-${{ matrix.snaparch }}-snap
+          path: |
+            dist/kapy-notes_*.snap
+            check-out
+            meeting-out
+          if-no-files-found: warn

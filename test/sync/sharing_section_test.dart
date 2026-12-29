@@ -364,6 +364,42 @@ void main() {
     expect(dot, findsNothing);
   });
 
+  testWidgets("during Pro's trial an invitation wears the dot, as on Pro", (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      await sam.boot();
+      await priya.boot();
+      final note = priya.notes.create(body: 'Flat 4B bills');
+      await priya.sync.syncNow();
+      await priya.sharing.shareNoteWith(note.id, email: sam.email);
+      await sam.sharing.refresh();
+    });
+    final session = FakeSession();
+    final api = FakeBillingApi()
+      ..answer = () => entitlementsFor(
+        trialEndsAt: DateTime.now().add(const Duration(days: 9)),
+      );
+    late Billing trial;
+    await tester.runAsync(() async {
+      trial = billingFor(session, api);
+      session.signIn('sam');
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    });
+    addTearDown(trial.dispose);
+    expect(trial.entitlements?.isPro, isFalse);
+    expect(trial.trialRunning, isTrue);
+
+    await pump(tester, sam, billing: trial);
+    expect(
+      find.descendant(
+        of: find.byKey(ValueKey('invite-${server.outbox.single.token}')),
+        matching: find.byKey(const ValueKey('settings-attention-dot')),
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('a person row counts both ways, and opens their page', (
     tester,
   ) async {

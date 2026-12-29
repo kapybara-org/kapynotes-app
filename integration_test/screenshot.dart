@@ -79,6 +79,17 @@ Future<String?> deviceAction(
   );
 }
 
+/// Writes [line] to the run's log. Through the run's host when there is one:
+/// from Flutter 3.50.4, flutter drive on an iOS simulator shows none of the
+/// app's prints, so a file that only prints looks silent to
+/// tool/ci/phone_screenshots.sh, which stops it after 240 quiet seconds.
+Future<void> logLine(String line) async {
+  if (!hostReadsScreens || await deviceAction('log:$line') != null) {
+    // ignore: avoid_print
+    print(line);
+  }
+}
+
 /// Whether the run's host reads the device's screen and acts on it, as
 /// tool/ci/phone_screenshots.sh has it do.
 const hostReadsScreens = String.fromEnvironment('KAPYNOTES_DEVICE_SHOTS') != '';

@@ -3,6 +3,7 @@
 // is decided by its width once the list has settled, from the first frame
 // to the last. Opening, the title goes with the list, never a step ahead of
 // it; shutting, it takes its settled place at once, as before.
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ui/split_view.dart' show PageStart;
 import 'package:material_ui/material_ui.dart';
@@ -88,5 +89,46 @@ void main() {
         });
       }
     }
+  }
+
+  for (final opening in [true, false]) {
+    testWidgets('900 wide, the list sliding ${opening ? 'open' : 'shut'}, '
+        'Week shows the days it shows once the list has settled, from the '
+        'first frame (KAP-1076)', (tester) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(900, 800),
+        brightness: Brightness.dark,
+        platform: TargetPlatform.macOS,
+        sidebarVisible: !opening,
+        withTasks: true,
+      );
+      await tester.tap(find.byKey(const ValueKey('rail-calendar')));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyW);
+      await tester.pumpAndSettle();
+      int days() => find
+          .byWidgetPredicate(
+            (widget) =>
+                widget.key is ValueKey<String> &&
+                RegExp(
+                  r'^calendar-week-day-\d+$',
+                ).hasMatch((widget.key! as ValueKey<String>).value),
+          )
+          .evaluate()
+          .length;
+      final before = days();
+      final frames = <int>[];
+      goldenPrefs.toggleSidebar();
+      for (var i = 0; i < 90; i++) {
+        await tester.pump(const Duration(milliseconds: 1000 ~/ 60));
+        frames.add(days());
+      }
+      await tester.pumpAndSettle();
+      final settled = days();
+      expect(before, opening ? 7 : 3);
+      expect(settled, opening ? 3 : 7);
+      expect(frames, everyElement(settled));
+    });
   }
 }

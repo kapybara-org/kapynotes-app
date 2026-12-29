@@ -16,8 +16,8 @@ with open(WORKFLOW, encoding="utf-8") as handle:
     TEXT = handle.read()
 
 INPUTS = ("ios_submit_only", "ios_testflight_only", "ios_hold_submit", "ios_manual_release",
-          "ios_release_approved", "android_upload_only", "android_promote_only",
-          "android_promote_dry_run")
+          "ios_release_approved", "ios_testflight_talk", "android_upload_only",
+          "android_promote_only", "android_promote_dry_run")
 
 
 def job(name):
@@ -102,6 +102,7 @@ class VerifyTest(unittest.TestCase):
             "STORES": inputs["stores"], "SUBMIT_ONLY": str(inputs["ios_submit_only"]).lower(),
             "HOLD": str(inputs["ios_hold_submit"]).lower(),
             "TESTFLIGHT": str(inputs["ios_testflight_only"]).lower(),
+            "TALK": str(inputs["ios_testflight_talk"]).lower(),
             "MANUAL": str(inputs["ios_manual_release"]).lower(),
             "RELEASE": str(inputs["ios_release_approved"]).lower(),
             "REVIEW_NOTES": inputs["ios_review_notes_file"],
@@ -140,6 +141,14 @@ class VerifyTest(unittest.TestCase):
             code, out = self.verify(inputs)
             self.assertEqual(code, 1, inputs)
             self.assertIn(f"{label} has U+2630 TRIGRAM FOR HEAVEN", out)
+            self.assertNotIn("Releasing", out)
+
+    def test_talking_without_testflight_only_is_refused(self):
+        for inputs in (dispatch(ios_testflight_talk=True, ios_notes_file="ios.txt"),
+                       dispatch(ios_testflight_talk=True, ios_submit_only=True, ios_notes_file="ios.txt")):
+            code, out = self.verify(inputs)
+            self.assertEqual(code, 1, inputs)
+            self.assertIn("ios_testflight_talk needs ios_testflight_only", out)
             self.assertNotIn("Releasing", out)
 
     def test_an_ordinary_release_still_passes(self):

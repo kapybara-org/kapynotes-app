@@ -342,6 +342,30 @@ void main() {
     _expectAboveTheBar(tester);
   }, variant: phones);
 
+  testWidgets('a keyboard reported taller than the window for a frame, as '
+      'iOS did in Phones 51840529037, is no keyboard for that frame: the page '
+      'keeps its bar and its height, and the note stays where it is '
+      '(KAP-994)', (tester) async {
+    await _pump(tester, caret: _lowCaret);
+    await _open(tester);
+    final bar = tester.getRect(find.byKey(_bar));
+    final before = _seen(tester);
+
+    tester.view.viewInsets = const FakeViewPadding(bottom: 8301);
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(find.byKey(_bar), findsOneWidget, reason: 'the bar stays');
+    final page = tester.getSize(find.byType(NoteField));
+    expect(page.height, greaterThan(0));
+    tester.view.viewInsets = const FakeViewPadding(bottom: _keyboard - 2);
+    await tester.pump(const Duration(milliseconds: 16));
+    tester.view.viewInsets = const FakeViewPadding(bottom: _keyboard);
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pumpAndSettle();
+
+    expect(_seen(tester).offset, before.offset);
+    expect(tester.getRect(find.byKey(_bar)), bar);
+  }, variant: phones);
+
   testWidgets('a smaller keyboard than last time still ends with the caret '
       'in sight, holds no room past it after 5 s, and is remembered', (
     tester,

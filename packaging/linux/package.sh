@@ -478,6 +478,10 @@ grep -v 'is not used by any binary\|was not linked against\|could avoid a useles
 # gnome-keyring is what provides the keyring on Debian 13, including on KDE:
 # kwallet6 6.13 does not. libpam-gnome-keyring starts the daemon at login.
 # Installing either package is not enough if the daemon is not running.
+#
+# pulseaudio-utils is pactl, which is how meetings notice a call: it asks the
+# sound server, PulseAudio or PipeWire's pipewire-pulse, which apps hold the
+# microphone. Recording works without it, through libexec/ffmpeg.
 # GTK and the Flutter engine draw through libepoxy, which dlopens libGL (GTK's
 # GLX context on X11), libEGL and libGLESv2 (the engine's own context) instead
 # of linking them, so dpkg-shlibdeps sees none of the three.
@@ -493,7 +497,7 @@ Architecture: $DEBARCH
 Maintainer: $MAINTAINER
 Installed-Size: $(du -sk --exclude=DEBIAN "$PKG" | cut -f1)
 Depends: $depends
-Recommends: gnome-keyring, libpam-gnome-keyring
+Recommends: gnome-keyring, libpam-gnome-keyring, pulseaudio-utils
 Section: editors
 Priority: optional
 Homepage: $HOMEPAGE

@@ -18,6 +18,8 @@ struct _TitleBar {
   // Set while this side changes the theme, so its own change isn't taken
   // for the desktop's.
   gboolean applying;
+  TitleBarPaperCallback paper;
+  gpointer paper_data;
 };
 
 // |theme| without a trailing "-dark" in any case ("Adwaita-dark",
@@ -81,10 +83,33 @@ static GSettings* gnome_desktop_interface() {
   return g_settings_new_full(schema, nullptr, nullptr);
 }
 
+static void set_paper(TitleBar* self, FlMethodCall* method_call) {
+  FlValue* args = fl_method_call_get_args(method_call);
+  FlValue* color = fl_value_get_type(args) == FL_VALUE_TYPE_MAP
+                       ? fl_value_lookup_string(args, "color")
+                       : nullptr;
+  if (color == nullptr || fl_value_get_type(color) != FL_VALUE_TYPE_INT) {
+    fl_method_call_respond_error(method_call, "bad-arguments",
+                                 "Expected a color.", nullptr, nullptr);
+    return;
+  }
+  const guint32 argb = static_cast<guint32>(fl_value_get_int(color));
+  const GdkRGBA paper = {((argb >> 16) & 0xff) / 255.0,
+                         ((argb >> 8) & 0xff) / 255.0, (argb & 0xff) / 255.0,
+                         1.0};
+  self->paper(&paper, self->paper_data);
+  fl_method_call_respond_success(method_call, nullptr, nullptr);
+}
+
 static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
                            gpointer user_data) {
   TitleBar* self = static_cast<TitleBar*>(user_data);
-  if (g_strcmp0(fl_method_call_get_name(method_call), "setTitleBar") != 0) {
+  const gchar* name = fl_method_call_get_name(method_call);
+  if (g_strcmp0(name, "setPaper") == 0) {
+    set_paper(self, method_call);
+    return;
+  }
+  if (g_strcmp0(name, "setTitleBar") != 0) {
     fl_method_call_respond_not_implemented(method_call, nullptr);
     return;
   }
@@ -102,9 +127,14 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
   fl_method_call_respond_success(method_call, nullptr, nullptr);
 }
 
-TitleBar* title_bar_new(FlBinaryMessenger* messenger, gboolean header_bar) {
+TitleBar* title_bar_new(FlBinaryMessenger* messenger,
+                        gboolean header_bar,
+                        TitleBarPaperCallback paper,
+                        gpointer paper_data) {
   TitleBar* self = g_new0(TitleBar, 1);
   self->header_bar = header_bar;
+  self->paper = paper;
+  self->paper_data = paper_data;
   self->dark = -1;
   self->settings = gtk_settings_get_default();
   if (header_bar && self->settings != nullptr) {

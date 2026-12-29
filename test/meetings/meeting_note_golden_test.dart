@@ -14,6 +14,7 @@ import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/core/toast.dart';
 import 'package:kapy_notes/data/blob_store.dart';
+import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/note_days.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
@@ -262,7 +263,7 @@ void main() {
                       ),
                     ),
                     SizedBox(
-                      width: meetingTranscriptWidth,
+                      width: LayoutPrefs.defaultTranscriptPanelWidth,
                       child: MeetingTranscript(
                         ref: _ref(),
                         atMs: 16 * 60000,
@@ -418,7 +419,7 @@ void main() {
 
   testWidgets('the words where the sound isn’t', (tester) async {
     Widget panel(String device, int? keptDays) => SizedBox(
-      width: meetingTranscriptWidth,
+      width: LayoutPrefs.defaultTranscriptPanelWidth,
       height: 420,
       child: MeetingTranscript(
         ref: _ref(device: device),
@@ -431,7 +432,7 @@ void main() {
     );
     await window(
       tester,
-      size: const Size(1140, 420),
+      size: const Size(1142, 420),
       Row(
         children: [
           panel(_mac, 30),

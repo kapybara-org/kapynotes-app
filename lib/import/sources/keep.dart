@@ -1,8 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
-
-import 'package:archive/archive.dart';
 
 import '../../images/image_ingest.dart' show mimeForFilename;
 import '../../paste/html_reader.dart';
@@ -10,6 +7,7 @@ import '../../paste/paste_tree.dart';
 import '../../paste/paste_writers.dart';
 import '../content_builder.dart';
 import '../csv.dart';
+import '../import_entries.dart';
 import '../import_model.dart';
 
 /// Reads Google Keep from a Takeout zip, or from the unzipped Takeout or Keep
@@ -49,17 +47,15 @@ class KeepSource extends ImportSource {
     final skipped = <ImportSkip>[];
     final keys = <String, int>{};
     var found = false;
-    final open = <_Entries>[];
+    final open = <ImportEntries>[];
     final pause = ImportPause();
 
     for (final input in inputs) {
-      final _Entries entries;
+      final ImportEntries entries;
       final List<String> names;
       try {
-        entries = input.isDirectory
-            ? _FolderEntries(input.path)
-            : _ZipEntries(input.path);
-        names = entries.names.where(_visible).toList()..sort();
+        entries = ImportEntries.of(input);
+        names = entries.names.where(importEntryVisible).toList()..sort();
         if (names.isEmpty) throw const FormatException('Nothing in it');
       } on Object {
         skipped.add(ImportSkip(ImportSkipReason.unreadable, name: input.name));
@@ -78,7 +74,10 @@ class KeepSource extends ImportSource {
           json = jsonDecode(utf8.decode(await entries.load(name)));
         } on Object {
           skipped.add(
-            ImportSkip(ImportSkipReason.unreadable, name: _leaf(name)),
+            ImportSkip(
+              ImportSkipReason.unreadable,
+              name: importEntryLeaf(name),
+            ),
           );
           continue;
         }
@@ -116,12 +115,12 @@ class KeepSource extends ImportSource {
   ImportedNote? _note(
     String entry,
     Map<String, dynamic> json,
-    _Entries entries,
+    ImportEntries entries,
     Set<String> present,
     DateTime now,
     List<ImportSkip> skipped,
   ) {
-    final label = _leaf(entry).replaceFirst(RegExp(r'\.json$'), '');
+    final label = importEntryLeaf(entry).replaceFirst(RegExp(r'\.json$'), '');
     if (json['isTrashed'] == true) {
       skipped.add(ImportSkip(ImportSkipReason.trashed, name: label));
       return null;
@@ -157,19 +156,10 @@ class KeepSource extends ImportSource {
       final name = _attachmentEntry(dir, _string(item['filePath']), present);
       if (name == null) continue;
       final given = _string(item['mimetype']);
-      entries.pending++;
       files.add(
-        ImportedFile(
-          name: _leaf(name),
+        entries.file(
+          name,
           mime: given.contains('/') ? given : mimeForFilename(name),
-          size: entries.size(name),
-          read: () async {
-            try {
-              return await entries.load(name);
-            } finally {
-              if (--entries.pending <= 0) entries.release();
-            }
-          },
         ),
       );
     }
@@ -221,11 +211,6 @@ String _string(Object? value) => value is String ? value : '';
 Iterable<Map<String, dynamic>> _maps(Object? value) =>
     value is List ? value.whereType<Map<String, dynamic>>() : const [];
 
-String _leaf(String entry) => entry.substring(entry.lastIndexOf('/') + 1);
-
-bool _visible(String entry) =>
-    !entry.split('/').any((part) => part.startsWith('.') || part == '__MACOSX');
-
 DateTime? _usec(Object? value) => value is num && value > 0
     ? DateTime.fromMicrosecondsSinceEpoch(value.toInt())
     : null;
@@ -252,121 +237,5 @@ String? _attachmentEntry(String dir, String path, Set<String> present) {
   return like.length == 1 ? like.single : null;
 }
 
-/// The files of one input, read when asked.
-abstract class _Entries {
-  List<String> get names;
-
-  int size(String name);
-
-  Future<Uint8List> load(String name);
-
-  /// Attachments handed out and not yet read.
-  int pending = 0;
-
-  /// Lets go of the file once nothing more needs it; it is opened again if
-  /// something does.
-  void release() {}
-}
-
-class _FolderEntries extends _Entries {
-  _FolderEntries(this.root);
-
-  final String root;
-
-  @override
-  late final List<String> names = [
-    for (final e in Directory(root).listSync(recursive: true))
-      if (e is File)
-        e.path
-            .substring(root.length + 1)
-            .replaceAll(Platform.pathSeparator, '/'),
-  ];
-
-  File _file(String name) => File(
-    '$root${Platform.pathSeparator}${name.replaceAll('/', Platform.pathSeparator)}',
-  );
-
-  @override
-  int size(String name) => _file(name).lengthSync();
-
-  @override
-  Future<Uint8List> load(String name) => _file(name).readAsBytes();
-}
-
 /// More than any Keep note's JSON holds; its pictures are files of their own.
 const _noteBytesMax = 16 << 20;
-
-class _ZipEntries extends _Entries {
-  _ZipEntries(this.path) {
-    names = [
-      for (final f in _archive.files)
-        if (f.isFile) f.name,
-    ];
-  }
-
-  final String path;
-  InputFileStream? _stream;
-  Archive? _open;
-
-  @override
-  late final List<String> names;
-
-  Archive get _archive =>
-      _open ??= ZipDecoder().decodeStream(_stream = InputFileStream(path));
-
-  @override
-  int size(String name) => _archive.findFile(name)?.size ?? 0;
-
-  /// Inflates no more than the entry says it holds, because the import
-  /// judges a file by that size before it reads it.
-  @override
-  Future<Uint8List> load(String name) async {
-    final file = _archive.findFile(name);
-    if (file == null) throw FileSystemException('Missing entry', name);
-    // bzip2 decodes whole before it writes out, past any cap; Takeout only
-    // stores or deflates.
-    if (file.compression == CompressionType.bzip2) {
-      throw FormatException('Compressed in a way Takeout never uses', name);
-    }
-    final out = _Capped(file.size);
-    file.writeContent(out);
-    return out.getBytes();
-  }
-
-  @override
-  void release() {
-    _stream?.closeSync();
-    _stream = null;
-    _open = null;
-  }
-}
-
-class _Capped extends OutputMemoryStream {
-  _Capped(this.cap);
-
-  final int cap;
-
-  void _check(int more) {
-    if (length + more > cap) {
-      throw const FormatException('The entry is larger than it says');
-    }
-  }
-
-  @override
-  void writeByte(int value) {
-    _check(1);
-    super.writeByte(value);
-  }
-
-  @override
-  void writeBytes(List<int> bytes, {int? length}) {
-    _check(length ?? bytes.length);
-    super.writeBytes(bytes, length: length);
-  }
-
-  @override
-  void writeStream(InputStream stream) {
-    _check(stream.length);
-    super.writeStream(stream);
-  }
-}

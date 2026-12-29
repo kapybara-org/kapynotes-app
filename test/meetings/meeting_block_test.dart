@@ -8,15 +8,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/audio/voice_player.dart';
 import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/meetings/meeting_folder.dart';
 import 'package:kapy_notes/meetings/meeting_player.dart';
-import 'package:kapy_notes/ui/busy_pie.dart';
 import 'package:kapy_notes/ui/meetings/meeting_block.dart';
 import 'package:kapy_notes/ui/meetings/meeting_transcript.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../test_fonts.dart';
+import '../support/frames.dart';
 
 const _device = 'Sanjay’s MacBook Air';
 
@@ -401,14 +402,8 @@ void main() {
     testWidgets('while it’s written, the pie turns a few times a second, '
         'not every frame', (tester) async {
       await pump(tester, block(_ref(stage: MeetingNoteStage.words)));
-      expect(tester.widget<BusyPie>(find.byType(BusyPie)).stepped, isTrue);
-      var asked = 0;
-      for (var i = 0; i < 120; i++) {
-        if (tester.binding.hasScheduledFrame) asked++;
-        await tester.pump(const Duration(microseconds: 8333));
-      }
       expect(
-        asked,
+        await framesAskedForInASecond(tester),
         lessThanOrEqualTo(6),
         reason: 'a frame a step, not one at every 120 Hz refresh',
       );
@@ -579,7 +574,7 @@ void main() {
       MeetingTracks? tracks,
       int? keptDays = 30,
     }) => SizedBox(
-      width: meetingTranscriptWidth,
+      width: LayoutPrefs.defaultTranscriptPanelWidth,
       height: 700,
       child: MeetingTranscript(
         ref: ref,

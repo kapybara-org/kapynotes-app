@@ -14,6 +14,7 @@ import '../../core/theme.dart';
 import '../../recaps/recap_period.dart';
 import '../dictation_button.dart';
 import '../editor/editor_context_menu.dart';
+import '../fading_scroll.dart';
 import '../floating_glass.dart';
 import '../keycap.dart';
 import '../touch_reach.dart';
@@ -1346,7 +1347,8 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                 type: MaterialType.transparency,
                 borderRadius: BorderRadius.circular(20),
                 clipBehavior: Clip.antiAlias,
-                child: _FadingScroll(
+                child: FadingScroll(
+                  fadeKey: const ValueKey('kapy-ask-suggestions-fade'),
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Column(
                     children: [
@@ -1572,72 +1574,6 @@ class _KapyAskBoxState extends State<KapyAskBox> {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// [child] scrolled from its start, fading out at each edge where more of it
-/// lies beyond, and not at all when all of it shows.
-class _FadingScroll extends StatefulWidget {
-  const _FadingScroll({required this.padding, required this.child});
-
-  final EdgeInsets padding;
-  final Widget child;
-
-  @override
-  State<_FadingScroll> createState() => _FadingScrollState();
-}
-
-class _FadingScrollState extends State<_FadingScroll> {
-  static const double _band = 24;
-
-  double _before = 0;
-  double _after = 0;
-
-  bool _measure(ScrollMetrics metrics) {
-    final before = metrics.pixels - metrics.minScrollExtent;
-    final after = metrics.maxScrollExtent - metrics.pixels;
-    if (before != _before || after != _after) {
-      setState(() {
-        _before = before;
-        _after = after;
-      });
-    }
-    return false;
-  }
-
-  Shader _fade(Rect bounds) {
-    const clear = Color(0x00FFFFFF);
-    const solid = Color(0xFFFFFFFF);
-    final start = math.min(_before, _band) / bounds.height;
-    final end = math.min(_after, _band) / bounds.height;
-    return LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: [if (start > 0) clear, solid, solid, if (end > 0) clear],
-      stops: [if (start > 0) 0, start, 1 - end, if (end > 0) 1],
-    ).createShader(bounds);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final scroll = SingleChildScrollView(
-      padding: widget.padding,
-      child: widget.child,
-    );
-    return NotificationListener<ScrollMetricsNotification>(
-      onNotification: (note) => _measure(note.metrics),
-      child: NotificationListener<ScrollNotification>(
-        onNotification: (note) => _measure(note.metrics),
-        child: _before == 0 && _after == 0
-            ? scroll
-            : ShaderMask(
-                key: const ValueKey('kapy-ask-suggestions-fade'),
-                blendMode: BlendMode.dstIn,
-                shaderCallback: _fade,
-                child: scroll,
-              ),
       ),
     );
   }

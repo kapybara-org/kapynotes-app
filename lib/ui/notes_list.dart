@@ -692,7 +692,7 @@ class NoteListRowFace extends StatelessWidget {
       excludeFromSemantics: true,
       child: Semantics(
         label: writing,
-        child: const BusyPie(least: 1 / 12, stepped: true),
+        child: const BusyPie(least: 1 / 12),
       ),
     ),
     (null, final cover?) => NotebookMark(

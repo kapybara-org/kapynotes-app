@@ -13,6 +13,7 @@ import '../../import/import_writer.dart';
 import '../../import/task_lists.dart' show importedTaskMinute;
 import '../../sync/device_name.dart' show thisDeviceWord, thisPhoneWord;
 import '../clear_of_window_buttons.dart';
+import '../fading_scroll.dart';
 import '../reminders/reminder_time.dart' show minuteTime;
 import '../settings_rows.dart' show SettingsSwitch;
 import '../large_text.dart';
@@ -124,7 +125,7 @@ class ImportFrame extends StatelessWidget {
     final Widget content;
     if (list != null) {
       content = SizedBox(
-        height: math.min(472, media.height - 82),
+        height: math.min(520, media.height - 82),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -141,7 +142,12 @@ class ImportFrame extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(child: SingleChildScrollView(child: view.body)),
+                    Expanded(
+                      child: FadingScroll(
+                        fadeKey: const ValueKey('import-body-fade'),
+                        child: view.body,
+                      ),
+                    ),
                     const SizedBox(height: 12),
                     _footer(context, view, edge: false),
                   ],
@@ -221,12 +227,18 @@ class ImportFrame extends StatelessWidget {
     );
     // Two buttons leave no room beside them for the drop hint.
     final note = view.actions.length > 1 ? null : view.footerNote;
+    // The drop hint goes over the buttons where it has no room for its
+    // words on one line beside them, rather than being squeezed into a
+    // column of a word or two a line (KAP-1055).
     final Widget row = note == null
         ? Align(alignment: Alignment.centerRight, child: buttons)
-        : Row(
+        : OverflowBar(
+            alignment: MainAxisAlignment.spaceBetween,
+            spacing: 12,
+            overflowSpacing: 8,
+            overflowAlignment: OverflowBarAlignment.end,
             children: [
-              Expanded(child: Text(note, style: TextRole.meta.style(palette))),
-              const SizedBox(width: 12),
+              Text(note, style: TextRole.meta.style(palette)),
               buttons,
             ],
           );
@@ -509,7 +521,7 @@ class ImportAppMark extends StatelessWidget {
     } else {
       mark = KapyIcon(
         switch (app) {
-          ImportApp.appleNotes => KapyIcons.noteOutlined,
+          ImportApp.appleNotes || ImportApp.appleCopy => KapyIcons.noteOutlined,
           ImportApp.reminders => KapyIcons.checklistRounded,
           ImportApp.microsoftTodo => KapyIcons.tasksOutlined,
           ImportApp.keep => KapyIcons.stickyNoteOutlined,
@@ -547,52 +559,56 @@ class ImportAppList extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     if (!asSheet) {
-      return ListView(
+      return FadingScroll(
+        fadeKey: const ValueKey('import-list-fade'),
         padding: const EdgeInsets.fromLTRB(12, 8, 10, 12),
-        children: [
-          for (final app in apps)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 2),
-              child: Material(
-                color: app == selected
-                    ? palette.controlBackground
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(AppRadii.control),
-                child: InkWell(
-                  key: ValueKey('import-app-${app.name}'),
-                  onTap: () => onPick(app),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final app in apps)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Material(
+                  color: app == selected
+                      ? palette.controlBackground
+                      : Colors.transparent,
                   borderRadius: BorderRadius.circular(AppRadii.control),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                    child: Row(
-                      children: [
-                        ImportAppMark(app: app, size: 20),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: _Titled(
-                            title: app.label,
-                            subtitle: ImportAppWords.of(app).subtitle,
-                            titleStyle: chromeStyle(
-                              size: 14,
-                              line: 16,
-                              weight: AppWeight.medium,
-                              color: palette.textPrimary,
-                            ),
-                            subtitleStyle: TextRole.label.inColor(
-                              palette.textSecondary,
+                  child: InkWell(
+                    key: ValueKey('import-app-${app.name}'),
+                    onTap: () => onPick(app),
+                    borderRadius: BorderRadius.circular(AppRadii.control),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      child: Row(
+                        children: [
+                          ImportAppMark(app: app, size: 20),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: _Titled(
+                              title: app.label,
+                              subtitle: ImportAppWords.of(app).subtitle,
+                              titleStyle: chromeStyle(
+                                size: 14,
+                                line: 16,
+                                weight: AppWeight.medium,
+                                color: palette.textPrimary,
+                              ),
+                              subtitleStyle: TextRole.label.inColor(
+                                palette.textSecondary,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       );
     }
     return ClipRRect(
@@ -1248,9 +1264,47 @@ class ImportAppWords {
         'Choose the files here.',
       ],
       note:
-          'Lots of notes? Import them on your Mac instead. If you sync, '
-          'they’ll appear here too.',
+          'Lots of notes? Bring them all at once from the copy Apple sends '
+          'you: it’s the next Apple Notes in the list.',
       which: 'Choose the files Notes saved. Their names end in “.md”.',
+    ),
+    ImportApp.appleCopy => ImportAppWords(
+      subtitle: AppPlatform.isMacOS
+          ? 'From the copy Apple sends you'
+          : 'All your notes, no Mac needed',
+      short: 'Notes',
+      steps: [
+        'Go to Apple’s privacy page and sign in with your Apple Account.',
+        'Choose Request a copy of your data, pick iCloud Notes, and finish '
+            'the request.',
+        'Apple emails you when your copy is ready, which can take a few '
+            'days. Download it, then choose the file named “iCloud Notes” '
+            'here. If it came in parts, choose every part.'
+            '${AppPlatform.isMacOS ? ' If your Mac opened it into folders, '
+                      'drop them all here.' : ''}',
+      ],
+      phoneSteps: [
+        'Go to Apple’s privacy page and sign in with your Apple Account.',
+        'Choose Request a copy of your data, pick iCloud Notes, and finish '
+            'the request.',
+        'Apple emails you when your copy is ready, which can take a few '
+            'days. Save it to your $thisPhoneWord, then choose the file '
+            'named “iCloud Notes” here. If it came in parts, choose every '
+            'part.',
+      ],
+      note:
+          'Each Notes folder becomes a notebook inside From Apple Notes, with '
+          'its pictures, files and dates. Apple’s copy keeps the words but '
+          'not how they look, so checklists come as plain lines. Locked '
+          'notes, drawings and tables aren’t in it. With Advanced Data '
+          'Protection on, Apple’s copy can’t include your notes.',
+      which:
+          'Choose the file named “iCloud Notes” that Apple sent. If it came '
+          'in parts, choose every part.',
+      link: (
+        label: 'Open Apple’s privacy page',
+        url: Uri.parse('https://privacy.apple.com/'),
+      ),
     ),
     ImportApp.reminders => ImportAppWords(
       subtitle: 'Lists and due dates',
@@ -1400,6 +1454,7 @@ class ImportAppWords {
       ImportApp.microsoftTodo => '$into, a note for each list.',
       ImportApp.appleNotes when AppPlatform.isMacOS =>
         '$into, with a notebook for each folder.',
+      ImportApp.appleCopy => '$into, with a notebook for each folder.',
       ImportApp.other => '$into, with a notebook for each folder.',
       _ => '$into.',
     };
@@ -1419,6 +1474,7 @@ class ImportAppWords {
       ImportApp.reminders => 'tasks, dates and repeats',
       ImportApp.microsoftTodo => 'steps, dates, reminders and repeats',
       ImportApp.appleNotes when AppPlatform.isMacOS => 'dates and tags',
+      ImportApp.appleCopy => 'pictures, files and dates',
       _ => 'dates, tags and pictures',
     };
     final untouched = plan.read.app == ImportApp.microsoftTodo
