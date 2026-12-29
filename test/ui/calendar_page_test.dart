@@ -9,7 +9,7 @@ import 'package:kapy_notes/calendar/calendar_agenda.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/calendar/calendar_prefs.dart' show calendarColors;
 import 'package:kapy_notes/core/appearance.dart' show AppTheme;
-import 'package:kapy_notes/core/theme.dart' show KapyTheme;
+import 'package:kapy_notes/core/theme.dart' show CalcPalette, KapyTheme;
 import 'package:kapy_notes/core/permissions.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/task_board.dart' show TaskItem;
@@ -320,7 +320,8 @@ void main() {
       'Thursday 10 December',
     );
     expect(
-      tester.getTopLeft(heading('Tasks')).dy - tester.getBottomLeft(summary).dy,
+      tester.getTopLeft(heading('Tasks on Thu 10')).dy -
+          tester.getBottomLeft(summary).dy,
       20,
     );
     expect(key('calendar-page-now'), findsOneWidget);
@@ -514,7 +515,7 @@ void main() {
       DateTime(2026, 12, 10, 9),
     );
     for (final (tasks, first) in [
-      ([agendaItem(standup, 'Review KAP-598')], 'Tasks'),
+      ([agendaItem(standup, 'Review KAP-598')], 'Tasks on Thu 10'),
       (<TaskItem>[], 'Notes'),
     ]) {
       await pumpCalendarPage(
@@ -1556,6 +1557,134 @@ void main() {
       reason: 'a meeting or a date opened from elsewhere came from no view',
     );
   }, variant: onMac);
+
+  group('as the boards draw it', () {
+    testWidgets('Day says a meeting\'s whole time on one line, with where '
+        'it is, and its pane names the day\'s tasks and what\'s next in ink', (
+      tester,
+    ) async {
+      final source = await boardSource(
+        tester,
+        events: [
+          ...boardMeetings(),
+          meeting(
+            workCalendar,
+            'lunch',
+            'Lunch with Priya',
+            DateTime(2026, 12, 10, 12),
+            const Duration(minutes: 90),
+            videoLink: Uri.parse('https://meet.google.com/abc-defg-hij'),
+          ),
+        ],
+      );
+      await pumpCalendarPage(tester, source: source);
+      expect(find.text('12:00–13:30 · Google Meet'), findsOneWidget);
+      expect(heading('Tasks on Thu 10'), findsOneWidget);
+      final next = tester.widget<Text>(
+        find.descendant(
+          of: key('calendar-day-summary'),
+          matching: find.byType(Text),
+        ),
+      );
+      final palette = Theme.of(
+        tester.element(key('calendar-day-summary')),
+      ).extension<CalcPalette>()!;
+      expect(next.style!.color, palette.textPrimary);
+
+      await pumpCalendarPage(tester, source: source, view: CalendarView.week);
+      expect(
+        find.textContaining('12:00–13:30'),
+        findsNothing,
+        reason: 'a week\'s blocks keep to their start',
+      );
+    }, variant: onMac);
+
+    testWidgets('Month greys the numbers of days that are over, coming days '
+        'in ink, and gives the other month\'s days no ground of their own', (
+      tester,
+    ) async {
+      await pumpCalendarPage(tester, view: CalendarView.month);
+      final palette = Theme.of(
+        tester.element(key('calendar-month-day-12-10')),
+      ).extension<CalcPalette>()!;
+      Color number(int month, int day) => tester
+          .widget<Text>(
+            find.descendant(
+              of: key('calendar-month-date-$month-$day'),
+              matching: find.text('$day'),
+            ),
+          )
+          .style!
+          .color!;
+      expect(number(11, 30), palette.textTertiary, reason: 'last month, over');
+      expect(number(12, 9), palette.textTertiary);
+      expect(number(12, 11), palette.textPrimary);
+      expect(number(1, 3), palette.textPrimary, reason: 'next month, coming');
+      for (final cell in ['11-30', '12-11', '1-3']) {
+        final grounds = tester.widgetList<DecoratedBox>(
+          find.ancestor(
+            of: key('calendar-month-day-$cell'),
+            matching: find.byType(DecoratedBox),
+          ),
+        );
+        expect(
+          grounds.first.decoration,
+          isA<BoxDecoration>().having((d) => d.color, 'color', isNull),
+          reason: cell,
+        );
+      }
+    }, variant: onMac);
+
+    testWidgets('a Month title takes a second line while the day has room, '
+        'and a trip over several days is a bar in its colour on each', (
+      tester,
+    ) async {
+      await pumpCalendarPage(
+        tester,
+        view: CalendarView.month,
+        source: await boardSource(
+          tester,
+          events: [
+            meeting(
+              workCalendar,
+              'market',
+              'Farmers’ market by the old river bridge',
+              DateTime(2026, 12, 15, 9, 30),
+              const Duration(hours: 2),
+            ),
+            meeting(
+              teamCalendar,
+              'lisbon',
+              'Lisbon trip',
+              DateTime.utc(2026, 12, 21),
+              const Duration(days: 3),
+              allDay: true,
+            ),
+          ],
+        ),
+      );
+      final market = find.textContaining('Farmers’ market');
+      expect(tester.widget<Text>(market).maxLines, 2);
+      expect(
+        tester.getSize(market).height,
+        greaterThan(30),
+        reason: 'it wraps',
+      );
+      final bars = find.ancestor(
+        of: find.text('Lisbon trip'),
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is DecoratedBox &&
+              w.decoration is BoxDecoration &&
+              (w.decoration as BoxDecoration).color != null &&
+              (w.decoration as BoxDecoration).borderRadius ==
+                  BorderRadius.circular(4),
+        ),
+      );
+      expect(bars, findsNWidgets(3), reason: 'the 21st, 22nd and 23rd');
+      expect(find.text('Lisbon trip'), findsNWidgets(3));
+    }, variant: onMac);
+  });
 
   group('the sidebar', () {
     testWidgets('To plan lists what has no day; a row opens the task in the '

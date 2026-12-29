@@ -649,7 +649,7 @@ class _NotePickerState extends State<_NotePicker> {
   Widget build(BuildContext context) {
     final ink = TaskInk.of(context);
     final target = widget.target;
-    final radius = widget.phone ? 7.0 : 6.0;
+    final radius = widget.phone ? 7.0 : AppRadii.pill;
     return Tooltip(
       message: 'Add to a note',
       child: Listener(
