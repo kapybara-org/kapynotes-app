@@ -116,6 +116,48 @@ void main() {
         .top;
   }
 
+  // KAP-1077: first run's Light was a flat light card, which read as an empty
+  // slot beside Auto and Dark.
+  for (final phone in [false, true]) {
+    for (final side in Brightness.values) {
+      testWidgets('first run draws Auto, Light and Dark each as a small '
+          "picture of the app in the theme's colours, "
+          '${phone ? 'on a phone' : 'on a computer'}, ${side.name}', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: side == Brightness.dark
+                ? KapyTheme.dark()
+                : KapyTheme.light(),
+            home: Scaffold(
+              body: Center(
+                child: AppearanceModes(
+                  theme: AppTheme.fjord,
+                  selected: AppearanceMode.system,
+                  onSelected: (_) {},
+                  phone: phone,
+                ),
+              ),
+            ),
+          ),
+        );
+        final light = KapyTheme.palette(AppTheme.fjord, Brightness.light);
+        final dark = KapyTheme.palette(AppTheme.fjord, Brightness.dark);
+        for (final (mode, left, right) in [
+          (AppearanceMode.system, light, dark),
+          (AppearanceMode.light, light, null),
+          (AppearanceMode.dark, dark, null),
+        ]) {
+          final drawn = picture(tester, 'appearance-window-${mode.name}');
+          expect(drawn.palette, left, reason: mode.name);
+          expect(drawn.right, right, reason: mode.name);
+          expect(drawn.lights, !phone, reason: 'a phone has no lights');
+        }
+      });
+    }
+  }
+
   for (final (platform, scale) in [
     (TargetPlatform.macOS, 1.0),
     (TargetPlatform.macOS, 1.5),
