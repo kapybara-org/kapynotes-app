@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../core/system_questions.dart';
 import '../data/local_store.dart';
+import '../data/time_zones.dart';
 import 'reminder.dart';
 import 'reminder_host.dart';
 
@@ -12,12 +13,6 @@ import 'reminder_host.dart';
 /// person's own time names in the zone they are in.
 DateTime localInstant(DateTime day, int minute) =>
     DateTime(day.year, day.month, day.day, minute ~/ 60, minute % 60);
-
-/// The device's zone as it stands, to notice it change.
-String localZone() {
-  final now = DateTime.now();
-  return '${now.timeZoneName}${now.timeZoneOffset}';
-}
 
 /// The one scheduler, the same on every platform: it reads the reminders the
 /// synced data holds and makes what the system holds match.
@@ -54,7 +49,7 @@ class ReminderScheduler {
        _stale = stale,
        _now = now ?? (() => clock.now()),
        _instantOf = instantOf ?? localInstant,
-       _zone = zone ?? localZone;
+       _zone = zone ?? AppTimeZones.deviceZone;
 
   final ReminderHost host;
   final List<Reminder> Function() _read;

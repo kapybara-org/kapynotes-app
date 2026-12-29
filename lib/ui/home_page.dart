@@ -71,6 +71,7 @@ import '../core/toast.dart';
 import '../core/type_ahead.dart';
 import '../data/engine_provider.dart';
 import '../data/attachment_limits.dart';
+import '../data/time_zones.dart';
 import '../data/auto_titles.dart';
 import '../data/daily_separator.dart';
 import '../data/editor_workspace.dart';
@@ -979,6 +980,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (launch == tapped) _phonePageOpen = true;
     }
     _watchMidnight();
+    _zoneLook = Timer.periodic(
+      const Duration(minutes: 1),
+      (_) => _lookAtZone(),
+    );
     _selectedId = _workspace.selectedNoteId;
     _phoneDayPage = _selectedId == null;
     // Opens on the tab that lists the note it opens on.
@@ -1157,6 +1162,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.desktopIntegration?.onOpenRequested = null;
     widget.desktopIntegration?.window = null;
     _midnight?.cancel();
+    _zoneLook?.cancel();
     _desktopShortcutFocus.dispose();
     _newFolder.dispose();
     _sidebar.dispose();
@@ -1454,6 +1460,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _watchMidnight();
       },
     );
+  }
+
+  /// The device's time zone as last seen, looked at each minute, so the
+  /// times beside notes and the coming midnight follow a change of zone
+  /// without a restart.
+  String _zoneSeen = AppTimeZones.deviceZone();
+  Timer? _zoneLook;
+
+  void _lookAtZone() {
+    final zone = AppTimeZones.deviceZone();
+    if (zone == _zoneSeen || !mounted) return;
+    _zoneSeen = zone;
+    setState(() {});
+    _watchMidnight();
   }
 
   /// On a computer: the last key or pointer press in the window, on the
@@ -2322,10 +2342,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         progress.dismiss();
         return;
       }
-      if (started && recording.isRecording) {
+      if (started && recording.isRecording && AppPlatform.isMobile) {
         progress.success('Recording started');
       } else if (started) {
-        // Discarded before it had started: nothing to say.
+        // Discarded before it had started, or on a computer, whose
+        // recording bar says Recording where the notice would cover it:
+        // nothing to say.
         progress.dismiss();
       } else {
         // Linux asks no permission, so there a refusal is a capture that

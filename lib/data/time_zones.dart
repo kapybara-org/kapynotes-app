@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:timezone/data/latest.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
@@ -47,6 +48,17 @@ class AppTimeZones {
     }
     return null;
   }
+
+  /// The device's own zone as it stands, read afresh each time, to notice
+  /// it change.
+  static String deviceZone() {
+    if (debugDeviceZone case final zone?) return zone();
+    final now = DateTime.now();
+    return '${now.timeZoneName}${now.timeZoneOffset}';
+  }
+
+  @visibleForTesting
+  static String Function()? debugDeviceZone;
 
   /// Shows [instant] in [locationId], preserving the represented instant.
   static DateTime convert(DateTime instant, String? locationId) {

@@ -93,6 +93,46 @@ void main() {
     return free;
   }
 
+  /// Checks that out of full screen the words that run past [where]'s
+  /// scrolling edge fade there (KAP-1055), so no line reads as cut in half:
+  /// at its foot when it opens, and at its head once scrolled to its end.
+  Future<void> expectFadeWhereCut(
+    WidgetTester tester,
+    Key fade,
+    String where,
+  ) async {
+    await fullScreen(tester, false);
+    expect(
+      find.byKey(fade),
+      findsOneWidget,
+      reason: '$where fades at its foot',
+    );
+    final position = tester
+        .state<ScrollableState>(
+          find
+              .descendant(
+                of: find.byKey(fade),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        )
+        .position;
+    expect(
+      position.maxScrollExtent,
+      greaterThan(0),
+      reason: "$where's words run past its edge",
+    );
+    position.jumpTo(position.maxScrollExtent);
+    await tester.pump();
+    expect(
+      find.byKey(fade),
+      findsOneWidget,
+      reason: '$where fades at its head',
+    );
+    position.jumpTo(0);
+    await tester.pump();
+  }
+
   for (final (name, window) in const [
     ('the smallest window', Size(400, 520)),
     ('a 760 by 520 window', Size(760, 520)),
@@ -219,6 +259,28 @@ void main() {
     );
   });
 
+  testWidgets('on a Mac in a 600 by 520 window at 2x text, Import starts '
+      "under the window's buttons with all of it in view", (tester) async {
+    final context = await pumpMac(tester, const Size(600, 520), 2);
+    showImportNotes(context, notes: goldenNotes);
+    await tester.pumpAndSettle();
+    await expectClearOutOfFullScreen(
+      tester,
+      find.byKey(const ValueKey('import-dialog')),
+      'Import',
+    );
+    await expectFadeWhereCut(
+      tester,
+      const ValueKey('import-body-fade'),
+      "Import's steps",
+    );
+    await expectFadeWhereCut(
+      tester,
+      const ValueKey('import-list-fade'),
+      "Import's list of apps",
+    );
+  });
+
   testWidgets('on a Mac in a 560 by 520 window at 2x text, Quick find stays '
       "8 from the window's buttons", (tester) async {
     await pumpMac(tester, const Size(560, 520), 2);
@@ -302,6 +364,7 @@ void main() {
         find.byKey(const ValueKey('share-dialog')),
         'Share',
       );
+      await expectFadeWhereCut(tester, const ValueKey('share-fade'), 'Share');
     });
   });
 
@@ -348,6 +411,11 @@ void main() {
       await expectClearOutOfFullScreen(
         tester,
         find.byKey(const ValueKey('recap-drawer')),
+        'the recap',
+      );
+      await expectFadeWhereCut(
+        tester,
+        const ValueKey('recap-drawer-fade'),
         'the recap',
       );
     });

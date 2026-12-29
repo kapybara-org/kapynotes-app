@@ -229,6 +229,29 @@ const _freePlan = Entitlements(
   noteLimit: 20,
 );
 
+/// Pro, as the server sends it.
+const _proPlan = Entitlements(
+  plan: 'pro',
+  storageBytes: 10 * 1024 * 1024 * 1024,
+  storageUsedBytes: 0,
+  speechSecondsPerMonth: 120 * 60,
+  speechCreditSeconds: 0,
+  sync: true,
+  sharing: true,
+);
+
+/// Pro's trial: a Free plan with everything Pro has until [Entitlements.trialEndsAt].
+Entitlements _trialPlan() => Entitlements(
+  plan: 'free',
+  storageBytes: 10 * 1024 * 1024 * 1024,
+  storageUsedBytes: 0,
+  speechSecondsPerMonth: 120 * 60,
+  speechCreditSeconds: 0,
+  sync: true,
+  sharing: true,
+  trialEndsAt: DateTime.now().add(const Duration(days: 9)),
+);
+
 void main() {
   group('the account line says the plan and whether sync is paused', () {
     /// A trial's end is a timer in Billing; it goes before the test ends.
@@ -864,6 +887,29 @@ void main() {
       findsOneWidget,
     );
   });
+
+  for (final (plan, entitlements, counted) in [
+    ('Pro', _proPlan, true),
+    ("Pro's trial", _trialPlan(), true),
+    ('Free', _freePlan, false),
+  ]) {
+    testWidgets('on $plan, Sharing ${counted ? 'counts' : 'leaves off'} the '
+        'invitation waiting', (tester) async {
+      await pumpSettings(
+        tester,
+        size: const Size(1100, 760),
+        asSheet: false,
+        entitlements: entitlements,
+        invitedBy: const ['Priya'],
+      );
+      final sharing = find.byKey(const ValueKey('settings-section-sharing'));
+      expect(sharing, findsOneWidget);
+      expect(
+        find.descendant(of: sharing, matching: find.text('1')),
+        counted ? findsOneWidget : findsNothing,
+      );
+    });
+  }
 
   testWidgets('the phone list opens Sharing on its own', (tester) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;

@@ -3817,14 +3817,20 @@ class NoteEditorState extends State<NoteEditor>
   bool get _opensWithTable =>
       markdownTableAt(_controller.markdownFor(_controller.text), 0)?.start == 0;
 
-  /// Whether the note's first line is a table's header or the start of a
+  /// Whether the note's first line is a table's header, the start of a
   /// block drawn behind its text, a code block's panel, a quote's bar or a
-  /// rule: the page draws it where a title would be, so the meta row stands
-  /// above it rather than in it (KAP-1042).
+  /// rule, or words with a picture among them: the page draws it where a
+  /// title would be, not as one, so the meta row stands above it rather
+  /// than in it or nowhere (KAP-1042, KAP-1052).
   bool get _opensWithBlock {
-    final markdown = _controller.markdownFor(_controller.text);
+    final text = _controller.text;
+    final markdown = _controller.markdownFor(text);
+    final newline = text.indexOf('\n');
+    final first = text.substring(0, newline < 0 ? text.length : newline);
     return markdown.blocks.firstOrNull?.start == 0 ||
-        markdownTableAt(markdown, 0)?.start == 0;
+        markdownTableAt(markdown, 0)?.start == 0 ||
+        (first.contains('\uFFFC') &&
+            first.replaceAll('\uFFFC', '').trim().isNotEmpty);
   }
 
   /// Whether the note opens with cards, or with an empty line over them:

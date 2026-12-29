@@ -22,6 +22,7 @@ import 'control_surface.dart';
 import 'clear_of_window_buttons.dart';
 import 'context_menu.dart';
 import 'editor/editor_context_menu.dart';
+import 'fading_scroll.dart';
 import 'join/join_requests_panel.dart';
 import 'join/joining_ui.dart';
 import 'join/space_link_panel.dart';
@@ -1455,7 +1456,8 @@ class _SheetScaffold extends StatelessWidget {
               more: more,
             ),
             Flexible(
-              child: SingleChildScrollView(
+              child: FadingScroll(
+                fadeKey: const ValueKey('share-fade'),
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
                 child: body,
               ),

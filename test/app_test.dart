@@ -4501,6 +4501,32 @@ void main() {
     );
   });
 
+  testWidgets('the times beside notes follow a change of the device\'s time '
+      'zone within a minute, without a restart', (tester) async {
+    final device = _DeviceZonePrefs(store);
+    prefs = device;
+    AppTimeZones.debugDeviceZone = () => device.zone;
+    addTearDown(() => AppTimeZones.debugDeviceZone = null);
+    final edited = DateTime.utc(2026, 12, 23, 9, 10);
+    notes = NotesStore(store, now: () => edited);
+    notes.create(body: 'Standup\nNotes');
+    await pumpApp(tester, size: const Size(1400, 800));
+    final before = clockTime(device.displayTime(edited));
+    expect(find.text(before), findsWidgets);
+
+    device
+      ..zone = 'IST+05:30'
+      ..offset = const Duration(hours: 5, minutes: 30);
+    await tester.pump(const Duration(minutes: 1));
+    await tester.pump();
+
+    final after = clockTime(device.displayTime(edited));
+    expect(after, isNot(before));
+    expect(find.text(after), findsWidgets);
+    expect(find.text(before), findsNothing);
+    expect(find.textContaining('· $after'), findsOneWidget);
+  });
+
   testWidgets('selects and persists the note time zone from settings', (
     tester,
   ) async {
@@ -7474,15 +7500,19 @@ void main() {
       final before = {for (final note in notes.allNotes) note.id};
 
       await press(tester);
-      await until(
-        tester,
-        () => find.text('Recording started').evaluate().isNotEmpty,
-      );
+      await until(tester, () => recording.isRecording);
+      await tester.pump(const Duration(milliseconds: 300));
 
       final made = notes.allNotes.singleWhere(
         (note) => !before.contains(note.id),
       );
-      expect(find.text('Recording started'), findsOneWidget);
+      expect(
+        find.text('Recording started'),
+        findsNothing,
+        reason: 'the bar says Recording, and a notice would cover it',
+      );
+      expect(find.text('Starting recording…'), findsNothing);
+      expect(find.byKey(const ValueKey('recording-status')), findsOneWidget);
       expect(recording.session?.noteId, made.id);
       expect(folders.tree.folderOf(made.id), work.id);
       expect(find.byType(NotebookPage), findsNothing);
@@ -19186,8 +19216,8 @@ void main() {
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     testWidgets('the rows come a day at a time, newest first, each with its '
-        'tag dots and then its time, or its weekday under an earlier day '
-        '(15O3-0)', (tester) async {
+        'tag dots and then its time, under an earlier day too, whose heading '
+        'already names it', (tester) async {
       int at(int day, int hour) =>
           DateTime(2026, 11, day, hour).millisecondsSinceEpoch;
       store.data['notes.v1'] = [
@@ -19275,7 +19305,7 @@ void main() {
             .getTopRight(
               find.descendant(
                 of: row('Quote for the deck'),
-                matching: find.text('Wed'),
+                matching: find.text('17:00'),
               ),
             )
             .dx,
@@ -19292,7 +19322,7 @@ void main() {
                 .getTopLeft(
                   find.descendant(
                     of: row('Renewal notes'),
-                    matching: find.text('Sun'),
+                    matching: find.text('11:00'),
                   ),
                 )
                 .dx -
@@ -19303,19 +19333,66 @@ void main() {
       for (final (title, stamp) in [
         ('Stamped by a clock ahead', '8:00'),
         ('Call with Arjun', '9:00'),
-        ('Quote for the deck', 'Wed'),
-        ('Renewal notes', 'Sun'),
+        ('Quote for the deck', '17:00'),
+        ('Renewal notes', '11:00'),
       ]) {
         expect(
           find.descendant(of: row(title), matching: find.text(stamp)),
           findsOneWidget,
-          reason: "today's rows give the time and earlier days' the weekday",
+          reason: 'every row under a day gives its time, as on a computer',
+        );
+      }
+      for (final weekday in ['Wed', 'Sun']) {
+        expect(
+          find.descendant(
+            of: find.byType(NoteRow),
+            matching: find.text(weekday),
+          ),
+          findsNothing,
+          reason: 'the heading names the day; the row needs not say it again',
         );
       }
     });
 
-    testWidgets('a note given another day reads as that day\'s rows do: its '
-        'weekday under an earlier day, its time under Today', (tester) async {
+    testWidgets('a pinned note, under no heading, keeps its day', (
+      tester,
+    ) async {
+      int at(int day, int hour) =>
+          DateTime(2026, 11, day, hour).millisecondsSinceEpoch;
+      store.data['notes.v1'] = [
+        for (final (id, body, day, hour) in [
+          ('quote', 'Quote for the deck', 18, 17),
+          ('renewal', 'Renewal notes', 15, 11),
+        ])
+          {
+            'id': id,
+            'body': body,
+            'createdAt': at(day, hour),
+            'updatedAt': at(day, hour),
+          },
+      ];
+      notes = NotesStore(store, now: () => DateTime(2026, 11, 19, 12));
+      await notes.load();
+      notes.togglePinned('renewal');
+      await pumpApp(tester, size: const Size(393, 852));
+      await showNotesList(tester);
+
+      Finder row(String title) => find.widgetWithText(NoteRow, title);
+      expect(
+        find.descendant(of: row('Renewal notes'), matching: find.text('Sun')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: row('Quote for the deck'),
+          matching: find.text('17:00'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a note given another day gives its time under that day, as '
+        'every row under a heading does', (tester) async {
       int at(int day, int hour) =>
           DateTime(2026, 11, day, hour).millisecondsSinceEpoch;
       store.data['notes.v1'] = [
@@ -19343,8 +19420,8 @@ void main() {
 
       Finder row(String title) => find.widgetWithText(NoteRow, title);
       for (final (title, stamp) in [
-        ('Call with Arjun', 'Wed'),
-        ('Quote for the deck', 'Wed'),
+        ('Call with Arjun', '9:00'),
+        ('Quote for the deck', '17:00'),
         ('Renewal notes', '11:00'),
       ]) {
         expect(
@@ -23554,4 +23631,16 @@ Rect pageRect(WidgetTester tester) {
     page.right,
     page.bottom,
   );
+}
+
+/// The device's own zone, as a test moves it: the zone its clock names, and
+/// the offset the times shown beside notes are read at.
+class _DeviceZonePrefs extends LayoutPrefs {
+  _DeviceZonePrefs(super.store);
+
+  String zone = 'UTC+00:00';
+  Duration offset = Duration.zero;
+
+  @override
+  DateTime displayTime(DateTime instant) => instant.toUtc().add(offset);
 }

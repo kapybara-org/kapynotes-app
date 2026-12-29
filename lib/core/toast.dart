@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -5,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_zoom.dart';
 import 'platform.dart';
+import '../ui/busy_pie.dart';
 import '../ui/compact_icon_button.dart';
 import '../ui/floating_surface.dart';
 import '../ui/regular_width.dart';
@@ -669,10 +671,7 @@ class _ToastBodyState extends State<_ToastBody> with TickerProviderStateMixin {
                 ? SizedBox.square(
                     key: const ValueKey('toast-progress-indicator'),
                     dimension: 12,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 1.75,
-                      color: statusColor,
-                    ),
+                    child: _SteppedSpinner(color: statusColor),
                   )
                 : KapyIcon(
                     widget.icon ??
@@ -711,10 +710,7 @@ class _ToastBodyState extends State<_ToastBody> with TickerProviderStateMixin {
                       ? SizedBox.square(
                           key: const ValueKey('toast-progress-indicator'),
                           dimension: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 1.75,
-                            color: palette.textSecondary,
-                          ),
+                          child: _SteppedSpinner(color: palette.textSecondary),
                         )
                       : KapyIcon(
                           icon!,
@@ -1196,4 +1192,60 @@ class _OnTop extends InheritedWidget {
 
   @override
   bool updateShouldNotify(_OnTop old) => onTop != old.onTop;
+}
+
+/// A notice's spinner, the same drawing, moved on in steps a few times a
+/// second, as [BusyPie] is, and repainting only itself: what it waits on, an
+/// export or many files coming in, can go on for minutes, and turned
+/// smoothly it would ask for every frame the screen shows.
+class _SteppedSpinner extends StatefulWidget {
+  const _SteppedSpinner({required this.color});
+
+  final Color color;
+
+  @override
+  State<_SteppedSpinner> createState() => _SteppedSpinnerState();
+}
+
+class _SteppedSpinnerState extends State<_SteppedSpinner>
+    with SingleTickerProviderStateMixin {
+  static final double _step =
+      BusyPie.step.inMicroseconds /
+      CircularProgressIndicator.defaultAnimationDuration.inMicroseconds;
+
+  late final AnimationController _turn = AnimationController(
+    vsync: this,
+    value: _step,
+  );
+  late final Timer _stepper;
+
+  @override
+  void initState() {
+    super.initState();
+    _stepper = Timer.periodic(
+      BusyPie.step,
+      (_) => _turn.value = (_turn.value + _step) % 1,
+    );
+  }
+
+  @override
+  void dispose() {
+    _stepper.cancel();
+    _turn.dispose();
+    super.dispose();
+  }
+
+  // The spinner's own turning is held still, and it is drawn where this
+  // one has moved to.
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: TickerMode(
+      enabled: false,
+      child: CircularProgressIndicator(
+        controller: _turn,
+        strokeWidth: 1.75,
+        color: widget.color,
+      ),
+    ),
+  );
 }

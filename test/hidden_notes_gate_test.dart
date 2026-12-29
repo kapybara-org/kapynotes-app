@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' show ImageByteFormat;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -373,6 +375,100 @@ void main() {
 
     expect(await store.read(DefaultHiddenNotesGate.credentialKey), original);
     expect(await _tryUnlock(tester, gate, context, '1357'), isTrue);
+  });
+
+  for (final platform in [
+    TargetPlatform.macOS,
+    TargetPlatform.windows,
+    TargetPlatform.linux,
+  ]) {
+    testWidgets('on ${platform.name}, Esc closes each PIN dialog with nothing '
+        'saved', (tester) async {
+      debugDefaultTargetPlatformOverride = platform;
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() {
+        debugDefaultTargetPlatformOverride = null;
+        AppPlatform.debugTargetPlatformOverride = null;
+      });
+      final context = await _pumpContext(tester);
+      final store = _Store();
+      final gate = DefaultHiddenNotesGate(
+        store: store,
+        deviceAuthenticator: _DeviceAuthenticator(const []),
+        useSystemAuthentication: false,
+        pinDeriver: _testPinDeriver,
+      );
+
+      final created = gate.ensureConfigured(context);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('hidden-pin-create')),
+        '1357',
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Create a Hidden Notes PIN'), findsNothing);
+      expect(await created, isFalse);
+      expect(await store.read(DefaultHiddenNotesGate.credentialKey), isNull);
+
+      final configured = gate.ensureConfigured(context);
+      await tester.pumpAndSettle();
+      await _enterNewPin(tester, '1357', '1357', 'Create PIN');
+      expect(await configured, isTrue);
+      final original = await store.read(DefaultHiddenNotesGate.credentialKey);
+
+      final unlocked = gate.unlock(context);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Unlock Hidden Notes'), findsNothing);
+      expect(await unlocked, isFalse);
+
+      final changed = gate.changePin(context);
+      await tester.pumpAndSettle();
+      await _enterUnlockPin(tester, '1357');
+      await tester.enterText(
+        find.byKey(const ValueKey('hidden-pin-create')),
+        '2468',
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Change Hidden Notes PIN'), findsNothing);
+      expect(await changed, isFalse);
+      expect(await store.read(DefaultHiddenNotesGate.credentialKey), original);
+    });
+  }
+
+  testWidgets('Esc waits while a PIN is being checked, as Cancel does', (
+    tester,
+  ) async {
+    final (context, _, store, _) = await _pinGate(tester);
+    final check = Completer<Uint8List>();
+    final gate = DefaultHiddenNotesGate(
+      store: store,
+      deviceAuthenticator: _DeviceAuthenticator(const []),
+      useSystemAuthentication: false,
+      pinDeriver: (pin, salt) => check.future,
+    );
+
+    final unlocked = gate.unlock(context);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('hidden-pin-unlock')),
+      '1357',
+    );
+    await tester.tap(find.text('Unlock'));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(find.text('Checking…'), findsOneWidget);
+
+    check.complete(await _testPinDeriver('1357', Uint8List(16)));
+    await tester.pumpAndSettle();
+    expect(find.text('Unlock Hidden Notes'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(await unlocked, isFalse);
   });
 
   testWidgets('a failed write keeps the old PIN', (tester) async {

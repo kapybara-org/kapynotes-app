@@ -3859,6 +3859,42 @@ void main() {
             .single
             .left;
 
+        // KAP-1052: a cut line ran past the panel's edge with nothing to
+        // say it went on.
+        testWidgets('a cut line fades out at each edge it goes on past, and '
+            'a whole one does not', (tester) async {
+          final field = await pump(tester, body);
+          final layout = field.state.layout;
+          final block = layout.sideBlockOf(2)!;
+          List<String> fades(int index) {
+            final line = tester.allRenderObjects
+                .whereType<RenderNoteLine>()
+                .firstWhere((line) => line.line == index && line.hasSize);
+            final canvas = TestRecordingCanvas();
+            line.paint(TestRecordingPaintingContext(canvas), Offset.zero);
+            return [
+              for (final call in canvas.invocations)
+                if (call.invocation.memberName == #drawRect &&
+                    (call.invocation.positionalArguments[1] as Paint)
+                            .blendMode ==
+                        BlendMode.dstOut)
+                  (call.invocation.positionalArguments[0] as Rect).left <
+                          inset + 1
+                      ? 'left'
+                      : 'right',
+            ];
+          }
+
+          expect(fades(2), ['right']);
+          expect(fades(3), isEmpty, reason: 'end is whole');
+          layout.scrollSideways(block, 40);
+          await tester.pump();
+          expect(fades(2), ['left', 'right']);
+          layout.scrollSideways(block, layout.sideExtent(block));
+          await tester.pump();
+          expect(fades(2), ['left']);
+        });
+
         testWidgets('it stays on one row, starting in the inset', (
           tester,
         ) async {

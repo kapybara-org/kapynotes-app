@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -12,6 +13,7 @@ import 'package:kapy_notes/speech/live_translation.dart';
 import 'package:kapy_notes/speech/local_model_store.dart';
 import 'package:kapy_notes/speech/local_models.dart';
 import 'package:kapy_notes/speech/transcriber.dart';
+import 'package:kapy_notes/ui/busy_pie.dart';
 import 'package:kapy_notes/ui/dictation_button.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ask_bar.dart';
@@ -22,6 +24,7 @@ import 'audio/dictation_test.dart'
     show FakeLive, FakeMicrophone, FakeTranscriber;
 import 'fake_kapy_ai.dart';
 import 'test_fonts.dart';
+import 'support/frames.dart';
 
 final _mic = find.byKey(const ValueKey('dictation-mic'));
 
@@ -219,6 +222,36 @@ void main() {
         debugDefaultTargetPlatformOverride = null;
       },
     );
+
+    testWidgets('while it writes the words out, the pie asks for a frame a '
+        'step, not one every refresh', (tester) async {
+      await desktop(tester);
+      final dictation = make();
+      addTearDown(dictation.dispose);
+      await panel(tester, dictation);
+      await _settle(
+        tester,
+        () => dictation.phase == DictationPhase.listening,
+        action: () => tester.tap(_mic),
+      );
+      final writing = Completer<void>();
+      device.hold = writing.future;
+      await tester.runAsync(() async {
+        await tester.tap(_mic);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(dictation.phase, DictationPhase.working);
+
+      // Once the button has changed to it, the pie alone moves.
+      await tester.pump(const Duration(seconds: 1));
+      expect(await framesAskedForInASecond(tester), lessThanOrEqualTo(6));
+      expect(dictation.phase, DictationPhase.working);
+      expect(find.byType(BusyPie), findsOneWidget);
+      writing.complete();
+      await _settle(tester, () => dictation.phase == DictationPhase.idle);
+      debugDefaultTargetPlatformOverride = null;
+    });
 
     testWidgets('the panel: without live words, the words come once it stops', (
       tester,
