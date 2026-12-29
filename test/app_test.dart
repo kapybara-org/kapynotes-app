@@ -7474,15 +7474,19 @@ void main() {
       final before = {for (final note in notes.allNotes) note.id};
 
       await press(tester);
-      await until(
-        tester,
-        () => find.text('Recording started').evaluate().isNotEmpty,
-      );
+      await until(tester, () => recording.isRecording);
+      await tester.pump(const Duration(milliseconds: 300));
 
       final made = notes.allNotes.singleWhere(
         (note) => !before.contains(note.id),
       );
-      expect(find.text('Recording started'), findsOneWidget);
+      expect(
+        find.text('Recording started'),
+        findsNothing,
+        reason: 'the bar says Recording, and a notice would cover it',
+      );
+      expect(find.text('Starting recording…'), findsNothing);
+      expect(find.byKey(const ValueKey('recording-status')), findsOneWidget);
       expect(recording.session?.noteId, made.id);
       expect(folders.tree.folderOf(made.id), work.id);
       expect(find.byType(NotebookPage), findsNothing);

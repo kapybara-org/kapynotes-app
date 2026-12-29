@@ -2322,10 +2322,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         progress.dismiss();
         return;
       }
-      if (started && recording.isRecording) {
+      if (started && recording.isRecording && AppPlatform.isMobile) {
         progress.success('Recording started');
       } else if (started) {
-        // Discarded before it had started: nothing to say.
+        // Discarded before it had started, or on a computer, whose
+        // recording bar says Recording where the notice would cover it:
+        // nothing to say.
         progress.dismiss();
       } else {
         // Linux asks no permission, so there a refusal is a capture that
