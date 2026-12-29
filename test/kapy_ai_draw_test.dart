@@ -143,7 +143,7 @@ void main() {
           tester.getSize(find.byKey(ValueKey('kapy-ai-chart-bar-$i'))).width;
       expect(colour(0), palette.textTertiary);
       for (final i in [1, 2, 3]) {
-        expect(colour(i), palette.textDivider);
+        expect(colour(i), _soft(palette));
       }
       expect(width(1) / width(0), closeTo(412 / 896, 0.01));
       expect(width(0), lessThanOrEqualTo(360));
@@ -223,7 +223,7 @@ void main() {
                   as BoxDecoration)
               .color!;
       expect(swatch(0), palette.textTertiary);
-      expect(swatch(2), palette.textDivider);
+      expect(swatch(2), _soft(palette));
     });
 
     testWidgets('a pie of plain numbers shows each share as a percent', (
@@ -267,10 +267,15 @@ void main() {
       expect(find.text('Hotel'), findsOneWidget);
     });
 
-    testWidgets('in the dark the lighter bars and slices stand at 3:1 or '
-        'more from the grounds an answer sits on', (tester) async {
-      for (final text in [_bars, _pie]) {
-        await tester.pumpWidget(_app(text, brightness: Brightness.dark));
+    testWidgets('in light and dark the lighter bars and slices stand at 3:1 '
+        'or more from the grounds an answer sits on', (tester) async {
+      for (final (text, brightness) in [
+        for (final brightness in Brightness.values) ...[
+          (_bars, brightness),
+          (_pie, brightness),
+        ],
+      ]) {
+        await tester.pumpWidget(_app(text, brightness: brightness));
         final palette = tester.element(find.byType(KapyAiChart)).palette;
         final marks = [
           for (final key in _keys(tester, 'kapy-ai-chart-'))
@@ -692,3 +697,15 @@ void main() {
     }
   });
 }
+
+/// The lighter bars' and slices' grey: the divider ink, moved toward the
+/// largest's only as far as 3:1 from every ground an answer sits on.
+Color _soft(CalcPalette palette) => standingOut(
+  palette.textDivider,
+  toward: palette.textTertiary,
+  on: [
+    palette.sidebarBackground,
+    palette.editorBackground,
+    palette.cardBackground,
+  ],
+);
