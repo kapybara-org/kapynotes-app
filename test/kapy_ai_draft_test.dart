@@ -12,7 +12,8 @@ import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_draft.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_parts.dart';
-import 'package:kapy_notes/ui/share_dialog.dart' show debugOpenPostLink;
+import 'package:kapy_notes/ui/share_dialog.dart'
+    show PostOpenButton, debugOpenPostLink;
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_kapy_ai.dart';
@@ -1095,6 +1096,8 @@ void main() {
                 draftId: 'p1',
                 layout: KapyDraftLayout.beside,
                 noteBeside: (id: 'n1', title: 'My day'),
+                share: (context, text, network) =>
+                    PostOpenButton(network: network, text: text),
                 onClose: () {},
                 onOpenNote: (_) {},
                 now: () => _now,
