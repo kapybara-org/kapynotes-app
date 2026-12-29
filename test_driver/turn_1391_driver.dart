@@ -6,7 +6,7 @@
 //   displays:<name>               axe displays, kept as <name>-displays.txt
 //   expect-landscape:<name>       the same, failing unless the active screen
 //   expect-portrait:<name>        is in that orientation
-//   openurl:notebooks|calendar    simctl openurl kapynotes://<that>
+//   openurl:notebooks|calendar    simctl openurl kapynotes://<that>, then Open on its prompt
 //
 // A device shot is the simulator's own screen, from simctl. Everything AXe
 // answers goes to the job's log and build/screenshots/turn-<device>.log.
@@ -87,7 +87,28 @@ Future<void> main() async {
           device,
           'kapynotes://$what',
         ]);
-        return code == 0 ? null : 'simctl openurl $what exited $code: $out';
+        if (code != 0) return 'simctl openurl $what exited $code: $out';
+        // simctl's custom-scheme link asks "Open in “Kapy Notes”?" first,
+        // which a link from Safari or an App Store event never does.
+        for (var attempt = 0; attempt < 12; attempt++) {
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+          final screen =
+              '${(await Process.run('axe', ['describe-ui', '--udid', device])).stdout}';
+          if (!screen.contains('Open in “Kapy Notes”?')) continue;
+          final (tapped, said) = await run('axe', [
+            'tap',
+            '--label',
+            'Open',
+            '--udid',
+            device,
+          ]);
+          if (tapped != 0) {
+            return 'answering Open for $what exited $tapped: $said';
+          }
+          await Future<void>.delayed(const Duration(seconds: 1));
+          return null;
+        }
+        return null;
     }
     return 'no such action: $action';
   }
