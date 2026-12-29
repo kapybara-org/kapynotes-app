@@ -180,7 +180,7 @@ class NoteMediaReader {
             ..add(_kindWords[KapyMediaKind.file]!)
             ..add('${ref.name} ${ref.extension.replaceFirst('.', '')}')
             ..add(_words[ref.hash] ?? '');
-        case NoteVoiceRef() || NoteUnknownRef():
+        case NoteVoiceRef() || NoteMeetingRef() || NoteUnknownRef():
           break;
       }
     }
@@ -517,7 +517,7 @@ class NoteMediaReader {
                 if (jpeg != null) show(jpeg, KapyMediaKind.file);
               }
             }
-          case NoteUnknownRef():
+          case NoteMeetingRef() || NoteUnknownRef():
             break;
         }
       }

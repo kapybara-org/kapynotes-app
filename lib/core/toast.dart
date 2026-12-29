@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -5,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_zoom.dart';
 import 'platform.dart';
+import '../ui/busy_pie.dart';
 import '../ui/compact_icon_button.dart';
 import '../ui/floating_surface.dart';
 import '../ui/regular_width.dart';
@@ -107,7 +109,24 @@ class Toast {
   /// Hides the toast showing, its time paused, while [hidden]: a row's menu
   /// does while it is open, so the menu never sits under the toast nor uses
   /// up its Undo. A new toast shows, so a menu's own notice replaces it.
-  static void hide(bool hidden) => _hidden.value = hidden;
+  static void hide(bool hidden) {
+    _hiddenByMenu = hidden;
+    _hidden.value = _hiddenByMenu || _holds > 0;
+  }
+
+  static bool _hiddenByMenu = false;
+
+  /// Holds every toast out of sight, its time paused, from [held] true until
+  /// it is let go with false, a toast that comes meanwhile too: Quick find
+  /// does while it is open, as it lies where a toast would, its field at the
+  /// window's foot (KAP-1049). Each comes back, its Undo still there, as
+  /// the hold is let go.
+  static void hold(bool held) {
+    _holds = math.max(0, _holds + (held ? 1 : -1));
+    _hidden.value = _hiddenByMenu || _holds > 0;
+  }
+
+  static int _holds = 0;
 
   /// Ends a toast whose [show] onGone is still to run, as its time running
   /// out would: for the app leaving the foreground, where a phone stops
@@ -282,7 +301,8 @@ class Toast {
     VoidCallback? onGone,
   }) {
     _current?.remove();
-    _hidden.value = false;
+    _hiddenByMenu = false;
+    _hidden.value = _holds > 0;
     _gone();
     _whenGone = onGone;
     final generation = ++_generation;
@@ -651,10 +671,7 @@ class _ToastBodyState extends State<_ToastBody> with TickerProviderStateMixin {
                 ? SizedBox.square(
                     key: const ValueKey('toast-progress-indicator'),
                     dimension: 12,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 1.75,
-                      color: statusColor,
-                    ),
+                    child: _SteppedSpinner(color: statusColor),
                   )
                 : KapyIcon(
                     widget.icon ??
@@ -693,10 +710,7 @@ class _ToastBodyState extends State<_ToastBody> with TickerProviderStateMixin {
                       ? SizedBox.square(
                           key: const ValueKey('toast-progress-indicator'),
                           dimension: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 1.75,
-                            color: palette.textSecondary,
-                          ),
+                          child: _SteppedSpinner(color: palette.textSecondary),
                         )
                       : KapyIcon(
                           icon!,
@@ -1178,4 +1192,60 @@ class _OnTop extends InheritedWidget {
 
   @override
   bool updateShouldNotify(_OnTop old) => onTop != old.onTop;
+}
+
+/// A notice's spinner, the same drawing, moved on in steps a few times a
+/// second, as [BusyPie] is, and repainting only itself: what it waits on, an
+/// export or many files coming in, can go on for minutes, and turned
+/// smoothly it would ask for every frame the screen shows.
+class _SteppedSpinner extends StatefulWidget {
+  const _SteppedSpinner({required this.color});
+
+  final Color color;
+
+  @override
+  State<_SteppedSpinner> createState() => _SteppedSpinnerState();
+}
+
+class _SteppedSpinnerState extends State<_SteppedSpinner>
+    with SingleTickerProviderStateMixin {
+  static final double _step =
+      BusyPie.step.inMicroseconds /
+      CircularProgressIndicator.defaultAnimationDuration.inMicroseconds;
+
+  late final AnimationController _turn = AnimationController(
+    vsync: this,
+    value: _step,
+  );
+  late final Timer _stepper;
+
+  @override
+  void initState() {
+    super.initState();
+    _stepper = Timer.periodic(
+      BusyPie.step,
+      (_) => _turn.value = (_turn.value + _step) % 1,
+    );
+  }
+
+  @override
+  void dispose() {
+    _stepper.cancel();
+    _turn.dispose();
+    super.dispose();
+  }
+
+  // The spinner's own turning is held still, and it is drawn where this
+  // one has moved to.
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: TickerMode(
+      enabled: false,
+      child: CircularProgressIndicator(
+        controller: _turn,
+        strokeWidth: 1.75,
+        color: widget.color,
+      ),
+    ),
+  );
 }

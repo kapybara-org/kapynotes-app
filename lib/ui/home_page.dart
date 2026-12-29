@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 import 'package:file_selector/file_selector.dart' show XFile;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart' show GestureBinding;
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
@@ -30,6 +33,7 @@ import '../ai/meeting_brief.dart';
 import '../audio/voice_player.dart';
 import '../audio/dictation.dart';
 import '../audio/linux_voice_recorder.dart';
+import '../audio/microphone_settings.dart';
 import '../audio/voice_recorder.dart';
 import '../audio/voice_recording_controller.dart';
 import '../speech/cloud_transcriber.dart';
@@ -38,6 +42,15 @@ import '../billing/trial_notice.dart';
 import '../calc/engine.dart' show LineResult;
 import '../crdt/text_diff.dart';
 import '../data/voice_prefs.dart';
+import '../meetings/meeting_prefs.dart';
+import '../meetings/meeting_audio.dart' show MeetingAudioException;
+import '../meetings/meeting_control.dart';
+import '../meetings/meeting_recorder.dart' show InProgress, OffTheRecord;
+import '../meetings/meeting_notes.dart';
+import '../meetings/meeting_player.dart';
+import '../audio/linux_voice_player.dart';
+import 'meetings/meeting_block.dart';
+import 'meetings/meeting_transcript.dart';
 import '../export/note_export.dart';
 import '../speech/cloud_access.dart';
 import '../speech/local_model_store.dart';
@@ -59,6 +72,7 @@ import '../core/toast.dart';
 import '../core/type_ahead.dart';
 import '../data/engine_provider.dart';
 import '../data/attachment_limits.dart';
+import '../data/time_zones.dart';
 import '../data/auto_titles.dart';
 import '../data/daily_separator.dart';
 import '../data/editor_workspace.dart';
@@ -82,6 +96,7 @@ import '../data/notes_store.dart';
 import '../data/shown_results.dart';
 import '../data/onboarding.dart';
 import '../data/focus_tip.dart';
+import '../data/kapy_peek_day.dart';
 import 'editor/voice_chip.dart';
 import 'editor/media_append.dart';
 import 'editor/voice_insertion.dart';
@@ -296,6 +311,13 @@ class HomePage extends StatefulWidget {
     this.player,
     this.transcriptions,
     this.voicePrefs,
+    this.meetingPrefs,
+    this.meetingAppIcon,
+    this.meetingLineEdits,
+    this.meetingNotesToRead,
+    this.meetingControl,
+    this.meetingNotes,
+    this.meetingKeptDays,
     this.cloudAccess,
     this.localModels,
     this.deviceSummarizer,
@@ -376,6 +398,31 @@ class HomePage extends StatefulWidget {
   final TranscriptionQueue? transcriptions;
 
   final VoicePrefs? voicePrefs;
+
+  /// The person's choices about meetings, on a computer that records them.
+  final MeetingPrefs? meetingPrefs;
+
+  /// An app's own icon by its id, for Settings › Meetings.
+  final Future<Uint8List?> Function(String appId)? meetingAppIcon;
+
+  /// Each event asks for Settings › Meetings at the chat line: Edit the line
+  /// on the live control.
+  final Stream<void>? meetingLineEdits;
+
+  /// Each event is a meeting note to open from its title, there to be read:
+  /// Open on Notes are ready.
+  final Stream<String>? meetingNotesToRead;
+
+  /// The meeting recording the live control shows, on a computer that
+  /// records meetings: a meeting note offers Record beside its meeting.
+  final MeetingControl? meetingControl;
+
+  /// Writes up each kept meeting recording into the meeting's note, on a
+  /// computer that records meetings.
+  final MeetingNotes? meetingNotes;
+
+  /// How many days this computer keeps a meeting's sound, null for always.
+  final int? Function()? meetingKeptDays;
   final CloudAccess? cloudAccess;
 
   /// The speech models this device has downloaded, for the voice pane of
@@ -457,6 +504,8 @@ Duration untilNextDay(DateTime now) =>
     const Duration(seconds: 1);
 
 class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
+  StreamSubscription<void>? _meetingLineEdits;
+  StreamSubscription<String>? _meetingNotesToRead;
   static const String _pendingImageNoteKey = 'pendingImageNote.v1';
 
   final FocusScopeNode _desktopShortcutFocus = FocusScopeNode(
@@ -527,6 +576,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _pinnedOnly && !_specialMode && widget.notes.pinnedNoteIds.isNotEmpty;
 
   bool _openSessionScheduled = false;
+
+  /// The meeting note Open brought forward to be read: coming back to the
+  /// app leaves it as it is, with no caret put in it, until it takes the
+  /// keyboard or another note is opened.
+  String? _readingNoteId;
 
   /// Whether a phone shows the note's page over the list. A launch opens the
   /// note the opening-note setting chooses, ready to type, with the list
@@ -869,7 +923,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _layoutWas = _windowLayout;
+    _meetingLineEdits = widget.meetingLineEdits?.listen(
+      (_) => _showSettings(
+        section: SettingsSection.meetings,
+        reveal: 'meeting-edit-line',
+      ),
+    );
+    _meetingNotesToRead = widget.meetingNotesToRead?.listen(_readMeetingNote);
     FocusManager.instance.addListener(_syncStatusBar);
+    FocusManager.instance.addListener(_endReading);
+    _wireMeetings();
     NoteDraggable.carrying.addListener(_onCarrying);
     CalendarDraggable.carrying.addListener(_onCalendarCarrying);
     if (_taskController != null) unawaited(_loadTaskFolds());
@@ -918,11 +981,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (launch == tapped) _phonePageOpen = true;
     }
     _watchMidnight();
+    _zoneLook = Timer.periodic(
+      const Duration(minutes: 1),
+      (_) => _lookAtZone(),
+    );
     _selectedId = _workspace.selectedNoteId;
     _phoneDayPage = _selectedId == null;
     // Opens on the tab that lists the note it opens on.
     _showTabOf(_selectedId);
     widget.notes.addListener(_onNotesChanged);
+    _meetingTranscript.addListener(_onVisit);
+    _voicePanel.addListener(_onVisit);
     _onTopWas = widget.prefs.alwaysOnTop;
     widget.prefs.addListener(_onTopChanged);
     _focusModeWas = widget.prefs.focusMode;
@@ -994,6 +1063,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       find: () => unawaited(_openCommandMenu()),
       newTask: _newTask,
       openSettings: _showSettings,
+      openSpeechLanguage: () => _showSettings(
+        section: SettingsSection.voice,
+        reveal: 'voice-language-row',
+      ),
       openKeepRunning: () => _showSettings(
         section: SettingsSection.general,
         reveal: 'keep-running-toggle',
@@ -1028,18 +1101,35 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   @override
+  void didUpdateWidget(HomePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.meetingNotes != widget.meetingNotes ||
+        oldWidget.meetingControl != widget.meetingControl) {
+      _unwireMeetings(oldWidget);
+      _wireMeetings();
+    }
+  }
+
+  @override
   void dispose() {
     _placesWatch?.stop();
     widget.account?.billing?.removeListener(_onDeviceWaiting);
     NoteDraggable.carrying.removeListener(_onCarrying);
     CalendarDraggable.carrying.removeListener(_onCalendarCarrying);
     widget.reminderTaps?.removeListener(_openReminderTap);
+    unawaited(_meetingLineEdits?.cancel());
+    unawaited(_meetingNotesToRead?.cancel());
+    _unwireMeetings(widget);
+    _meetingTranscript.dispose();
+    _voicePanel.dispose();
+    if (_visitEscapes) EscapeKey.releaseLast(_escapeVisit);
     _tasksScroll.dispose();
     _writingBack?.cancel();
     widget.account?.sync?.leaveNote(_selectedId);
     _namer?.dispose();
     _saveStatus.dispose();
     FocusManager.instance.removeListener(_syncStatusBar);
+    FocusManager.instance.removeListener(_endReading);
     WindowChrome.fullScreen.removeListener(_onFullScreen);
     if (_statusBarHidden) unawaited(StatusBar.setHidden(false));
     WidgetsBinding.instance.removeObserver(this);
@@ -1073,6 +1163,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.desktopIntegration?.onOpenRequested = null;
     widget.desktopIntegration?.window = null;
     _midnight?.cancel();
+    _zoneLook?.cancel();
     _desktopShortcutFocus.dispose();
     _newFolder.dispose();
     _sidebar.dispose();
@@ -1372,6 +1463,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
+  /// The device's time zone as last seen, looked at each minute, so the
+  /// times beside notes and the coming midnight follow a change of zone
+  /// without a restart.
+  String _zoneSeen = AppTimeZones.deviceZone();
+  Timer? _zoneLook;
+
+  void _lookAtZone() {
+    final zone = AppTimeZones.deviceZone();
+    if (zone == _zoneSeen || !mounted) return;
+    _zoneSeen = zone;
+    setState(() {});
+    _watchMidnight();
+  }
+
   /// On a computer: the last key or pointer press in the window, on the
   /// notes' clock, and how many there have been, while [_watchingTouch].
   bool _watchingTouch = false;
@@ -1427,6 +1532,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       final focus = FocusManager.instance.primaryFocus;
       if (focus != null && focus is! FocusScopeNode) return;
       if (_selectedId != null && _selectedId == _untouchedWelcomeId) return;
+      if (_selectedId != null && _selectedId == _readingNoteId) return;
       if (!_readyToTypeOnOpen ||
           _readingDay ||
           _editorFocusSuppressed ||
@@ -1445,6 +1551,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // the opposite of that, and on a phone it would raise a keyboard over
       // the half that explains itself.
       if (_selectedId != null && _selectedId == _untouchedWelcomeId) return;
+      if (_selectedId != null && _selectedId == _readingNoteId) return;
       if (!_readyToTypeOnOpen ||
           _readingDay ||
           _editorFocusSuppressed ||
@@ -1463,6 +1570,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         // Coming back to the app on the same day is coming back to the middle
         // of something. Take the focus, and leave the caret where it is.
         final id = _selectedId;
+        if (id != null && id == _readingNoteId) return;
         if (id != null && widget.prefs.caretIn(id) != null) {
           _selectedEditor?.focusHere();
           return;
@@ -2235,16 +2343,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         progress.dismiss();
         return;
       }
-      if (started && recording.isRecording) {
+      if (started && recording.isRecording && AppPlatform.isMobile) {
         progress.success('Recording started');
       } else if (started) {
-        // Discarded before it had started: nothing to say.
+        // Discarded before it had started, or on a computer, whose
+        // recording bar says Recording where the notice would cover it:
+        // nothing to say.
         progress.dismiss();
       } else {
         // Linux asks no permission, so there a refusal is a capture that
-        // never started: no sound server, or nothing to record from.
+        // never started: no sound server, or nothing to record from. The
+        // snap's microphone is switched off until it is connected.
         progress.error(
-          AppPlatform.isLinux
+          AppPlatform.isSnap
+              ? snapMicrophoneOff
+              : AppPlatform.isLinux
               ? 'Could not open a microphone'
               : 'Kapy Notes needs microphone access to record',
         );
@@ -2445,7 +2558,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     unawaited(queue.drain());
   }
 
-  Future<void> _openVoiceNote(NoteVoiceRef ref) async {
+  /// A recording's chip in [noteId], pressed: on a computer its panel
+  /// beside the note, and on a phone or a tablet its sheet.
+  Future<void> _openVoiceNote(String noteId, NoteVoiceRef ref) async {
     final state = _voiceStateFor(ref);
     // Two states are not about this recording at all: they are about the
     // account and the consent behind every recording. A dialog explaining
@@ -2456,87 +2571,320 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _showSettings(section: SettingsSection.voice);
       return;
     }
-    final noteId = _selectedId;
-    final note = widget.notes.byId(noteId ?? '');
-    final canEdit = _canWriteNote(note);
-    final ai = _kapyAiOn ? _kapyAi : null;
-    await openVoiceNoteDialog(
+    final at = (noteId: noteId, hash: ref.hash, nth: _nthOf(noteId, ref));
+    if (!AppPlatform.isMobile) return _showVoicePanel(at);
+    await openVoiceNoteSheet(
       context,
       ref: ref,
       state: state,
       player: widget.player,
-      recordedAt: note?.createdAt,
-      actions: VoiceNoteActions(
-        onInsert: canEdit
-            ? (text) => _selectedEditor?.insertPlainLines(
-                text,
-                afterOffset: ref.offset,
-              )
-            : null,
-        onDelete: canEdit
-            ? () => _selectedEditor?.removeAttachment(ref.offset)
-            : null,
-        onRetry: noteId == null
-            ? null
-            : () {
-                widget.transcriptions?.retry(noteId, ref.hash);
-                unawaited(_drainTranscriptions());
-              },
-        onTranscribeAgain: noteId == null
-            ? null
-            : () {
-                // A deliberate second transcription: a new intent, which the
-                // server bills for, rather than a free retry of the first.
-                widget.transcriptions?.enqueue(noteId, ref.hash, fresh: true);
-                unawaited(_drainTranscriptions());
-              },
-        onTurnOnTranscription: () =>
-            _showSettings(section: SettingsSection.voice),
-        onRegenerateSummary: noteId == null || ref.transcript == null
-            ? null
-            : () {
-                widget.transcriptions?.summarizeAgain(noteId, ref.hash);
-                unawaited(_drainTranscriptions());
-              },
-        onChanged: noteId == null || !canEdit
-            ? null
-            : (next) => widget.notes.updateAttachment(
-                noteId,
-                ref.hash,
-                (_) => next,
-                // A speaker's name and a post written here are the note's
-                // now, and every other device should have them.
-                touch: true,
-              ),
-        onRewrite: widget.summarizer == null || ref.transcript == null
-            ? null
-            : (instruction) => widget.summarizer!.rewrite(
-                text: ref.transcript!.text,
-                lang: ref.transcript!.lang,
-                instruction: instruction,
-                jobId: ref.transcript!.jobId,
-              ),
-        summaryInstruction: widget.voicePrefs?.effectiveSummaryInstruction,
-        onSaveSummaryInstruction: widget.voicePrefs == null
-            ? null
-            : (instruction) =>
-                  widget.voicePrefs!.summaryInstruction = instruction,
-        failureReason: _failureReasonFor(ref),
-        ask: ai == null || note == null
-            ? null
-            : VoiceAskActions(
-                kapyAi: ai,
-                noteId: note.id,
-                hidden: note.isHidden,
-                onManageAccounts: () => _manageKapyAccounts(ai),
-                onSignIn: _kapySignIn,
-                onUpgrade: _kapyUpgrade,
-                recents: RecentLanguages(widget.store),
-                dictation: _dictation,
-              ),
-      ),
+      recordedAt: widget.notes.byId(noteId)?.createdAt,
+      actions: _voiceActions(at, ref),
     );
   }
+
+  /// Which of the recordings in [noteId] with [ref]'s hash [ref] is, from
+  /// the top: a recording pasted twice is two chips with one sound.
+  int _nthOf(String noteId, NoteVoiceRef ref) {
+    final same = [
+      for (final other
+          in _mountedEditorFor(noteId)?.attachments ??
+              widget.notes.byId(noteId)?.attachments ??
+              const <NoteAttachmentRef>[])
+        if (other is NoteVoiceRef && other.hash == ref.hash) other.offset,
+    ];
+    return math.max(0, same.indexOf(ref.offset));
+  }
+
+  /// The recording [at] names among [refs], or null when it isn't there.
+  static NoteVoiceRef? _voiceIn(Iterable<NoteAttachmentRef> refs, _VoiceAt at) {
+    final same = [
+      for (final ref in refs)
+        if (ref is NoteVoiceRef && ref.hash == at.hash) ref,
+    ];
+    return same.isEmpty ? null : same[math.min(at.nth, same.length - 1)];
+  }
+
+  /// The recording [at] names as its note has it now, or null once it or
+  /// the note is gone.
+  NoteVoiceRef? _voiceRefAt(_VoiceAt at) =>
+      switch (widget.notes.byId(at.noteId)?.attachments) {
+        final refs? => _voiceIn(refs, at),
+        null => null,
+      };
+
+  /// Does [act] to the recording [at] names in its own note's editor, where
+  /// it is at that moment: the note may have been typed in, or left for
+  /// another tab or pane, since the recording was opened. A note no longer
+  /// on screen comes back first, so the change is seen.
+  void _inVoiceNote(
+    _VoiceAt at,
+    void Function(NoteEditorState editor, NoteVoiceRef ref) act,
+  ) {
+    void run() {
+      final editor = _mountedEditorFor(at.noteId);
+      if (editor == null) return;
+      if (_voiceIn(editor.attachments, at) case final ref?) act(editor, ref);
+    }
+
+    if (_mountedEditorFor(at.noteId) != null) return run();
+    _openFromPanel(at.noteId);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) run();
+    });
+  }
+
+  /// What can be done with the recording [at] names, which is [ref] now.
+  VoiceNoteActions _voiceActions(_VoiceAt at, NoteVoiceRef ref) {
+    final noteId = at.noteId;
+    final note = widget.notes.byId(noteId);
+    final canEdit = _canWriteNote(note);
+    final ai = _kapyAiOn ? _kapyAi : null;
+    return VoiceNoteActions(
+      onInsert: canEdit
+          ? (text) => _inVoiceNote(
+              at,
+              (editor, ref) =>
+                  editor.insertPlainLines(text, afterOffset: ref.offset),
+            )
+          : null,
+      onDelete: canEdit
+          ? () => _inVoiceNote(
+              at,
+              (editor, ref) => editor.removeAttachment(ref.offset),
+            )
+          : null,
+      onRetry: () {
+        widget.transcriptions?.retry(noteId, ref.hash);
+        unawaited(_drainTranscriptions());
+      },
+      onTranscribeAgain: () {
+        // A deliberate second transcription: a new intent, which the
+        // server bills for, rather than a free retry of the first.
+        widget.transcriptions?.enqueue(noteId, ref.hash, fresh: true);
+        unawaited(_drainTranscriptions());
+      },
+      onTurnOnTranscription: () =>
+          _showSettings(section: SettingsSection.voice),
+      onRegenerateSummary: ref.transcript == null
+          ? null
+          : () {
+              widget.transcriptions?.summarizeAgain(noteId, ref.hash);
+              unawaited(_drainTranscriptions());
+            },
+      onChanged: !canEdit
+          ? null
+          : (next) => widget.notes.updateAttachment(
+              noteId,
+              ref.hash,
+              (_) => next,
+              // A speaker's name and a post written here are the note's
+              // now, and every other device should have them.
+              touch: true,
+            ),
+      onRewrite: widget.summarizer == null || ref.transcript == null
+          ? null
+          : (instruction) => widget.summarizer!.rewrite(
+              text: ref.transcript!.text,
+              lang: ref.transcript!.lang,
+              instruction: instruction,
+              jobId: ref.transcript!.jobId,
+            ),
+      summaryInstruction: widget.voicePrefs?.effectiveSummaryInstruction,
+      onSaveSummaryInstruction: widget.voicePrefs == null
+          ? null
+          : (instruction) =>
+                widget.voicePrefs!.summaryInstruction = instruction,
+      failureReason: _failureReasonFor(ref),
+      ask: ai == null || note == null
+          ? null
+          : VoiceAskActions(
+              kapyAi: ai,
+              noteId: note.id,
+              hidden: note.isHidden,
+              onManageAccounts: () => _manageKapyAccounts(ai),
+              onSignIn: _kapySignIn,
+              onUpgrade: _kapyUpgrade,
+              recents: RecentLanguages(widget.store),
+              dictation: _dictation,
+            ),
+    );
+  }
+
+  /// The recording open in the panel beside the note, while one is.
+  final ValueNotifier<_VoiceAt?> _voicePanel = ValueNotifier(null);
+
+  /// Opens what a recording's or a meeting's words took the place of on the
+  /// right once they close: Kapy AI or the calendar. Looking at either is a
+  /// short visit, and going from one to the other is still the same visit.
+  VoidCallback? _visitBack;
+
+  /// Whether Escape is waiting to close the words on the right.
+  bool _visitEscapes = false;
+
+  /// Whether a recording's or a meeting's words are open on the right.
+  bool get _visiting =>
+      _voicePanel.value != null || _meetingTranscript.value != null;
+
+  /// Whether they stand aside while Tasks or Calendar has the page, as the
+  /// calendar's panel does, to come back with the notes.
+  bool get _visitAside => _tasksMode || _calendarMode;
+
+  /// Takes the right side for a recording's or a meeting's words: Kapy AI or
+  /// the calendar goes, to come back once they close.
+  void _startVisit() {
+    if (!_visiting) _visitBack = _sidePanelBack();
+    _kapyPanel.close();
+    _calendarMemory.setPanelOpen(false);
+  }
+
+  /// One thing on the right at a time: the recording takes the place of
+  /// what is there, and pressing the same chip again puts it away.
+  void _showVoicePanel(_VoiceAt at) {
+    if (_voicePanel.value == at) return _closeVisit();
+    _startVisit();
+    _meetingTranscript.value = null;
+    _voicePanel.value = at;
+  }
+
+  /// Reopens Kapy AI or the calendar, whichever is open on the right now, or
+  /// null for neither.
+  VoidCallback? _sidePanelBack() {
+    if (_kapyPanel.isOpen) {
+      final period = _kapyPanel.period;
+      return () => _kapyPanel.open(noteId: _kapyNoteOnScreen, period: period);
+    }
+    if (_calendarMemory.panelOpen) {
+      return () => _calendarMemory.setPanelOpen(true);
+    }
+    return null;
+  }
+
+  /// ✕, Back to note, Escape, or what they show gone: the words on the
+  /// right close and what they stood in for comes back.
+  void _closeVisit() {
+    if (!_visiting) return;
+    final back = _visitBack;
+    _visitBack = null;
+    _voicePanel.value = null;
+    _meetingTranscript.value = null;
+    back?.call();
+  }
+
+  /// Kapy AI or the calendar opened in their place, for good.
+  void _dropVisit() {
+    _visitBack = null;
+    _voicePanel.value = null;
+    _meetingTranscript.value = null;
+  }
+
+  void _onVisit() {
+    final open = _visiting;
+    if (open == _visitEscapes) return;
+    _visitEscapes = open;
+    if (open) {
+      EscapeKey.takeLast(_escapeVisit);
+    } else {
+      EscapeKey.releaseLast(_escapeVisit);
+    }
+  }
+
+  /// Escape that nothing nearer used, from the note too, closes them.
+  bool _escapeVisit() {
+    if (!mounted || !_visiting || _visitAside || _somethingOver()) {
+      return false;
+    }
+    _closeVisit();
+    return true;
+  }
+
+  /// Follows the notes: a recording or a meeting deleted, here or on another
+  /// device, or its note gone, takes its panel with it, and so does one in
+  /// Hidden Notes once they lock: what they hold never stays on screen.
+  void _followVisit() {
+    if (_voicePanel.value case final at?
+        when _voiceRefAt(at) == null || _lockedAway(at.noteId)) {
+      _closeVisit();
+    }
+    if (_meetingTranscript.value case final at?
+        when _meetingRefAt(at) == null || _lockedAway(at.noteId)) {
+      _closeVisit();
+    }
+  }
+
+  /// Whether [noteId] is in Hidden Notes while they are locked.
+  bool _lockedAway(String noteId) =>
+      !_hiddenMode && (widget.notes.byId(noteId)?.isHidden ?? false);
+
+  /// [page] with [panel] on the right, as Kapy AI's is: beside the page
+  /// while it leaves the page as wide as Kapy AI's panel, over the whole
+  /// page below that, with Back to note. Beside, its edge drags, to a width
+  /// kept for both the recording's and the meeting's, and it never takes the
+  /// page below that width. It stands aside while Tasks or Calendar has the
+  /// page.
+  Widget _wordsDock(
+    Widget page, {
+    required Widget? panel,
+    required Key overlayKey,
+    required String resizeLabel,
+  }) => LayoutBuilder(
+    builder: (context, box) {
+      final beside = box.maxWidth >= kapyAiTakesPageBelow;
+      final most = math.max(
+        LayoutPrefs.minTranscriptPanelWidth,
+        math.min(
+          LayoutPrefs.maxTranscriptPanelWidth,
+          box.maxWidth - kapyAiPanelWidth,
+        ),
+      );
+      return SidePanelDock(
+        beside: beside,
+        width: beside
+            ? math.min(widget.prefs.transcriptPanelWidth, most)
+            : double.infinity,
+        minWidth: LayoutPrefs.minTranscriptPanelWidth,
+        maxWidth: most,
+        onWidthChanged: (width) => widget.prefs.transcriptPanelWidth = width,
+        resizeLabel: resizeLabel,
+        overlayKey: overlayKey,
+        panel: _visitAside ? null : panel,
+        child: page,
+      );
+    },
+  );
+
+  /// The page with the recording's panel beside it: see [_wordsDock].
+  Widget _withVoicePanel(Widget page) => ListenableBuilder(
+    listenable: Listenable.merge([_voicePanel, widget.prefs]),
+    builder: (context, _) => _wordsDock(
+      page,
+      panel: switch (_voicePanel.value) {
+        final at? => _voicePanelOf(at),
+        null => null,
+      },
+      overlayKey: const ValueKey('voice-panel-overlay'),
+      resizeLabel: 'Resize recording',
+    ),
+  );
+
+  /// The recording [at] names, kept up to date with its note and its
+  /// transcription.
+  Widget _voicePanelOf(_VoiceAt at) => ListenableBuilder(
+    listenable: Listenable.merge([widget.notes, ?widget.transcriptions]),
+    builder: (context, _) {
+      final ref = _voiceRefAt(at);
+      if (ref == null) return const SizedBox.shrink();
+      return VoiceNoteView(
+        key: ValueKey('voice-panel-${at.noteId}-${at.hash}-${at.nth}'),
+        ref: ref,
+        state: _voiceStateFor(ref),
+        player: widget.player,
+        recordedAt: widget.notes.byId(at.noteId)?.createdAt,
+        actions: _voiceActions(at, ref),
+        onClose: _closeVisit,
+      );
+    },
+  );
 
   /// The caption under "Couldn't transcribe", when there is one to give.
   String? _failureReasonFor(NoteVoiceRef ref) {
@@ -2579,6 +2927,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   void _onNotesChanged() {
+    _followVisit();
     if (widget.days case final days?) {
       for (final id in days.unwrittenIds.toList()) {
         final note = widget.notes.byId(id);
@@ -2789,6 +3138,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     used: () => widget.prefs.focusMode || widget.prefs.focusModeHints > 0,
   );
   bool _focusTipShown = false;
+
+  /// Kapy's one peek from the caret a day, and its one look-in from the
+  /// page's corner, each shared by every tab and pane.
+  late final KapyPeekDay _kapyPeekDay = KapyPeekDay.cursor(
+    widget.store,
+    today: () => WritingStreak.dayOf(_todayShown),
+  );
+  late final KapyPeekDay _kapyPagePeekDay = KapyPeekDay.page(
+    widget.store,
+    today: () => WritingStreak.dayOf(_todayShown),
+  );
 
   /// Waits for the moment to show the tip.
   Timer? _focusTipWait;
@@ -3246,6 +3606,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final paneBefore = _workspace.activePane;
     if (!selectionPreview) _readingDay = toRead && _onPhone;
     if (id != _typeAsked) _typeAsked = null;
+    if (id != _readingNoteId) _readingNoteId = null;
     setState(() {
       _setSelectedId(id, selectionPreview: selectionPreview);
       if (!selectionPreview) _phonePageOpen = true;
@@ -3611,6 +3972,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         prefs: widget.prefs,
         account: widget.account,
         kapyAi: _kapyAi,
+        integration: widget.desktopIntegration,
         replay: true,
         onImport: (context) => showImportNotes(
           context,
@@ -4167,7 +4529,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// Opens a task's note where it lives, leaving Tasks.
-  void _openTaskNote(String id) {
+  void _openTaskNote(String id, {bool focusEditor = true}) {
     _listReveal = id;
     final note = widget.notes.byId(id);
     final sharing = widget.account?.sharing;
@@ -4175,7 +4537,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // A phone opens it over the list it was asked from, Tasks included, so
     // Back comes back to that list as it was left.
     if (_onPhone) _typeAsked = id;
-    if (_touchLayout && _shownNote(id) != null) return _openFromPage(id);
+    if (_touchLayout && _shownNote(id) != null) {
+      return _openFromPage(id, focusEditor: focusEditor);
+    }
     // A computer's list keeps its filter, Pinned and When for a note the
     // space on screen already holds (KAP-1049).
     if (AppPlatform.isDesktop &&
@@ -4183,14 +4547,35 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         !_calendarMode &&
         !_specialMode &&
         _shownNote(id) != null) {
-      return _select(id);
+      return _select(id, focusEditor: focusEditor);
     }
     _showSpace(
       sharing != null && sidebarTabOf(note, sharing) == SidebarTab.shared
           ? LibrarySpace.shared
           : LibrarySpace.notes,
     );
-    _select(id);
+    _select(id, focusEditor: focusEditor);
+  }
+
+  /// A meeting note opened after its call, when people come to read it: from
+  /// its title, with no caret put in it. Every other way in opens a note as
+  /// [_openTaskNote] does.
+  void _readMeetingNote(String id) {
+    if (widget.notes.byId(id) == null) return;
+    _scrolled.remove(id);
+    _readingNoteId = id;
+    _openTaskNote(id, focusEditor: false);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _mountedEditorFor(id)?.showFromTop();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  void _endReading() {
+    final id = _readingNoteId;
+    if (id != null && (_mountedEditorFor(id)?.hasKeyboard ?? false)) {
+      _readingNoteId = null;
+    }
   }
 
   /// On a computer, opens [id] with its caret at [at], brought to the middle
@@ -5078,62 +5463,66 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     required String body,
     required String action,
     bool canStopAsking = false,
+    ValueListenable<bool>? stillAsked,
   }) async {
     var stopAsking = false;
     final answer = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 380),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                body,
-                style: TextStyle(
-                  fontSize: AppTypeScale.control,
-                  color: context.palette.textPrimary,
-                  height: 1.4,
+      builder: (context) => _ClosesWhenMoot(
+        stillAsked: stillAsked,
+        child: AlertDialog(
+          title: Text(title),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 380),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  body,
+                  style: TextStyle(
+                    fontSize: AppTypeScale.control,
+                    color: context.palette.textPrimary,
+                    height: 1.4,
+                  ),
                 ),
-              ),
-              if (canStopAsking) ...[
-                const SizedBox(height: 10),
-                StatefulBuilder(
-                  builder: (context, setState) => CheckboxListTile(
-                    key: const ValueKey('delete-stop-asking'),
-                    value: stopAsking,
-                    onChanged: (value) =>
-                        setState(() => stopAsking = value ?? false),
-                    controlAffinity: ListTileControlAffinity.leading,
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    title: Text(
-                      'Don’t ask again',
-                      style: TextStyle(
-                        fontSize: AppTypeScale.control,
-                        color: context.palette.textPrimary,
+                if (canStopAsking) ...[
+                  const SizedBox(height: 10),
+                  StatefulBuilder(
+                    builder: (context, setState) => CheckboxListTile(
+                      key: const ValueKey('delete-stop-asking'),
+                      value: stopAsking,
+                      onChanged: (value) =>
+                          setState(() => stopAsking = value ?? false),
+                      controlAffinity: ListTileControlAffinity.leading,
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: Text(
+                        'Don’t ask again',
+                        style: TextStyle(
+                          fontSize: AppTypeScale.control,
+                          color: context.palette.textPrimary,
+                        ),
                       ),
                     ),
                   ),
-                ),
+                ],
               ],
-            ],
+            ),
           ),
+          actions: [
+            QuietTextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const ValueKey('confirm-delete'),
+              onPressed: () => Navigator.of(context).pop(true),
+              style: KapyTheme.destructiveButton(context),
+              child: Text(action),
+            ),
+          ],
         ),
-        actions: [
-          QuietTextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            key: const ValueKey('confirm-delete'),
-            onPressed: () => Navigator.of(context).pop(true),
-            style: KapyTheme.destructiveButton(context),
-            child: Text(action),
-          ),
-        ],
       ),
     );
     final confirmed = answer ?? false;
@@ -5212,6 +5601,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _archiveQuery = '';
       _backFromShown(previous);
     });
+    _followVisit();
     widget.prefs.lastOpenedNoteId = _selectedId;
   }
 
@@ -6071,11 +6461,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return id != null && _kapyNoteOf(id) != null ? id : null;
   }
 
-  /// Opens a note an answer read where it lives, so its page is never empty:
-  /// in Archive, Shared or Drawings when the list on screen doesn't hold it,
-  /// as a task's note opens in Shared. The note already open beside the
-  /// panel takes the keyboard from it instead. A hidden note opens only
-  /// while Hidden Notes is open, from its list, and never otherwise.
+  /// Opens a note an answer read: see [_openFromPanel]. A hidden note opens
+  /// only while Hidden Notes is open, from its list, and never otherwise.
   void _openKapySource(String id) {
     final note = widget.notes.byId(id);
     if (note == null || note.isTrashed) return;
@@ -6084,6 +6471,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       return;
     }
     if (_kapyNoteOf(id) == null) return;
+    _openFromPanel(id);
+  }
+
+  /// Opens a note from a panel on the right where it lives, so its page is
+  /// never empty: in Archive, Shared or Drawings when the list on screen
+  /// doesn't hold it, as a task's note opens in Shared. The note already
+  /// open beside the panel takes the keyboard from it instead.
+  void _openFromPanel(String id) {
+    final note = widget.notes.byId(id);
+    if (note == null) return;
     if (!_touchLayout && id == _selectedId && _shownNote(id) != null) {
       return _focusSelectedEditorHere();
     }
@@ -6724,7 +7121,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Over it, the panel steps aside for a note it opens, as a phone's sheet
   /// does.
   Widget _withKapyAi(Widget body) {
-    final page = _withCalendarPanel(body);
+    final page = _withVoicePanel(
+      _withMeetingTranscript(_withCalendarPanel(body)),
+    );
     final ai = _kapyAi;
     if (ai == null) return page;
     return KapyAiDock(
@@ -6760,13 +7159,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               !cramped &&
               !_kapyPanel.isOpen &&
               box.maxWidth - start - aside >= KapyPageBar.leastWidth;
+          final suggestions = shown
+              ? _barSuggestions
+              : const <KapyPageSuggestion>[];
           return Stack(
             children: [
               Positioned.fill(
                 child: KapyBarScope(
                   asides: _barAsides,
                   child: KapyBarRoom(
-                    room: shown ? KapyPageBar.roomOf(context) : 0,
+                    room: shown
+                        ? KapyPageBar.roomOf(context) +
+                              (suggestions.isEmpty
+                                  ? 0
+                                  : KapyBarSuggestions.roomOf(context))
+                        : 0,
                     child: page,
                   ),
                 ),
@@ -6790,15 +7197,28 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         maxWidth: KapyPageBar.maxWidth,
                       ),
                       child: ToastClearance(
-                        child: KapyPageBar(
-                          key: _pageBar,
-                          asks: _kapyAiOn,
-                          shortcut: AppPlatform.hasPointer
-                              ? widget.shortcuts
-                                    .hintFor(ShortcutAction.findNotes)
-                                    ?.keycapLabel
-                              : null,
-                          onOpen: () => unawaited(_openCommandMenu()),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          spacing: KapyBarSuggestions.gap,
+                          children: [
+                            if (suggestions.isNotEmpty)
+                              KapyBarSuggestions(
+                                suggestions: suggestions,
+                                onPick: (suggestion) =>
+                                    _openKapyAi(question: suggestion.text),
+                              ),
+                            KapyPageBar(
+                              key: _pageBar,
+                              asks: _kapyAiOn,
+                              shortcut: AppPlatform.hasPointer
+                                  ? widget.shortcuts
+                                        .hintFor(ShortcutAction.findNotes)
+                                        ?.keycapLabel
+                                  : null,
+                              onOpen: () => unawaited(_openCommandMenu()),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -6811,6 +7231,35 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
+  /// What the bar offers to ask above itself: on a meeting's note once what
+  /// was said is written down, while Kapy AI can answer and may read that
+  /// note, so never on a Hidden one. Only a chip pressed is asked.
+  List<KapyPageSuggestion> get _barSuggestions {
+    final ai = _kapyAi;
+    final id = _kapyNoteOnScreen;
+    if (!_kapyAiOn || ai == null || id == null) return const [];
+    final note = widget.notes.byId(id);
+    return note != null && _meetingWritten(note) && kapyAnyoneAnswers(ai)
+        ? kapyMeetingSuggestions(person: _meetingPerson(id))
+        : const [];
+  }
+
+  /// Whether [note] holds a meeting's recording with what was said written
+  /// down.
+  static bool _meetingWritten(Note note) => note.attachments.any(
+    (ref) =>
+        ref is NoteMeetingRef && (ref.transcript?.segments.isNotEmpty ?? false),
+  );
+
+  /// The first person a meeting's note names, by first name, for what is
+  /// suggested about it.
+  String? _meetingPerson(String noteId) => widget.days
+      ?.meetingOf(noteId)
+      ?.people
+      .map((person) => person.name.trim().split(' ').first)
+      .where((name) => name.isNotEmpty)
+      .firstOrNull;
+
   /// What stands at the page's right over its foot, such as a notebook's
   /// Add notes, which the bar keeps left of.
   final _barAsides = KapyBarAsides();
@@ -6818,12 +7267,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// The person's calendars; null where the app was built without them.
   CalendarSource? get _calendars => CalendarScope.peek(context);
 
-  /// Kapy AI and the calendar share the right side: opening one closes the
-  /// other. Putting Kapy AI away ends a talk, which is never left going
+  /// Kapy AI, the calendar and a recording's or a meeting's words share the
+  /// right side: opening one closes the others. Putting Kapy AI away ends a talk, which is never left going
   /// where it can't be seen.
   void _onKapyPanel() {
     if (_kapyPanel.isOpen) {
       _calendarMemory.setPanelOpen(false);
+      _dropVisit();
     } else if (_kapyAi?.talk != null) {
       _kapyAi!.closeTalk();
     }
@@ -6834,7 +7284,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void _onFullScreen() => setState(() {});
 
   void _onCalendarPanel() {
-    if (_calendarMemory.panelOpen && _kapyPanel.isOpen) _kapyPanel.close();
+    if (!_calendarMemory.panelOpen) return;
+    if (_kapyPanel.isOpen) _kapyPanel.close();
+    _dropVisit();
   }
 
   /// The person's own tasks and notes by day, for the panel and the page.
@@ -6870,6 +7322,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     meetingNote: _meetingNote,
     meetingNoteOf: _meetingNoteOf,
     earlierNoteOf: _earlierNoteOf,
+    meetingPrefs: widget.meetingControl == null ? null : widget.meetingPrefs,
     taskPane: _calendarTaskPane,
     taskSheet: _calendarTaskSheet,
     taskMenu: _calendarTaskMenu,
@@ -7093,13 +7546,32 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// [child] with meeting notes' lines leading to their meetings, in a
   /// build that has calendars.
-  Widget _withMeetingLines(Widget child) => _calendars == null
-      ? child
-      : MeetingLineScope(
-          open: _openNoteMeeting,
-          colorOf: _meetingColor,
-          child: _withKapyLinks(child),
-        );
+  Widget _withMeetingLines(Widget child) => MeetingNoteScope(
+    openTranscript: _openMeetingTranscript,
+    addTodos: _addMeetingTodos,
+    thisDevice: () => widget.meetingNotes?.device() ?? '',
+    displayTime: widget.prefs.displayTime,
+    setUpSpeech: widget.meetingNotes == null
+        ? null
+        : () => _showSettings(section: SettingsSection.voice),
+    chooseLanguage: widget.meetingNotes == null
+        ? null
+        : () => _showSettings(
+            section: SettingsSection.voice,
+            reveal: 'voice-language-row',
+          ),
+    languageGap: widget.meetingNotes?.language?.gap,
+    writeAgain: widget.meetingNotes?.writeAgain,
+    hasSound: widget.meetingNotes?.hasSound,
+    child: _calendars == null
+        ? child
+        : MeetingLineScope(
+            open: _openNoteMeeting,
+            colorOf: _meetingColor,
+            recording: widget.meetingControl,
+            child: _withKapyLinks(child),
+          ),
+  );
 
   /// [child] with a meeting answer's names opening what they name.
   Widget _withKapyLinks(Widget child) => _calendars == null
@@ -7257,6 +7729,186 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// A note's meeting line: the meeting's Details, in the panel on a
   /// computer and as a sheet on a phone, from the calendar where this device
   /// has it and from the note's copy where it doesn't.
+  /// Hands the meeting recorder what only the window knows: how to say
+  /// there is no room for a note, and the editor a note may be open in.
+  void _wireMeetings() {
+    if (widget.meetingNotes case final writer?) {
+      writer
+        ..noRoom = _explainMeetingLimit
+        ..intoEditor = _meetingIntoEditor
+        ..inFront = _meetingInFront;
+    }
+    if (widget.meetingControl case final control?) {
+      control.noRoom = _explainMeetingLimit;
+    }
+  }
+
+  void _unwireMeetings(HomePage old) {
+    if (old.meetingNotes case final writer?
+        when writer.intoEditor == _meetingIntoEditor) {
+      writer
+        ..noRoom = null
+        ..intoEditor = null
+        ..inFront = null;
+    }
+    if (old.meetingControl case final control?
+        when control.noRoom == _explainMeetingLimit) {
+      control.noRoom = null;
+    }
+  }
+
+  void _explainMeetingLimit() => unawaited(_explainNoteLimit(creating: true));
+
+  /// Whether [noteId] is open here while this window is the one in front.
+  bool _meetingInFront(String noteId) =>
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+      _mountedEditorFor(noteId) != null;
+
+  /// Puts a meeting's recording into [noteId]'s editor while it is open in
+  /// one, where the person may be typing; false when it isn't.
+  bool _meetingIntoEditor(String noteId, NoteMeetingRef ref) {
+    final editor = _mountedEditorFor(noteId);
+    if (editor == null) return false;
+    editor.insertMeeting(ref);
+    return true;
+  }
+
+  /// The meeting whose words the Transcript panel shows, and where.
+  final ValueNotifier<({String noteId, String hash, int? atMs})?>
+  _meetingTranscript = ValueNotifier(null);
+
+  void _openMeetingTranscript(String noteId, NoteMeetingRef ref, {int? atMs}) {
+    if (_touchLayout) {
+      unawaited(
+        showModalBottomSheet<void>(
+          context: context,
+          isScrollControlled: true,
+          useSafeArea: true,
+          builder: (context) => FractionallySizedBox(
+            heightFactor: 0.85,
+            child: _meetingTranscriptOf((
+              noteId: noteId,
+              hash: ref.hash,
+              atMs: atMs,
+            ), onClose: () => Navigator.of(context).pop()),
+          ),
+        ),
+      );
+      return;
+    }
+    _startVisit();
+    _voicePanel.value = null;
+    _meetingTranscript.value = (noteId: noteId, hash: ref.hash, atMs: atMs);
+  }
+
+  /// The meeting [at] names as its note has it now, or null once it or the
+  /// note is gone.
+  NoteMeetingRef? _meetingRefAt(({String noteId, String hash, int? atMs}) at) =>
+      widget.notes
+          .byId(at.noteId)
+          ?.attachments
+          .whereType<NoteMeetingRef>()
+          .where((ref) => ref.hash == at.hash)
+          .firstOrNull;
+
+  /// The words of the meeting [at] names, kept up to date as they are
+  /// written; nothing once the note or its recording is gone.
+  Widget _meetingTranscriptOf(
+    ({String noteId, String hash, int? atMs}) at, {
+    required VoidCallback onClose,
+  }) => ListenableBuilder(
+    listenable: widget.notes,
+    builder: (context, _) {
+      final ref = _meetingRefAt(at);
+      if (ref == null) return const SizedBox.shrink();
+      final writer = widget.meetingNotes;
+      return MeetingTranscript(
+        key: ValueKey('meeting-transcript-${at.hash}'),
+        ref: ref,
+        atMs: at.atMs,
+        thisDevice: writer?.device() ?? '',
+        sound: (ref) async => writer?.soundOf(ref),
+        player: () => MeetingPlayer(
+          backend: () => AppPlatform.isLinux
+              ? LinuxVoicePlayerBackend()
+              : JustAudioBackend(),
+        ),
+        keptDays: widget.meetingKeptDays?.call(),
+        displayTime: widget.prefs.displayTime,
+        onClose: onClose,
+      );
+    },
+  );
+
+  /// The page with the Transcript panel beside it, while a meeting's words
+  /// are open: see [_wordsDock].
+  Widget _withMeetingTranscript(Widget page) => ListenableBuilder(
+    listenable: Listenable.merge([_meetingTranscript, widget.prefs]),
+    builder: (context, _) => _wordsDock(
+      page,
+      panel: switch (_meetingTranscript.value) {
+        final at? when !_touchLayout => _meetingTranscriptOf(
+          at,
+          onClose: _closeVisit,
+        ),
+        _ => null,
+      },
+      overlayKey: const ValueKey('meeting-transcript-overlay'),
+      resizeLabel: 'Resize transcript',
+    ),
+  );
+
+  /// Adds the to-dos at [indices] of [ref] to Tasks, each on its day, and
+  /// marks them added in the note.
+  Future<void> _addMeetingTodos(
+    String noteId,
+    NoteMeetingRef ref,
+    List<int> indices,
+  ) async {
+    final tasks = _taskController;
+    final outline = ref.outline;
+    if (tasks == null || outline == null) return;
+    final added = <int, String>{};
+    for (final index in indices) {
+      if (index < 0 || index >= outline.todos.length) continue;
+      final todo = outline.todos[index];
+      if (todo.task != null) continue;
+      final due = todo.due == null ? null : DateTime.tryParse(todo.due!);
+      final id = await tasks.add(
+        todo.t,
+        time: due == null
+            ? null
+            : TaskTime(
+                DateTime(due.year, due.month, due.day),
+                9 * 60,
+                alert: false,
+              ),
+      );
+      if (id != null) added[index] = id;
+    }
+    if (added.isEmpty) return;
+    widget.notes.updateAttachment(noteId, ref.hash, (current) {
+      if (current is! NoteMeetingRef) return current;
+      final now = current.outline;
+      if (now == null) return current;
+      return current.copyWith(
+        outline: now.withTodos([
+          for (var i = 0; i < now.todos.length; i++)
+            if (added[i] case final id?)
+              now.todos[i].added(id)
+            else
+              now.todos[i],
+        ]),
+      );
+    }, touch: true);
+    if (mounted) {
+      Toast.show(
+        context,
+        added.length == 1 ? 'Added to Tasks' : 'Added ${added.length} to Tasks',
+      );
+    }
+  }
+
   void _openNoteMeeting(String noteId, NoteMeeting meeting) {
     final source = _calendars;
     final event = meetingEventOf(meeting, source);
@@ -7429,6 +8081,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         storeUpdates: widget.storeUpdates,
         desktopIntegration: widget.desktopIntegration,
         voicePrefs: widget.voicePrefs,
+        meetingPrefs: widget.meetingPrefs,
+        meetingAppIcon: widget.meetingAppIcon,
         localModels: widget.localModels,
         deviceSummarizer: widget.deviceSummarizer,
         deviceTranscriber: widget.deviceTranscriber,
@@ -7751,6 +8405,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     storeUpdates: widget.storeUpdates,
     desktopIntegration: widget.desktopIntegration,
     voicePrefs: widget.voicePrefs,
+    meetingPrefs: widget.meetingPrefs,
+    meetingAppIcon: widget.meetingAppIcon,
     localModels: widget.localModels,
     deviceSummarizer: widget.deviceSummarizer,
     deviceTranscriber: widget.deviceTranscriber,
@@ -8848,7 +9504,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             onNewKapyChat: _kapyAi == null ? null : _newKapyChat,
             child: AppPlatform.isMacOS
                 ? ListenableBuilder(
-                    listenable: _menuBarSources,
+                    listenable: _menuBarListenable,
                     builder: (context, child) => MacMenuBar(
                       shortcuts: widget.shortcuts,
                       menus: _macMenus(),
@@ -9332,11 +9988,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                     if (agenda != null) ...[
                                       if (!cramped)
                                         // The title's room follows its day
-                                        // and view.
-                                        ListenableBuilder(
-                                          listenable: _calendarMemory,
-                                          builder: (context, _) =>
-                                              _clearOfWindowButtons(
+                                        // and view, and Week's days the
+                                        // page's width.
+                                        LayoutBuilder(
+                                          builder: (context, box) {
+                                            calendarFitWeek(
+                                              context,
+                                              _calendarMemory,
+                                              box.maxWidth,
+                                            );
+                                            return ListenableBuilder(
+                                              listenable: _calendarMemory,
+                                              builder: (context, _) => _clearOfWindowButtons(
                                                 PageToolbar(
                                                   crumb: CalendarPageTitle(
                                                     memory: _calendarMemory,
@@ -9388,6 +10051,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                                   updates: widget.updates,
                                                 ),
                                               ),
+                                            );
+                                          },
                                         ),
                                       Expanded(
                                         child: PastPane(
@@ -9903,6 +10568,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _kapyPanel,
   ]);
 
+  /// [_menuBarSources] and the meeting control, which the page is handed
+  /// once there is one: a recording changes the Note menu's last group.
+  Listenable get _menuBarListenable {
+    final control = widget.meetingControl;
+    if (_menuBarListening == null || _menuBarControl != control) {
+      _menuBarControl = control;
+      _menuBarListening = Listenable.merge([_menuBarSources, ?control]);
+    }
+    return _menuBarListening!;
+  }
+
+  Listenable? _menuBarListening;
+  MeetingControl? _menuBarControl;
+
   /// The Mac's menu bar (KAP-1035): every command the page's bar and its
   /// More offer, in the menus a Mac person looks in, by the app's own names
   /// and with the keys Settings gives them. What is switched off is left
@@ -10097,7 +10776,100 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               ),
           ],
         ],
+      if (widget.meetingControl case final control?) _recordingMenuBar(control),
     ];
+  }
+
+  /// The Note menu's recording group, while meeting notes are on: the
+  /// live control's commands, without keys. Record Meeting starts one now;
+  /// the rest act on the recording under way and are greyed without one.
+  List<MacMenuItem> _recordingMenuBar(MeetingControl control) {
+    final state = control.recorder.value;
+    final recording = state is InProgress;
+    return [
+      MacMenuItem(
+        'recordMeeting',
+        'Record Meeting',
+        onChoose: recording ? null : () => unawaited(control.record()),
+      ),
+      MacMenuItem(
+        'offTheRecord',
+        'Off the Record',
+        onChoose: !recording
+            ? null
+            : state is OffTheRecord
+            ? () => unawaited(control.resume())
+            : () => unawaited(control.offTheRecord()),
+        checked: state is OffTheRecord,
+      ),
+      MacMenuItem(
+        'stopRecording',
+        'Stop Recording',
+        onChoose: recording ? () => unawaited(control.stop()) : null,
+      ),
+      MacMenuItem(
+        'splitRecording',
+        'Split Here',
+        onChoose: recording
+            ? () => unawaited(_splitFromMenuBar(control))
+            : null,
+      ),
+      MacMenuItem(
+        'copyChatLine',
+        'Copy a Line for the Chat',
+        onChoose: recording ? () => unawaited(control.copyLine()) : null,
+      ),
+      MacMenuItem(
+        'stopAndDeleteRecording',
+        'Stop and Delete…',
+        onChoose: recording
+            ? () => unawaited(_stopAndDeleteFromMenuBar(control))
+            : null,
+      ),
+    ];
+  }
+
+  /// Split Here from the menu bar: a recording that can't go on says so on
+  /// the control, as it does from the control's own menu.
+  Future<void> _splitFromMenuBar(MeetingControl control) async {
+    try {
+      await control.split();
+    } on MeetingAudioException {
+      return;
+    }
+  }
+
+  /// Stop and Delete… asks first: a menu is chosen in passing more easily
+  /// than the control's own button is pressed. It asks about the recording
+  /// under way and deletes only that one: once it has ended the question
+  /// closes by itself, and one started since stays.
+  Future<void> _stopAndDeleteFromMenuBar(MeetingControl control) async {
+    final recorder = control.recorder;
+    DateTime? startedAt() => switch (recorder.value) {
+      InProgress(:final startedAt) => startedAt,
+      _ => null,
+    };
+    final asked = startedAt();
+    if (asked == null) return;
+    final stillAsked = ValueNotifier(true);
+    void check() => stillAsked.value = startedAt() == asked;
+    recorder.addListener(check);
+    try {
+      final sure = await _confirmDelete(
+        title: 'Stop and delete this recording?',
+        body:
+            'Recording stops, and what was recorded so far is deleted. No '
+            'notes are written from it, and your own notes stay.',
+        action: 'Stop and delete',
+        stillAsked: stillAsked,
+      );
+      if (sure && mounted && startedAt() == asked) {
+        await control.stopAndDelete();
+      }
+    } finally {
+      recorder.removeListener(check);
+      stillAsked.dispose();
+    }
   }
 
   /// Where a list the menu bar opens goes, as one from ⌘K does: across the
@@ -11378,7 +12150,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Opens [id] from the note on a phone's page, on a page of its own in
   /// that note's place: a phone's notes sit one level over their list, so
   /// Back from it still goes to the list, never to the note it replaced.
-  void _openFromPage(String id) => _select(id);
+  void _openFromPage(String id, {bool focusEditor = true}) =>
+      _select(id, focusEditor: focusEditor);
 
   /// The editor for [id] on a phone's page: the one a day's turn drew it
   /// with, else a new one.
@@ -11532,14 +12305,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     FocusManager.instance.primaryFocus?.unfocus();
     final ai = _kapyAiOn ? _kapyAi : null;
-    final person = note == null
-        ? null
-        : widget.days
-              ?.meetingOf(note.id)
-              ?.people
-              .map((person) => person.name.trim().split(' ').first)
-              .where((name) => name.isNotEmpty)
-              .firstOrNull;
+    final person = note == null ? null : _meetingPerson(note.id);
     final page = switch (_phoneTab) {
       PhoneTab.tasks => KapyPage.tasks,
       PhoneTab.calendar => KapyPage.calendar,
@@ -11552,6 +12318,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         kapyAi: ai,
         suggestions: ai == null || period != null || !kapyAnyoneAnswers(ai)
             ? const []
+            : note != null && _meetingWritten(note)
+            ? kapyMeetingSuggestions(person: person)
             : note != null
             ? kapyNoteSuggestions(person: person)
             : kapyPageSuggestions(page, _pageFacts(ai)),
@@ -13116,7 +13884,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           phone: true,
           player: widget.player,
           voiceStateFor: _voiceStateFor,
-          onOpenVoiceNote: _openVoiceNote,
+          onOpenVoiceNote: (ref) => unawaited(_openVoiceNote(note.id, ref)),
           recording: widget.recording,
           onRecordVoice: _canWriteNote(note)
               ? () => unawaited(_startVoiceRecording())
@@ -13169,6 +13937,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               AppPlatform.isMobile || AppPlatform.isFlutterTest,
           lastUpdatedAt: note.updatedAt,
           idlePeekHeld: () => _kapyAi?.answering ?? false,
+          cursorPeekDay: _kapyPeekDay,
+          pagePeekDay: _kapyPagePeekDay,
           dailySeparatorsEnabled: widget.prefs.dailySeparatorsEnabled,
           paperStyle: widget.prefs.paperStyle,
           pageWidth: widget.prefs.pageWidth,
@@ -13240,7 +14010,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           keyboardLearns: !note.isHidden,
           player: widget.player,
           voiceStateFor: _voiceStateFor,
-          onOpenVoiceNote: _openVoiceNote,
+          onOpenVoiceNote: (ref) => unawaited(_openVoiceNote(note.id, ref)),
           recording: widget.recording,
           onRecordVoice: _canWriteNote(note)
               ? () {
@@ -13289,6 +14059,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               (AppPlatform.isMobile || AppPlatform.isFlutterTest),
           lastUpdatedAt: note.updatedAt,
           idlePeekHeld: () => _kapyAi?.answering ?? false,
+          cursorPeekDay: _kapyPeekDay,
+          pagePeekDay: _kapyPagePeekDay,
           dailySeparatorsEnabled: widget.prefs.dailySeparatorsEnabled,
           paperStyle: widget.prefs.paperStyle,
           pageWidth: widget.prefs.pageWidth,
@@ -13808,6 +14580,9 @@ enum _PhoneLevel { pinned, archive, hidden, trash, drawings, shared, folder }
 /// Shared or Drawings.
 typedef _PhonePlace = ({LibrarySpace space, String? folder});
 
+/// A recording in a note: the [nth] from the top of those with [hash].
+typedef _VoiceAt = ({String noteId, String hash, int nth});
+
 /// Pages coming and going on the phone's navigator as a foldable folds or
 /// opens: each is there or gone at once, with no slide.
 class _AtOnce extends DefaultTransitionDelegate<void> {
@@ -13996,3 +14771,41 @@ class _HomeKapyHost implements KapyHost {
 
 /// A note made to record into, and the tab in front it was made from.
 typedef _MadeToRecordInto = ({String noteId, String? tabId});
+
+/// A question that closes by itself, as Cancel does, once what it asks
+/// about is gone: [stillAsked] turned false. Without one it stays.
+class _ClosesWhenMoot extends StatefulWidget {
+  const _ClosesWhenMoot({required this.stillAsked, required this.child});
+
+  final ValueListenable<bool>? stillAsked;
+  final Widget child;
+
+  @override
+  State<_ClosesWhenMoot> createState() => _ClosesWhenMootState();
+}
+
+class _ClosesWhenMootState extends State<_ClosesWhenMoot> {
+  bool _closed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.stillAsked?.addListener(_check);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _check());
+  }
+
+  @override
+  void dispose() {
+    widget.stillAsked?.removeListener(_check);
+    super.dispose();
+  }
+
+  void _check() {
+    if (_closed || !mounted || (widget.stillAsked?.value ?? true)) return;
+    _closed = true;
+    Navigator.of(context).pop(false);
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}

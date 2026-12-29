@@ -30,6 +30,7 @@ import 'package:kapy_notes/core/status_bar.dart';
 import 'package:kapy_notes/core/editor_font.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/core/toast.dart';
+import 'package:kapy_notes/ui/command_menu.dart';
 import 'package:kapy_notes/data/usage_counts.dart';
 import 'package:kapy_notes/data/auto_titles.dart';
 import 'package:kapy_notes/data/blob_store.dart';
@@ -55,6 +56,8 @@ import 'package:kapy_notes/core/system_region.dart';
 import 'package:kapy_notes/data/stamped.dart';
 import 'package:kapy_notes/data/time_zones.dart';
 import 'package:kapy_notes/data/writing_streak.dart';
+import 'package:kapy_notes/data/kapy_peek_day.dart';
+import 'package:kapy_notes/ui/kapy_cursor_peek.dart';
 import 'package:kapy_notes/images/camera_capture.dart';
 import 'package:kapy_notes/images/image_picker.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart'
@@ -4498,6 +4501,32 @@ void main() {
     );
   });
 
+  testWidgets('the times beside notes follow a change of the device\'s time '
+      'zone within a minute, without a restart', (tester) async {
+    final device = _DeviceZonePrefs(store);
+    prefs = device;
+    AppTimeZones.debugDeviceZone = () => device.zone;
+    addTearDown(() => AppTimeZones.debugDeviceZone = null);
+    final edited = DateTime.utc(2026, 12, 23, 9, 10);
+    notes = NotesStore(store, now: () => edited);
+    notes.create(body: 'Standup\nNotes');
+    await pumpApp(tester, size: const Size(1400, 800));
+    final before = clockTime(device.displayTime(edited));
+    expect(find.text(before), findsWidgets);
+
+    device
+      ..zone = 'IST+05:30'
+      ..offset = const Duration(hours: 5, minutes: 30);
+    await tester.pump(const Duration(minutes: 1));
+    await tester.pump();
+
+    final after = clockTime(device.displayTime(edited));
+    expect(after, isNot(before));
+    expect(find.text(after), findsWidgets);
+    expect(find.text(before), findsNothing);
+    expect(find.textContaining('· $after'), findsOneWidget);
+  });
+
   testWidgets('selects and persists the note time zone from settings', (
     tester,
   ) async {
@@ -4625,6 +4654,33 @@ void main() {
     expect(find.text('Exchange rates updated 01 Sep 2026.'), findsOneWidget);
     expect(find.byKey(const ValueKey('rate-attribution')), findsNothing);
     expect(find.textContaining('Frankfurter'), findsNothing);
+  });
+
+  testWidgets('a new install with no rates yet shows its money, and Settings '
+      'the day the starting rates are from', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(emptyStateNewNote());
+    await tester.pumpAndSettle();
+    await tester.enterNote('Trip\nFlights: €412\nTotal');
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byType(ResultChip),
+        matching: find.text('412.00 EUR'),
+      ),
+      findsNWidgets(2),
+      reason: 'the line and the total',
+    );
+
+    await openSettings(tester, section: SettingsSection.general);
+
+    expect(rates.refreshedDate, isNotEmpty);
+    expect(
+      find.text('Exchange rates updated ${rates.refreshedDate}.'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('rate-attribution')), findsNothing);
+    expect(store.data, isNot(contains(RatesRepository.storeKey)));
   });
 
   testWidgets('the ExchangeRate-API credit keeps the provider\'s words and '
@@ -7444,15 +7500,19 @@ void main() {
       final before = {for (final note in notes.allNotes) note.id};
 
       await press(tester);
-      await until(
-        tester,
-        () => find.text('Recording started').evaluate().isNotEmpty,
-      );
+      await until(tester, () => recording.isRecording);
+      await tester.pump(const Duration(milliseconds: 300));
 
       final made = notes.allNotes.singleWhere(
         (note) => !before.contains(note.id),
       );
-      expect(find.text('Recording started'), findsOneWidget);
+      expect(
+        find.text('Recording started'),
+        findsNothing,
+        reason: 'the bar says Recording, and a notice would cover it',
+      );
+      expect(find.text('Starting recording…'), findsNothing);
+      expect(find.byKey(const ValueKey('recording-status')), findsOneWidget);
       expect(recording.session?.noteId, made.id);
       expect(folders.tree.folderOf(made.id), work.id);
       expect(find.byType(NotebookPage), findsNothing);
@@ -7807,6 +7867,13 @@ void main() {
         '(KAP-548)', (tester) async {
       // The row's first words, with Show previews on.
       store.data['notesPreviews.v1'] = true;
+      // Rates with no euro among them, until the refresh below lands.
+      store.data[RatesRepository.storeKey] = RateSnapshot(
+        base: 'USD',
+        date: '19 Nov 2026',
+        fetchedAt: DateTime(2026, 11, 19),
+        rates: const {'USD': 1},
+      ).toJson();
       rates = RatesRepository(
         store,
         client: MockClient(
@@ -13176,6 +13243,148 @@ void main() {
       expect(gate.unlockCalls, 2);
     },
   );
+
+  testWidgets('on a Mac ⌘H is left to the app menu, which hides the app, '
+      'from a note and from Hidden Notes, and ⌃⌘H opens Hidden Notes', (
+    tester,
+  ) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    await notes.load();
+    notes.hide(notes.create(body: 'Private note').id);
+    notes.create(body: 'Visible note');
+    await pumpApp(tester, hiddenNotesGate: _HiddenGate());
+    expect(openNoteField(tester).focusNode.hasFocus, isTrue);
+
+    Future<bool> commandH() async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      final handled = await tester.sendKeyDownEvent(LogicalKeyboardKey.keyH);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyH);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+      return handled;
+    }
+
+    expect(await commandH(), isFalse, reason: 'the menu gets ⌘H');
+    expect(spaceTitle(tester), isNot('Hidden'));
+    expect(openNoteBody(tester), 'Visible note');
+
+    final hidden = shortcuts.bindingFor(ShortcutAction.toggleHiddenFolder)!;
+    expect(hidden.keycapLabel, '⌃⌘H');
+    await pressShortcut(tester, hidden);
+    expect(spaceTitle(tester), 'Hidden');
+    expect(await commandH(), isFalse, reason: 'the menu gets ⌘H');
+    expect(spaceTitle(tester), 'Hidden');
+  });
+
+  testWidgets("Kapy peeks from the caret once on the app's day, and not in "
+      'the next note opened that day', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    await notes.load();
+    notes.create(body: 'First note');
+    notes.create(body: 'Second note');
+    await pumpApp(tester);
+    final peek = find.byKey(KapyCursorPeek.overlayKey);
+    expect(openNoteField(tester).focusNode.hasFocus, isTrue);
+
+    await tester.pump(NoteEditor.kapyPeekIdleDelay);
+    await tester.pump();
+    expect(peek, findsOneWidget);
+    expect(store.data[KapyPeekDay.cursorKey], WritingStreak.dayOf(notes.now()));
+    await tester.pump(KapyCursorPeek.defaultDuration);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(NoteRow, 'First note'));
+    await tester.pumpAndSettle();
+    expect(openNoteBody(tester), 'First note');
+    await tester.tap(
+      find.descendant(of: find.byType(NoteEditor), matching: noteField),
+    );
+    await tester.pumpAndSettle();
+    expect(openNoteField(tester).focusNode.hasFocus, isTrue);
+    await tester.pump(NoteEditor.kapyPeekIdleDelay);
+    await tester.pump();
+    expect(peek, findsNothing);
+  });
+
+  for (final width in [400.0, 900.0, 1280.0]) {
+    testWidgets('no notice lies over Quick find at ${width.toInt()} wide: '
+        "Focus mode's waits, its time paused, and comes back with its Undo, "
+        'and one that comes while Quick find is open waits too', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      Toast.debugAnimateLifetimeInTests = true;
+      addTearDown(() => Toast.debugAnimateLifetimeInTests = false);
+      await notes.load();
+      notes.create(body: 'Lisbon trip\nFlights 420');
+      await pumpApp(tester, size: Size(width, 760));
+      final notice = find.byKey(const ValueKey('toast-surface'));
+      final quickFind = find.byType(CommandMenu);
+
+      /// Pumps for [time] a frame at a time, and at every frame no notice
+      /// on screen overlaps Quick find.
+      Future<void> watch(Duration time) async {
+        const frame = Duration(milliseconds: 100);
+        for (var gone = Duration.zero; gone < time; gone += frame) {
+          await tester.pump(frame);
+          if (notice.hitTestable().evaluate().isEmpty) continue;
+          if (quickFind.evaluate().isEmpty) continue;
+          expect(
+            tester.getRect(notice).overlaps(tester.getRect(quickFind)),
+            isFalse,
+            reason: 'a notice over Quick find at $gone',
+          );
+        }
+      }
+
+      await pressShortcut(
+        tester,
+        shortcuts.bindingFor(ShortcutAction.focusMode)!,
+        settle: false,
+      );
+      await watch(const Duration(milliseconds: 300));
+      expect(prefs.focusMode, isTrue);
+      expect(notice.hitTestable(), findsOneWidget);
+
+      await pressShortcut(
+        tester,
+        shortcuts.bindingFor(ShortcutAction.findNotes)!,
+        settle: false,
+      );
+      await watch(const Duration(seconds: 1));
+      expect(quickFind, findsOneWidget);
+      expect(notice.hitTestable(), findsNothing);
+      // Longer than the notice has, which stands still meanwhile.
+      await watch(Toast.actionLifetime + const Duration(seconds: 2));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await watch(const Duration(seconds: 1));
+      expect(quickFind, findsNothing);
+      expect(prefs.focusMode, isTrue);
+      expect(notice.hitTestable(), findsOneWidget);
+      await tester.tap(find.text('Undo').hitTestable());
+      await watch(const Duration(milliseconds: 300));
+      expect(prefs.focusMode, isFalse, reason: 'its Undo still works');
+
+      await pressShortcut(
+        tester,
+        shortcuts.bindingFor(ShortcutAction.findNotes)!,
+        settle: false,
+      );
+      await watch(const Duration(seconds: 1));
+      Toast.show(tester.element(quickFind), 'Copied');
+      await watch(const Duration(seconds: 1));
+      expect(notice.hitTestable(), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await watch(const Duration(seconds: 1));
+      expect(quickFind, findsNothing);
+      expect(find.text('Copied').hitTestable(), findsOneWidget);
+      await watch(Toast.plainLifetime + const Duration(seconds: 1));
+    });
+  }
 
   testWidgets('Hidden shows no tabs, and leaving it brings the tabs back as '
       'they were (KAPY-129)', (tester) async {
@@ -19007,8 +19216,8 @@ void main() {
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     testWidgets('the rows come a day at a time, newest first, each with its '
-        'tag dots and then its time, or its weekday under an earlier day '
-        '(15O3-0)', (tester) async {
+        'tag dots and then its time, under an earlier day too, whose heading '
+        'already names it', (tester) async {
       int at(int day, int hour) =>
           DateTime(2026, 11, day, hour).millisecondsSinceEpoch;
       store.data['notes.v1'] = [
@@ -19096,7 +19305,7 @@ void main() {
             .getTopRight(
               find.descendant(
                 of: row('Quote for the deck'),
-                matching: find.text('Wed'),
+                matching: find.text('17:00'),
               ),
             )
             .dx,
@@ -19113,7 +19322,7 @@ void main() {
                 .getTopLeft(
                   find.descendant(
                     of: row('Renewal notes'),
-                    matching: find.text('Sun'),
+                    matching: find.text('11:00'),
                   ),
                 )
                 .dx -
@@ -19124,19 +19333,66 @@ void main() {
       for (final (title, stamp) in [
         ('Stamped by a clock ahead', '8:00'),
         ('Call with Arjun', '9:00'),
-        ('Quote for the deck', 'Wed'),
-        ('Renewal notes', 'Sun'),
+        ('Quote for the deck', '17:00'),
+        ('Renewal notes', '11:00'),
       ]) {
         expect(
           find.descendant(of: row(title), matching: find.text(stamp)),
           findsOneWidget,
-          reason: "today's rows give the time and earlier days' the weekday",
+          reason: 'every row under a day gives its time, as on a computer',
+        );
+      }
+      for (final weekday in ['Wed', 'Sun']) {
+        expect(
+          find.descendant(
+            of: find.byType(NoteRow),
+            matching: find.text(weekday),
+          ),
+          findsNothing,
+          reason: 'the heading names the day; the row needs not say it again',
         );
       }
     });
 
-    testWidgets('a note given another day reads as that day\'s rows do: its '
-        'weekday under an earlier day, its time under Today', (tester) async {
+    testWidgets('a pinned note, under no heading, keeps its day', (
+      tester,
+    ) async {
+      int at(int day, int hour) =>
+          DateTime(2026, 11, day, hour).millisecondsSinceEpoch;
+      store.data['notes.v1'] = [
+        for (final (id, body, day, hour) in [
+          ('quote', 'Quote for the deck', 18, 17),
+          ('renewal', 'Renewal notes', 15, 11),
+        ])
+          {
+            'id': id,
+            'body': body,
+            'createdAt': at(day, hour),
+            'updatedAt': at(day, hour),
+          },
+      ];
+      notes = NotesStore(store, now: () => DateTime(2026, 11, 19, 12));
+      await notes.load();
+      notes.togglePinned('renewal');
+      await pumpApp(tester, size: const Size(393, 852));
+      await showNotesList(tester);
+
+      Finder row(String title) => find.widgetWithText(NoteRow, title);
+      expect(
+        find.descendant(of: row('Renewal notes'), matching: find.text('Sun')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: row('Quote for the deck'),
+          matching: find.text('17:00'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a note given another day gives its time under that day, as '
+        'every row under a heading does', (tester) async {
       int at(int day, int hour) =>
           DateTime(2026, 11, day, hour).millisecondsSinceEpoch;
       store.data['notes.v1'] = [
@@ -19164,8 +19420,8 @@ void main() {
 
       Finder row(String title) => find.widgetWithText(NoteRow, title);
       for (final (title, stamp) in [
-        ('Call with Arjun', 'Wed'),
-        ('Quote for the deck', 'Wed'),
+        ('Call with Arjun', '9:00'),
+        ('Quote for the deck', '17:00'),
         ('Renewal notes', '11:00'),
       ]) {
         expect(
@@ -21820,6 +22076,7 @@ void main() {
 
     final homeTitle = find.byKey(const ValueKey('home-title-notes'));
     late Folder work;
+    late Folder inner;
     late FolderStore notebooks;
 
     // Each level opened over its tab's own page, with what shows the level
@@ -21842,6 +22099,20 @@ void main() {
         await showInFilter(tester, NotesShow.archive);
         return (find.widgetWithText(NoteRow, 'Done with'), homeTitle);
       },
+      // A notebook opened in a notebook goes back to that notebook, through
+      // the trail, on the same level.
+      'a folder in a folder': (tester) async {
+        notebooks.setPinned(work.id, pinned: true);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ValueKey('pinned-notebook-${work.id}')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ValueKey('page-notebook-${inner.id}')));
+        await tester.pumpAndSettle();
+        return (
+          find.byKey(ValueKey('phone-folder-${inner.id}')),
+          find.byKey(ValueKey('phone-folder-${work.id}')),
+        );
+      },
     };
 
     // A row on each level, which an edge swipe starts over.
@@ -21849,6 +22120,7 @@ void main() {
       'Pinned': 'Lisbon trip',
       'a folder': 'Acme brief',
       'Archive': 'Done with',
+      'a folder in a folder': 'Deep plan',
     };
 
     Future<(Finder, Finder)> open(WidgetTester tester, String level) async {
@@ -21861,10 +22133,13 @@ void main() {
       final done = notes.create(body: 'Done with\nFiled');
       notes.archive(done.id);
       final brief = notes.create(body: 'Acme brief\nScope and dates');
+      final deep = notes.create(body: 'Deep plan\nInside');
       final folders = FolderStore(store);
       await folders.load();
       work = folders.create('Work')!;
+      inner = folders.create('Inner', parentId: work.id)!;
       folders.file([brief.id], work.id);
+      folders.file([deep.id], inner.id);
       notebooks = folders;
       await pumpApp(tester, size: const Size(393, 852), folders: folders);
       await showNotesList(tester);
@@ -21912,22 +22187,27 @@ void main() {
     });
 
     for (final level in levels.keys) {
-      testWidgets('on an iPhone, a part swipe from the left edge of $level '
-          'follows the finger, and let go early it stays', (tester) async {
-        final (shown, under) = await open(tester, level);
-        final left = tester.getTopLeft(shown).dx;
+      // A notebook in a notebook goes back through the trail, with no page
+      // under it to show while the finger moves; its edge swipe short of a
+      // quarter is the one below that stays.
+      if (level != 'a folder in a folder') {
+        testWidgets('on an iPhone, a part swipe from the left edge of $level '
+            'follows the finger, and let go early it stays', (tester) async {
+          final (shown, under) = await open(tester, level);
+          final left = tester.getTopLeft(shown).dx;
 
-        final gesture = await drag(tester, 100);
-        expect(under, findsOneWidget, reason: 'the page under it shows');
-        expect(tester.getTopLeft(shown).dx, greaterThan(left + 80));
-        expect(tester.getTopLeft(shown).dx, lessThan(left + 125));
+          final gesture = await drag(tester, 100);
+          expect(under, findsOneWidget, reason: 'the page under it shows');
+          expect(tester.getTopLeft(shown).dx, greaterThan(left + 80));
+          expect(tester.getTopLeft(shown).dx, lessThan(left + 125));
 
-        await gesture.up(timeStamp: const Duration(milliseconds: 1700));
-        await tester.pumpAndSettle();
-        expect(shown, findsOneWidget);
-        expect(under, findsNothing);
-        expect(tester.getTopLeft(shown).dx, left);
-      }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+          await gesture.up(timeStamp: const Duration(milliseconds: 1700));
+          await tester.pumpAndSettle();
+          expect(shown, findsOneWidget);
+          expect(under, findsNothing);
+          expect(tester.getTopLeft(shown).dx, left);
+        }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+      }
 
       testWidgets('on an iPhone, a whole swipe from the left edge takes '
           '$level back one level', (tester) async {
@@ -21938,6 +22218,28 @@ void main() {
         expect(shown, findsNothing);
         expect(under, findsOneWidget);
       }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+      // In from the very edge, where iOS's own back swipe starts, beside a
+      // row: quick, slow past the middle, and slow short of a quarter.
+      for (final (way, by, time, back) in const [
+        ('a quick swipe', 200.0, 300, true),
+        ('a slow swipe past the middle', 260.0, 2000, true),
+        ('a slow swipe short of a quarter', 80.0, 2000, false),
+      ]) {
+        testWidgets('on an iPhone, $way from the very left edge of $level '
+            '${back ? 'goes back one level' : 'stays'}', (tester) async {
+          final (shown, under) = await open(tester, level);
+          final row = find.widgetWithText(NoteRow, rows[level]!);
+          await tester.timedDragFrom(
+            Offset(2, tester.getCenter(row).dy),
+            Offset(by, 0),
+            Duration(milliseconds: time),
+          );
+          await tester.pumpAndSettle();
+          expect(shown, back ? findsNothing : findsOneWidget);
+          expect(under, back ? findsOneWidget : findsNothing);
+        }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+      }
 
       testWidgets('on Android, a swipe in from the left edge over a row of '
           '$level goes back one level', (tester) async {
@@ -23329,4 +23631,16 @@ Rect pageRect(WidgetTester tester) {
     page.right,
     page.bottom,
   );
+}
+
+/// The device's own zone, as a test moves it: the zone its clock names, and
+/// the offset the times shown beside notes are read at.
+class _DeviceZonePrefs extends LayoutPrefs {
+  _DeviceZonePrefs(super.store);
+
+  String zone = 'UTC+00:00';
+  Duration offset = Duration.zero;
+
+  @override
+  DateTime displayTime(DateTime instant) => instant.toUtc().add(offset);
 }

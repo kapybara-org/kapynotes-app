@@ -1,24 +1,24 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../data/kapy_peek_day.dart';
+
 /// Kapy at the page's bottom-right edge, out of sight until the window has
-/// been left alone for a while.
+/// been left alone for a while, once a day ([day]).
 ///
 /// After [idleBeforePeek] with no pointer or key input it slides in from the
-/// edge, stays [stay], and slides out again, then comes back at random
-/// intervals between [minInterval] and [maxInterval] while nothing is touched.
+/// edge, stays [stay], and slides out again, and not again that day (KAP-1049).
 /// Any input sends it away at once, on the same motion, and starts the wait
-/// again. [activity] counts as input too, for text that arrives without a key
+/// again; a peek sent away before it was out is still to come. [activity] counts as input too, for text that arrives without a key
 /// or pointer event, such as dictation or the character viewer. It holds back
 /// while a pointer is down, while a dialog or menu route is over the page, and
 /// while [held] says so, and it keeps no timer while the app is hidden or
 /// paused. With Reduce Motion on it fades where it would slide.
 class KapyPagePeek extends StatefulWidget {
-  const KapyPagePeek({super.key, this.held, this.activity, this.random});
+  const KapyPagePeek({super.key, this.day, this.held, this.activity});
 
   static const assetPath = 'assets/mascot/kapy_cursor_peek.webp';
   static const imageKey = ValueKey('page-kapy');
@@ -34,12 +34,12 @@ class KapyPagePeek extends StatefulWidget {
   /// The slide in, and the slide out.
   static const slide = Duration(milliseconds: 700);
 
-  /// The wait between peeks while the window stays idle.
-  static const minInterval = Duration(minutes: 2);
-  static const maxInterval = Duration(minutes: 5);
-
   /// How long to wait before asking again when a peek was held back.
   static const retryWhenHeld = Duration(seconds: 10);
+
+  /// Today's one peek on this device, which every pane shares. Without one
+  /// Kapy never peeks.
+  final KapyPeekDay? day;
 
   /// Whether something other than input rules a peek out right now, such as
   /// Kapy AI answering.
@@ -47,9 +47,6 @@ class KapyPagePeek extends StatefulWidget {
 
   /// Changes to this, the note's text and selection, are input.
   final Listenable? activity;
-
-  /// Chooses the wait between peeks; a test passes a seeded one.
-  final math.Random? random;
 
   @override
   State<KapyPagePeek> createState() => _KapyPagePeekState();
@@ -66,7 +63,6 @@ class _KapyPagePeekState extends State<KapyPagePeek>
     curve: Curves.easeOutCubic,
     reverseCurve: Curves.easeInCubic,
   );
-  late final math.Random _random = widget.random ?? math.Random();
   Timer? _timer;
   final Set<int> _pointersDown = {};
 
@@ -77,7 +73,34 @@ class _KapyPagePeekState extends State<KapyPagePeek>
     HardwareKeyboard.instance.addHandler(_onKey);
     GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
     widget.activity?.addListener(_input);
-    _timer = Timer(KapyPagePeek.idleBeforePeek, _peek);
+    _motion.addStatusListener(_moved);
+    _wait();
+  }
+
+  /// Whether this pane has today's peek on its way in.
+  bool _claimed = false;
+
+  void _moved(AnimationStatus status) {
+    if (status != AnimationStatus.completed || !_claimed) return;
+    _claimed = false;
+    widget.day?.peeked();
+  }
+
+  /// Starts the wait for a peek, while today's is still to come.
+  void _wait() {
+    _timer?.cancel();
+    _timer = (widget.day?.due ?? false)
+        ? Timer(KapyPagePeek.idleBeforePeek, _peek)
+        : null;
+  }
+
+  /// Sends Kapy away; a peek not yet out is still to come.
+  void _sendAway() {
+    if (_claimed) {
+      _claimed = false;
+      widget.day?.release();
+    }
+    if (!_motion.isDismissed) _motion.reverse();
   }
 
   @override
@@ -96,7 +119,7 @@ class _KapyPagePeekState extends State<KapyPagePeek>
       case AppLifecycleState.detached:
         _timer?.cancel();
         _timer = null;
-        if (!_motion.isDismissed) _motion.reverse();
+        _sendAway();
       case AppLifecycleState.resumed:
         _input();
       case AppLifecycleState.inactive:
@@ -116,6 +139,7 @@ class _KapyPagePeekState extends State<KapyPagePeek>
     HardwareKeyboard.instance.removeHandler(_onKey);
     GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
     _timer?.cancel();
+    if (_claimed) widget.day?.release();
     _motion.dispose();
     super.dispose();
   }
@@ -142,9 +166,8 @@ class _KapyPagePeekState extends State<KapyPagePeek>
   }
 
   void _input() {
-    _timer?.cancel();
-    if (!_motion.isDismissed) _motion.reverse();
-    _timer = Timer(KapyPagePeek.idleBeforePeek, _peek);
+    _sendAway();
+    _wait();
   }
 
   void _peek() {
@@ -155,21 +178,16 @@ class _KapyPagePeekState extends State<KapyPagePeek>
       _timer = Timer(KapyPagePeek.retryWhenHeld, _peek);
       return;
     }
+    _timer = null;
+    if (!(widget.day?.claim() ?? false)) return;
+    _claimed = true;
     _motion.forward();
     _timer = Timer(KapyPagePeek.slide + KapyPagePeek.stay, _leave);
   }
 
   void _leave() {
+    _timer = null;
     _motion.reverse();
-    final range =
-        KapyPagePeek.maxInterval.inMilliseconds -
-        KapyPagePeek.minInterval.inMilliseconds;
-    _timer = Timer(
-      KapyPagePeek.slide +
-          KapyPagePeek.minInterval +
-          Duration(milliseconds: _random.nextInt(range + 1)),
-      _peek,
-    );
   }
 
   @override

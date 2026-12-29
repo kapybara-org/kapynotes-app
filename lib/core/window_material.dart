@@ -71,8 +71,32 @@ class WindowMaterial {
     }
   }
 
+  /// The paper the Linux window was last given.
+  static Color? _paper;
+
+  /// Gives the Linux window [color], the page the first frame is about to
+  /// draw, for GTK to paint until that frame. Left alone, the runner paints
+  /// the light paper, which a dark look shows as a flash at every start.
+  /// Elsewhere the window has nothing of its own to paint.
+  static Future<void> setPaper(Color color) async {
+    if (!AppPlatform.isLinux || color == _paper) return;
+    _paper = color;
+    try {
+      await _channel.invokeMethod<void>('setPaper', {
+        'color': color.toARGB32(),
+      });
+    } on PlatformException {
+      _paper = null;
+    } on MissingPluginException {
+      _paper = null;
+    }
+  }
+
   @visibleForTesting
-  static void debugReset() => _titleBar = null;
+  static void debugReset() {
+    _titleBar = null;
+    _paper = null;
+  }
 }
 
 /// What a window in [mode] shows while the system is [platform].

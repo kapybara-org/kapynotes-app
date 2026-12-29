@@ -1295,6 +1295,21 @@ void main() {
       expect(sent.last.url.path, endsWith('/ai/answer'));
     });
 
+    // KAP-1009: a meeting that ends before Kapy AI has looked at this
+    // device's models waits for it, rather than going without an outline.
+    test('ready() answers once the device\'s models are known, so a recap '
+        'or a meeting\'s outline can use the one on this device', () async {
+      device = _ReadyOnRefresh();
+      final ai = await build(billing: await billingOn(pro: false));
+      await ai.ready();
+      expect(ai.defaultModel, FakeDeviceModel.gemma);
+      expect(ai.recapHold(ai.defaultModel), isNull);
+      expect(ai.recapEngine(ai.defaultModel), isNotNull);
+      expect((device as _ReadyOnRefresh).refreshes, 1);
+      await ai.ready();
+      expect((device as _ReadyOnRefresh).refreshes, 1, reason: 'looked once');
+    });
+
     test('an account of their own needs no consent of its own', () async {
       final ai = await build(billing: await billingOn(pro: false));
       final model = KapyModel(
@@ -1680,6 +1695,25 @@ void main() {
         expect(codex.asked, isEmpty);
         expect(claude.asked, isEmpty);
       },
+    );
+  });
+
+  test('the snap offers no Codex or Claude Code: it can run neither', () async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+    AppPlatform.debugIsSnapOverride = true;
+    addTearDown(() {
+      AppPlatform.debugTargetPlatformOverride = null;
+      AppPlatform.debugIsSnapOverride = null;
+    });
+    final ai = await build(environment: const {'HOME': '/home/someone'});
+    await settle();
+    expect(ai.accounts.map((a) => a.kind), [KapyAccountKind.openRouter]);
+
+    AppPlatform.debugIsSnapOverride = false;
+    expect(
+      ai.accounts.map((a) => a.kind),
+      contains(KapyAccountKind.codex),
+      reason: 'the .deb on the same computer offers them',
     );
   });
 
@@ -3156,4 +3190,23 @@ class _HiddenHost implements KapyHost {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// A device whose model is known only once it has been looked at, as the
+/// real one's is.
+class _ReadyOnRefresh extends FakeDeviceModel {
+  _ReadyOnRefresh()
+    : super(const DeviceModelState(status: DeviceModelStatus.unavailable));
+
+  int refreshes = 0;
+
+  @override
+  Future<void> refresh() async {
+    refreshes++;
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    state = const DeviceModelState(
+      status: DeviceModelStatus.ready,
+      model: FakeDeviceModel.gemma,
+    );
+  }
 }

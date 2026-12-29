@@ -46,6 +46,7 @@ class TalkService : Service() {
 
     override fun onDestroy() {
         running = false
+        foreground = false
         super.onDestroy()
     }
 
@@ -57,6 +58,7 @@ class TalkService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
+            foreground = true
         } catch (error: RuntimeException) {
             // Android 14 refuses one started without the microphone in use:
             // the talk carries on while the app is in front.
@@ -66,6 +68,7 @@ class TalkService : Service() {
     }
 
     private fun stop(startId: Int) {
+        foreground = false
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf(startId)
     }
@@ -87,25 +90,36 @@ class TalkService : Service() {
 
         /** Asked to start, and not since stopped. Main thread only. */
         private var running = false
+
+        /**
+         * In the foreground with the talk's notification. Only then may the
+         * notification be posted again: Android refuses a call's notification
+         * from a service that isn't (yet, or any more) in the foreground.
+         * Main thread only.
+         */
+        private var foreground = false
         private var state = "listening"
         private var began = 0L
 
         /**
          * Shows the talk in [state] (Dart's TalkOutside), counting up from
-         * [began], or brings what is shown up to date.
+         * [began], or brings what is shown up to date. Asked again before the
+         * service is in the foreground, it only keeps the state, which the
+         * service shows once it gets there. Never throws.
          */
         fun show(context: Context, state: String, began: Long) {
             this.state = state
             this.began = began
-            if (running) {
+            if (foreground) {
                 try {
                     context.getSystemService(NotificationManager::class.java)
                         ?.notify(NOTIFICATION_ID, notification(context))
-                } catch (error: SecurityException) {
+                } catch (error: RuntimeException) {
                     Log.w(TAG, "Could not update the talk's notification", error)
                 }
                 return
             }
+            if (running) return
             try {
                 ContextCompat.startForegroundService(
                     context,
@@ -120,6 +134,7 @@ class TalkService : Service() {
         fun hide(context: Context) {
             if (!running) return
             running = false
+            foreground = false
             try {
                 context.startService(Intent(context, TalkService::class.java).setAction(ACTION_HIDE))
             } catch (error: RuntimeException) {

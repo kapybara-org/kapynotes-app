@@ -13,6 +13,7 @@ import 'package:path_provider/path_provider.dart';
 import '../audio/audio_decode.dart';
 import '../billing/billing.dart';
 import '../core/haptics.dart';
+import '../core/keyring.dart';
 import '../core/platform.dart';
 import '../core/talk_in_build.dart';
 import '../data/local_store.dart';
@@ -306,8 +307,12 @@ class KapyAiController extends KapyAi {
   /// Everything the panel needs and the constructor must not do, once.
   Future<void> _ready() => _started ??= _start();
 
+  @override
+  Future<void> ready() => _ready();
+
   Future<void> _start() async {
     try {
+      await KeyringStatus.probe();
       await Future.wait([_device.refresh(), _openRouter.load()]);
     } catch (error) {
       debugPrint(
@@ -653,10 +658,12 @@ class KapyAiController extends KapyAi {
   ///
   /// Not on Windows either, until a canary and a check that a timeout kills
   /// the whole process tree have passed on a Windows machine. The shim code
-  /// in local_tools.dart stays for the day one does.
+  /// in local_tools.dart stays for the day one does. Nor in the snap, whose
+  /// confinement lets it run no program from outside the snap.
   bool _toolPlatform(KapyAccountKind kind) =>
       AppPlatform.isDesktop &&
       !AppPlatform.isWindows &&
+      !AppPlatform.isSnap &&
       (!_sandboxed || _helperReady) &&
       switch (kind) {
         KapyAccountKind.codex => codexAvailable,

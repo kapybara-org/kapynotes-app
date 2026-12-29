@@ -5,7 +5,9 @@ import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/ui/editor/voice_chip.dart';
 import 'package:kapy_notes/ui/voice_note_ask.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart' show kapyAiPanelWidth;
 import 'package:kapy_notes/ui/voice_note_dialog.dart';
+import 'package:kapy_notes/ui/window_pane.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_kapy_ai.dart';
@@ -73,20 +75,27 @@ void main() {
             debugShowCheckedModeBanner: false,
             home: Scaffold(
               resizeToAvoidBottomInset: false,
-              body: VoiceNoteView(
-                ref: ref,
-                state: VoiceChipState.done,
-                asSheet: false,
-                actions: VoiceNoteActions(
-                  ask: VoiceAskActions(
-                    kapyAi: FakeKapyAi(pro: true),
-                    noteId: 'note-1',
-                    hidden: false,
-                    onManageAccounts: () {},
-                    onSignIn: () {},
-                    onUpgrade: () async {},
+              // As wide as the panel beside the note it is in.
+              body: Align(
+                alignment: Alignment.centerRight,
+                child: SizedBox(
+                  width: kapyAiPanelWidth - WindowPane.inset,
+                  child: VoiceNoteView(
+                    ref: ref,
+                    state: VoiceChipState.done,
+                    asSheet: false,
+                    actions: VoiceNoteActions(
+                      ask: VoiceAskActions(
+                        kapyAi: FakeKapyAi(pro: true),
+                        noteId: 'note-1',
+                        hidden: false,
+                        onManageAccounts: () {},
+                        onSignIn: () {},
+                        onUpgrade: () async {},
+                      ),
+                      onRewrite: (_) async => '',
+                    ),
                   ),
-                  onRewrite: (_) async => '',
                 ),
               ),
             ),

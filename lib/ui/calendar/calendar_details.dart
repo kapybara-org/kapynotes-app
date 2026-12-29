@@ -10,7 +10,12 @@ import '../../calendar/calendar_model.dart';
 import '../../calendar/calendar_region.dart';
 import '../../calendar/calendar_source.dart';
 import '../../calendar/calendar_times.dart';
+import '../../core/platform.dart';
 import '../../core/theme.dart';
+import '../../meetings/meeting_prefs.dart';
+import '../../meetings/meeting_rules.dart';
+import '../context_menu.dart';
+import '../meeting_control.dart' show meetingRed;
 import '../notes_list.dart' show NoteGlance;
 import 'add_to_calendar.dart';
 import 'calendar_parts.dart';
@@ -174,6 +179,7 @@ class CalendarDetails extends StatelessWidget {
     final people = peopleWords(event);
     final link = event.videoLink;
     final meetingNote = actions.meetingNote;
+    final meetingPrefs = actions.meetingPrefs;
     final made = actions.meetingNoteOf?.call(event) != null;
     final earlier = switch (actions.earlierNoteOf?.call(event)) {
       final id? => agenda.note(id),
@@ -237,6 +243,8 @@ class CalendarDetails extends StatelessWidget {
               launchUrl(link, mode: LaunchMode.externalApplication),
             ),
           ),
+        if (meetingPrefs != null && !event.allDay)
+          _RecordChoice(event: event, prefs: meetingPrefs, large: sheet),
       ],
     );
   }
@@ -433,6 +441,109 @@ class _Card extends StatelessWidget {
       ],
     );
   }
+}
+
+/// What this meeting's call does when it starts: asked about, recorded by
+/// itself, or let be. It follows Settings › Meetings until chosen here, and
+/// a repeating meeting keeps the choice for every time it comes round.
+class _RecordChoice extends StatelessWidget {
+  const _RecordChoice({
+    required this.event,
+    required this.prefs,
+    required this.large,
+  });
+
+  final CalendarEvent event;
+  final MeetingPrefs prefs;
+  final bool large;
+
+  static String _key(String value) => 'calendar-details-record-$value';
+
+  /// What the button says the call will do.
+  static String state(MeetingStart start) => switch (start) {
+    MeetingStart.ask => 'Ask to record',
+    MeetingStart.record => 'Records by itself',
+    MeetingStart.never => 'Won’t record',
+  };
+
+  /// The menu's lines, as in Settings › Meetings.
+  static String choice(MeetingStart start) => switch (start) {
+    MeetingStart.ask => 'Ask me',
+    MeetingStart.record => 'Record by itself',
+    MeetingStart.never => 'Never',
+  };
+
+  Future<void> _choose(BuildContext context, MeetingStart now) async {
+    final menu = (
+      heading: 'When the call starts',
+      groups: [
+        [
+          for (final (start, about) in [
+            (MeetingStart.ask, 'A short question first'),
+            (MeetingStart.record, 'Starts on its own'),
+            (MeetingStart.never, 'Nothing records'),
+          ])
+            KapyMenuAction(
+              value: start.name,
+              label: choice(start),
+              hint: about,
+              checked: start == now,
+            ),
+        ],
+      ],
+    );
+    final box = context.findRenderObject() as RenderBox?;
+    final at = box == null || !box.hasSize
+        ? null
+        : box.localToGlobal(Offset.zero) & box.size;
+    final picked = AppPlatform.hasPointer
+        ? await showKapyContextMenu<String>(
+            context: context,
+            globalPosition: at == null
+                ? Offset.zero
+                : at.bottomLeft.translate(0, 4),
+            avoidGlobalBounds: at,
+            useRootNavigator: true,
+            items: kapyMenuItems(menu, key: _key),
+          )
+        : await showKapyMenuSheet(
+            context,
+            menu,
+            title: event.title,
+            key: _key,
+            useRootNavigator: true,
+          );
+    final start = MeetingStart.values
+        .where((value) => value.name == picked)
+        .firstOrNull;
+    if (start == null) return;
+    prefs.setMeetingStart(
+      meetingSeriesKeys(event),
+      start == prefs.start ? null : start,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: prefs,
+    builder: (context, _) {
+      final now = prefs.meetingStart(meetingSeriesKeys(event)) ?? prefs.start;
+      return Builder(
+        builder: (context) => Semantics(
+          label: 'When the call starts: ${state(now)}',
+          button: true,
+          excludeSemantics: true,
+          child: CalendarButton(
+            key: const ValueKey('calendar-details-record'),
+            label: state(now),
+            dot: now == MeetingStart.record ? meetingRed : null,
+            large: large,
+            onPressed: () => unawaited(_choose(context, now)),
+          ),
+        ),
+      );
+    },
+  );
 }
 
 class _Row extends StatelessWidget {

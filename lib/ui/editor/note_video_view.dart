@@ -13,6 +13,7 @@ import '../../core/toast.dart';
 import '../../data/blob_store.dart';
 import '../../data/note_attachment.dart';
 import '../../images/note_image_provider.dart';
+import '../phone_upright.dart';
 import '../settings_rows.dart';
 import 'card_mover.dart';
 import 'note_image_layout.dart';
@@ -695,10 +696,12 @@ class _NoteVideoViewerState extends State<NoteVideoViewer> {
   bool _lastIsPlaying = false;
   bool _lastIsCompleted = false;
   Timer? _hideTimer;
+  late final VoidCallback _standUpright;
 
   @override
   void initState() {
     super.initState();
+    _standUpright = PhoneUpright.instance.letTurn();
     unawaited(_load());
   }
 
@@ -768,6 +771,7 @@ class _NoteVideoViewerState extends State<NoteVideoViewer> {
 
   @override
   void dispose() {
+    _standUpright();
     _hideTimer?.cancel();
     _controller?.removeListener(_playerChanged);
     unawaited(_controller?.dispose());

@@ -84,6 +84,60 @@ void main() {
     );
   }
 
+  testWidgets('a drop on an open dialog over a note goes to the dialog '
+      'alone', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    await tester.binding.setSurfaceSize(const Size(1200, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final behind = <List<String>>[];
+    final inDialog = <List<String>>[];
+    final attached = <List<XFile>>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.dark(),
+        home: ImportDropTarget(
+          onFiles: (inputs) => behind.add([for (final i in inputs) i.path]),
+          child: ImageDropTarget(
+            onFiles: attached.add,
+            child: Builder(
+              builder: (context) => Center(
+                child: TextButton(
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => Center(
+                      child: ImportDropTarget(
+                        onFiles: (inputs) =>
+                            inDialog.add([for (final i in inputs) i.path]),
+                        child: const SizedBox(width: 600, height: 400),
+                      ),
+                    ),
+                  ),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    const enex = 'test/fixtures/import/evernote/Travel.enex';
+    await _drop(tester, const Offset(600, 400), [enex]);
+    expect(inDialog, [
+      [enex],
+    ]);
+    expect(behind, isEmpty);
+    expect(attached, isEmpty, reason: 'the note under the dialog takes none');
+
+    Navigator.of(tester.element(find.text('open'))).pop();
+    await tester.pumpAndSettle();
+    await _drop(tester, const Offset(600, 400), [enex]);
+    expect(attached, hasLength(1), reason: 'with it closed, the note does');
+  });
+
   test('takes only what an importer reads', () {
     expect(
       ImportDropTarget.takes([

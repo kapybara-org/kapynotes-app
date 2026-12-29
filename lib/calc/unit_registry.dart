@@ -131,9 +131,13 @@ class UnitRegistry {
       final upper = code.toUpperCase();
       if (upper == 'USD') return;
       if (!rate.isFinite || rate <= 0) return;
-      // A code that is also a word, such as ALL or TRY, is written in
-      // capitals only, so 'total in all' stays prose once its rate is known.
-      final wordLike = wordLikeCurrencyCodes.contains(upper);
+      // A code that is also a word, such as ALL or NEAR, is written in
+      // capitals only, so 'total in all' and '5 near' stay prose once its
+      // rate is known.
+      final wordLike =
+          wordLikeCurrencyCodes.contains(upper) ||
+          !isoCurrencyCodes.contains(upper) &&
+              !nonWordCurrencyCodes.contains(upper);
       final def = UnitDef(
         symbol: upper,
         dimension: Dimension.base(Dimension.currency),

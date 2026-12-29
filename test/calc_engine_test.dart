@@ -2936,6 +2936,39 @@ void main() {
       });
     });
 
+    // KAP-938: a currency's code before an amount keeps its currency in a
+    // sum, as ₹ and Rs do.
+    test("a sum after a currency's code keeps the currency", () {
+      expect(line('INR 20 + 5'), line('₹20 + 5'));
+      expect(line('INR 20 + 5'), '25.00 INR');
+      expect(line('USD 20 + 5'), '25.00 USD');
+      expect(line('EUR 3.50 + 2'), '5.50 EUR');
+      expect(line('GBP 20 - 5'), '15.00 GBP');
+      expect(line('JPY 20 * 2'), '40.00 JPY');
+      expect(line('INR 20 / 4'), '5.00 INR');
+      expect(line('INR 20 + 5%'), '21.00 INR');
+      expect(line('INR 20,000 + 500'), '20,500.00 INR');
+      expect(line('INR 2 lakh + 5'), '200,005.00 INR');
+      expect(line('INR 20 + 5 in usd'), line('₹20 + 5 in usd'));
+      expect(line('Lunch: INR 200 + 50'), '250.00 INR');
+      expect(line('Food INR 500 + 50'), '550.00 INR');
+      expect(line('x = INR 20 + 5'), '25.00 INR');
+      expect(doc('Rent: INR 20000\nFood: INR 500 + 50\ntotal'), {
+        0: '20,000.00 INR',
+        1: '550.00 INR',
+        2: '20,550.00 INR',
+      });
+      expect(line('INR 20'), '20.00 INR');
+      expect(line('USD 20m'), '20,000,000.00 USD');
+    });
+
+    test('a code that is also a word, or in small letters, is not a '
+        'currency before a sum', () {
+      expect(line('TRY 20 + 5'), '25');
+      expect(line('ABC 20 + 5'), '25');
+      expect(line('inr 20 + 5'), '25');
+    });
+
     test('a word that ends in rs before a number is not rupees', () {
       for (final prose in [
         'Mrs 20',

@@ -720,20 +720,32 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Stop choosing'));
       await tester.pumpAndSettle();
+      // At 400 the open task takes the page (KAP-1076), and the keys go
+      // with it.
+      final taken = size.width < 500;
+      final holds = taken ? 'task-page' : 'tasks-list';
       await tester.tap(find.text('Call the installer').last);
       await tester.pumpAndSettle();
       final list = FocusManager.instance.primaryFocus!;
-      expect(list.debugLabel, 'tasks-list');
+      expect(list.debugLabel, holds);
       expect(find.bySemanticsLabel(RegExp('Call the installer')), findsWidgets);
 
       // The arrows choose the open task, ↵ changes its words in place and
-      // esc gives the keys back to the list, then closes the task.
+      // esc gives the keys back to the list, then closes the task. Where
+      // the task takes the page, the arrows choose it there and esc goes
+      // back to the list.
       for (final (key, holder) in [
-        (LogicalKeyboardKey.arrowDown, 'tasks-list'),
-        (LogicalKeyboardKey.enter, 'Task words'),
-        (LogicalKeyboardKey.escape, 'tasks-list'),
-        (LogicalKeyboardKey.arrowUp, 'tasks-list'),
-        (LogicalKeyboardKey.escape, 'tasks-list'),
+        if (taken) ...[
+          (LogicalKeyboardKey.arrowDown, 'task-page'),
+          (LogicalKeyboardKey.arrowUp, 'task-page'),
+          (LogicalKeyboardKey.escape, 'tasks-list'),
+        ] else ...[
+          (LogicalKeyboardKey.arrowDown, 'tasks-list'),
+          (LogicalKeyboardKey.enter, 'Task words'),
+          (LogicalKeyboardKey.escape, 'tasks-list'),
+          (LogicalKeyboardKey.arrowUp, 'tasks-list'),
+          (LogicalKeyboardKey.escape, 'tasks-list'),
+        ],
       ]) {
         await tester.sendKeyEvent(key);
         await tester.pumpAndSettle();
@@ -760,16 +772,28 @@ void main() {
                 (decoration.border as Border?)?.top.color ==
                 tester.element(_ring).palette.focusRing,
           );
+      expect(
+        find.byKey(const ValueKey('task-page-pane')),
+        findsNothing,
+        reason: 'esc closed the task',
+      );
       await tester.tap(find.text('Pick the tiles').last);
       await tester.pumpAndSettle();
       expect(marks(), isEmpty, reason: 'a mark after a click');
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
-      expect(marks(), hasLength(1), reason: 'no mark on the chosen row');
+      // Taking the page, the task the arrows chose shows, the list under it.
+      expect(
+        marks(),
+        hasLength(taken ? 0 : 1),
+        reason: 'no mark on the chosen row',
+      );
       expect(_painted(tester), isNull);
+      final holder = FocusManager.instance.primaryFocus!;
+      expect(holder.debugLabel, holds);
 
       await _press(tester);
-      expect(FocusManager.instance.primaryFocus, isNot(list));
+      expect(FocusManager.instance.primaryFocus, isNot(holder));
       final next = FocusManager.instance.primaryFocus!;
       expect(_unseen(tester, next), isNull, reason: _name(next));
       if (!_inField(next)) _expectRinged(tester, next);

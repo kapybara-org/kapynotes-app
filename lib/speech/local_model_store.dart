@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import '../core/mobile_data.dart';
+import '../core/platform.dart';
 import '../data/blob_store.dart';
 import 'local_models.dart';
 import 'runtime_pack.dart';
@@ -158,12 +159,49 @@ class LocalModelStore extends ChangeNotifier {
     final existing = _directory;
     if (existing != null) return existing;
     return _resolving ??= () async {
-      final support = await getApplicationSupportDirectory();
-      final dir = Directory('${support.path}/speech-models');
+      final dir = Directory('${await _modelsParent()}/speech-models');
       await dir.create(recursive: true);
       _directory = dir;
       return dir;
     }();
+  }
+
+  /// The folder speech-models/ goes in: the app's support folder, except in
+  /// a snap that keeps notes of its own. snapd copies that folder into each
+  /// new revision and keeps the last few, which for models of up to 2.6 GB
+  /// would cost that much disk again on every update; SNAP_USER_COMMON is
+  /// shared by every revision and never copied. A snap on the notes the
+  /// .deb keeps (packaging/linux/snap/shared-notes) uses the models there.
+  static Future<String> _modelsParent() async {
+    final support = await getApplicationSupportDirectory();
+    String resolved;
+    try {
+      resolved = await support.resolveSymbolicLinks();
+    } on FileSystemException {
+      resolved = support.path;
+    }
+    return modelsParent(
+      support: resolved,
+      snap: AppPlatform.isSnap,
+      environment: Platform.environment,
+    );
+  }
+
+  @visibleForTesting
+  static String modelsParent({
+    required String support,
+    required bool snap,
+    required Map<String, String> environment,
+  }) {
+    final own = environment['SNAP_USER_DATA'] ?? '';
+    final common = environment['SNAP_USER_COMMON'] ?? '';
+    if (snap &&
+        own.startsWith('/') &&
+        common.startsWith('/') &&
+        support.startsWith('$own/')) {
+      return common;
+    }
+    return support;
   }
 
   /// Where [model]'s files live, whether or not they are there yet.

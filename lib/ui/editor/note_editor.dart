@@ -43,6 +43,7 @@ import '../../core/theme.dart';
 import '../../core/toast.dart';
 import '../../core/type_ahead.dart';
 import '../../data/daily_separator.dart';
+import '../../data/kapy_peek_day.dart';
 import '../../data/attachment_limits.dart';
 import '../../data/note.dart';
 import '../../data/task_details.dart';
@@ -77,6 +78,8 @@ import 'note_footer.dart';
 import 'phone_format_bar.dart';
 import '../note_day_scope.dart';
 import '../calendar/meeting_line.dart';
+import '../meetings/meeting_block.dart';
+import '../../meetings/meeting_placement.dart';
 import '../reminders/note_time_mark.dart';
 import '../reminders/reminder_notices.dart' show ReminderIcons;
 import '../reminders/reminder_time.dart' show dateOnly, listWhen, reminderDay;
@@ -242,6 +245,8 @@ class NoteEditor extends StatefulWidget {
     this.readOnlyIcon = KapyIcons.visibilityOutlined,
     this.onReadOnlyPressed,
     this.idlePeekHeld,
+    this.cursorPeekDay,
+    this.pagePeekDay,
     required this.engine,
     required this.highlighter,
     this.keepResultRoom = false,
@@ -429,6 +434,14 @@ class NoteEditor extends StatefulWidget {
   /// Kapy from peeking in at the page's corner right now.
   final bool Function()? idlePeekHeld;
 
+  /// Whether Kapy has yet to peek out from the caret today, and where the
+  /// peek is told it started. Without one Kapy never peeks from the caret.
+  final KapyPeekDay? cursorPeekDay;
+
+  /// Whether Kapy has yet to look in from the page's corner today, shared by
+  /// every pane. Without one Kapy never looks in.
+  final KapyPeekDay? pagePeekDay;
+
   final CalcEngine engine;
   final Highlighter highlighter;
 
@@ -556,8 +569,8 @@ class NoteEditor extends StatefulWidget {
   /// and the tick a repeating task's box takes.
   final NoteTaskRepeats? taskRepeats;
 
-  /// Kapy peeks once after both typing and caret activity have been quiet for
-  /// this long. A new activity starts a fresh one-shot wait.
+  /// Kapy peeks after both typing and caret activity have been quiet for this
+  /// long, once a day ([cursorPeekDay]).
   static const kapyPeekIdleDelay = Duration(seconds: 5);
 
   @override
@@ -1290,6 +1303,16 @@ class NoteEditorState extends State<NoteEditor>
   /// Lets go of the keyboard, and of the one a closing menu is about to hand
   /// back to this editor.
   void releaseKeyboard() => _focusNode.unfocus();
+
+  /// The note from its title, with the keyboard let go: a note opened to be
+  /// read.
+  void showFromTop() {
+    if (!mounted) return;
+    _focusNode.unfocus();
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    _scrollController.jumpTo(position.minScrollExtent);
+  }
 
   /// Whether what is typed comes here: the note's text has the keyboard, and
   /// with it the platform's text input.
@@ -2413,6 +2436,40 @@ class NoteEditorState extends State<NoteEditor>
       selection: TextSelection.collapsed(offset: result.selection),
     );
   }
+
+  /// Puts a meeting's recording under the note's title, where the person
+  /// may be writing: what they wrote and where their caret is move down
+  /// with it.
+  void insertMeeting(NoteMeetingRef ref) {
+    if (widget.readOnly) return;
+    final value = _controller.value;
+    final placed = placeMeetingInBody(
+      body: value.text,
+      existing: _attachments,
+      ref: ref,
+    );
+    if (placed.body == value.text) return;
+    final at = placed.attachments
+        .firstWhere((held) => held.hash == ref.hash)
+        .offset;
+    final grown = placed.body.length - value.text.length;
+    int moved(int offset) => offset >= at ? offset + grown : offset;
+    final selection = value.selection;
+    _nextAttachments = placed.attachments;
+    _nextInsertedFormats = const {};
+    _controller.value = TextEditingValue(
+      text: placed.body,
+      selection: selection.isValid
+          ? selection.copyWith(
+              baseOffset: moved(selection.baseOffset),
+              extentOffset: moved(selection.extentOffset),
+            )
+          : selection,
+    );
+  }
+
+  /// The pictures, files and recordings in the note, each where it is now.
+  List<NoteAttachmentRef> get attachments => _attachments;
 
   /// Inserts plain lines after the attachment at [afterOffset], or at the
   /// caret when there is none.
@@ -3760,14 +3817,20 @@ class NoteEditorState extends State<NoteEditor>
   bool get _opensWithTable =>
       markdownTableAt(_controller.markdownFor(_controller.text), 0)?.start == 0;
 
-  /// Whether the note's first line is a table's header or the start of a
+  /// Whether the note's first line is a table's header, the start of a
   /// block drawn behind its text, a code block's panel, a quote's bar or a
-  /// rule: the page draws it where a title would be, so the meta row stands
-  /// above it rather than in it (KAP-1042).
+  /// rule, or words with a picture among them: the page draws it where a
+  /// title would be, not as one, so the meta row stands above it rather
+  /// than in it or nowhere (KAP-1042, KAP-1052).
   bool get _opensWithBlock {
-    final markdown = _controller.markdownFor(_controller.text);
+    final text = _controller.text;
+    final markdown = _controller.markdownFor(text);
+    final newline = text.indexOf('\n');
+    final first = text.substring(0, newline < 0 ? text.length : newline);
     return markdown.blocks.firstOrNull?.start == 0 ||
-        markdownTableAt(markdown, 0)?.start == 0;
+        markdownTableAt(markdown, 0)?.start == 0 ||
+        (first.contains('\uFFFC') &&
+            first.replaceAll('\uFFFC', '').trim().isNotEmpty);
   }
 
   /// Whether the note opens with cards, or with an empty line over them:
@@ -6222,6 +6285,7 @@ class NoteEditorState extends State<NoteEditor>
     _kapyPeekIdleTimer = null;
     _dismissKapyPeek();
     if (!mounted || widget.readOnly || !_focusNode.hasFocus) return;
+    if (!(widget.cursorPeekDay?.due ?? false)) return;
     _kapyPeekIdleTimer = Timer(
       NoteEditor.kapyPeekIdleDelay,
       _showKapyPeekIfStillIdle,
@@ -6230,7 +6294,8 @@ class NoteEditorState extends State<NoteEditor>
 
   void _showKapyPeekIfStillIdle() {
     _kapyPeekIdleTimer = null;
-    if (!mounted || !_focusNode.hasFocus) return;
+    final day = widget.cursorPeekDay;
+    if (!mounted || !_focusNode.hasFocus || day == null || !day.due) return;
     final selection = _controller.selection;
     if (!selection.isValid || !selection.isCollapsed) return;
     final field = _field;
@@ -6246,6 +6311,7 @@ class NoteEditorState extends State<NoteEditor>
         if (identical(_kapyPeekDismiss, dismiss)) _kapyPeekDismiss = null;
       },
     );
+    if (dismiss != null) day.peeked();
     _kapyPeekDismiss = dismiss;
   }
 
@@ -10131,11 +10197,19 @@ class NoteEditorState extends State<NoteEditor>
   Widget _withMeetingLine(Widget meta, double column) {
     final text = _controller.text;
     final end = text.indexOf('\n');
+    final recorded = _recordedMeeting;
     final line = noteMeetingLine(
       context,
       noteId: widget.noteId,
       noteTitle: end < 0 ? text : text.substring(0, end),
       phone: widget.phone,
+      recorded: recorded == null
+          ? null
+          : MeetingRecordedChip(
+              ref: recorded,
+              noteId: widget.noteId,
+              phone: widget.phone,
+            ),
     );
     if (line == null) return meta;
     return Column(
@@ -10155,12 +10229,20 @@ class NoteEditorState extends State<NoteEditor>
   /// Whether the note shows a meeting line under its meta row, which takes
   /// room of its own between the title and the body.
   bool get _hasMeetingLine =>
+      _recordedMeeting != null ||
       context.getInheritedWidgetOfExactType<MeetingLineScope>() != null &&
-      context
-              .getInheritedWidgetOfExactType<NoteDayScope>()
-              ?.notifier
-              ?.meetingOf(widget.noteId) !=
-          null;
+          context
+                  .getInheritedWidgetOfExactType<NoteDayScope>()
+                  ?.notifier
+                  ?.meetingOf(widget.noteId) !=
+              null;
+
+  /// The meeting recorded into this note, first of its parts, shown beside
+  /// its meeting line where the window can open its words.
+  NoteMeetingRef? get _recordedMeeting =>
+      context.getInheritedWidgetOfExactType<MeetingNoteScope>() == null
+      ? null
+      : _attachments.whereType<NoteMeetingRef>().firstOrNull;
 
   /// The room between the title and the body, for the meta row and a
   /// meeting note's line under it. On a phone that is its one line, or as
@@ -10427,6 +10509,28 @@ class NoteEditorState extends State<NoteEditor>
       // engine hands a placeholder is the rest of the line — so unlike an
       // image, which carries its own measured box, they have to be told the
       // width or they would fill the column and take the slack back.
+      if (ref is NoteMeetingRef) {
+        final height = MeetingBlock.heightOf(ref, columnWidth, context.palette);
+        spans[ref.offset] = (
+          width: columnWidth,
+          height: height,
+          child: SizedBox(
+            width: columnWidth,
+            height: height,
+            child: CardMover(
+              moves: _cardMovesFor(ref),
+              child: MeetingBlock(
+                key: ValueKey('note-meeting-${ref.hash}'),
+                ref: ref,
+                noteId: widget.noteId,
+                width: columnWidth,
+                readOnly: widget.readOnly,
+              ),
+            ),
+          ),
+        );
+        continue;
+      }
       if (ref is NoteVoiceRef) {
         final chip = _voiceChip(ref);
         spans[ref.offset] = (
@@ -11285,6 +11389,7 @@ class NoteEditorState extends State<NoteEditor>
                           bottom: 0,
                           child: KapyPagePeek(
                             key: _peekKey,
+                            day: widget.pagePeekDay,
                             held: () =>
                                 (widget.idlePeekHeld?.call() ?? false) ||
                                 _tableUnderPeek(),

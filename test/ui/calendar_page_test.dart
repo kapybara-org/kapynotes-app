@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
@@ -169,9 +171,10 @@ void main() {
           final button = whole
               ? key('calendar-view-${view.name}')
               : key('calendar-view-menu');
+          // Week is "3 days" where the window is too narrow for seven.
           final words = find.descendant(
             of: button,
-            matching: find.text(view.label),
+            matching: find.text(memory.labelOf(view)),
           );
           expect(words, findsOneWidget, reason: '${view.label} at $width');
           final paragraph = tester.renderObject<RenderParagraph>(words);
@@ -971,6 +974,167 @@ void main() {
     expect(key('calendar-month-task-call:Book the train'), findsNothing);
     expect(key('calendar-month-task-call:Send the deck'), findsOneWidget);
   }, variant: onMac);
+
+  group('the grid opens at 8, and at now only where 8 leaves it out of '
+      'sight on today', () {
+    /// Where the grid of hours is scrolled to, where 8 is, as far as it
+    /// scrolls (a pixel off where All day's row settles after the first
+    /// frame, as before), and how tall an hour is.
+    ({double pixels, double morning, double hour}) grid(WidgetTester tester) {
+      final position = tester
+          .state<ScrollableState>(
+            find
+                .ancestor(
+                  of: find.text('12:00').first,
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          )
+          .position;
+      final hour =
+          tester.getTopLeft(find.text('13:00').first).dy -
+          tester.getTopLeft(find.text('12:00').first).dy;
+      return (
+        pixels: position.pixels,
+        morning: math.min(8 * hour - 10, position.maxScrollExtent),
+        hour: hour,
+      );
+    }
+
+    /// That [label] o'clock's line is inside the grid as it shows.
+    void shows(WidgetTester tester, String label, String why) {
+      final view = tester.getRect(
+        find
+            .ancestor(
+              of: find.text(label).first,
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      final at = tester.getRect(find.text(label).first);
+      expect(at.top, greaterThanOrEqualTo(view.top), reason: why);
+      expect(at.bottom, lessThanOrEqualTo(view.bottom), reason: why);
+    }
+
+    for (final view in [CalendarView.day, CalendarView.week]) {
+      testWidgets(
+        '${view.name}: at 10:40 and at 9 PM in a window where 9 PM shows '
+        'from 8, at 8',
+        (tester) async {
+          for (final now in [calendarNow, DateTime(2026, 12, 10, 21)]) {
+            await pumpCalendarPage(
+              tester,
+              source: await boardSource(tester),
+              view: view,
+              size: const Size(1440, 900),
+              now: () => now,
+            );
+            final (:pixels, :morning, hour: _) = grid(tester);
+            expect(pixels, moreOrLessEquals(morning, epsilon: 1.5));
+            await tester.pumpWidget(const SizedBox());
+          }
+        },
+        variant: onMac,
+      );
+
+      testWidgets('${view.name}: at 9 PM where 8 leaves it out of sight, at '
+          'now with a little of the hour before', (tester) async {
+        await pumpCalendarPage(
+          tester,
+          source: await boardSource(tester),
+          view: view,
+          size: const Size(1440, 700),
+          now: () => DateTime(2026, 12, 10, 21),
+        );
+        final (:pixels, :morning, :hour) = grid(tester);
+        expect(pixels, greaterThan(8 * hour));
+        expect(morning, 8 * hour - 10);
+        shows(tester, '21:00', 'now');
+        shows(tester, '20:00', 'the hour before');
+      }, variant: onMac);
+    }
+
+    testWidgets('arriving on today by the arrows, Today or a day in Month '
+        'opens as first opening does, at now in the evening', (tester) async {
+      final (:memory, log: _, times: _) = await pumpCalendarPage(
+        tester,
+        source: await boardSource(tester),
+        day: DateTime(2026, 12, 11),
+        size: const Size(1440, 700),
+        now: () => DateTime(2026, 12, 10, 21),
+      );
+      Finder scrollable() => find
+          .ancestor(
+            of: find.text('12:00').first,
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      Future<void> scrolledAway() async {
+        await tester.drag(scrollable(), const Offset(0, 300));
+        await tester.pumpAndSettle();
+      }
+
+      await scrolledAway();
+      memory.showToday();
+      await tester.pumpAndSettle();
+      shows(tester, '21:00', 'Today');
+      shows(tester, '20:00', 'Today, the hour before');
+
+      memory.step(-1);
+      await tester.pumpAndSettle();
+      await scrolledAway();
+      memory.step(1);
+      await tester.pumpAndSettle();
+      shows(tester, '21:00', 'the arrow');
+
+      memory.setView(CalendarView.month);
+      await tester.pumpAndSettle();
+      await tester.tap(key('calendar-month-day-12-10'));
+      await tester.pumpAndSettle();
+      expect(memory.view, CalendarView.day);
+      shows(tester, '21:00', 'Month');
+    }, variant: onMac);
+
+    testWidgets('a low window at 3 PM opens at 3 PM; another day, and a '
+        'scrolled grid as the hours pass, stay as they are', (tester) async {
+      var now = DateTime(2026, 12, 10, 15);
+      final (:memory, log: _, times: _) = await pumpCalendarPage(
+        tester,
+        source: await boardSource(tester),
+        size: const Size(1440, 420),
+        now: () => now,
+      );
+      shows(tester, '15:00', 'now');
+      shows(tester, '14:00', 'the hour before');
+      await tester.drag(
+        find
+            .ancestor(
+              of: find.text('15:00').first,
+              matching: find.byType(Scrollable),
+            )
+            .first,
+        const Offset(0, 200),
+      );
+      await tester.pumpAndSettle();
+      final scrolled = grid(tester).pixels;
+      now = DateTime(2026, 12, 10, 22);
+      memory.setDivider(memory.divider);
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pumpAndSettle();
+      expect(grid(tester).pixels, moreOrLessEquals(scrolled, epsilon: 0.5));
+
+      await tester.pumpWidget(const SizedBox());
+      await pumpCalendarPage(
+        tester,
+        source: await boardSource(tester),
+        day: DateTime(2026, 12, 11),
+        size: const Size(1440, 420),
+        now: () => DateTime(2026, 12, 10, 21),
+      );
+      final (:pixels, :morning, hour: _) = grid(tester);
+      expect(pixels, moreOrLessEquals(morning, epsilon: 1.5));
+    }, variant: onMac);
+  });
 
   testWidgets('Month shows each day\'s first four, then "+n more"; a day '
       'opens in Day', (tester) async {

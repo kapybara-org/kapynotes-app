@@ -28,39 +28,15 @@ const _framesPerChunk = 16;
 /// them out again with an index: the same AAC, so nothing is re-encoded, and
 /// a file every player, the waveform and the upload already know.
 Uint8List? mp4FromAdts(Uint8List adts) {
-  final starts = <int>[];
-  final sizes = <int>[];
-  int? profile, rateIndex, channels;
-  var offset = 0;
-  while (offset + 7 <= adts.length) {
-    // Twelve bits of sync, then the MPEG version, a layer of 0 and whether a
-    // checksum follows the header.
-    if (adts[offset] != 0xFF || adts[offset + 1] & 0xF6 != 0xF0) break;
-    final header = adts[offset + 1] & 1 == 1 ? 7 : 9;
-    final p = adts[offset + 2] >> 6;
-    final r = (adts[offset + 2] >> 2) & 0xF;
-    final c = ((adts[offset + 2] & 1) << 2) | (adts[offset + 3] >> 6);
-    final length =
-        ((adts[offset + 3] & 3) << 11) |
-        (adts[offset + 4] << 3) |
-        (adts[offset + 5] >> 5);
-    final blocks = adts[offset + 6] & 3;
-    if (r >= _rates.length || c == 0 || blocks != 0 || length <= header) break;
-    if (profile != null && (p != profile || r != rateIndex || c != channels)) {
-      break;
-    }
-    if (offset + length > adts.length) break;
-    profile = p;
-    rateIndex = r;
-    channels = c;
-    starts.add(offset + header);
-    sizes.add(length - header);
-    offset += length;
-  }
+  final walk = _AdtsWalk(adts);
+  final starts = walk.starts;
+  final sizes = walk.sizes;
   if (sizes.isEmpty) return null;
+  final profile = walk.profile!;
+  final rateIndex = walk.rateIndex!;
 
-  final rate = _rates[rateIndex!];
-  final channelCount = channels!;
+  final rate = _rates[rateIndex];
+  final channelCount = walk.channels!;
   final frames = sizes.length;
   final duration = frames * _samplesPerFrame;
   final total = sizes.fold(0, (sum, size) => sum + size);
@@ -69,7 +45,7 @@ Uint8List? mp4FromAdts(Uint8List adts) {
   final rest = frames % _framesPerChunk;
   final chunks = fullChunks + (rest > 0 ? 1 : 0);
   // The ES descriptor's AudioSpecificConfig: object type, rate, channels.
-  final objectType = profile! + 1;
+  final objectType = profile + 1;
   final config = [
     (objectType << 3) | (rateIndex >> 1),
     ((rateIndex & 1) << 7) | (channelCount << 3),
@@ -229,6 +205,67 @@ Uint8List? mp4FromAdts(Uint8List adts) {
     out.add(Uint8List.sublistView(adts, starts[i], starts[i] + sizes[i]));
   }
   return out.takeBytes();
+}
+
+/// The whole frames an ADTS recording starts with, read the way
+/// [mp4FromAdts] reads them: the bytes they take, how many there are, and
+/// their sample rate. Null when it holds not one whole frame.
+///
+/// For joining recordings made in pieces, where only the last piece of a
+/// recording the app was killed during can end part-way through a frame.
+({int length, int frames, int sampleRate})? adtsWholeFrames(Uint8List adts) {
+  final walk = _AdtsWalk(adts);
+  if (walk.sizes.isEmpty) return null;
+  return (
+    length: walk.end,
+    frames: walk.sizes.length,
+    sampleRate: _rates[walk.rateIndex!],
+  );
+}
+
+/// The frames from the start of an ADTS stream up to the first that is cut
+/// short, makes no sense, or differs from the first in profile, rate or
+/// channels.
+class _AdtsWalk {
+  final starts = <int>[];
+  final sizes = <int>[];
+  int? profile, rateIndex, channels;
+
+  /// Where the last whole frame ends.
+  var end = 0;
+
+  _AdtsWalk(Uint8List adts) {
+    var offset = 0;
+    while (offset + 7 <= adts.length) {
+      // Twelve bits of sync, then the MPEG version, a layer of 0 and whether
+      // a checksum follows the header.
+      if (adts[offset] != 0xFF || adts[offset + 1] & 0xF6 != 0xF0) break;
+      final header = adts[offset + 1] & 1 == 1 ? 7 : 9;
+      final p = adts[offset + 2] >> 6;
+      final r = (adts[offset + 2] >> 2) & 0xF;
+      final c = ((adts[offset + 2] & 1) << 2) | (adts[offset + 3] >> 6);
+      final length =
+          ((adts[offset + 3] & 3) << 11) |
+          (adts[offset + 4] << 3) |
+          (adts[offset + 5] >> 5);
+      final blocks = adts[offset + 6] & 3;
+      if (r >= _rates.length || c == 0 || blocks != 0 || length <= header) {
+        break;
+      }
+      if (profile != null &&
+          (p != profile || r != rateIndex || c != channels)) {
+        break;
+      }
+      if (offset + length > adts.length) break;
+      profile = p;
+      rateIndex = r;
+      channels = c;
+      starts.add(offset + header);
+      sizes.add(length - header);
+      offset += length;
+    }
+    end = offset;
+  }
 }
 
 /// Rewraps the ADTS recording at [adts] as the MPEG-4 file at [mp4], then

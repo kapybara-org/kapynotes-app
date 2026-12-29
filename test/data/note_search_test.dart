@@ -210,4 +210,56 @@ void main() {
       'Post for LinkedIn: The launch announcement is ready.',
     );
   });
+
+  test("a meeting's summary, decisions, to-dos and words are searched and "
+      'read, as a voice note\'s are', () {
+    final meeting = NoteMeetingRef(
+      offset: 0,
+      hash: 'meeting-20270108T101500-a9ee088e',
+      key: Uint8List(32),
+      startedAt: DateTime.utc(2027, 1, 8, 10, 15).millisecondsSinceEpoch,
+      durationMs: 42 * 60000,
+      stage: MeetingNoteStage.done,
+      device: 'MacBook Air',
+      transcript: VoiceTranscript(
+        lang: 'en',
+        engine: 'test',
+        at: 1,
+        segments: const [
+          TranscriptSegment(s: 0, e: 4000, t: 'The pricing page slips a week'),
+        ],
+      ),
+      outline: MeetingOutline(
+        engine: 'test',
+        at: 2,
+        summary: 'Agreed to ship the beta on Friday.',
+        decisions: const [MeetingMoment(60000, 'Keep the free tier')],
+        todos: const [MeetingTodo('Send Priya the contract', who: 'You')],
+      ),
+    );
+    final note = noteWith(
+      body: 'Weekly design sync\n${NoteAttachmentRef.placeholder}',
+      attachments: [meeting],
+    );
+
+    expect(note.matches('beta friday'), isTrue);
+    expect(note.matches('free tier'), isTrue);
+    expect(note.matches('contract'), isTrue);
+    expect(note.matches('pricing slips'), isTrue);
+    expect(note.matchSnippet('contract'), '🎙 Send Priya the contract');
+    expect(
+      note.readText(const {}),
+      allOf(
+        contains('Agreed to ship the beta on Friday.'),
+        contains('Keep the free tier'),
+        contains('Send Priya the contract'),
+        contains('The pricing page slips a week'),
+      ),
+    );
+    expect(
+      note.readText(const {}).indexOf('Agreed to ship'),
+      lessThan(note.readText(const {}).indexOf('The pricing page')),
+      reason: 'what it came to before what was said',
+    );
+  });
 }

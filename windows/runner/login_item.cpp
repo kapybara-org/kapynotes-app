@@ -23,10 +23,12 @@ constexpr wchar_t kRunKey[] =
     L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 constexpr wchar_t kValueName[] = L"Kapy Notes";
 
+// With --background, which a launch at login carries so that the app starts
+// in the notification area rather than over whatever the person opens first.
 std::wstring ExecutableCommand() {
   wchar_t path[MAX_PATH];
   DWORD length = ::GetModuleFileNameW(nullptr, path, MAX_PATH);
-  return L"\"" + std::wstring(path, length) + L"\"";
+  return L"\"" + std::wstring(path, length) + L"\" --background";
 }
 
 std::wstring ReadLoginItem() {

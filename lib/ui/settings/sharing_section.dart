@@ -246,6 +246,14 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
   }
 
   bool get _mayStart => widget.billing?.entitlements?.sharing ?? true;
+
+  /// Whether Settings counts invitations beside Sharing: on Pro and its
+  /// trial, and until the plan is known.
+  bool get _counted {
+    final billing = widget.billing;
+    return billing?.entitlements == null || billing!.hasPro;
+  }
+
   bool get _idle => !_busy && !_sharing.isOffline;
 
   /// Runs one action. A failure is said once, under [at], and nowhere else;
@@ -861,7 +869,7 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
               _InviteRow(
                 key: ValueKey('invite-${invite.token}'),
                 invite: invite,
-                attention: widget.billing?.entitlements?.isPro ?? true,
+                attention: _counted,
                 enabled: _idle,
                 onMenu: (button) => _inviteMenu(button, invite),
                 onDecline: () =>

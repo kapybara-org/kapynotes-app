@@ -10,6 +10,7 @@ import 'package:kapy_notes/ui/context_menu.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'test_fonts.dart';
+import 'support/frames.dart';
 
 Widget _harness(ValueChanged<BuildContext> onContext, {ThemeData? theme}) {
   final baseTheme = theme ?? KapyTheme.dark();
@@ -64,6 +65,32 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('Image added'), findsNothing);
   });
+
+  for (final platform in [TargetPlatform.macOS, TargetPlatform.iOS]) {
+    testWidgets('on ${platform.name}, a waiting toast\'s spinner turns in '
+        'steps, a frame a step, not one every refresh', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      late BuildContext context;
+      await tester.pumpWidget(_harness((value) => context = value));
+      final progress = Toast.showProgress(context, 'Exporting…');
+      await tester.pump(const Duration(seconds: 1));
+
+      final spinner = find.descendant(
+        of: find.byKey(const ValueKey('toast-progress-indicator')),
+        matching: find.byType(CircularProgressIndicator),
+      );
+      AnimationController turn() =>
+          tester.widget<CircularProgressIndicator>(spinner).controller!;
+      final at = turn().value;
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(turn().value, isNot(at), reason: 'it still turns');
+      expect(await framesAskedForInASecond(tester), lessThanOrEqualTo(6));
+
+      progress.dismiss();
+      await tester.pump(const Duration(seconds: 1));
+    });
+  }
 
   testWidgets('a toast closes by itself after three seconds', (tester) async {
     late BuildContext context;

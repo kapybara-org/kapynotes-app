@@ -1,5 +1,6 @@
 #include "flutter_window.h"
 
+#include <cwchar>
 #include <optional>
 
 #include <flutter/standard_method_codec.h>
@@ -29,6 +30,25 @@ constexpr UINT kShowDeadlineMs = 5000;
 
 // One message, one direction. The Dart end is lib/core/system_shutdown.dart.
 constexpr char kShutdownChannel[] = "kapynotes/system_shutdown";
+
+// A launch at login, which the Run entry starts with --background: Dart shows
+// the window, or keeps it in the notification area, so neither the first
+// frame nor the deadline does.
+bool StartedInBackground() {
+  int count = 0;
+  wchar_t** arguments = ::CommandLineToArgvW(::GetCommandLineW(), &count);
+  if (arguments == nullptr) {
+    return false;
+  }
+  bool background = false;
+  for (int i = 1; i < count; i++) {
+    if (::wcscmp(arguments[i], L"--background") == 0) {
+      background = true;
+    }
+  }
+  ::LocalFree(arguments);
+  return background;
+}
 
 }  // namespace
 
@@ -73,6 +93,10 @@ bool FlutterWindow::OnCreate() {
       flutter_controller_->engine()->messenger(), GetHandle());
   screen_capture_channel_ = RegisterScreenCaptureChannel(
       flutter_controller_->engine()->messenger(), GetHandle());
+  meeting_audio_ = std::make_unique<MeetingAudio>(
+      flutter_controller_->engine()->messenger());
+  meeting_control_panel_ = std::make_unique<MeetingControlPanel>(
+      flutter_controller_->engine()->messenger());
   shutdown_channel_ =
       std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
           flutter_controller_->engine()->messenger(), kShutdownChannel,
@@ -85,11 +109,16 @@ bool FlutterWindow::OnCreate() {
   // messages land, and those that other programs send need mending first.
   RepairSyntheticKeys(flutter_controller_->view()->GetNativeWindow());
 
-  flutter_controller_->engine()->SetNextFrameCallback([&]() {
+  const bool background = StartedInBackground();
+  flutter_controller_->engine()->SetNextFrameCallback([this, background]() {
     startup_log::Mark("first-frame");
-    this->Show();
+    if (!background) {
+      this->Show();
+    }
   });
-  ::SetTimer(GetHandle(), kShowTimerId, kShowDeadlineMs, nullptr);
+  if (!background) {
+    ::SetTimer(GetHandle(), kShowTimerId, kShowDeadlineMs, nullptr);
+  }
   startup_log::Mark("engine-started", DescribeWindow(GetHandle()));
 
   // Flutter can complete the first frame before the "show window" callback is
@@ -111,6 +140,8 @@ void FlutterWindow::OnDestroy() {
   window_placement_channel_ = nullptr;
   caption_buttons_ = nullptr;
   screen_capture_channel_ = nullptr;
+  meeting_audio_ = nullptr;
+  meeting_control_panel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }

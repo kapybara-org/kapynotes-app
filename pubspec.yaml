@@ -1,7 +1,7 @@
 name: kapy_notes
 description: "Notes where every line is a live calculator."
 publish_to: 'none'
-version: 1.39.0+113
+version: 1.40.0+117
 
 environment:
   sdk: ^3.10.0
@@ -69,6 +69,10 @@ dependencies:
   # headings, lists, tables, links and pictures. Already present
   # transitively; named here because this is a direct use.
   html: ^0.15.7
+  # Linux meetings: systemd-logind's sleep signal and the desktop's
+  # notifications, where GNOME on Wayland can't place the live control.
+  # Already present transitively; named here because this is a direct use.
+  dbus: ^0.7.15
   xml: ^7.0.1
   # The save and open dialogs export and import need. Flutter-team federated
   # plugin; `getSaveLocation` is desktop-only, and the mobile path writes into

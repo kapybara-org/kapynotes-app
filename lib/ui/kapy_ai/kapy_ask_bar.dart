@@ -14,6 +14,7 @@ import '../../core/theme.dart';
 import '../../recaps/recap_period.dart';
 import '../dictation_button.dart';
 import '../editor/editor_context_menu.dart';
+import '../fading_scroll.dart';
 import '../floating_glass.dart';
 import '../keycap.dart';
 import '../touch_reach.dart';
@@ -1346,7 +1347,8 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                 type: MaterialType.transparency,
                 borderRadius: BorderRadius.circular(20),
                 clipBehavior: Clip.antiAlias,
-                child: _FadingScroll(
+                child: FadingScroll(
+                  fadeKey: const ValueKey('kapy-ask-suggestions-fade'),
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Column(
                     children: [
@@ -1577,72 +1579,6 @@ class _KapyAskBoxState extends State<KapyAskBox> {
   }
 }
 
-/// [child] scrolled from its start, fading out at each edge where more of it
-/// lies beyond, and not at all when all of it shows.
-class _FadingScroll extends StatefulWidget {
-  const _FadingScroll({required this.padding, required this.child});
-
-  final EdgeInsets padding;
-  final Widget child;
-
-  @override
-  State<_FadingScroll> createState() => _FadingScrollState();
-}
-
-class _FadingScrollState extends State<_FadingScroll> {
-  static const double _band = 24;
-
-  double _before = 0;
-  double _after = 0;
-
-  bool _measure(ScrollMetrics metrics) {
-    final before = metrics.pixels - metrics.minScrollExtent;
-    final after = metrics.maxScrollExtent - metrics.pixels;
-    if (before != _before || after != _after) {
-      setState(() {
-        _before = before;
-        _after = after;
-      });
-    }
-    return false;
-  }
-
-  Shader _fade(Rect bounds) {
-    const clear = Color(0x00FFFFFF);
-    const solid = Color(0xFFFFFFFF);
-    final start = math.min(_before, _band) / bounds.height;
-    final end = math.min(_after, _band) / bounds.height;
-    return LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: [if (start > 0) clear, solid, solid, if (end > 0) clear],
-      stops: [if (start > 0) 0, start, 1 - end, if (end > 0) 1],
-    ).createShader(bounds);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final scroll = SingleChildScrollView(
-      padding: widget.padding,
-      child: widget.child,
-    );
-    return NotificationListener<ScrollMetricsNotification>(
-      onNotification: (note) => _measure(note.metrics),
-      child: NotificationListener<ScrollNotification>(
-        onNotification: (note) => _measure(note.metrics),
-        child: _before == 0 && _after == 0
-            ? scroll
-            : ShaderMask(
-                key: const ValueKey('kapy-ask-suggestions-fade'),
-                blendMode: BlendMode.dstIn,
-                shaderCallback: _fade,
-                child: scroll,
-              ),
-      ),
-    );
-  }
-}
-
 /// The recap's period the box asks about, with the × that takes it off.
 class _PeriodChip extends StatelessWidget {
   const _PeriodChip({required this.title, required this.onRemove});
@@ -1768,6 +1704,82 @@ class _Chip extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// What a page suggests asking, as a row of chips just above its bar: on a
+/// meeting's note, the questions about that meeting (board 2). Each chip
+/// is one question; the row shortens its words before it ever wraps.
+class KapyBarSuggestions extends StatelessWidget {
+  const KapyBarSuggestions({
+    super.key,
+    required this.suggestions,
+    required this.onPick,
+  });
+
+  final List<KapyPageSuggestion> suggestions;
+  final ValueChanged<KapyPageSuggestion> onPick;
+
+  static const double height = 28;
+
+  /// Between the chips and the bar.
+  static const double gap = 8;
+
+  static TextStyle wordsStyle(Color color) => kapyText(13, 16, color);
+
+  /// How much more of the page's foot the chips cover, their gap included,
+  /// at the reader's text size.
+  static double roomOf(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(
+      context,
+    ).clamp(maxScaleFactor: KapyPageBar.maxTextScale);
+    return math.max(height, scale.scale(16) + 12) + gap;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: KapyPageBar.maxTextScale,
+      child: Row(
+        key: const ValueKey('kapy-bar-suggestions'),
+        spacing: 6,
+        children: [
+          for (final suggestion in suggestions)
+            Flexible(
+              child: Tooltip(
+                message: suggestion.text,
+                excludeFromSemantics: true,
+                child: FloatingGlass(
+                  role: GlassRole.bar,
+                  look: GlassLook.of(context),
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      key: ValueKey('kapy-bar-suggestion-${suggestion.text}'),
+                      borderRadius: BorderRadius.circular(height / 2),
+                      mouseCursor: SystemMouseCursors.click,
+                      onTap: () => onPick(suggestion),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: (height - 16) / 2,
+                        ),
+                        child: Text(
+                          suggestion.text,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: wordsStyle(palette.textSecondary),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

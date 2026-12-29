@@ -508,9 +508,22 @@ class _Floating extends InheritedWidget {
 /// where it has one, then its buttons, 28 square, over a hairline, as tall
 /// as the page's bar beside it.
 class SidePanelHeader extends StatelessWidget {
-  const SidePanelHeader({super.key, this.title, required this.actions});
+  const SidePanelHeader({
+    super.key,
+    this.leading,
+    this.title,
+    this.titleLines = 1,
+    required this.actions,
+  });
 
+  /// Before the title: the way back, where the panel lies over the whole
+  /// page.
+  final Widget? leading;
   final String? title;
+
+  /// How many lines the title may take before it ends in "…": a second for
+  /// a name the person gave, the bar growing where larger text needs it.
+  final int titleLines;
   final List<Widget> actions;
 
   /// The header's buttons.
@@ -519,9 +532,17 @@ class SidePanelHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final height = AppControlMetrics.scaleBar(context, 52);
+    final grows = titleLines > 1;
     return Container(
-      height: AppControlMetrics.scaleBar(context, 52),
-      padding: const EdgeInsets.only(left: 16, right: 10),
+      height: grows ? null : height,
+      constraints: grows ? BoxConstraints(minHeight: height) : null,
+      padding: EdgeInsets.fromLTRB(
+        leading == null ? 16 : 10,
+        grows ? 6 : 0,
+        10,
+        grows ? 6 : 0,
+      ),
       decoration: BoxDecoration(
         border: Border(
           bottom: BorderSide(
@@ -533,6 +554,10 @@ class SidePanelHeader extends StatelessWidget {
       child: Row(
         spacing: 2,
         children: [
+          if (leading case final leading?) ...[
+            leading,
+            const SizedBox(width: 4),
+          ],
           Expanded(
             child: title == null
                 ? const SizedBox.shrink()
@@ -540,7 +565,7 @@ class SidePanelHeader extends StatelessWidget {
                     header: true,
                     child: Text(
                       title!,
-                      maxLines: 1,
+                      maxLines: titleLines,
                       overflow: TextOverflow.ellipsis,
                       style: handTitle(
                         size: 17,

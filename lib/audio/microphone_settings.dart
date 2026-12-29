@@ -6,6 +6,11 @@ import 'package:url_launcher/url_launcher.dart';
 import '../core/platform.dart';
 import '../images/camera_capture.dart';
 
+/// Where the snap's microphone is turned on, which it can't open itself: the
+/// system's Settings, under Apps, has a switch for each snap's permissions.
+const String snapMicrophoneOff =
+    'Turn on the microphone for Kapy Notes in Settings, under Apps';
+
 /// Opens the place a person picks or unmutes the microphone a recording
 /// listens to: a computer's sound input settings, or on a phone, Kapy Notes'
 /// own page in Settings, where its microphone is allowed. Resolves to false

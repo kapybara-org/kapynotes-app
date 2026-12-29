@@ -14,10 +14,9 @@ import 'notes_store.dart';
 /// Three rules govern the content, and `test/welcome_note_test.dart` holds
 /// all three:
 ///
-///  * **No currency.** A new install has no exchange rates until the first
-///    refresh lands, and until then `12.40 eur` evaluates to a bare `12.40`
-///    with the currency quietly dropped. A first impression cannot afford a
-///    line that is wrong until the network turns up.
+///  * **No currency.** A new install reads money with the rates built into the
+///    app, which are as old as its release. A first impression cannot afford a
+///    figure that moves when the network turns up.
 ///  * **One dimension throughout.** Every result folds into the running sum,
 ///    so a stray `9 km` here would leave both the `total` line and the
 ///    footer readout reading in miles. Plain numbers keep the two agreeing.

@@ -114,12 +114,20 @@ class LayoutPrefs extends ChangeNotifier {
   static const double maxTaskNoteWidth = 560;
   static const double defaultTaskNoteWidth = 360;
 
+  /// A recording's or a meeting's words beside the note on a computer: as
+  /// wide as Kapy AI's panel to begin with, and dragged wider for a long
+  /// transcript.
+  static const double minTranscriptPanelWidth = 340;
+  static const double maxTranscriptPanelWidth = 640;
+  static const double defaultTranscriptPanelWidth = 380;
+
   /// v1 recorded the old results column folded away to make room. Results
   /// now take no width, so they start out shown again.
   static const String _resultsVisibleKey = 'resultsVisible.v2';
   static const String _sidebarKey = 'sidebar.v1';
   static const String _taskNoteShownKey = 'taskNoteShown.v1';
   static const String _taskNoteWidthKey = 'taskNoteWidth.v1';
+  static const String _transcriptPanelWidthKey = 'transcriptPanelWidth.v1';
   static const String _oldTasksAskedKey = 'oldTasksAsked.v1';
   static const String _hiddenFolderVisibleKey = 'hiddenFolderVisible.v1';
   static const String _sidebarVisibleKey = 'sidebarVisible.v2';
@@ -158,6 +166,7 @@ class LayoutPrefs extends ChangeNotifier {
   static const String _keepRunningKey = 'keepRunningInBackground.v1';
   static const String _alwaysOnTopKey = 'alwaysOnTop.v1';
   static const String _loginItemDefaultKey = 'loginItemDefaulted.v1';
+  static const String _closedToTrayKey = 'closedToTray.v1';
   static const String _menuBarTasksKey = 'menuBarOpensTasks.v1';
   static const String _hapticsKey = 'haptics.v1';
   static const String _lastSlashCommandKey = 'lastSlashCommand.v1';
@@ -210,6 +219,7 @@ class LayoutPrefs extends ChangeNotifier {
   double _sidebarWidth = defaultSidebarWidth;
   bool _taskNoteShown = false;
   double _taskNoteWidth = defaultTaskNoteWidth;
+  double _transcriptPanelWidth = defaultTranscriptPanelWidth;
   int? _oldTasksAsked;
   bool _sidebarVisible = false;
   bool _focusMode = false;
@@ -258,6 +268,7 @@ class LayoutPrefs extends ChangeNotifier {
   String? _timeZoneId;
   bool _keepRunningInBackground = false;
   bool _loginItemDefaultApplied = false;
+  bool _closedToTray = false;
   bool _menuBarOpensTasks = false;
   bool _haptics = true;
   String? _lastSlashCommand;
@@ -299,6 +310,10 @@ class LayoutPrefs extends ChangeNotifier {
 
   /// How wide that note is, as last dragged.
   double get taskNoteWidth => _taskNoteWidth;
+
+  /// How wide a recording's or a meeting's words are beside the note, as
+  /// last dragged.
+  double get transcriptPanelWidth => _transcriptPanelWidth;
 
   /// When Tasks last went through old tasks on this device, stopped or
   /// finished, so it offers again only after a quiet spell. Never synced.
@@ -637,6 +652,9 @@ class LayoutPrefs extends ChangeNotifier {
     _taskNoteWidth = _clampTaskNote(
       _readDouble(_taskNoteWidthKey) ?? defaultTaskNoteWidth,
     );
+    _transcriptPanelWidth = _clampTranscriptPanel(
+      _readDouble(_transcriptPanelWidthKey) ?? defaultTranscriptPanelWidth,
+    );
     _oldTasksAsked = _store.read<int>(_oldTasksAskedKey);
     _sidebarVisible = _store.read<bool>(_sidebarVisibleKey) ?? false;
     _focusMode = _store.read<bool>(_focusModeKey) ?? false;
@@ -719,6 +737,9 @@ class LayoutPrefs extends ChangeNotifier {
     _keepRunningInBackground =
         _store.read<bool>(_keepRunningKey) ?? AppPlatform.isDesktop;
     _loginItemDefaultApplied = _store.read<bool>(_loginItemDefaultKey) ?? false;
+    // Somebody who used the app before the note existed has closed it to the
+    // tray already; only a first run asks for it ([expectClosedToTray]).
+    _closedToTray = _store.read<bool>(_closedToTrayKey) ?? true;
     _menuBarOpensTasks = _store.read<bool>(_menuBarTasksKey) ?? false;
     _haptics = Haptics.on = _store.read<bool>(_hapticsKey) ?? true;
     _lastSlashCommand = _store.read<String>(_lastSlashCommandKey);
@@ -791,6 +812,14 @@ class LayoutPrefs extends ChangeNotifier {
     if (clamped == _taskNoteWidth) return;
     _taskNoteWidth = clamped;
     _store.putNow(_taskNoteWidthKey, clamped);
+    notifyListeners();
+  }
+
+  set transcriptPanelWidth(double value) {
+    final clamped = _clampTranscriptPanel(value);
+    if (clamped == _transcriptPanelWidth) return;
+    _transcriptPanelWidth = clamped;
+    _store.putNow(_transcriptPanelWidthKey, clamped);
     notifyListeners();
   }
 
@@ -1212,6 +1241,23 @@ class LayoutPrefs extends ChangeNotifier {
     _store.putNow(_loginItemDefaultKey, true);
   }
 
+  /// Whether × has put the window away to the tray or the menu bar on this
+  /// device before, which the first time says in a quiet note (KAP-1049).
+  bool get closedToTray => _closedToTray;
+
+  void markClosedToTray() {
+    if (_closedToTray) return;
+    _closedToTray = true;
+    _store.putNow(_closedToTrayKey, true);
+  }
+
+  /// A first run on this device: its first × to the tray gets the note.
+  void expectClosedToTray() {
+    if (!_closedToTray) return;
+    _closedToTray = false;
+    _store.putNow(_closedToTrayKey, false);
+  }
+
   /// The command last chosen from Commands on this device, by name.
   String? get lastSlashCommand => _lastSlashCommand;
 
@@ -1516,6 +1562,10 @@ class LayoutPrefs extends ChangeNotifier {
   static double _clampTaskNote(double value) => value.isFinite
       ? value.clamp(minTaskNoteWidth, maxTaskNoteWidth).toDouble()
       : defaultTaskNoteWidth;
+
+  static double _clampTranscriptPanel(double value) => value.isFinite
+      ? value.clamp(minTranscriptPanelWidth, maxTranscriptPanelWidth).toDouble()
+      : defaultTranscriptPanelWidth;
 
   static double _clampSidebar(double value) => value.isFinite
       ? value.clamp(minSidebarWidth, maxSidebarWidth)

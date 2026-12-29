@@ -10,6 +10,8 @@ import 'package:kapy_notes/ui/chrome_capsule.dart' show RowEnd;
 import 'package:kapy_notes/ui/page_toolbar.dart' show PageToolbar;
 import 'package:material_ui/material_ui.dart';
 
+import '../calendar/agenda_fixtures.dart';
+import '../calendar/calendar_fakes.dart' show FakeCalendarTimes;
 import '../test_fonts.dart';
 import 'calendar_harness.dart';
 
@@ -119,8 +121,10 @@ void main() {
         await narrow(tester, 600, view: view, meetings: false);
         expect(whole(tester, key('calendar-page-title')), isTrue);
       }
+      // At 2x a 600 window is too narrow for seven days (KAP-1076).
       await narrow(tester, 600, view: CalendarView.week, meetings: false);
-      expect(key('calendar-week-day-stacked-10'), findsOneWidget);
+      expect(key('calendar-week-day-10'), findsOneWidget);
+      expect(key('calendar-week-day-13'), findsNothing);
       expect(whole(tester, key('calendar-page-title')), isTrue);
     }, variant: onMac);
 
@@ -168,11 +172,22 @@ void main() {
       for (final view in CalendarView.values) {
         expect(key('calendar-view-${view.name}'), findsOneWidget);
       }
+      // A window too narrow for seven days calls Week "3 days" (KAP-1076).
+      expect(
+        find.descendant(
+          of: key('calendar-view-week'),
+          matching: find.text(CalendarMemory.threeDaysLabel),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(key('calendar-view-week'));
       await tester.pumpAndSettle();
       expect(memory.view, CalendarView.week);
       expect(
-        find.descendant(of: button, matching: find.text('Week')),
+        find.descendant(
+          of: button,
+          matching: find.text(CalendarMemory.threeDaysLabel),
+        ),
         findsOneWidget,
       );
     }, variant: onMac);
@@ -181,7 +196,12 @@ void main() {
   group('Week\'s day headings', () {
     testWidgets('stand the weekday over the number where a column is too '
         'narrow for both', (tester) async {
-      await narrow(tester, 400, view: CalendarView.week);
+      // Seven days narrowed by a pane beside them: a window too narrow
+      // for seven shows three (KAP-1076), with room for both.
+      final memory = await narrow(tester, 876, view: CalendarView.week);
+      memory.pickOnPage(const TaskPick('call:Send the deck'));
+      await tester.pumpAndSettle();
+      expect(key('calendar-pane'), findsOneWidget);
       for (final day in [7, 8, 9, 10, 11, 12, 13]) {
         final heading = key('calendar-week-day-$day');
         expect(
@@ -208,6 +228,175 @@ void main() {
         find.byKey(const ValueKey('calendar-week-day-stacked-10')),
         findsNothing,
       );
+    }, variant: onMac);
+  });
+
+  group('Week in a window too narrow for seven days (KAP-1076)', () {
+    final desktops = TargetPlatformVariant({
+      TargetPlatform.macOS,
+      TargetPlatform.linux,
+      TargetPlatform.windows,
+    });
+
+    /// The days Week shows, by their headings' day of the month.
+    List<int> days() => [
+      for (var day = 1; day <= 31; day++)
+        if (key('calendar-week-day-$day').evaluate().isNotEmpty) day,
+    ];
+
+    for (final (width, shown) in [
+      (400.0, [10, 11, 12]),
+      (500.0, [10, 11, 12]),
+      (600.0, [7, 8, 9, 10, 11, 12, 13]),
+      (900.0, [7, 8, 9, 10, 11, 12, 13]),
+    ]) {
+      testWidgets('${width.toInt()} wide shows ${shown.length} days', (
+        tester,
+      ) async {
+        final memory = await narrow(tester, width, view: CalendarView.week);
+        expect(days(), shown);
+        expect(memory.threeDays, shown.length == 3);
+        if (key('calendar-view-menu').evaluate().isNotEmpty) {
+          expect(
+            find.descendant(
+              of: key('calendar-view-menu'),
+              matching: find.text(
+                shown.length == 3 ? CalendarMemory.threeDaysLabel : 'Week',
+              ),
+            ),
+            findsOneWidget,
+          );
+        } else {
+          expect(find.text('Week'), findsOneWidget);
+        }
+        rowWhole(tester, '${width.toInt()}');
+      }, variant: desktops);
+    }
+
+    testWidgets('on an iPad, 400 wide still shows the whole week', (
+      tester,
+    ) async {
+      await narrow(tester, 400, view: CalendarView.week);
+      expect(days(), [7, 8, 9, 10, 11, 12, 13]);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    testWidgets('the arrows move by three days, Today comes back, and a '
+        'wider window shows the week the days are in', (tester) async {
+      final memory = await narrow(tester, 400, view: CalendarView.week);
+      await tester.tap(key('calendar-step-1'));
+      await tester.pumpAndSettle();
+      expect(days(), [13, 14, 15]);
+      expect(memory.day, DateTime(2026, 12, 13));
+      for (var i = 0; i < 2; i++) {
+        await tester.tap(key('calendar-step--1'));
+        await tester.pumpAndSettle();
+      }
+      expect(days(), [7, 8, 9]);
+      await tester.tap(key('calendar-today'));
+      await tester.pumpAndSettle();
+      expect(days(), [10, 11, 12]);
+
+      await tester.tap(key('calendar-step-1'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('calendar-step-1'));
+      await tester.pumpAndSettle();
+      expect(days(), [16, 17, 18]);
+      tester.view.physicalSize = const Size(900, 760);
+      await tester.pumpAndSettle();
+      expect(days(), [14, 15, 16, 17, 18, 19, 20]);
+      expect(memory.threeDays, isFalse);
+      tester.view.physicalSize = const Size(400, 760);
+      await tester.pumpAndSettle();
+      expect(days(), [16, 17, 18], reason: 'narrowed, from the same day');
+    }, variant: onMac);
+
+    testWidgets('All day holds each of the three days and Ana\'s birthday, '
+        'and a task or note dragged to another day goes there', (tester) async {
+      final (memory: _, :log, :times) = await pumpCalendarPage(
+        tester,
+        source: await boardSource(tester),
+        view: CalendarView.week,
+        size: const Size(400, 2000),
+        sidebar: false,
+      );
+      for (final day in [10, 11, 12]) {
+        expect(
+          key('calendar-all-day-${DateTime(2026, 12, day).toIso8601String()}'),
+          findsOneWidget,
+        );
+      }
+      expect(find.text("Ana's birthday"), findsOneWidget);
+
+      final friday = DateTime(2026, 12, 11);
+      final hours = key('calendar-hours-${friday.toIso8601String()}');
+      final to =
+          tester.getTopLeft(hours) +
+          Offset(tester.getSize(hours).width / 2, 15 * 46 + 4);
+      await tester.timedDragFrom(
+        tester.getCenter(key('calendar-task-call:Send the deck')),
+        to - tester.getCenter(key('calendar-task-call:Send the deck')),
+        const Duration(milliseconds: 400),
+      );
+      await tester.pumpAndSettle();
+      expect(times.taskWrites.last.$1, 'Send the deck');
+      expect(times.taskWrites.last.$2?.day, friday);
+      expect(times.taskWrites.last.$2?.minute, 900);
+
+      final saturday = DateTime(2026, 12, 12);
+      final allDay = key('calendar-all-day-${saturday.toIso8601String()}');
+      final quote = key('calendar-note-quote');
+      await tester.timedDragFrom(
+        tester.getCenter(quote),
+        tester.getCenter(allDay) - tester.getCenter(quote),
+        const Duration(milliseconds: 400),
+      );
+      await tester.pumpAndSettle();
+      expect(times.noteWrites.last, ('quote', saturday, null));
+    }, variant: onMac);
+
+    testWidgets('meetings at the same time stand side by side in their day', (
+      tester,
+    ) async {
+      await narrow(tester, 400, view: CalendarView.week, height: 2000);
+      final design = tester.getRect(find.text('Design review: Calendar'));
+      final hiring = tester.getRect(find.text('Hiring panel'));
+      final thursday = tester.getRect(
+        key('calendar-hours-${calendarToday.toIso8601String()}'),
+      );
+      expect(design.overlaps(hiring), isFalse);
+      expect(design.right, lessThanOrEqualTo(hiring.left + 0.5));
+      for (final words in [design, hiring]) {
+        expect(words.left, greaterThanOrEqualTo(thursday.left));
+        expect(words.right, lessThanOrEqualTo(thursday.right + 0.5));
+      }
+    }, variant: onMac);
+
+    testWidgets('at the largest text, 400 and 500 wide show three days with '
+        'every heading and the row whole', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      for (final width in [400.0, 500.0]) {
+        // As above, the grid's meetings overflow at 2x on main too.
+        await narrow(tester, width, view: CalendarView.week, meetings: false);
+        expect(days(), [10, 11, 12], reason: '$width');
+        for (final day in [10, 11, 12]) {
+          for (final words
+              in find
+                  .descendant(
+                    of: key('calendar-week-day-$day'),
+                    matching: find.byType(Text),
+                  )
+                  .evaluate()) {
+            expect(
+              whole(tester, find.byWidget(words.widget)),
+              isTrue,
+              reason: '$width, $day',
+            );
+          }
+        }
+        rowWhole(tester, '$width');
+        expect(tester.takeException(), isNull);
+      }
     }, variant: onMac);
   });
 
@@ -264,6 +453,363 @@ void main() {
         }
       }, variant: onMac);
     }
+
+    group('it opens as the grid does, today at now', () {
+      /// 3 PM on the board's day, with a meeting at 2 and 2:30.
+      final threePm = DateTime(2026, 12, 10, 15);
+
+      Future<CalendarMemory> at3(
+        WidgetTester tester,
+        double width, {
+        CalendarView view = CalendarView.day,
+        double height = 760,
+      }) async {
+        final (:memory, log: _, times: _) = await pumpCalendarPage(
+          tester,
+          source: await boardSource(tester),
+          view: view,
+          size: Size(width, height),
+          sidebar: false,
+          now: () => threePm,
+        );
+        return memory;
+      }
+
+      Finder dayList(DateTime day) =>
+          key('calendar-day-list-${day.toIso8601String()}');
+      Rect hour(WidgetTester tester, int at) =>
+          tester.getRect(key('calendar-day-hour-drop-$at'));
+
+      /// That the list of [day] shows [at] o'clock, and with [before] a
+      /// little of the hour before it, else starts at it; or, where the day
+      /// is too short to bring it up there and it shows from the top, opens
+      /// at the top, unless it must have [scrolled].
+      void opensAt(
+        WidgetTester tester,
+        DateTime day,
+        int at, {
+        required bool before,
+        bool scrolled = false,
+        String? why,
+      }) {
+        final view = tester.getRect(dayList(day));
+        final top = view.top + 6;
+        final position = tester
+            .state<ScrollableState>(
+              find
+                  .descendant(
+                    of: dayList(day),
+                    matching: find.byType(Scrollable),
+                  )
+                  .first,
+            )
+            .position;
+        final end = position.pixels >= position.maxScrollExtent;
+        expect(
+          hour(tester, at).top,
+          greaterThanOrEqualTo(view.top),
+          reason: why,
+        );
+        expect(hour(tester, at).bottom, lessThan(view.bottom), reason: why);
+        if (!scrolled && position.pixels == 0) {
+          expect(
+            find.descendant(
+              of: dayList(day),
+              matching: find.text(day == calendarToday ? 'Today' : 'All day'),
+            ),
+            findsWidgets,
+            reason: '$why: the day\'s head shows',
+          );
+          return;
+        }
+        if (before) {
+          expect(hour(tester, at - 1).bottom, greaterThan(top), reason: why);
+          expect(hour(tester, at).top, greaterThan(top), reason: why);
+          expect(
+            hour(tester, 0).bottom,
+            lessThanOrEqualTo(view.top),
+            reason: '$why: midnight is scrolled past',
+          );
+        } else if (!end) {
+          expect(
+            hour(tester, at).top,
+            moreOrLessEquals(view.top, epsilon: 1),
+            reason: why,
+          );
+        }
+        if (position.maxScrollExtent > 0) {
+          expect(position.pixels, greaterThan(0), reason: why);
+        }
+      }
+
+      for (final (width, scale, height) in const [
+        (400.0, 1.0, 500.0),
+        (400.0, 2.0, 760.0),
+        (600.0, 2.0, 760.0),
+        (800.0, 2.0, 760.0),
+      ]) {
+        testWidgets('${width.toInt()} x ${height.toInt()} at ${scale}x text, '
+            'Day at 3 PM opens at 3 PM, not at midnight', (t) async {
+          t.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+          await at3(t, width, height: height);
+          expect(dayList(calendarToday), findsOneWidget);
+          opensAt(
+            t,
+            calendarToday,
+            15,
+            before: true,
+            scrolled: true,
+            why: '$width, ${scale}x',
+          );
+          expect(t.takeException(), isNull);
+        }, variant: onMac);
+      }
+
+      testWidgets('400 x 760: at 10:40, where now and the hour after show '
+          'from the top, today opens at its head with its own items; at '
+          '9 PM, at now', (t) async {
+        for (final (now, head) in [
+          (calendarNow, true),
+          (DateTime(2026, 12, 10, 21), false),
+        ]) {
+          await pumpCalendarPage(
+            t,
+            source: await boardSource(t),
+            size: const Size(400, 760),
+            sidebar: false,
+            now: () => now,
+          );
+          final position = t
+              .state<ScrollableState>(
+                find
+                    .descendant(
+                      of: dayList(calendarToday),
+                      matching: find.byType(Scrollable),
+                    )
+                    .first,
+              )
+              .position;
+          final view = t.getRect(dayList(calendarToday));
+          final at = now.hour;
+          if (head) {
+            expect(position.pixels, 0, reason: '$now');
+            for (final words in ['Today', 'All day', 'Anytime']) {
+              expect(
+                t
+                    .getRect(
+                      find
+                          .descendant(
+                            of: dayList(calendarToday),
+                            matching: find.text(words),
+                          )
+                          .first,
+                    )
+                    .top,
+                greaterThanOrEqualTo(view.top),
+                reason: '$words at $now',
+              );
+            }
+            expect(hour(t, at + 1).bottom, lessThanOrEqualTo(view.bottom));
+          } else {
+            expect(position.pixels, greaterThan(0), reason: '$now');
+            expect(hour(t, at).top, greaterThanOrEqualTo(view.top));
+            expect(hour(t, at).bottom, lessThan(view.bottom));
+            expect(hour(t, 0).bottom, lessThanOrEqualTo(view.top));
+          }
+          await t.pumpWidget(const SizedBox());
+        }
+      }, variant: onMac);
+
+      testWidgets('a day too short to bring 3 PM up opens at its head, '
+          'where 3 PM already shows', (t) async {
+        await at3(t, 400);
+        final position = t
+            .state<ScrollableState>(
+              find
+                  .descendant(
+                    of: dayList(calendarToday),
+                    matching: find.byType(Scrollable),
+                  )
+                  .first,
+            )
+            .position;
+        expect(position.maxScrollExtent, greaterThan(0));
+        expect(position.pixels, 0);
+        final view = t.getRect(dayList(calendarToday));
+        expect(hour(t, 15).bottom, lessThanOrEqualTo(view.bottom));
+        expect(
+          t
+              .getRect(
+                find.descendant(
+                  of: dayList(calendarToday),
+                  matching: find.text('Today'),
+                ),
+              )
+              .top,
+          greaterThanOrEqualTo(view.top),
+        );
+      }, variant: onMac);
+
+      testWidgets('600 wide at the default text keeps the grid, which '
+          'shows 3 PM too', (t) async {
+        await at3(t, 600);
+        expect(dayList(calendarToday), findsNothing);
+        final grid = find.ancestor(
+          of: find.text('15:00'),
+          matching: find.byType(SingleChildScrollView),
+        );
+        expect(
+          t.getRect(find.text('15:00')).bottom,
+          lessThanOrEqualTo(t.getRect(grid.first).bottom),
+        );
+      }, variant: onMac);
+
+      testWidgets('another day with something all day opens at its head, '
+          'All day in view; one without still opens at 8 (KAP-1051 N1)', (
+        t,
+      ) async {
+        final (:memory, log: _, times: _) = await pumpCalendarPage(
+          t,
+          source: await boardSource(t),
+          day: calendarToday,
+          size: const Size(400, 760),
+          sidebar: false,
+          now: () => DateTime(2026, 12, 9, 10, 40),
+        );
+        final view = t.getRect(dayList(calendarToday));
+        ScrollPosition position(DateTime day) => t
+            .state<ScrollableState>(
+              find
+                  .descendant(
+                    of: dayList(day),
+                    matching: find.byType(Scrollable),
+                  )
+                  .first,
+            )
+            .position;
+        expect(position(calendarToday).maxScrollExtent, greaterThan(0));
+        expect(position(calendarToday).pixels, 0);
+        for (final words in ['All day', "Ana's birthday"]) {
+          expect(
+            t
+                .getRect(
+                  find
+                      .descendant(
+                        of: dayList(calendarToday),
+                        matching: find.text(words),
+                      )
+                      .first,
+                )
+                .top,
+            greaterThanOrEqualTo(view.top),
+            reason: words,
+          );
+        }
+
+        final next = DateTime(2026, 12, 11);
+        memory.step(1);
+        await t.pumpAndSettle();
+        opensAt(t, next, 8, before: false, why: 'nothing all day');
+      }, variant: onMac);
+
+      testWidgets('the arrows and a day clicked in Month open another day '
+          'where the grid starts it, and Today goes back to now', (t) async {
+        final memory = await at3(t, 400);
+        final tomorrow = DateTime(2026, 12, 11);
+        memory.step(1);
+        await t.pumpAndSettle();
+        opensAt(t, tomorrow, 8, before: false, why: 'the arrow');
+        memory.showToday();
+        await t.pumpAndSettle();
+        opensAt(t, calendarToday, 15, before: true, why: 'Today');
+
+        memory.setView(CalendarView.month);
+        await t.pumpAndSettle();
+        await t.tap(key('calendar-month-day-12-14'));
+        await t.pumpAndSettle();
+        expect(memory.view, CalendarView.day);
+        opensAt(t, DateTime(2026, 12, 14), 8, before: false, why: 'Month');
+      }, variant: onMac);
+
+      testWidgets('once scrolled, nothing pulls it back: not the minute '
+          'turning, nor a pane opened over it and closed', (t) async {
+        var now = threePm;
+        final (:memory, log: _, times: _) = await pumpCalendarPage(
+          t,
+          source: await boardSource(t),
+          size: const Size(400, 760),
+          sidebar: false,
+          now: () => now,
+        );
+        await t.drag(dayList(calendarToday), const Offset(0, 300));
+        await t.pumpAndSettle();
+        final left = hour(t, 15).top;
+
+        now = threePm.add(const Duration(hours: 1));
+        memory.setDivider(memory.divider);
+        await t.pump(const Duration(minutes: 1));
+        await t.pumpAndSettle();
+        expect(hour(t, 15).top, moreOrLessEquals(left, epsilon: 0.5));
+
+        memory.pickOnPage(const TaskPick('call:Send the deck'));
+        await t.pumpAndSettle();
+        expect(key('calendar-pane'), findsOneWidget);
+        memory.pickOnPage(null);
+        await t.pumpAndSettle();
+        expect(hour(t, 15).top, moreOrLessEquals(left, epsilon: 0.5));
+      }, variant: onMac);
+
+      testWidgets('never scrolled, it stays at the hour it opened at as '
+          'the clock turns past the next', (t) async {
+        var now = threePm;
+        final (:memory, log: _, times: _) = await pumpCalendarPage(
+          t,
+          source: await boardSource(t),
+          size: const Size(400, 500),
+          sidebar: false,
+          now: () => now,
+        );
+        final opened = hour(t, 15).top;
+        now = DateTime(2026, 12, 10, 16, 5);
+        memory.setDivider(memory.divider);
+        await t.pump(const Duration(minutes: 1));
+        await t.pumpAndSettle();
+        expect(hour(t, 15).top, moreOrLessEquals(opened, epsilon: 0.5));
+      }, variant: onMac);
+
+      testWidgets('a day with meetings and no task or note only says what '
+          'to drag, never that nothing is on it', (t) async {
+        await pumpCalendarPage(
+          t,
+          source: await boardSource(t),
+          own: (agenda: agendaOf(), times: FakeCalendarTimes()),
+          size: const Size(400, 760),
+          sidebar: false,
+          now: () => threePm,
+        );
+        expect(find.text('Standup'), findsOneWidget);
+        expect(find.text('Drag a task from To plan onto an hour.'), findsOne);
+        expect(find.text('Nothing on this day'), findsNothing);
+      }, variant: onMac);
+
+      testWidgets('a day with no task or note says what to drag onto it, '
+          'from To plan, as the two columns do', (t) async {
+        final memory = await at3(t, 400);
+        const hint = 'Drag a task from To plan onto an hour.';
+        expect(find.text(hint), findsNothing, reason: 'today has tasks');
+        memory.step(5);
+        await t.pumpAndSettle();
+        expect(find.text(hint), findsOneWidget);
+        expect(find.text('Nothing on this day'), findsOneWidget);
+        expect(
+          t.getRect(find.text(hint)).bottom,
+          lessThanOrEqualTo(760),
+          reason: 'on screen wherever the hours open',
+        );
+        expect(t.takeException(), isNull);
+      }, variant: onMac);
+    });
 
     testWidgets('600 wide keeps its two columns at the default text', (
       tester,
@@ -411,7 +957,11 @@ void main() {
         expect(button, findsOneWidget, reason: '$view');
         final label = find.descendant(
           of: button,
-          matching: find.text(view.label),
+          matching: find.text(
+            view == CalendarView.week
+                ? CalendarMemory.threeDaysLabel
+                : view.label,
+          ),
         );
         expect(whole(tester, label), isTrue, reason: '$view');
         expect(whole(tester, key('calendar-page-title')), isTrue);

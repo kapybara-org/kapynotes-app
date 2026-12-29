@@ -469,6 +469,30 @@ void main() {
     expect(window.calls, contains('hide'));
   });
 
+  test('the first close to the tray on a first-run device sends one note, '
+      'never again; a device from before it sends none (KAP-1049)', () async {
+    await startWithoutTray();
+    var notes = 0;
+    integration.onFirstClosedToTray = () async => notes++;
+    prefs.keepRunningInBackground = true;
+    await settle();
+
+    integration.onWindowClose();
+    await settle();
+    await settle();
+    expect(window.calls, contains('hide'));
+    expect(notes, 0, reason: 'this device used the app before the note');
+
+    prefs.expectClosedToTray();
+    for (var i = 0; i < 2; i++) {
+      integration.onWindowClose();
+      await settle();
+      await settle();
+    }
+    expect(notes, 1);
+    expect(prefs.closedToTray, isTrue);
+  });
+
   test(
     'turning it off with the window hidden brings the window back',
     () async {
@@ -1029,6 +1053,45 @@ void main() {
       expect(registered.single['modifiers'], ['control', 'meta']);
     });
 
+    test('the summon shortcut opens what is on screen instead, when there '
+        'is something, and otherwise shows the window', () async {
+      _NativeRecorder(
+        'dev.leanflutter.plugins/hotkey_manager_event',
+        sequence: sequence,
+      ).install();
+      await subject.initialize(ShortcutPrefs(_MemoryStore())..load());
+      Future<void> press() async {
+        await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .handlePlatformMessage(
+              'dev.leanflutter.plugins/hotkey_manager_event',
+              const StandardMethodCodec().encodeSuccessEnvelope({
+                'type': 'onKeyDown',
+                'data': {'identifier': 'kapynotes.openApp'},
+              }),
+              (_) {},
+            );
+        await settle();
+        await settle();
+      }
+
+      window.answers['isFocused'] = false;
+      var asked = 0;
+      var there = true;
+      subject.summonInstead = () {
+        asked++;
+        return there;
+      };
+      window.calls.clear();
+      await press();
+      expect(asked, 1);
+      expect(window.calls, isEmpty);
+
+      there = false;
+      await press();
+      expect(asked, 2);
+      expect(window.calls, contains('isVisible'));
+    });
+
     test('a chord another app holds is reported, and the icon still opens '
         'the panel', () async {
       hotKeys.refuses.add('register');
@@ -1172,6 +1235,7 @@ void main() {
         openSettings: () {},
         openKeepRunning: () {},
         openMenuBarSettings: () => asked.add('menu bar settings'),
+        openSpeechLanguage: () => asked.add('speech language'),
         explainNoteLimit: () {},
       );
       prefs.keepRunningInBackground = false;

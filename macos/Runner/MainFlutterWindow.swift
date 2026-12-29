@@ -27,10 +27,13 @@ class MainFlutterWindow: NSWindow {
   private var reduceTransparencyChannel: FlutterMethodChannel?
   private var updaterChannel: FlutterMethodChannel?
   private var toolRunnerChannel: FlutterMethodChannel?
+  private var oneCopyChannel: FlutterMethodChannel?
   private var permissionsChannel: FlutterMethodChannel?
   private var appleCalendar: AppleCalendar?
   private var screenCaptureChannel: FlutterMethodChannel?
+  private var meetingAudioChannel: FlutterMethodChannel?
   private var menuBarPanel: MenuBarPanel?
+  private var meetingControlPanel: MeetingControlPanel?
   private var menuBarIcon: MenuBarIcon?
   private var reminderClock: ReminderClock?
   private var windowButtons: WindowButtons?
@@ -43,6 +46,7 @@ class MainFlutterWindow: NSWindow {
   #if DEBUG
     private var testClicksChannel: FlutterMethodChannel?
     private var testKeysChannel: FlutterMethodChannel?
+    private var startupMarksChannel: FlutterMethodChannel?
   #endif
 
   /// `kill` and Ctrl+C in a terminal would end the process on the spot, with
@@ -66,7 +70,12 @@ class MainFlutterWindow: NSWindow {
       animate: animateFlag)
   }
 
-  private weak var flutterViewController: FlutterViewController?
+  private weak var flutterViewController: KapyFlutterViewController?
+
+  /// Starts the app with the window kept off screen, for a launch at login.
+  func runOffScreen() {
+    flutterViewController?.runOffScreen()
+  }
 
   override func sendEvent(_ event: NSEvent) {
     if event.type == .keyDown || event.type == .keyUp || event.type == .flagsChanged {
@@ -133,6 +142,9 @@ class MainFlutterWindow: NSWindow {
     fileKeychainChannel = FileKeychain.register(
       with: flutterViewController.engine.binaryMessenger
     )
+    oneCopyChannel = OneCopy.register(
+      with: flutterViewController.engine.binaryMessenger
+    )
     loginItemChannel = LoginItem.register(
       with: flutterViewController.engine.binaryMessenger
     )
@@ -196,6 +208,9 @@ class MainFlutterWindow: NSWindow {
       with: flutterViewController.engine.binaryMessenger,
       window: self
     )
+    meetingAudioChannel = MeetingAudio.register(
+      with: flutterViewController.engine.binaryMessenger
+    )
 
     fullScreenFrame.watch(self)
     windowButtons = WindowButtons(
@@ -205,10 +220,13 @@ class MainFlutterWindow: NSWindow {
         window: self, messenger: flutterViewController.engine.binaryMessenger)
       testKeysChannel = TestKeys.register(
         window: self, messenger: flutterViewController.engine.binaryMessenger)
+      startupMarksChannel = StartupMarks.register(
+        messenger: flutterViewController.engine.binaryMessenger)
     #endif
     visualEffectView.onLayout = { [weak self] in self?.windowButtons?.place() }
 
     menuBarPanel = MenuBarPanel(engine: flutterViewController.engine)
+    meetingControlPanel = MeetingControlPanel(engine: flutterViewController.engine)
     menuBarIcon = MenuBarIcon(messenger: flutterViewController.engine.binaryMessenger)
     reminderClock = ReminderClock(messenger: flutterViewController.engine.binaryMessenger)
     let appHidden = FlutterMethodChannel(
@@ -278,6 +296,20 @@ final class KapyFlutterViewController: FlutterViewController {
 
   override func viewWillAppear() {
     super.viewWillAppear()
+    serveAssistiveTools()
+  }
+
+  /// Runs the app's Dart code with the window off screen, as a launch at
+  /// login keeps it: the engine otherwise starts only in `viewWillAppear`,
+  /// so without this the app would sit with no menu bar icon, no shortcut
+  /// and no reminders. When the window comes up later, `viewWillAppear`
+  /// finds the engine running and leaves it be.
+  func runOffScreen() {
+    guard engine.run(withEntrypoint: nil) else { return }
+    serveAssistiveTools()
+  }
+
+  private func serveAssistiveTools() {
     accessibilityTree.enable()
     AccessibilityText.routeWritesToEngine()
     AccessibilityTextMirror.editIncrementally()
@@ -737,11 +769,42 @@ final class ReminderClock {
     }
   }
 
-  /// For integration_test/keys_after_find_test.dart, in debug builds only:
-  /// turns accessibility on as VoiceOver does, presses keys through AppKit
-  /// from NSApp down as the keyboard does, names what holds the window's
-  /// keyboard, switches the input source, puts up an AppKit alert, switches
-  /// to another app and back, and can turn
+  /// For tool/ci/mac_login_launch.sh, in debug builds only: writes each stage
+  /// of start-up that lib/core/startup_log.dart marks, one name a line, to
+  /// kapynotes-startup.log in the app's temporary folder. A launch at login
+  /// shows nothing, and this is how the probe sees how far it got.
+  enum StartupMarks {
+    static func register(messenger: FlutterBinaryMessenger) -> FlutterMethodChannel {
+      let channel = FlutterMethodChannel(
+        name: "kapynotes/startup_log", binaryMessenger: messenger)
+      let file = FileManager.default.temporaryDirectory
+        .appendingPathComponent("kapynotes-startup.log")
+      let allowed = Set("abcdefghijklmnopqrstuvwxyz0123456789-")
+      channel.setMethodCallHandler { call, result in
+        guard call.method == "mark", let stage = call.arguments as? String else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        let line = Data((String(stage.filter { allowed.contains($0) }.prefix(40)) + "\n").utf8)
+        if let handle = try? FileHandle(forWritingTo: file) {
+          handle.seekToEndOfFile()
+          handle.write(line)
+          handle.closeFile()
+        } else {
+          try? line.write(to: file)
+        }
+        result(nil)
+      }
+      return channel
+    }
+  }
+
+  /// For integration_test/keys_after_find_test.dart and hide_app_test.dart,
+  /// in debug builds only: turns accessibility on as VoiceOver does, presses
+  /// keys through AppKit from NSApp down as the keyboard does, names what
+  /// holds the window's keyboard, switches the input source, puts up an
+  /// AppKit alert, switches to another app and back, says whether the app is
+  /// hidden and brings it back, and can turn
   /// MainFlutterWindow.keepKeysInFlutter off to show what it is for.
   enum TestKeys {
     static var keepsKeys = true
@@ -770,6 +833,10 @@ final class ReminderClock {
           result(nil)
         case "keyboardHolder":
           result(window.firstResponder.map { String(describing: type(of: $0)) } ?? "nothing")
+        case "active":
+          result(
+            "active \(NSApp.isActive), key window \(NSApp.keyWindow.map { String(describing: type(of: $0)) } ?? "none")"
+          )
         case "press":
           guard let characters = args["characters"] as? String,
             let keyCode = args["keyCode"] as? Int
@@ -778,10 +845,20 @@ final class ReminderClock {
             return
           }
           let command = args["command"] as? Bool ?? false
+          let control = args["control"] as? Bool ?? false
           DispatchQueue.main.async {
-            TestKeys.press(characters, keyCode: UInt16(keyCode), command: command)
+            TestKeys.press(
+              characters, keyCode: UInt16(keyCode), command: command, control: control,
+              in: window)
             result(nil)
           }
+        case "hidden":
+          result(NSApp.isHidden)
+        case "unhide":
+          NSApp.unhide(nil)
+          NSApp.activate(ignoringOtherApps: true)
+          window.makeKeyAndOrderFront(nil)
+          result(nil)
         case "inputSource":
           if let id = args["id"] as? String {
             result(TestKeys.select(inputSource: id))
@@ -800,6 +877,27 @@ final class ReminderClock {
             default: result("other")
             }
           }
+        case "menu":
+          // Chooses a menu bar item by its title, as a click on it does.
+          guard let title = args["title"] as? String,
+            let found = TestKeys.menuItem(titled: title, in: NSApp.mainMenu)
+          else {
+            result(nil)
+            return
+          }
+          let (menu, index) = found
+          let item = menu.item(at: index)!
+          let enabled = (item.target as? NSMenuItemValidation)?.validateMenuItem(item) ?? true
+          if enabled { menu.performActionForItem(at: index) }
+          result(["enabled": enabled, "ticked": item.state == .on])
+        case "menuTick":
+          guard let title = args["title"] as? String,
+            let found = TestKeys.menuItem(titled: title, in: NSApp.mainMenu)
+          else {
+            result(nil)
+            return
+          }
+          result(found.0.item(at: found.1)!.state == .on)
         case "activate":
           if on {
             NSApp.activate(ignoringOtherApps: true)
@@ -818,26 +916,63 @@ final class ReminderClock {
     /// Sends [characters] to the app as one press of the key, with Command
     /// held round it when [command]: through NSApp.sendEvent, so menus, key
     /// equivalents and the window's first responder each get their turn.
-    static func press(_ characters: String, keyCode: UInt16, command: Bool) {
+    /// While the app isn't the active one, as a CI runner may keep it, NSApp
+    /// has no key window to send a key to, so this takes the same turns
+    /// itself: the window's key equivalents, the menus, then the window.
+    static func press(
+      _ characters: String, keyCode: UInt16, command: Bool, control: Bool = false,
+      in window: NSWindow
+    ) {
       func send(
         _ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags, _ text: String, _ code: UInt16
       ) {
+        let target = NSApp.keyWindow ?? window.attachedSheet ?? window
         guard
           let event = NSEvent.keyEvent(
             with: type, location: .zero, modifierFlags: flags,
             timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: NSApp.keyWindow?.windowNumber ?? 0, context: nil,
+            windowNumber: target.windowNumber, context: nil,
             characters: text, charactersIgnoringModifiers: text, isARepeat: false,
             keyCode: code)
         else { return }
-        NSApp.sendEvent(event)
+        if NSApp.keyWindow != nil {
+          NSApp.sendEvent(event)
+          return
+        }
+        if type == .keyDown, flags.contains(.command),
+          target.performKeyEquivalent(with: event)
+            || NSApp.mainMenu?.performKeyEquivalent(with: event) == true
+        {
+          return
+        }
+        target.sendEvent(event)
       }
+      // The left Command and Control keys, with the device bits real ones
+      // carry (NX_DEVICELCMDKEYMASK, NX_DEVICELCTLKEYMASK), by which Flutter
+      // tells which one it is.
       let commandKey: UInt16 = 55
-      let flags: NSEvent.ModifierFlags = command ? [.command] : []
-      if command { send(.flagsChanged, [.command], "", commandKey) }
+      let controlKey: UInt16 = 59
+      let leftCommand = NSEvent.ModifierFlags(
+        rawValue: NSEvent.ModifierFlags.command.rawValue | 0x8)
+      let leftControl = NSEvent.ModifierFlags(
+        rawValue: NSEvent.ModifierFlags.control.rawValue | 0x1)
+      let held: NSEvent.ModifierFlags = control ? leftControl : []
+      let flags = held.union(command ? leftCommand : [])
+      if control { send(.flagsChanged, held, "", controlKey) }
+      if command { send(.flagsChanged, flags, "", commandKey) }
       send(.keyDown, flags, characters, keyCode)
       send(.keyUp, flags, characters, keyCode)
-      if command { send(.flagsChanged, [], "", commandKey) }
+      if command { send(.flagsChanged, held, "", commandKey) }
+      if control { send(.flagsChanged, [], "", controlKey) }
+    }
+
+    static func menuItem(titled title: String, in menu: NSMenu?) -> (NSMenu, Int)? {
+      guard let menu else { return nil }
+      for (index, item) in menu.items.enumerated() {
+        if item.title == title { return (menu, index) }
+        if let found = menuItem(titled: title, in: item.submenu) { return found }
+      }
+      return nil
     }
 
     static func currentInputSource() -> String {

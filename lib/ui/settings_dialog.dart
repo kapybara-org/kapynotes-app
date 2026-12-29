@@ -37,6 +37,7 @@ import '../data/tags.dart';
 import '../data/time_zones.dart';
 import '../data/update_checker.dart';
 import '../data/voice_prefs.dart';
+import '../meetings/meeting_prefs.dart';
 import '../speech/cloud_access.dart';
 import '../speech/device_summaries.dart';
 import '../speech/live_translation.dart';
@@ -103,6 +104,7 @@ part 'settings/calendars_section.dart';
 part 'settings/connected_apps_section.dart';
 part 'settings/general_section.dart';
 part 'settings/kapy_ai_section.dart';
+part 'settings/meetings_section.dart';
 part 'settings/notes_section.dart';
 part 'settings/privacy_section.dart';
 part 'settings/settings_pickers.dart';
@@ -144,6 +146,8 @@ Future<void> showSettings(
   StoreUpdates? storeUpdates,
   DesktopIntegration? desktopIntegration,
   VoicePrefs? voicePrefs,
+  MeetingPrefs? meetingPrefs,
+  Future<Uint8List?> Function(String appId)? meetingAppIcon,
   LocalModelStore? localModels,
   Summarizer? deviceSummarizer,
   Transcriber? deviceTranscriber,
@@ -175,6 +179,8 @@ Future<void> showSettings(
     storeUpdates: storeUpdates,
     desktopIntegration: desktopIntegration,
     voicePrefs: voicePrefs,
+    meetingPrefs: meetingPrefs,
+    meetingAppIcon: meetingAppIcon,
     localModels: localModels,
     deviceSummarizer: deviceSummarizer,
     deviceTranscriber: deviceTranscriber,
@@ -288,6 +294,8 @@ class SettingsDialog extends StatefulWidget {
     this.storeUpdates,
     this.desktopIntegration,
     this.voicePrefs,
+    this.meetingPrefs,
+    this.meetingAppIcon,
     this.localModels,
     this.deviceSummarizer,
     this.deviceTranscriber,
@@ -319,6 +327,13 @@ class SettingsDialog extends StatefulWidget {
   /// Null when the app was built without sync wired up.
   final Account? account;
   final VoicePrefs? voicePrefs;
+
+  /// The person's choices about meetings, where this computer records them;
+  /// null hides Meetings.
+  final MeetingPrefs? meetingPrefs;
+
+  /// An app's own icon by its id, as PNG, or null where the system has none.
+  final Future<Uint8List?> Function(String appId)? meetingAppIcon;
 
   /// The speech and summary models this device has downloaded, or null in a
   /// build with no local models wired up at all.
@@ -835,6 +850,7 @@ class _SettingsDialogState extends State<SettingsDialog>
     SettingsSection.linkDevice => _linkable,
     SettingsSection.kapyAi => _kapyAi != null,
     SettingsSection.voice => widget.voicePrefs != null,
+    SettingsSection.meetings => widget.meetingPrefs != null,
     SettingsSection.general ||
     SettingsSection.appearance ||
     SettingsSection.notes ||
@@ -979,6 +995,7 @@ class _SettingsDialogState extends State<SettingsDialog>
     SettingsSection.appearance => _appearanceGroups(),
     SettingsSection.notes => _notesGroups(),
     SettingsSection.voice => _voiceGroups(),
+    SettingsSection.meetings => _meetingsGroups(),
     SettingsSection.kapyAi => _kapyAiGroups(),
     SettingsSection.shortcuts => _shortcutGroups(),
     SettingsSection.privacy => _privacyGroups(),
@@ -1748,6 +1765,7 @@ class _SettingsDialogState extends State<SettingsDialog>
             widget.layoutPrefs.checkIn,
             widget.shortcuts,
             ?widget.voicePrefs,
+            ?widget.meetingPrefs,
             ?widget.cloudAccess,
             ?widget.localModels,
             ?widget.updates,
@@ -2021,11 +2039,12 @@ class _SettingsDialogState extends State<SettingsDialog>
   }
 
   /// Invitations waiting for an answer. None on Free, where sharing waits
-  /// for Pro and the sidebar shows no count.
+  /// for Pro and the sidebar shows no count; Pro's trial counts them as Pro.
   int get _waitingInvites {
     final account = widget.account;
     if (account == null) return 0;
-    if (!(account.billing?.entitlements?.isPro ?? true)) return 0;
+    final billing = account.billing;
+    if (billing?.entitlements != null && !billing!.hasPro) return 0;
     return account.sharing?.invites.length ?? 0;
   }
 

@@ -10,6 +10,7 @@ enum SettingsSection {
   notes,
   calendars,
   voice,
+  meetings,
   kapyAi,
   connectedApps,
   shortcuts,
@@ -27,6 +28,7 @@ extension SettingsSectionCopy on SettingsSection {
     SettingsSection.notes => 'Notes',
     SettingsSection.calendars => 'Calendars',
     SettingsSection.voice => 'Voice notes',
+    SettingsSection.meetings => 'Meetings',
     SettingsSection.kapyAi => 'Kapy AI',
     SettingsSection.connectedApps => 'Connected apps',
     SettingsSection.shortcuts => 'Shortcuts',
@@ -57,6 +59,12 @@ extension SettingsSectionCopy on SettingsSection {
       'Apple Calendar',
     ],
     SettingsSection.voice => const ['voice & ai', 'recording', 'transcription'],
+    SettingsSection.meetings => const [
+      'calls',
+      'record a call',
+      'zoom',
+      'teams',
+    ],
     SettingsSection.kapyAi => const ['voice & ai', 'assistant', 'chat'],
     SettingsSection.connectedApps => const [
       'connect an app',
@@ -94,6 +102,7 @@ extension SettingsSectionCopy on SettingsSection {
     SettingsSection.notes => 'Each day, paper, font, typing, tags',
     SettingsSection.calendars => 'Your calendars, and what they show',
     SettingsSection.voice => 'Recording, speech to text, translation',
+    SettingsSection.meetings => 'Recording calls and what happens after',
     SettingsSection.kapyAi =>
       AppPlatform.isMobile
           ? 'Answers, memory, your own key'
@@ -114,6 +123,7 @@ extension SettingsSectionCopy on SettingsSection {
     SettingsSection.notes => KapyIcons.noteOutlined,
     SettingsSection.calendars => KapyIcons.calendarDateOutlined,
     SettingsSection.voice => KapyIcons.micRounded,
+    SettingsSection.meetings => KapyIcons.videoOutlined,
     SettingsSection.kapyAi => KapyIcons.sparklesOutlined,
     SettingsSection.connectedApps => KapyIcons.computerOutlined,
     SettingsSection.shortcuts => KapyIcons.commandOutlined,
@@ -131,6 +141,7 @@ extension SettingsSectionCopy on SettingsSection {
     SettingsSection.notes => KapyIcons.noteOutlined,
     SettingsSection.calendars => KapyIcons.calendarDateOutlined,
     SettingsSection.voice => KapyIcons.micRounded,
+    SettingsSection.meetings => KapyIcons.videoOutlined,
     SettingsSection.kapyAi => KapyIcons.aiMagicOutlined,
     SettingsSection.connectedApps => KapyIcons.plugOutlined,
     SettingsSection.shortcuts => KapyIcons.commandOutlined,
@@ -158,6 +169,7 @@ const settingsGroups = <({String label, List<SettingsSection> sections})>[
     label: 'Voice and Kapy AI',
     sections: [
       SettingsSection.voice,
+      SettingsSection.meetings,
       SettingsSection.kapyAi,
       SettingsSection.connectedApps,
     ],

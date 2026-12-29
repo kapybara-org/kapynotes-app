@@ -116,6 +116,48 @@ void main() {
         .top;
   }
 
+  // KAP-1077: first run's Light was a flat light card, which read as an empty
+  // slot beside Auto and Dark.
+  for (final phone in [false, true]) {
+    for (final side in Brightness.values) {
+      testWidgets('first run draws Auto, Light and Dark each as a small '
+          "picture of the app in the theme's colours, "
+          '${phone ? 'on a phone' : 'on a computer'}, ${side.name}', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: side == Brightness.dark
+                ? KapyTheme.dark()
+                : KapyTheme.light(),
+            home: Scaffold(
+              body: Center(
+                child: AppearanceModes(
+                  theme: AppTheme.fjord,
+                  selected: AppearanceMode.system,
+                  onSelected: (_) {},
+                  phone: phone,
+                ),
+              ),
+            ),
+          ),
+        );
+        final light = KapyTheme.palette(AppTheme.fjord, Brightness.light);
+        final dark = KapyTheme.palette(AppTheme.fjord, Brightness.dark);
+        for (final (mode, left, right) in [
+          (AppearanceMode.system, light, dark),
+          (AppearanceMode.light, light, null),
+          (AppearanceMode.dark, dark, null),
+        ]) {
+          final drawn = picture(tester, 'appearance-window-${mode.name}');
+          expect(drawn.palette, left, reason: mode.name);
+          expect(drawn.right, right, reason: mode.name);
+          expect(drawn.lights, !phone, reason: 'a phone has no lights');
+        }
+      });
+    }
+  }
+
   for (final (platform, scale) in [
     (TargetPlatform.macOS, 1.0),
     (TargetPlatform.macOS, 1.5),
@@ -424,6 +466,79 @@ void main() {
       );
     });
   });
+
+  // KAP-1077: in Linux's first window at Large text the themes stopped at
+  // "Midni", with nothing to say more lay beyond.
+  for (final text in const [1.0, 1.2, 2.0]) {
+    testWidgets('on a computer in a 600 by 720 window at ${text}x text, the '
+        'pictures go under their names and every one shows whole, with no '
+        'sideways scrolling to find it', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = text;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await on(TargetPlatform.linux, () async {
+        final prefs = await open(
+          tester,
+          SettingsSection.appearance,
+          window: const Size(600, 720),
+        );
+        for (final (setting, keys) in [
+          (
+            'mode-setting',
+            [
+              for (final mode in AppearanceMode.values)
+                'appearance-${mode.name}',
+            ],
+          ),
+          (
+            'theme-setting',
+            [for (final theme in AppTheme.values) 'theme-${theme.name}'],
+          ),
+        ]) {
+          final card = tester.getRect(find.byKey(ValueKey(setting)));
+          final name = tester.getRect(
+            find
+                .descendant(
+                  of: find.byKey(ValueKey(setting)),
+                  matching: find.byType(Text),
+                )
+                .first,
+          );
+          for (final key in keys) {
+            final choice = tester.getRect(find.byKey(ValueKey(key)));
+            expect(
+              choice.top,
+              greaterThan(name.bottom),
+              reason: '$key goes under the name',
+            );
+            expect(
+              card.expandToInclude(choice),
+              card,
+              reason: '$key shows whole, at $choice in $card',
+            );
+          }
+        }
+        for (final theme in AppTheme.values.reversed) {
+          await tester.ensureVisible(
+            find.byKey(ValueKey('theme-${theme.name}')),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(ValueKey('theme-${theme.name}')));
+          await tester.pumpAndSettle();
+          expect(prefs.theme, theme);
+        }
+        for (final mode in AppearanceMode.values.reversed) {
+          await tester.ensureVisible(
+            find.byKey(ValueKey('appearance-${mode.name}')),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(ValueKey('appearance-${mode.name}')));
+          await tester.pumpAndSettle();
+          expect(prefs.appearance, mode);
+        }
+        expect(tester.takeException(), isNull);
+      });
+    });
+  }
 
   for (final brightness in Brightness.values) {
     testWidgets('a chosen segment has a fill of its own on the track, '
