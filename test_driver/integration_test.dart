@@ -1231,36 +1231,118 @@ Future<String?> _shareFromSafari(
 /// Taps what is labelled [label] on simulator [device], found by asking AXe
 /// what is at one point after another down the lower half of the screen.
 /// AXe's read of Safari's tree has left Safari's share sheet out while it was
-/// up, so a label tap could not find anything on it.
+/// up, so a label tap could not find anything on it. What AXe gives for a
+/// point is the element there with everything inside it, so [label] inside it
+/// is tapped at the middle of its own frame, once a look there finds it.
 Future<String?> _tapByFeel(String device, String label) async {
-  final wanted = RegExp(
-    '"AXLabel"\\s*:\\s*${RegExp.escape(jsonEncode(label))}',
-  );
+  bool named(Map<String, dynamic>? node) => node?['AXLabel'] == label;
+  Rectangle<num>? frameOf(Map<String, dynamic>? node) =>
+      switch (node?['frame']) {
+        {
+          'x': final num x,
+          'y': final num y,
+          'width': final num w,
+          'height': final num h,
+        } =>
+          Rectangle(x, y, w, h),
+        _ => null,
+      };
+  Point<num> middle(Rectangle<num> frame) =>
+      Point(frame.left + frame.width / 2, frame.top + frame.height / 2);
+
+  // A look after the tap only goes in the log: what came up over Safari
+  // can be missing from AXe's read, as Safari's sheet was, so a tap that
+  // worked could still read as [label].
+  Future<String?> tapAt(Point<num> point) async {
+    final where = '${point.x.round()},${point.y.round()}';
+    stderr.writeln('Tapping $label at $where');
+    final tapped = await Process.run('axe', [
+      'tap',
+      '-x',
+      '${point.x.round()}',
+      '-y',
+      '${point.y.round()}',
+      '--udid',
+      device,
+    ]);
+    if (tapped.exitCode != 0) return 'axe tap: ${tapped.stderr}'.trim();
+    await Future<void>.delayed(const Duration(seconds: 3));
+    final after = await _elementsAt(device, point);
+    if (named(after?.firstOrNull)) {
+      stderr.writeln('$label still reads at $where 3 s after the tap');
+    }
+    return null;
+  }
+
+  var seen = '';
   final until = DateTime.now().add(const Duration(seconds: 90));
   for (var y = 400; y <= 850; y += 30) {
-    for (var x = 40; x <= 360; x += 80) {
-      if (DateTime.now().isAfter(until)) return 'no $label by feel in 90 s';
-      final there = await _axeWithin([
-        'describe-ui',
-        '--point',
-        '$x,$y',
-        '--udid',
-        device,
-      ]);
-      if (there == null || !wanted.hasMatch(there)) continue;
-      final tapped = await Process.run('axe', [
-        'tap',
-        '-x',
-        '$x',
-        '-y',
-        '$y',
-        '--udid',
-        device,
-      ]);
-      return tapped.exitCode == 0 ? null : 'axe tap: ${tapped.stderr}'.trim();
+    for (var x = 20; x <= 380; x += 40) {
+      if (DateTime.now().isAfter(until)) {
+        return 'no $label by feel in 90 s, up to $x,$y$seen';
+      }
+      final there = await _elementsAt(device, Point(x, y));
+      if (there == null || there.isEmpty) continue;
+      if (named(there.first)) {
+        final frame = frameOf(there.first);
+        return tapAt(
+          frame != null && frame.containsPoint(Point(x, y))
+              ? middle(frame)
+              : Point(x, y),
+        );
+      }
+      for (final node in there.skip(1).where(named)) {
+        final frame = frameOf(node);
+        if (frame == null) continue;
+        final at = await _elementsAt(device, middle(frame));
+        final found = at?.firstOrNull;
+        final inside = frameOf(found);
+        if (named(found) ||
+            (inside != null && frame.containsRectangle(inside))) {
+          return tapAt(middle(frame));
+        }
+        seen =
+            '; $label is inside what is at $x,$y, framed $frame, but at its '
+            'middle is ${found?['AXLabel'] ?? found?['type']} framed $inside';
+        stderr.writeln(seen.substring(2));
+      }
     }
   }
-  return 'no $label by feel';
+  return 'no $label by feel$seen';
+}
+
+/// Every element AXe finds at [point] of simulator [device]: the one there
+/// first, then what is inside it. Null if AXe gave nothing in 15 s.
+Future<List<Map<String, dynamic>>?> _elementsAt(
+  String device,
+  Point<num> point,
+) async {
+  final there = await _axeWithin([
+    'describe-ui',
+    '--point',
+    '${point.x.round()},${point.y.round()}',
+    '--udid',
+    device,
+  ]);
+  if (there == null) return null;
+  final Object? read;
+  try {
+    read = jsonDecode(there);
+  } on FormatException {
+    return null;
+  }
+  final all = <Map<String, dynamic>>[];
+  void visit(Object? node) {
+    if (node is List) {
+      node.forEach(visit);
+    } else if (node is Map<String, dynamic>) {
+      all.add(node);
+      visit(node['children']);
+    }
+  }
+
+  visit(read);
+  return all;
 }
 
 /// Answers Photos' question about sending notifications on simulator
