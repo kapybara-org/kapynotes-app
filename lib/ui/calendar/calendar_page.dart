@@ -1561,7 +1561,7 @@ class _GridMeeting extends StatelessWidget {
           final roomy = box.maxWidth >= _gridRoomy;
           final titleLines = math.min(
             room,
-            calendarLines(
+            calendarWholeLines(
               context,
               event.title,
               title,
@@ -1835,7 +1835,17 @@ class _GridTask extends StatelessWidget {
             padding: EdgeInsets.only(top: bare ? 2 : 0),
             child: Text(
               task.words,
-              maxLines: bare ? 2 : 1,
+              maxLines:
+                  bare &&
+                      calendarWholeLines(
+                            context,
+                            task.words,
+                            words,
+                            width - (circle ? 23 : 0),
+                          ) >
+                          1
+                  ? 2
+                  : 1,
               overflow: TextOverflow.ellipsis,
               style: words,
             ),
@@ -3358,7 +3368,7 @@ class _MonthDay extends StatelessWidget {
       if (line.span) continue;
       final words = _MonthItem.wordsOf(line);
       final style = _MonthItem.styleOf(context, line);
-      if (calendarLines(context, words, style, width) < 2) continue;
+      if (calendarWholeLines(context, words, style, width) < 2) continue;
       wraps.add(index);
       spare -= second;
     }

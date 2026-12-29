@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +10,7 @@ import 'package:kapy_notes/core/permissions.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
+import 'package:kapy_notes/ui/calendar/calendar_parts.dart';
 import 'package:kapy_notes/ui/calendar/phone_calendar.dart';
 import 'package:kapy_notes/ui/calendars_pane.dart' show CalendarScope;
 import 'package:material_ui/material_ui.dart';
@@ -53,8 +55,11 @@ void main() {
   }
 
   group('the tab', () {
-    testWidgets('"Calendar", the month, the week from Monday, and the day as '
-        "one list in the panel's order", (tester) async {
+    testWidgets('"Calendar", the month as a filled button, the week from '
+        'Monday in letters with today\'s in orange, "Today" in orange with '
+        "the whole date, and the day as one list in the panel's order", (
+      tester,
+    ) async {
       final source = await boardSource(tester);
       await pumpPhoneCalendar(tester, source: source);
 
@@ -62,7 +67,43 @@ void main() {
       expect(find.text('December'), findsOneWidget);
       expect(key('phone-calendar-month-grid'), findsNothing);
       expect(strip(tester), [7, 8, 9, 10, 11, 12, 13]);
-      expect(find.text('Mon'), findsOneWidget);
+      expect(find.text('M'), findsOneWidget, reason: 'weekday letters');
+      expect(find.text('Mon'), findsNothing);
+      final palette = tester.element(cell(12, 10)).palette;
+      Color colourIn(Finder of, String text) => tester
+          .widget<Text>(find.descendant(of: of, matching: find.text(text)))
+          .style!
+          .color!;
+      expect(
+        colourIn(cell(12, 10), 'T'),
+        palette.accentText,
+        reason: "today's letter in orange",
+      );
+      expect(colourIn(cell(12, 11), 'F'), palette.textTertiary);
+      expect(
+        colourIn(cell(12, 7), '7'),
+        palette.textTertiary,
+        reason: 'a day that is over',
+      );
+      expect(colourIn(cell(12, 11), '11'), palette.textPrimary);
+      expect(
+        tester.widget<Text>(find.text('Today')).style!.color,
+        palette.accentText,
+      );
+      expect(find.text('Thursday 10 December'), findsOneWidget);
+      final month = tester.widget<Container>(
+        find
+            .descendant(
+              of: key('phone-calendar-month'),
+              matching: find.byType(Container),
+            )
+            .first,
+      );
+      expect(
+        (month.decoration! as BoxDecoration).color,
+        palette.trackBackground,
+        reason: 'the month is a filled button',
+      );
       expect(
         tester.getSemantics(cell(12, 10)),
         matchesSemantics(
@@ -449,13 +490,11 @@ void main() {
       }, variant: onIPhone);
     });
 
-    for (final (brightness, fill) in const [
-      (Brightness.light, Color(0xFFEDEDED)),
-      (Brightness.dark, Color(0xFF1E1E1E)),
-    ]) {
+    for (final brightness in Brightness.values) {
       testWidgets(
-        'in ${brightness.name} an all-day chip stands on the theme\'s '
-        'fill, apart from the page',
+        'in ${brightness.name} an all-day meeting is its calendar\'s tint '
+        'with its bar, as on the grid, apart from the page, its words at '
+        '4.5:1; one that is over stands off the grey page, its words at 4.5:1',
         (tester) async {
           final source = await boardSource(tester);
           await pumpPhoneCalendar(
@@ -463,8 +502,9 @@ void main() {
             source: source,
             brightness: brightness,
           );
+          final words = find.text("Ana's birthday");
           final chip = find.ancestor(
-            of: find.text("Ana's birthday"),
+            of: words,
             matching: find.byWidgetPredicate(
               (w) =>
                   w is Container &&
@@ -472,13 +512,58 @@ void main() {
                   (w.decoration! as BoxDecoration).borderRadius != null,
             ),
           );
-          final color =
+          final bar = tester
+              .widget<ColoredBox>(
+                find.descendant(
+                  of: chip.first,
+                  matching: find.byType(ColoredBox),
+                ),
+              )
+              .color;
+          final palette = tester.element(chip.first).palette;
+          final fill =
               (tester.widget<Container>(chip.first).decoration!
                       as BoxDecoration)
-                  .color;
-          expect(color, fill);
-          final page = tester.element(chip.first).palette.sidebarBackground;
-          expect(color, isNot(page));
+                  .color!;
+          expect(fill, eventFill(bar, palette));
+          expect(fill, isNot(palette.sidebarBackground));
+          final ink = tester.widget<Text>(words).style!.color!;
+          expect(ink, eventInk(bar, palette));
+          final (hi, lo) = (ink.computeLuminance(), fill.computeLuminance());
+          expect(
+            (math.max(hi, lo) + 0.05) / (math.min(hi, lo) + 0.05),
+            greaterThanOrEqualTo(4.5),
+          );
+
+          double contrast(Color a, Color b) {
+            final x = a.computeLuminance(), y = b.computeLuminance();
+            return (math.max(x, y) + 0.05) / (math.min(x, y) + 0.05);
+          }
+
+          final standup = find.text('Standup');
+          final over = tester.widget<Container>(
+            find
+                .ancestor(
+                  of: standup,
+                  matching: find.byWidgetPredicate(
+                    (w) =>
+                        w is Container &&
+                        w.decoration is BoxDecoration &&
+                        (w.decoration! as BoxDecoration).borderRadius != null,
+                  ),
+                )
+                .first,
+          );
+          final overFill = (over.decoration! as BoxDecoration).color!;
+          expect(
+            contrast(overFill, palette.sidebarBackground),
+            greaterThanOrEqualTo(pastWashRatio),
+            reason: 'a meeting that is over keeps its block on the grey page',
+          );
+          expect(
+            contrast(tester.widget<Text>(standup).style!.color!, overFill),
+            greaterThanOrEqualTo(4.5),
+          );
         },
         variant: onIPhone,
       );

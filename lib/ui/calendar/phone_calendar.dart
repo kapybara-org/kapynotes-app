@@ -524,7 +524,9 @@ class _MonthButton extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.fromLTRB(12, 6, 10, 6),
               decoration: BoxDecoration(
-                color: open ? palette.controlBackground : null,
+                color: open
+                    ? palette.selectedBackground
+                    : palette.trackBackground,
                 borderRadius: BorderRadius.circular(AppRadii.pill),
               ),
               child: Row(
@@ -652,7 +654,12 @@ class _DayCell extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (weekday != null) ...[
-                Text(weekday, style: _weekdayStyle(palette.textTertiary)),
+                Text(
+                  weekday,
+                  style: _weekdayStyle(
+                    today ? palette.accentText : palette.textTertiary,
+                  ),
+                ),
                 const SizedBox(height: 4),
               ],
               number,
@@ -723,7 +730,7 @@ class _WeekStrip extends StatelessWidget {
         child: _FittedDays(
           weekdays: [
             for (var i = 0; i < 7; i++)
-              shortWeekday(DateTime(week.year, week.month, week.day + i)),
+              shortWeekday(DateTime(week.year, week.month, week.day + i))[0],
           ],
           child: Row(
             children: [
@@ -733,7 +740,8 @@ class _WeekStrip extends StatelessWidget {
                   Expanded(
                     child: _DayCell(
                       day: day,
-                      weekday: shortWeekday(day),
+                      weekday: shortWeekday(day)[0],
+                      faded: day.isBefore(today),
                       today: sameDay(day, today),
                       picked: sameDay(day, picked),
                       dots: List.filled(marks(day), null),

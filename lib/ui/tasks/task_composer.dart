@@ -313,18 +313,7 @@ class TaskComposer extends StatelessWidget {
                     picker(200),
                     if (shortcut != null) ...[
                       const SizedBox(width: 10),
-                      ExcludeSemantics(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 2),
-                          child: Text(
-                            shortcut!,
-                            style: TextRole.label.inColor(
-                              ink.quiet,
-                              touch: false,
-                            ),
-                          ),
-                        ),
-                      ),
+                      TaskKey(shortcut!),
                     ],
                   ],
                 ],

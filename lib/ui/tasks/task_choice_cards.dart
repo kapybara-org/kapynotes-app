@@ -166,6 +166,24 @@ BoxDecoration taskCard(BuildContext context) {
 
 /// Increase contrast's 1 px outline for a Tasks control of [radius], drawn
 /// over it so nothing moves. Null with Increase contrast off.
+/// How wide [text] runs on one line in [style] at the window's text size.
+double _lineWidth(BuildContext context, String text, TextStyle style) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: style),
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  return width;
+}
+
+/// Text set past 1.3x, where a phone's pair stacks Pick under the task
+/// and Stop choosing under the foot, so the words keep the card's width.
+bool taskLargeText(BuildContext context) =>
+    MediaQuery.textScalerOf(context).scale(16) > 16 * 1.3;
+
 BoxDecoration? taskContrastEdge(BuildContext context, double radius) =>
     context.palette.increasedContrast
     ? BoxDecoration(
@@ -217,12 +235,8 @@ class TaskCardMeta extends StatelessWidget {
     final words = [?label, ?added].join(' · ');
     return Row(
       children: [
-        // A note without a colour has no swatch, so its name starts flush
-        // with the task's words.
-        if (label != null &&
-            !phone &&
-            NoteSwatch.coloured(context, item.note)) ...[
-          NoteSwatch(note: item.note, size: 8),
+        if (label != null) ...[
+          NoteDot(note: item.note),
           const SizedBox(width: 6),
         ],
         Flexible(
@@ -326,6 +340,8 @@ class _TaskPairCardState extends State<TaskPairCard> {
     final pair = widget.pair;
     final phone = widget.phone;
     final last = pair.pairsLeft == 0;
+    final window = MediaQuery.sizeOf(context);
+    final tight = !phone && (window.width < 900 || window.height < 800);
     final left = _PairOption(
       key: const ValueKey('tasks-pair-left'),
       heading: pair.chosen ? 'Most important so far' : 'First on your list',
@@ -341,6 +357,7 @@ class _TaskPairCardState extends State<TaskPairCard> {
       onPressed: widget.onKeep,
       onMenu: _menu(pair.left),
       phone: phone,
+      tight: tight,
     );
     final right = _PairOption(
       key: const ValueKey('tasks-pair-right'),
@@ -357,10 +374,14 @@ class _TaskPairCardState extends State<TaskPairCard> {
       onPressed: widget.onTake,
       onMenu: _menu(pair.right),
       phone: phone,
+      tight: tight,
     );
     final quiet = phone
         ? TextRole.body.inColor(ink.quiet, touch: false)
         : TextRole.secondary.inColor(ink.quiet, touch: false);
+    final countStyle = TextRole.secondary
+        .inColor(ink.quiet, touch: false)
+        .copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
     Widget count(String label, {required bool pie}) => Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -370,32 +391,31 @@ class _TaskPairCardState extends State<TaskPairCard> {
               done: pair.seen,
               total: pair.total,
               fill: ink.quiet,
+              track: ink.quiet,
               check: ink.card,
             ),
           ),
           const SizedBox(width: 6),
         ],
-        Text(
-          label,
-          style: TextRole.secondary
-              .inColor(ink.quiet, touch: false)
-              .copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
-        ),
+        Text(label, style: countStyle),
       ],
     );
     final stacked =
         phone && MediaQuery.textScalerOf(context).scale(13) > 13 * 1.5;
+    const question = 'Which is more important?';
+    final titleStyle = phone
+        ? TextRole.body.inColor(
+            ink.text,
+            weight: AppWeight.semibold,
+            touch: true,
+          )
+        : taskText(18, 23, ink.text, AppWeight.semibold);
     final title = Semantics(
       header: true,
-      child: Text(
-        'Which is more important?',
-        style: phone
-            ? TextRole.body.inColor(ink.text, touch: true)
-            : TextRole.body.inColor(ink.text, line: 22, touch: true),
-      ),
+      child: Text(question, style: titleStyle),
     );
-    final progress = Stack(
-      alignment: stacked ? Alignment.centerLeft : Alignment.centerRight,
+    Widget progress({required bool apart}) => Stack(
+      alignment: apart ? Alignment.centerLeft : Alignment.centerRight,
       children: [
         Visibility(
           visible: false,
@@ -414,20 +434,23 @@ class _TaskPairCardState extends State<TaskPairCard> {
         ),
       ],
     );
-    final head = stacked
+    Widget head({required bool apart}) => apart
         ? Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: 2,
-            children: [title, progress],
+            children: [title, progress(apart: true)],
           )
         : Row(
             children: [
               Expanded(child: title),
               const SizedBox(width: 8),
-              progress,
+              progress(apart: false),
             ],
           );
-    final explain = !pair.chosen && !pair.joined;
+    final explain =
+        !pair.chosen &&
+        !pair.joined &&
+        !(tight && MediaQuery.textScalerOf(context).scale(16) >= 16 * 1.5);
     final or = ExcludeSemantics(
       child: Text(
         'or',
@@ -457,8 +480,14 @@ class _TaskPairCardState extends State<TaskPairCard> {
       key: const ValueKey('tasks-pair'),
       padding: phone
           ? const EdgeInsets.fromLTRB(16, 16, 16, 3)
-          : const EdgeInsets.fromLTRB(16, 16, 16, 10),
-      decoration: taskCard(context),
+          : tight
+          ? const EdgeInsets.fromLTRB(14, 14, 14, 8)
+          : const EdgeInsets.fromLTRB(18, 18, 18, 12),
+      decoration: BoxDecoration(
+        color: context.palette.trackBackground,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      foregroundDecoration: taskContrastEdge(context, 18),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final beside =
@@ -467,9 +496,21 @@ class _TaskPairCardState extends State<TaskPairCard> {
                   _pairBesideWidth *
                       MediaQuery.textScalerOf(context).scale(16) /
                       16;
+          final headApart =
+              stacked ||
+              (tight &&
+                  _lineWidth(context, question, titleStyle) +
+                          8 +
+                          20 +
+                          _lineWidth(
+                            context,
+                            '${pair.total} of ${pair.total} seen',
+                            countStyle,
+                          ) >
+                      constraints.maxWidth);
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 12,
+            spacing: tight ? 8 : 12,
             children: [
               if (done != null && done.doneAt != null)
                 Row(
@@ -507,7 +548,7 @@ class _TaskPairCardState extends State<TaskPairCard> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 spacing: 4,
                 children: [
-                  head,
+                  head(apart: headApart),
                   if (explain)
                     Text(
                       phone
@@ -541,14 +582,23 @@ class _TaskPairCardState extends State<TaskPairCard> {
               else
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: phone ? 0 : 4,
+                  spacing: phone || tight ? 0 : 4,
                   children: [left, or, right],
                 ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: phone ? 0 : 4,
-                children: [foot, start],
-              ),
+              if ((phone && !taskLargeText(context)) || tight)
+                Row(
+                  spacing: 8,
+                  children: [
+                    Expanded(child: foot),
+                    start,
+                  ],
+                )
+              else
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: phone ? 0 : 4,
+                  children: [foot, start],
+                ),
             ],
           );
         },
@@ -568,6 +618,7 @@ class _PairOption extends StatefulWidget {
     required this.onPressed,
     this.onMenu,
     required this.phone,
+    this.tight = false,
   });
 
   final String heading;
@@ -581,6 +632,9 @@ class _PairOption extends StatefulWidget {
   final ValueChanged<Offset>? onMenu;
   final bool phone;
 
+  /// In a narrow or low window: closer to its words.
+  final bool tight;
+
   @override
   State<_PairOption> createState() => _PairOptionState();
 }
@@ -593,26 +647,37 @@ class _PairOptionState extends State<_PairOption> {
   Widget build(BuildContext context) {
     final ink = TaskInk.of(context);
     final phone = widget.phone;
+    final pickBeside = phone && !taskLargeText(context);
     final lit = (_hovered && !phone) || _focused || widget.marked;
     final key = widget.keyLabel;
-    final pick = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          'Pick',
-          style: TextRole.secondary.inColor(
-            lit ? ink.text : ink.secondary,
-            weight: AppWeight.medium,
-            touch: false,
+    final palette = context.palette;
+    final pick = Container(
+      height: phone ? 36 : 28,
+      padding: EdgeInsets.only(
+        left: phone ? 16 : 10,
+        right: phone ? 16 : (key != null ? 4 : 10),
+      ),
+      decoration: BoxDecoration(
+        color: lit ? palette.desk.hover : ink.fill,
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'Pick',
+            style: TextRole.secondary.inColor(
+              ink.text,
+              weight: AppWeight.semibold,
+              touch: false,
+            ),
           ),
-        ),
-        if (!phone)
-          if (key != null) ...[
+          if (!phone && key != null) ...[
             const SizedBox(width: 6),
             TaskKey(key),
-          ] else
-            const SizedBox(height: 20),
-      ],
+          ],
+        ],
+      ),
     );
     return Semantics(
       button: true,
@@ -634,57 +699,75 @@ class _PairOptionState extends State<_PairOption> {
             onTap: widget.onPressed,
             child: Container(
               constraints: BoxConstraints(minHeight: phone ? 44 : 0),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              padding: widget.tight
+                  ? const EdgeInsets.symmetric(horizontal: 12, vertical: 10)
+                  : const EdgeInsets.symmetric(horizontal: 15, vertical: 14),
               decoration: BoxDecoration(
-                color: lit && !phone ? ink.lifted : ink.fill,
-                border: phone
-                    ? null
-                    : Border.all(color: lit ? ink.mark : ink.edge),
-                borderRadius: BorderRadius.circular(phone ? 8 : 7),
+                color: ink.card,
+                border: Border.all(
+                  color: lit && !phone
+                      ? ink.mark
+                      : palette.increasedContrast
+                      ? palette.controlBorder
+                      : palette.desk.line,
+                ),
+                borderRadius: BorderRadius.circular(13),
               ),
-              foregroundDecoration: !phone
-                  ? null
-                  : widget.marked
+              foregroundDecoration: phone && widget.marked
                   ? BoxDecoration(
                       border: Border.all(color: ink.mark),
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(13),
                     )
-                  : taskContrastEdge(context, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                spacing: phone ? 2 : 4,
+                  : null,
+              child: Row(
                 children: [
-                  Text(
-                    widget.heading,
-                    style: TextRole.secondary.inColor(
-                      phone ? ink.secondary : ink.quietOnLift,
-                      touch: false,
-                    ),
-                  ),
-                  Text(
-                    widget.item.words,
-                    maxLines: phone ? 3 : 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: phone
-                        ? TextRole.row.inColor(ink.text, line: 22, touch: true)
-                        : TextRole.row.inColor(
-                            ink.text,
-                            weight: AppWeight.regular,
-                            line: 20,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: phone ? 2 : 4,
+                      children: [
+                        Text(
+                          widget.heading,
+                          style: TextRole.secondary.inColor(
+                            ink.secondary,
                             touch: false,
                           ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Row(
-                      children: [
-                        Expanded(child: widget.meta),
-                        const SizedBox(width: 8),
-                        pick,
+                        ),
+                        Text(
+                          widget.item.words,
+                          maxLines: phone ? 3 : 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: phone
+                              ? TextRole.row.inColor(
+                                  ink.text,
+                                  weight: AppWeight.semibold,
+                                  line: 22,
+                                  touch: true,
+                                )
+                              : taskText(
+                                  18,
+                                  23,
+                                  ink.text,
+                                  570,
+                                ).copyWith(letterSpacing: -0.25),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Row(
+                            children: [
+                              Expanded(child: widget.meta),
+                              if (!pickBeside) ...[
+                                const SizedBox(width: 8),
+                                pick,
+                              ],
+                            ],
+                          ),
+                        ),
                       ],
                     ),
                   ),
+                  if (pickBeside) ...[const SizedBox(width: 12), pick],
                 ],
               ),
             ),
@@ -806,14 +889,23 @@ class TaskKey extends StatelessWidget {
     return ExcludeSemantics(
       child: Container(
         height: 20,
-        constraints: const BoxConstraints(minWidth: 20),
-        padding: const EdgeInsets.symmetric(horizontal: 5),
+        constraints: const BoxConstraints(minWidth: 22),
+        padding: const EdgeInsets.symmetric(horizontal: 4),
         alignment: Alignment.center,
         decoration: BoxDecoration(
+          color: ink.card,
           border: Border.all(color: ink.keyEdge),
-          borderRadius: BorderRadius.circular(4),
+          borderRadius: BorderRadius.circular(5),
         ),
-        child: Text(label, style: _mono(ink.secondary)),
+        child: Text(
+          label,
+          style: TextRole.secondary.inColor(
+            ink.secondary,
+            weight: AppWeight.medium,
+            line: 16,
+            touch: false,
+          ),
+        ),
       ),
     );
   }
@@ -858,7 +950,7 @@ class _StopButtonState extends State<_StopButton> {
   Widget build(BuildContext context) {
     final ink = TaskInk.of(context);
     final phone = widget.phone;
-    final color = _hovered || _focused ? ink.secondary : ink.quiet;
+    final color = _hovered || _focused ? ink.secondary : ink.text;
     return Semantics(
       button: true,
       label: 'Stop choosing and start ${widget.task}',
@@ -912,9 +1004,14 @@ class _StopButtonState extends State<_StopButton> {
                             child: Text(
                               'Stop choosing',
                               style: phone
-                                  ? TextRole.body.inColor(color, touch: false)
+                                  ? TextRole.body.inColor(
+                                      color,
+                                      weight: AppWeight.semibold,
+                                      touch: false,
+                                    )
                                   : TextRole.secondary.inColor(
                                       color,
+                                      weight: AppWeight.semibold,
                                       touch: false,
                                     ),
                             ),
@@ -1165,8 +1262,8 @@ class TaskDoNowCard extends StatelessWidget {
           padding: const EdgeInsets.only(top: 2),
           child: Row(
             children: [
-              if (label != null && !phone) ...[
-                NoteSwatch(note: item.note, size: 8),
+              if (label != null) ...[
+                NoteDot(note: item.note),
                 const SizedBox(width: 6),
               ],
               Flexible(
