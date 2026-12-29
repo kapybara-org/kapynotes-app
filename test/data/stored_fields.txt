@@ -16,7 +16,7 @@
 # and settings, hints and caches it may reset lose nothing a person wrote.
 # It also names a file a listed one brings in whose maps are never stored.
 
-dataVersion 1
+dataVersion 2
 
 fields lib/ai/kapy_actions.dart: action add archived colour create_missing date day done edits find folder folder_id id kind label move_to move_to_note_id name new_name note note_id page parent parent_id period pinned remove replacement setting tag task task_id text time title value when words
 fields lib/ai/kapy_ai.dart: added beyond changed d done f hash id kind label lines newNoteId noteId noteIds p refused removed removesMost sources status steps task taskNoteId tasks title url v words
@@ -29,7 +29,7 @@ fields lib/crdt/note_doc.dart: archived att clock created draw fmt hidden nodes 
 fields lib/data/check_in_prefs.dart: minute offer on
 fields lib/data/folders.dart: colour createdAt deleted folder folders id kapy kind lilac look moss name navy noteId notes order parent pattern peach pinned rose sage sea slate stone wheat
 fields lib/data/note.dart: archivedAt attachments body contentKey contentKeyEpoch contentKeyGeneration createdAt drawing formats hiddenAt id spaceId syncedAt trashedAt updatedAt
-fields lib/data/note_attachment.dart: at attachmentId bytes durationMs e engine hash height instruction jobId key kind lang mime name named offset peaks points s segments sp speakers src summary t takes text thumbHash thumbId title transcript width widthFactor
+fields lib/data/note_attachment.dart: at attachmentId bytes decisions device due durationMs e engine gaps hash height instruction jobId key kind lang language mime ms name named offset outline outlineMissed peaks points s segments soundUntil sp speakers src stage startedAt stoppedQuiet summary t takes task text thumbHash thumbId timeline title todos transcript who width widthFactor
 fields lib/data/note_days.dart: alert allDay calendar day days email end event kind meeting minute name noteId occurrence people source start time title
 fields lib/data/note_drawing.dart: c elements f id k p s w z
 fields lib/data/note_format.dart: end format start
@@ -42,6 +42,7 @@ fields lib/data/task_index.dart: addedAt alert anchor cursor day dirty dismissed
 fields lib/data/task_library.dart: end id key replica
 fields lib/data/task_repeat.dart: after days ends every interval monthDay nth on start week weekStart weekday
 fields lib/data/tombstone.dart: deletedAt editedAt id spaceId syncedAt
+fields lib/meetings/meeting_notes.dart: attempts folder hash language nextAt noteId people startedAt title told
 fields lib/notify/reminder.dart: actions at body day exact id kind minute note repeats title
 fields lib/recaps/recap_period.dart: first kind last
 fields lib/sync/doc_store.dart: covers deleted deviceSeq doc from id offline ops opsSinceSnapshot outbox ownOpsSinceSnapshot seed seeded serverEpoch snapshot spaceId unreadSeq unreadSpaceId v
@@ -70,6 +71,7 @@ keeps lib/images/image_ingest.dart: pictures waiting to be processed, by hash
 keeps lib/images/note_image_provider.dart: picture sizes, measured again
 keeps lib/mcp/mcp_service.dart: connected apps' settings and recent changes
 keeps lib/mcp/mcp_settings.dart: settings as connected apps read them, never stored
+keeps lib/meetings/meeting_prefs.dart: meeting settings
 keeps lib/notify/reminder_scheduler.dart: which reminders were handed to the system
 keeps lib/recaps/recap_maker.dart: which recaps were dealt with
 keeps lib/speech/transcription_queue.dart: recordings waiting for their words

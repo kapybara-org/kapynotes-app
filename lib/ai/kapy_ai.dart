@@ -1182,6 +1182,10 @@ abstract class KapyAi extends ChangeNotifier {
   /// as billing decides it.
   int? get newAccountTrialDays => null;
 
+  /// Done once Kapy AI has looked at which models this device has, which
+  /// [recapHold] and [recapEngine] answer from.
+  Future<void> ready() async {}
+
   /// What stops [model] from making a recap now: Kapy AI Cloud locked, or an
   /// account of the person's own that can't answer. Null when nothing does.
   /// Consent is never among them, because the recap drawer shows its own

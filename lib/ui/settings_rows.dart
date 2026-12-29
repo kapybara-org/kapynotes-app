@@ -786,6 +786,7 @@ class SettingsToggleRow extends StatelessWidget {
     this.subtitle,
     this.keys,
     this.trailing,
+    this.leading,
     this.onReset,
   });
 
@@ -798,6 +799,9 @@ class SettingsToggleRow extends StatelessWidget {
   /// What goes before the switch besides keys: a state such as "Found".
   final Widget? trailing;
 
+  /// What goes before the words: an app's icon.
+  final Widget? leading;
+
   /// Flips the switch back to its default; see [SettingsRow.onReset].
   final VoidCallback? onReset;
 
@@ -809,6 +813,7 @@ class SettingsToggleRow extends StatelessWidget {
     final row = SettingsRow(
       title: title,
       subtitle: subtitle,
+      leading: leading,
       onReset: onReset,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,

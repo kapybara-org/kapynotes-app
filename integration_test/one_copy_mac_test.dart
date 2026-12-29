@@ -98,8 +98,19 @@ Future<bool> _actAsSecondCopy() async {
   final meeting = await _meeting();
   final request = File('${meeting.path}/request.json');
   if (!request.existsSync()) return false;
-  final lock = await OneCopy.take(meeting, wait: Duration.zero);
-  if (lock == OneCopyLock.ours) {
+  final asked = jsonDecode(request.readAsStringSync()) as Map;
+  final age = DateTime.now().millisecondsSinceEpoch - (asked['at'] as int);
+  if (asked['from'] == pid || age > 120000) {
+    request.deleteSync();
+    return false;
+  }
+  final race = asked['case'] == 'race';
+  File('${meeting.path}/started.json').writeAsStringSync('{"pid": $pid}');
+  // The app's own wait, asking the first copy whether it is staying.
+  final waited = Stopwatch()..start();
+  final lock = await OneCopy.take(meeting);
+  final ms = waited.elapsedMilliseconds;
+  if (lock == OneCopyLock.ours && !race) {
     await OneCopy.release();
     request.deleteSync();
     return false;
@@ -108,9 +119,12 @@ Future<bool> _actAsSecondCopy() async {
     jsonEncode({
       'pid': pid,
       'lock': lock.name,
+      'ms': ms,
       'at': DateTime.now().millisecondsSinceEpoch,
     }),
   );
+  // Holding the lock, the app would open its own window from here.
+  if (race) exit(0);
   if (await OneCopy.showOther()) exit(0);
   File('${meeting.path}/refused.json').writeAsStringSync(
     jsonEncode({'at': DateTime.now().millisecondsSinceEpoch}),
@@ -195,6 +209,52 @@ void main() {
       await _forward(tester, pinned: pinned);
     });
   }
+
+  testWidgets('a copy that is quitting says nothing when asked, and the '
+      'second copy waits for it and opens its own window', (tester) async {
+    Future<void> pause(int ms) =>
+        tester.runAsync(() => Future<void>.delayed(Duration(milliseconds: ms)));
+    final meeting = await _meeting();
+    if (meeting.existsSync()) meeting.deleteSync(recursive: true);
+    meeting.createSync(recursive: true);
+    expect(await OneCopy.take(meeting, wait: Duration.zero), OneCopyLock.ours);
+    await OneCopy.quitting();
+    addTearDown(() => OneCopy.quitting(false));
+    final request = File('${meeting.path}/request.json');
+    request.writeAsStringSync(
+      jsonEncode({
+        'from': pid,
+        'case': 'race',
+        'at': DateTime.now().millisecondsSinceEpoch,
+      }),
+    );
+    addTearDown(() {
+      if (request.existsSync()) request.deleteSync();
+    });
+
+    final bundle = File(Platform.resolvedExecutable).parent.parent.parent.path;
+    final opened = await Process.run('/usr/bin/open', ['-n', bundle]);
+    expect(opened.exitCode, 0);
+    final started = File('${meeting.path}/started.json');
+    for (var i = 0; i < 240 && !started.existsSync(); i++) {
+      await pause(250);
+    }
+    expect(started.existsSync(), isTrue, reason: 'the second copy started');
+    await pause(3000);
+    await OneCopy.release();
+    _log('case=quitting first copy let go 3 s after the second started');
+
+    final answer = File('${meeting.path}/answer.json');
+    for (var i = 0; i < 80 && !answer.existsSync(); i++) {
+      await pause(250);
+    }
+    expect(answer.existsSync(), isTrue, reason: 'the second copy answered');
+    final said = jsonDecode(answer.readAsStringSync()) as Map;
+    _log('case=quitting second copy found $said');
+    expect(said['lock'], OneCopyLock.ours.name);
+    expect(said['ms'] as int, greaterThan(2500));
+    expect(said['ms'] as int, lessThan(OneCopy.wait.inMilliseconds));
+  });
 }
 
 /// Keep on top puts the notes window at the floating level, which the window
@@ -214,7 +274,17 @@ Future<void> _forward(WidgetTester tester, {required bool pinned}) async {
   meeting.createSync(recursive: true);
   final mine = await OneCopy.take(meeting, wait: Duration.zero);
   expect(mine, OneCopyLock.ours);
-  File('${meeting.path}/request.json').writeAsStringSync('{"from": $pid}');
+  final request = File('${meeting.path}/request.json');
+  request.writeAsStringSync(
+    jsonEncode({
+      'from': pid,
+      'case': 'forward',
+      'at': DateTime.now().millisecondsSinceEpoch,
+    }),
+  );
+  addTearDown(() {
+    if (request.existsSync()) request.deleteSync();
+  });
 
   final nobody = await OneCopy.showOther();
   _log('case=forward showOther with no other copy -> $nobody');
@@ -246,6 +316,7 @@ Future<void> _forward(WidgetTester tester, {required bool pinned}) async {
     '${'${opened.stderr}'.trim()}',
   );
   expect(opened.exitCode, 0);
+  final launched = Stopwatch()..start();
 
   final answer = File('${meeting.path}/answer.json');
   for (var i = 0; i < 240 && !answer.existsSync(); i++) {
@@ -255,6 +326,11 @@ Future<void> _forward(WidgetTester tester, {required bool pinned}) async {
   final said = jsonDecode(answer.readAsStringSync()) as Map;
   _log('case=forward second copy found $said');
   expect(said['lock'], OneCopyLock.elsewhere.name);
+  expect(
+    said['ms'] as int,
+    lessThan(1500),
+    reason: 'the first copy said it was staying, so no 10 s wait',
+  );
 
   // The second copy says yes only once it has seen this copy in front, and
   // quits on it; give the system a few seconds past its own wait.
@@ -268,7 +344,9 @@ Future<void> _forward(WidgetTester tester, {required bool pinned}) async {
     await pause(250);
   }
   _log(
-    'case=forward after ${waited.elapsedMilliseconds} ms: first copy '
+    'case=forward in front ${launched.elapsedMilliseconds} ms after open -n '
+    '(a debug build; the second copy decided in ${said['ms']} ms); '
+    'after ${waited.elapsedMilliseconds} ms: first copy '
     '${await where()}; second copy refused: ${refused.existsSync()}',
   );
   expect(refused.existsSync(), isFalse, reason: 'showOther said yes');

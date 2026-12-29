@@ -17,6 +17,8 @@
 # - apple_transcribe and voice_recording, which need speech recognition or
 #   the microphone. voice_recording runs when it's named, after
 #   mac_microphone.sh has given the runner one;
+# - meeting_calls, which needs the microphone and the stand-in apps that
+#   meeting_calls/setup.sh starts. It runs when it's named, after both;
 # - apple_import, which reads Notes and Reminders. It runs when it's named,
 #   after mac_apple_import.sh has filled them, which sets
 #   APPLE_IMPORT_SEEDED=true;
@@ -45,6 +47,7 @@ else
     case ${test#integration_test/} in
       phone_* | kapy_ask_box_test.dart | kapy_ai_sheet_test.dart) ;;
       apple_transcribe_test.dart | voice_recording_test.dart) ;;
+      meeting_calls_test.dart) ;;
       apple_import_test.dart) ;;
       gemma_summary_test.dart | parakeet_transcribe_test.dart) ;;
       one_copy_mac_test.dart) ;;

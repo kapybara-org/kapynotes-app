@@ -20,13 +20,15 @@ import 'context_menu.dart';
 import 'editor/editor_context_menu.dart';
 import 'editor/voice_chip.dart';
 import 'busy_pie.dart';
+import 'compact_icon_button.dart';
 import 'settings_rows.dart' show SettingsPie, SettingsSegmented;
+import 'side_panel.dart';
 import 'tag_colours.dart';
 import 'tonal_button.dart';
 import 'touch_sheet.dart';
 import 'voice_note_ask.dart';
 
-/// What the dialog can offer beyond playback, decided by the caller.
+/// What a recording can offer beyond playback, decided by the caller.
 ///
 /// Passed in rather than worked out here because everything that decides it —
 /// whether there is an account, whether consent was given, how many minutes
@@ -88,32 +90,27 @@ class VoiceNoteActions {
   final VoiceAskActions? ask;
 }
 
-/// Opens a recording: a dialog on desktop, a tall sheet on a phone.
-///
-/// The split follows `openSettingsDialog`, so a recording opens the same way
-/// everything else in the app does.
-Future<void> openVoiceNoteDialog(
+/// Opens a recording on a phone or a tablet: a tall sheet. A computer opens
+/// it in the panel beside the note instead, as a [VoiceNoteView] with
+/// [VoiceNoteView.onClose].
+Future<void> openVoiceNoteSheet(
   BuildContext context, {
   required NoteVoiceRef ref,
   required VoiceChipState state,
   VoicePlayer? player,
   VoiceNoteActions actions = const VoiceNoteActions(),
   DateTime? recordedAt,
-}) {
-  Widget build({required bool asSheet}) => VoiceNoteView(
+}) => showTouchSheet<void>(
+  context,
+  builder: (_) => VoiceNoteView(
     ref: ref,
     state: state,
     player: player,
     actions: actions,
     recordedAt: recordedAt,
-    asSheet: asSheet,
-  );
-
-  return showSheetOrDialog<void>(
-    context,
-    builder: (asSheet) => build(asSheet: asSheet),
-  );
-}
+    asSheet: true,
+  ),
+);
 
 class VoiceNoteView extends StatefulWidget {
   const VoiceNoteView({
@@ -124,14 +121,23 @@ class VoiceNoteView extends StatefulWidget {
     this.actions = const VoiceNoteActions(),
     this.recordedAt,
     this.asSheet = false,
+    this.onClose,
   });
 
+  /// The recording as the note has it now. Beside the note it follows the
+  /// note: a transcript that arrives, a rename on another device.
   final NoteVoiceRef ref;
   final VoiceChipState state;
   final VoicePlayer? player;
   final VoiceNoteActions actions;
   final DateTime? recordedAt;
+
+  /// The sheet on a phone or a tablet; otherwise the panel beside the note.
   final bool asSheet;
+
+  /// Closes the panel: ✕, Back to note, Escape and Delete. The sheet closes
+  /// as the route it is.
+  final VoidCallback? onClose;
 
   @override
   State<VoiceNoteView> createState() => _VoiceNoteViewState();
@@ -159,14 +165,19 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
 
   late bool _onSummary;
 
-  /// The recording as this dialog has it, which is ahead of the note for as
-  /// long as the dialog is open.
+  /// The recording as shown, ahead of the note until the note has an edit
+  /// made here.
   ///
-  /// The dialog is a route: it is built once with a ref and is not rebuilt
+  /// The sheet is a route: it is built once with a ref and is not rebuilt
   /// when the note changes underneath. Renaming it, naming a speaker or
   /// writing a post has to show up immediately, so the edit is made here and
-  /// handed to [VoiceNoteActions.onChanged] to persist.
+  /// handed to [VoiceNoteActions.onChanged] to persist. The panel is rebuilt
+  /// with the note's, which takes over again.
   late NoteVoiceRef _live;
+
+  /// Whether Summary or Transcript was picked here, after which a summary
+  /// that arrives leaves the page alone.
+  bool _picked = false;
 
   /// The transcript as rows, and when each summary point was said, worked
   /// out once per transcript and summary rather than on every build: a long
@@ -207,6 +218,34 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
     player.addListener(_followPlayer);
     player.positionListenable.addListener(_followPlayer);
     _playingRow = _rowPlaying();
+  }
+
+  @override
+  void didUpdateWidget(VoiceNoteView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final ref = widget.ref;
+    if (identical(ref, oldWidget.ref)) return;
+    final before = oldWidget.ref;
+    _live = ref;
+    if (ref.transcript case final transcript?
+        when !identical(transcript, before.transcript)) {
+      widget.player?.setPauses(ref.hash, pausesIn(transcript.segments));
+    }
+    // A summary that arrives while the panel waits on one is what it was
+    // waiting for.
+    if (before.summary == null && ref.summary != null && !_picked) {
+      _onSummary = true;
+      if (_searching) _endSearch();
+    }
+    if (ref.transcript == null && _searching) _endSearch();
+    _playingRow = _rowPlaying();
+  }
+
+  /// ✕: the panel's own close, or the sheet's route.
+  void _close() {
+    final close = widget.onClose;
+    if (close != null) return close();
+    Navigator.of(context).maybePop();
   }
 
   @override
@@ -365,13 +404,13 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
     _reveal(_matches[_match].row);
   }
 
-  void _closeSearch() {
+  void _closeSearch() => setState(_endSearch);
+
+  void _endSearch() {
     _query.clear();
-    setState(() {
-      _searching = false;
-      _matches = const [];
-      _needle = 0;
-    });
+    _searching = false;
+    _matches = const [];
+    _needle = 0;
   }
 
   /// The summary as bullet lines, or the transcript as paragraphs: what
@@ -389,6 +428,9 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
 
   String get _title => _ref.summary?.title ?? 'Voice note';
 
+  /// How far the rows sit in from the edges: see [_Side].
+  double get _side => widget.asSheet ? 22 : 16;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -397,67 +439,84 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
     final ask = widget.actions.ask;
     final posting = widget.actions.onRewrite != null && _ref.transcript != null;
     final top = _pageTop();
-    final body = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _Header(
-          title: _title,
-          subtitle: _subtitle(),
-          onMore: (anchor) => unawaited(_showMore(anchor)),
-          onClose: () => Navigator.of(context).maybePop(),
-        ),
-        VoiceNotePlayerRow(ref: _ref, player: widget.player),
-        _SwitchRow(
-          onSummary: _onSummary,
-          onChanged: (summary) {
-            if (summary) _closeSearch();
-            setState(() => _onSummary = summary);
-          },
-          onSearch: _onSummary || _layout().isEmpty || _searching
-              ? null
-              : () => setState(() => _searching = true),
-          insertLabel: _onSummary ? 'Insert summary' : 'Insert transcript',
-          onInsert: insertable == null || insert == null
-              ? null
-              : () {
-                  insert(insertable);
-                  Navigator.of(context).maybePop();
-                },
-        ),
-        Expanded(
-          child: ask == null && !posting
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    ?top,
-                    Expanded(child: _content(palette)),
-                  ],
-                )
-              : VoiceAsk(
-                  actions: ask,
-                  ref: _ref,
-                  top: top,
-                  page: _content(palette),
-                  unavailable: ask == null ? null : _askUnavailable(ask),
-                  compact: widget.asSheet,
-                  summaryInView: _onSummary,
-                  onPlay: (at) => unawaited(_seekTo(at)),
-                  onCited: _cite,
-                  onInsert: insert == null
-                      ? null
-                      : (text) {
-                          insert(text);
-                          Navigator.of(context).maybePop();
-                        },
-                  onCopy: (text) => unawaited(_copy(text)),
-                  onWrite: posting ? _write : null,
-                  onRemove: widget.actions.onChanged == null
-                      ? null
-                      : (take) => _apply(_ref.withoutTake(take)),
-                ),
-        ),
-      ],
+    final panel = !widget.asSheet;
+    final body = _Side(
+      inset: _side,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (panel)
+            _PanelHeader(
+              title: _title,
+              subtitle: _subtitle(),
+              onMore: (anchor) => unawaited(_showMore(anchor)),
+              onClose: _close,
+            )
+          else
+            _Header(
+              title: _title,
+              subtitle: _subtitle(),
+              onMore: (anchor) => unawaited(_showMore(anchor)),
+              onClose: _close,
+            ),
+          VoiceNotePlayerRow(ref: _ref, player: widget.player, stacked: panel),
+          _SwitchRow(
+            onSummary: _onSummary,
+            onChanged: (summary) {
+              if (summary) _closeSearch();
+              setState(() {
+                _onSummary = summary;
+                _picked = true;
+              });
+            },
+            onSearch: _onSummary || _layout().isEmpty || _searching
+                ? null
+                : () => setState(() => _searching = true),
+            insertLabel: _onSummary ? 'Insert summary' : 'Insert transcript',
+            onInsert: insertable == null || insert == null
+                ? null
+                : () {
+                    insert(insertable);
+                    // Beside the note, the panel stays, so the words are seen
+                    // landing.
+                    if (!panel) _close();
+                  },
+          ),
+          Expanded(
+            child: ask == null && !posting
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ?top,
+                      Expanded(child: _content(palette)),
+                    ],
+                  )
+                : VoiceAsk(
+                    actions: ask,
+                    ref: _ref,
+                    top: top,
+                    page: _content(palette),
+                    unavailable: ask == null ? null : _askUnavailable(ask),
+                    compact: widget.asSheet,
+                    summaryInView: _onSummary,
+                    onPlay: (at) => unawaited(_seekTo(at)),
+                    onCited: _cite,
+                    onInsert: insert == null
+                        ? null
+                        : (text) {
+                            insert(text);
+                            if (!panel) _close();
+                          },
+                    onCopy: (text) => unawaited(_copy(text)),
+                    onWrite: posting ? _write : null,
+                    onRemove: widget.actions.onChanged == null
+                        ? null
+                        : (take) => _apply(_ref.withoutTake(take)),
+                  ),
+          ),
+        ],
+      ),
     );
 
     if (widget.asSheet) {
@@ -480,9 +539,18 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
         ),
       );
     }
-    return Dialog(
-      backgroundColor: palette.surfaceBackground,
-      child: SizedBox(width: 620, height: 640, child: body),
+    // Escape from anywhere in the panel closes it, once nothing nearer,
+    // such as the search, has used the press.
+    return Actions(
+      actions: {
+        DismissIntent: CallbackAction<DismissIntent>(
+          onInvoke: (_) {
+            _close();
+            return null;
+          },
+        ),
+      },
+      child: body,
     );
   }
 
@@ -509,7 +577,10 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
     };
     setState(() {
       _cited = rows;
-      if (rows.isNotEmpty && !widget.asSheet) _onSummary = false;
+      if (rows.isNotEmpty && !widget.asSheet) {
+        _onSummary = false;
+        _picked = true;
+      }
     });
     if (rows.isEmpty || widget.asSheet) return;
     _reveal(rows.reduce(min));
@@ -604,7 +675,7 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
     final summary = _ref.summary!;
     final moments = _summaryMoments();
     return ListView(
-      padding: const EdgeInsets.fromLTRB(22, 14, 22, 20),
+      padding: EdgeInsets.fromLTRB(_side, 14, _side, 20),
       children: [
         for (final (index, point) in summary.points.indexed)
           Padding(
@@ -703,15 +774,15 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
     );
     if (asked == null || !mounted) return;
     save(asked.trim().isEmpty ? null : asked);
-    // Redoing it is the only way to see what changed, and the dialog cannot
-    // watch the note it is written to — so this closes and lets the chip say
-    // "Summarising…" as it goes.
+    // Redoing it is the only way to see what changed. The panel follows the
+    // note and says "Summarising…" as it goes; the sheet can't watch the
+    // note, so it closes and lets the chip say it.
     final regenerate = widget.actions.onRegenerateSummary;
     if (regenerate == null) return;
     final redo = await _confirmRedo();
     if (!mounted || !redo) return;
     regenerate();
-    Navigator.of(context).maybePop();
+    if (widget.asSheet) _close();
   }
 
   Future<bool> _confirmRedo() async =>
@@ -743,9 +814,16 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
     final rename = widget.actions.onChanged == null
         ? null
         : (int speaker) => unawaited(_renameSpeaker(speaker));
+    // The times' column, which grows with the text in the panel so a time
+    // stays on one line.
+    final times = widget.asSheet
+        ? 46.0
+        : MediaQuery.textScalerOf(context).scale(AppTypeScale.caption) *
+              46 /
+              AppTypeScale.caption;
     return ListView.builder(
       controller: _transcriptScroll,
-      padding: const EdgeInsets.fromLTRB(14, 6, 14, 20),
+      padding: EdgeInsets.fromLTRB(_side - 8, 6, _side - 8, 20),
       itemCount: rows.length + 1,
       itemBuilder: (context, index) {
         if (index == rows.length) {
@@ -784,7 +862,7 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
             children: [
               if (row.startsTurn)
                 Padding(
-                  padding: const EdgeInsets.only(left: 46, bottom: 3),
+                  padding: EdgeInsets.only(left: times, bottom: 3),
                   child: _SpeakerLabel(
                     name: transcript.nameFor(row.speaker!),
                     color: speakerColor(palette, row.speaker!),
@@ -799,7 +877,7 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
                   SizedBox(
                     // A cited row gives ten of these to its green edge, so
                     // its words stay in line with the rest.
-                    width: cited ? 36 : 46,
+                    width: cited ? times - 10 : times,
                     child: Text(
                       formatVoiceDuration(start),
                       style: TextStyle(
@@ -1030,7 +1108,7 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
       case 'delete':
         if (await _confirmDelete()) {
           actions.onDelete?.call();
-          if (mounted) Navigator.of(context).maybePop();
+          if (mounted) _close();
         }
     }
   }
@@ -1232,15 +1310,115 @@ class _Header extends StatelessWidget {
   }
 }
 
+/// The panel's bar, as Kapy AI's and the Transcript's: the recording's name,
+/// More and ✕. Over the whole page of a narrow window the way back to the
+/// note leads, in place of the ✕, as in Kapy AI's. When it was made and how
+/// long it runs go under the bar.
+class _PanelHeader extends StatelessWidget {
+  const _PanelHeader({
+    required this.title,
+    required this.subtitle,
+    required this.onMore,
+    required this.onClose,
+  });
+
+  final String title;
+  final String subtitle;
+
+  /// Handed the button, which the menu opens under.
+  final void Function(BuildContext button) onMore;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final back = SidePanelDock.fills(context);
+    const button = SidePanelHeader.button;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SidePanelHeader(
+          leading: back
+              ? CompactIconButton(
+                  key: const ValueKey('voice-panel-close'),
+                  tooltip: 'Back to note',
+                  extent: button.extent,
+                  radius: button.radius,
+                  onPressed: onClose,
+                  icon: const KapyIcon(KapyIcons.arrowBackRounded, size: 16),
+                )
+              : null,
+          title: title,
+          titleLines: 2,
+          actions: [
+            Builder(
+              builder: (context) => CompactIconButton(
+                key: const ValueKey('voice-panel-more'),
+                tooltip: 'More',
+                extent: button.extent,
+                radius: button.radius,
+                onPressed: () => onMore(context),
+                icon: const KapyIcon(KapyIcons.moreHorizontalRounded, size: 16),
+              ),
+            ),
+            if (!back)
+              CompactIconButton(
+                key: const ValueKey('voice-panel-close'),
+                tooltip: 'Close',
+                extent: button.extent,
+                radius: button.radius,
+                onPressed: onClose,
+                icon: const KapyIcon(KapyIcons.closeRounded, size: 16),
+              ),
+          ],
+        ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(_Side.of(context), 10, 16, 0),
+          child: Text(
+            subtitle,
+            style: TextStyle(
+              fontSize: AppTypeScale.caption,
+              color: palette.textSecondary,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// How far a recording's rows sit in from its edges: 22 on the sheet, and
+/// 16 in the panel beside the note, level with its bar's title.
+class _Side extends InheritedWidget {
+  const _Side({required this.inset, required super.child});
+
+  final double inset;
+
+  static double of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_Side>()?.inset ?? 22;
+
+  @override
+  bool updateShouldNotify(_Side oldWidget) => oldWidget.inset != inset;
+}
+
 /// Play, the waveform to scrub, elapsed / total, and the speed.
 ///
 /// On a computer it is one row. On a phone the waveform takes the row beside
 /// the button, and the time and speed go under it.
 class VoiceNotePlayerRow extends StatefulWidget {
-  const VoiceNotePlayerRow({super.key, required this.ref, this.player});
+  const VoiceNotePlayerRow({
+    super.key,
+    required this.ref,
+    this.player,
+    this.stacked = false,
+  });
 
   final NoteVoiceRef ref;
   final VoicePlayer? player;
+
+  /// The time and speed under the waveform on a computer too, as in the
+  /// panel beside the note, which is too narrow for one row.
+  final bool stacked;
 
   @override
   State<VoiceNotePlayerRow> createState() => _VoiceNotePlayerRowState();
@@ -1364,10 +1542,11 @@ class _VoiceNotePlayerRowState extends State<VoiceNotePlayerRow> {
             final noise = NoiseRemovalScope.maybeOf(context) == null
                 ? null
                 : _NoisePill(hash: widget.ref.hash);
+            final side = _Side.of(context);
 
-            if (!touch) {
+            if (!touch && !widget.stacked) {
               return Padding(
-                padding: const EdgeInsets.fromLTRB(22, 10, 22, 8),
+                padding: EdgeInsets.fromLTRB(side, 10, side, 8),
                 child: Row(
                   children: [
                     play,
@@ -1383,7 +1562,7 @@ class _VoiceNotePlayerRowState extends State<VoiceNotePlayerRow> {
               );
             }
             return Padding(
-              padding: const EdgeInsets.fromLTRB(22, 10, 22, 8),
+              padding: EdgeInsets.fromLTRB(side, 10, side, 8),
               child: Column(
                 children: [
                   Row(
@@ -1394,20 +1573,49 @@ class _VoiceNotePlayerRowState extends State<VoiceNotePlayerRow> {
                     ],
                   ),
                   const SizedBox(height: 6),
-                  SizedBox(
-                    // The ×'s 44 pt target while noise is being removed,
-                    // held all along so the sheet does not jump.
-                    height: noise == null ? null : 44,
-                    child: Row(
-                      children: [
-                        SizedBox(width: size + 12),
-                        time,
-                        const Spacer(),
-                        if (noise != null) ...[noise, const SizedBox(width: 8)],
-                        speed,
-                      ],
+                  if (!touch)
+                    // In the panel, larger text puts the pills under the
+                    // time rather than past the pane's edge.
+                    Container(
+                      width: double.infinity,
+                      padding: EdgeInsets.only(left: size + 12),
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        runSpacing: 6,
+                        children: [
+                          time,
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (noise != null) ...[
+                                noise,
+                                const SizedBox(width: 8),
+                              ],
+                              speed,
+                            ],
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    SizedBox(
+                      // The ×'s 44 pt target while noise is being removed,
+                      // held all along so the sheet does not jump.
+                      height: noise == null ? null : 44,
+                      child: Row(
+                        children: [
+                          SizedBox(width: size + 12),
+                          time,
+                          const Spacer(),
+                          if (noise != null) ...[
+                            noise,
+                            const SizedBox(width: 8),
+                          ],
+                          speed,
+                        ],
+                      ),
                     ),
-                  ),
                 ],
               ),
             );
@@ -1478,7 +1686,7 @@ class _Scrubber extends StatelessWidget {
                 peaks: peaks,
                 progress: fraction,
                 played: palette.accent,
-                unplayed: palette.switchTrackOff,
+                unplayed: palette.quoteBar,
                 bars: (width / 4).floor().clamp(12, 100),
               ),
               foregroundPainter: fraction == null
@@ -1516,6 +1724,12 @@ class _HeadPainter extends CustomPainter {
       old.fraction != fraction || old.color != color;
 }
 
+/// A pill's height: on a computer the least it is, so larger text grows it
+/// rather than being cut; on a touch screen what it is.
+BoxConstraints _pillHeight(double height) => AppPlatform.hasPointer
+    ? BoxConstraints(minHeight: height)
+    : BoxConstraints.tightFor(height: height);
+
 /// Remove noise: one toggle before the speed. Off plays the original; on,
 /// filled in sage, plays the clean copy. The first press fetches what it
 /// needs if this device has never removed noise, then makes the copy, with
@@ -1541,7 +1755,7 @@ class _NoisePill extends StatelessWidget {
       NoiseStage.off || NoiseStage.on => 'Remove noise',
     };
     final label = Container(
-      height: height,
+      constraints: _pillHeight(height),
       padding: const EdgeInsets.symmetric(horizontal: 8),
       alignment: Alignment.center,
       child: Row(
@@ -1744,7 +1958,7 @@ class _SpeedPill extends StatelessWidget {
             borderRadius: BorderRadius.circular(7),
           ),
           child: Container(
-            height: AppPlatform.hasPointer ? 24 : 30,
+            constraints: _pillHeight(AppPlatform.hasPointer ? 24 : 30),
             padding: const EdgeInsets.symmetric(horizontal: 8),
             alignment: Alignment.center,
             child: Text(
@@ -1797,95 +2011,92 @@ class _SwitchRow extends StatelessWidget {
     );
     final extent = pointer ? 28.0 : 40.0;
     final colour = onInsert == null ? palette.textTertiary : palette.accentText;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(22, 6, 16, 2),
-      child: LayoutBuilder(
-        builder: (context, constraints) => Row(
-          children: [
-            // The switch takes the width its two words need, on a phone up
-            // to two thirds of the row, and past that, at a large text size,
-            // is drawn smaller rather than cut.
-            if (pointer)
-              segmented
-            else
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: constraints.maxWidth * 2 / 3,
-                ),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: segmented,
-                ),
-              ),
-            // What is left goes to search and Insert, which keep to the right
-            // and shrink rather than overflow on a narrow phone.
-            Expanded(
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (onSearch != null)
-                        IconButton(
-                          icon: const KapyIcon(
-                            KapyIcons.searchRounded,
-                            size: 18,
-                          ),
-                          tooltip: 'Search transcript',
-                          color: palette.textSecondary,
-                          padding: EdgeInsets.zero,
-                          constraints: BoxConstraints.tightFor(
-                            width: extent,
-                            height: extent,
-                          ),
-                          style: IconButton.styleFrom(
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                          ),
-                          onPressed: onSearch,
-                        ),
-                      const SizedBox(width: 4),
-                      Semantics(
-                        button: true,
-                        enabled: onInsert != null,
-                        child: InkWell(
-                          onTap: onInsert,
-                          borderRadius: BorderRadius.circular(7),
-                          child: Container(
-                            height: pointer ? 26 : 36,
-                            padding: const EdgeInsets.symmetric(horizontal: 6),
-                            alignment: Alignment.center,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                KapyIcon(
-                                  KapyIcons.noteAddRounded,
-                                  size: 16,
-                                  color: colour,
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  insertLabel,
-                                  style: TextRole.control.inColor(colour),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+    final side = _Side.of(context);
+    final trailing = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (onSearch != null)
+          IconButton(
+            icon: const KapyIcon(KapyIcons.searchRounded, size: 18),
+            tooltip: 'Search transcript',
+            color: palette.textSecondary,
+            padding: EdgeInsets.zero,
+            constraints: BoxConstraints.tightFor(width: extent, height: extent),
+            style: IconButton.styleFrom(
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
               ),
             ),
-          ],
+            onPressed: onSearch,
+          ),
+        const SizedBox(width: 4),
+        Semantics(
+          button: true,
+          enabled: onInsert != null,
+          child: InkWell(
+            onTap: onInsert,
+            borderRadius: BorderRadius.circular(7),
+            child: Container(
+              constraints: _pillHeight(pointer ? 26 : 36),
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              alignment: Alignment.center,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  KapyIcon(KapyIcons.noteAddRounded, size: 16, color: colour),
+                  const SizedBox(width: 6),
+                  Text(insertLabel, style: TextRole.control.inColor(colour)),
+                ],
+              ),
+            ),
+          ),
         ),
-      ),
+      ],
+    );
+    return Padding(
+      padding: EdgeInsets.fromLTRB(side, 6, side - 6, 2),
+      child: pointer
+          // In the panel beside the note, search and Insert go under the
+          // switch when larger text leaves no room beside it, rather than
+          // being drawn smaller.
+          ? Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              runSpacing: 4,
+              children: [
+                UnconstrainedBox(child: segmented),
+                trailing,
+              ],
+            )
+          : LayoutBuilder(
+              builder: (context, constraints) => Row(
+                children: [
+                  // The switch takes the width its two words need, up to
+                  // two thirds of the row, and past that, at a large text
+                  // size, is drawn smaller rather than cut.
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: constraints.maxWidth * 2 / 3,
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: segmented,
+                    ),
+                  ),
+                  // What is left goes to search and Insert, which keep to
+                  // the right and shrink rather than overflow on a narrow
+                  // phone.
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: FittedBox(fit: BoxFit.scaleDown, child: trailing),
+                    ),
+                  ),
+                ],
+              ),
+            ),
     );
   }
 }
@@ -1953,8 +2164,9 @@ class _SearchBar extends StatelessWidget {
       visualDensity: VisualDensity.compact,
       onPressed: matches == 0 ? null : () => onStep(by),
     );
+    final side = _Side.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(22, 8, 14, 4),
+      padding: EdgeInsets.fromLTRB(side, 8, side - 8, 4),
       child: CallbackShortcuts(
         bindings: {const SingleActivator(LogicalKeyboardKey.escape): onClose},
         child: Row(
@@ -2036,7 +2248,10 @@ class _Empty extends StatelessWidget {
     return Align(
       alignment: Alignment.topLeft,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(22, 14, 22, 14),
+        padding: EdgeInsets.symmetric(
+          horizontal: _Side.of(context),
+          vertical: 14,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -2123,7 +2338,7 @@ class _SpeakerBar extends StatelessWidget {
     );
     return Container(
       width: double.infinity,
-      margin: const EdgeInsets.symmetric(horizontal: 22),
+      margin: EdgeInsets.symmetric(horizontal: _Side.of(context)),
       padding: const EdgeInsets.fromLTRB(0, 8, 0, 8),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: palette.separator)),
@@ -2141,7 +2356,13 @@ class _SpeakerBar extends StatelessWidget {
               boxed: true,
               onPressed: onRename == null ? null : () => onRename!(speaker),
             ),
-          if (onRename != null) Text('Tap a name to change it.', style: quiet),
+          if (onRename != null)
+            Text(
+              AppPlatform.hasPointer
+                  ? 'Click a name to change it.'
+                  : 'Tap a name to change it.',
+              style: quiet,
+            ),
         ],
       ),
     );
@@ -2194,7 +2415,7 @@ class _SpeakerLabel extends StatelessWidget {
       side: boxed ? BorderSide(color: palette.controlBorder) : BorderSide.none,
     );
     final padded = Container(
-      height: boxed ? 22 : null,
+      constraints: boxed ? _pillHeight(22) : null,
       padding: EdgeInsets.symmetric(horizontal: boxed ? 8 : 4, vertical: 2),
       decoration: ShapeDecoration(
         shape: shape,

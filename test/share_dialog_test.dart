@@ -2315,6 +2315,89 @@ void main() {
     },
   );
 
+  test("a private copy keeps a meeting's words and what it came to, though "
+      'its sound never left the computer that recorded it', () async {
+    final root = await Directory.systemTemp.createTemp('kapy-copy-');
+    addTearDown(() => root.delete(recursive: true));
+    Device on(String user, String name) {
+      final device = Device(
+        server,
+        userId: user,
+        device: name,
+        media: Directory('${root.path}/$name')..createSync(),
+      );
+      addTearDown(device.dispose);
+      return device;
+    }
+
+    Future<void> settle(Device device) async {
+      for (var pass = 0; pass < 5; pass++) {
+        await device.sync.syncNow();
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    }
+
+    final owner = on('user-4', 'owner');
+    final laptop = on('user-5', 'laptop');
+    await owner.boot();
+    await laptop.boot();
+    final note = owner.notes.create(body: 'Weekly sync');
+    owner.notes.updateDocument(
+      note.id,
+      'Weekly sync\n${NoteAttachmentRef.placeholder}',
+      const [],
+      [
+        NoteMeetingRef(
+          offset: 12,
+          hash: '${NoteMeetingRef.hashPrefix}2027-01-08-1015',
+          key: Uint8List(32)..fillRange(0, 32, 7),
+          startedAt: DateTime.utc(2027, 1, 8, 10, 15).millisecondsSinceEpoch,
+          durationMs: 4000,
+          stage: MeetingNoteStage.done,
+          transcript: VoiceTranscript(
+            lang: 'en',
+            engine: 'on-device',
+            at: 1799400000000,
+            segments: const [
+              TranscriptSegment(
+                s: 0,
+                e: 2000,
+                t: 'Launch moves to the 22nd',
+                speaker: 1,
+              ),
+            ],
+          ),
+          outline: MeetingOutline(
+            engine: 'cloud',
+            at: 1799400001000,
+            summary: 'The launch moves to the 22nd.',
+          ),
+        ),
+      ],
+    );
+    await settle(owner);
+    await owner.sharing.shareNoteWith(note.id, email: laptop.email);
+    await laptop.sharing.acceptInvite(server.outbox.single.token);
+    await settle(owner);
+    await settle(laptop);
+    final theirs = laptop.notes.notes.single;
+    expect(theirs.attachments.single, isA<NoteMeetingRef>());
+
+    await laptop.sharing.makePrivateCopy(theirs.id);
+    await laptop.sharing.leave(theirs.spaceId!, keepCopies: false);
+    await settle(laptop);
+
+    final phone = on('user-5', 'phone');
+    await phone.boot();
+    await settle(phone);
+    final copy = phone.notes.notes.single;
+    expect(copy.isShared, isFalse);
+    final meeting = copy.attachments.single as NoteMeetingRef;
+    expect(meeting.transcript!.segments.single.t, 'Launch moves to the 22nd');
+    expect(meeting.outline!.summary, 'The launch moves to the 22nd.');
+    expect(meeting.stage, MeetingNoteStage.done);
+  });
+
   testWidgets('Stop sharing brings the note home and Undo shares it again, '
       'and the ask, the toast and Undo agree', (tester) async {
     late Note note;

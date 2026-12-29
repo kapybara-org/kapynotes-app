@@ -31,7 +31,9 @@ class MainFlutterWindow: NSWindow {
   private var permissionsChannel: FlutterMethodChannel?
   private var appleCalendar: AppleCalendar?
   private var screenCaptureChannel: FlutterMethodChannel?
+  private var meetingAudioChannel: FlutterMethodChannel?
   private var menuBarPanel: MenuBarPanel?
+  private var meetingControlPanel: MeetingControlPanel?
   private var menuBarIcon: MenuBarIcon?
   private var reminderClock: ReminderClock?
   private var windowButtons: WindowButtons?
@@ -206,6 +208,9 @@ class MainFlutterWindow: NSWindow {
       with: flutterViewController.engine.binaryMessenger,
       window: self
     )
+    meetingAudioChannel = MeetingAudio.register(
+      with: flutterViewController.engine.binaryMessenger
+    )
 
     fullScreenFrame.watch(self)
     windowButtons = WindowButtons(
@@ -221,6 +226,7 @@ class MainFlutterWindow: NSWindow {
     visualEffectView.onLayout = { [weak self] in self?.windowButtons?.place() }
 
     menuBarPanel = MenuBarPanel(engine: flutterViewController.engine)
+    meetingControlPanel = MeetingControlPanel(engine: flutterViewController.engine)
     menuBarIcon = MenuBarIcon(messenger: flutterViewController.engine.binaryMessenger)
     reminderClock = ReminderClock(messenger: flutterViewController.engine.binaryMessenger)
     let appHidden = FlutterMethodChannel(

@@ -23,6 +23,7 @@ import 'context_menu.dart';
 import 'draw/drawing_geometry.dart';
 import 'draw/drawing_painter.dart';
 import 'editor/editor_context_menu.dart';
+import 'busy_pie.dart';
 import 'hugged_text.dart';
 import 'note_hover_preview.dart' show NotePreviewQuiet;
 import 'notebook_cover.dart' show NotebookMark;
@@ -46,7 +47,7 @@ enum NoteMedia {
 
   static Set<NoteMedia> inNote(Note note) => {
     for (final ref in note.attachments)
-      if (ref is NoteVoiceRef)
+      if (ref is NoteVoiceRef || ref is NoteMeetingRef)
         voice
       else if (ref is NoteVideoRef)
         video
@@ -78,6 +79,7 @@ class NoteGlance {
     required this.done,
     required this.boxes,
     required this.media,
+    required this.writing,
   });
 
   /// The first line under the note's [Note.name], without a checkbox,
@@ -101,6 +103,10 @@ class NoteGlance {
   final int done;
   final int boxes;
   final Set<NoteMedia> media;
+
+  /// What is still being written into the note from a meeting, in the
+  /// words its pie says it with, or null.
+  final String? writing;
 
   static final _read = Expando<(CalcEngine?, NoteGlance)>();
 
@@ -189,6 +195,18 @@ class NoteGlance {
       done: tasks.where((task) => task.done).length,
       boxes: tasks.length,
       media: NoteMedia.inNote(note),
+      writing: note.attachments
+          .map(
+            (ref) => switch (ref) {
+              NoteMeetingRef(stage: MeetingNoteStage.words) =>
+                'Writing down what was said',
+              NoteMeetingRef(stage: MeetingNoteStage.outline) =>
+                'Writing the notes',
+              _ => null,
+            },
+          )
+          .nonNulls
+          .firstOrNull,
     );
     _read[note] = (engine, glance);
     return glance;
@@ -658,7 +676,8 @@ class NoteListRowFace extends StatelessWidget {
       ? KapyIcons.audioWaveOutlined
       : KapyIcons.noteOutlined;
 
-  /// A note's mark at [size]: [cover], the cover of the notebook it is in,
+  /// A note's mark at [size]: the writing pie while a meeting's notes are
+  /// written into it; otherwise [cover], the cover of the notebook it is in,
   /// or for a note in no notebook [markOf] in [color].
   static Widget markFor(
     Note note,
@@ -666,12 +685,21 @@ class NoteListRowFace extends StatelessWidget {
     required NotebookLook? cover,
     required double size,
     required Color color,
-  }) => switch (cover) {
-    final cover? => NotebookMark(
+  }) => switch ((glance.writing, cover)) {
+    (final writing?, _) => Tooltip(
+      key: const ValueKey('note-row-writing'),
+      message: writing,
+      excludeFromSemantics: true,
+      child: Semantics(
+        label: writing,
+        child: const BusyPie(least: 1 / 12, stepped: true),
+      ),
+    ),
+    (null, final cover?) => NotebookMark(
       key: const ValueKey('note-mark-cover'),
       look: cover,
     ),
-    null => KapyIcon(markOf(note, glance), size: size, color: color),
+    (null, null) => KapyIcon(markOf(note, glance), size: size, color: color),
   };
 
   /// [time] with [timeMark] before it, if any.
@@ -805,9 +833,11 @@ class NoteListRowFace extends StatelessWidget {
         SizedBox.square(
           key: const ValueKey('note-row-mark'),
           dimension: markSlot,
-          // A notebook's cover is narrower than the slot, so it is centred;
-          // the icon fills the slot on a computer and needs no Center.
-          child: AppPlatform.hasPointer && cover == null
+          // A notebook's cover and the 14 px writing pie are narrower than
+          // the slot, so they are centred; the icon fills the slot on a
+          // computer and needs no Center.
+          child:
+              AppPlatform.hasPointer && cover == null && glance.writing == null
               ? mark
               : Center(child: mark),
         ),
@@ -1086,6 +1116,8 @@ class NoteListRowFace extends StatelessWidget {
       switch (ref) {
         case NoteVoiceRef():
           voice += ref.duration;
+        case NoteMeetingRef():
+          voice += Duration(milliseconds: ref.durationMs);
         case NoteVideoRef():
           video += ref.duration;
         case NoteImageRef():

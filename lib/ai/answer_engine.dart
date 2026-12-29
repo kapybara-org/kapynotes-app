@@ -43,12 +43,23 @@ class AnswerRequest {
     this.webSearch,
     this.searchFor = const [],
     this.searchAgreed,
+    this.ownInstructions,
+    this.answerTokens,
     this.lookups,
     this.rememberCheck = false,
   });
 
   final String question;
   final List<ReadNote> notes;
+
+  /// A request that isn't a chat, such as a meeting's write-up: what a
+  /// model that takes instructions is told in place of Kapy AI's own. Kapy
+  /// AI Cloud reads only [question].
+  final String? ownInstructions;
+
+  /// Room for the whole answer on a device model, whose chat answers stop
+  /// short of what a write-up needs. Null keeps a chat's.
+  final int? answerTokens;
 
   /// The notes' pictures, for a model that can see them. Empty for one that
   /// can't, whose [leftOut] then says so.
@@ -306,6 +317,7 @@ String answerInstructions(
 /// that asks for a change [actInstructions], each with [pictures] said when
 /// the request's pictures follow the prompt.
 String instructionsFor(AnswerRequest request, {bool pictures = false}) {
+  if (request.ownInstructions case final own?) return own;
   final act = request.act;
   final memories = request.memories.isNotEmpty;
   if (act == null) {

@@ -14,6 +14,7 @@ import '../core/platform.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
 import '../sync/device_name.dart' show thisPhoneWord;
+import '../ui/phone_upright.dart';
 import '../video/video_ingest.dart';
 import 'image_picker.dart' show libraryFailedMessage;
 
@@ -230,10 +231,17 @@ class _CameraCapturePageState extends State<CameraCapturePage>
 
   int get _largestVideo => maxVideoSourceBytesFor(widget.attachmentMaxBytes);
 
+  /// Android's camera turns a photo or video by the screen, not by how the
+  /// phone is held, so a phone held upright would take every one tall. Its
+  /// camera turns with the phone, as before; an iPhone's reads the phone
+  /// itself, and stays upright.
+  VoidCallback? _standUpright;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (AppPlatform.isAndroid) _standUpright = PhoneUpright.instance.letTurn();
     unawaited(_initializeCamera());
   }
 
@@ -271,6 +279,7 @@ class _CameraCapturePageState extends State<CameraCapturePage>
 
   @override
   void dispose() {
+    _standUpright?.call();
     WidgetsBinding.instance.removeObserver(this);
     _ticker?.cancel();
     _cameraGeneration++;

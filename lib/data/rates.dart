@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'local_store.dart';
+import 'starting_rates.dart';
 
 const List<String> _monthAbbreviations = [
   'Jan',
@@ -124,7 +125,8 @@ class RateSnapshot {
 /// Offline-first: the cached snapshot is published before any network call is
 /// made, so currency maths is available on the first frame and stays
 /// available with the network unplugged. A refresh only ever replaces good
-/// data with newer good data — a failed fetch changes nothing.
+/// data with newer good data — a failed fetch changes nothing. Until a store
+/// has rates of its own, the table built into the app stands in.
 class RatesRepository extends ChangeNotifier {
   /// Where the last rates fetched are kept, so a launch has them at once.
   static const String storeKey = 'rates.v1';
@@ -157,6 +159,17 @@ class RatesRepository extends ChangeNotifier {
 
   RatesRepository(this._store, {http.Client? client}) : _client = client;
 
+  /// The rates built into the app, dated by their own day. No fetch brought
+  /// them, so they are stale from the start and are never stored: a newer
+  /// version of the app brings its newer table.
+  static RateSnapshot _startingSnapshot() => RateSnapshot(
+    base: 'USD',
+    date: _formatDisplayDate(DateTime.parse(startingRatesDate)),
+    fetchedAt: DateTime.fromMillisecondsSinceEpoch(0),
+    rates: startingRatesPerUsd,
+    provider: RateProvider.frankfurter,
+  );
+
   RateSnapshot? get snapshot => _snapshot;
   bool get isRefreshing => _refreshing;
 
@@ -173,13 +186,14 @@ class RatesRepository extends ChangeNotifier {
     return !DateTime.now().isBefore(fetched.add(staleAfter));
   }
 
-  /// Publishes persisted rates without creating an HTTP client or refreshing.
+  /// Publishes persisted rates, or else the starting ones, without creating an
+  /// HTTP client or refreshing.
   void loadCache() {
     if (_disposed || _cacheLoaded) return;
     _cacheLoaded = true;
-    _snapshot = RateSnapshot.fromJson(
-      _store.read<Map<String, Object?>>(storeKey),
-    );
+    _snapshot =
+        RateSnapshot.fromJson(_store.read<Map<String, Object?>>(storeKey)) ??
+        _startingSnapshot();
     notifyListeners();
   }
 

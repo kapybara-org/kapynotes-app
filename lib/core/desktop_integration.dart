@@ -19,6 +19,7 @@ import 'linux_autostart.dart';
 import 'linux_desktop.dart';
 import 'login_item.dart';
 import 'menu_bar_panel.dart';
+import 'one_copy.dart';
 import 'platform.dart';
 import 'region_time.dart';
 import 'system_shutdown.dart';
@@ -532,6 +533,7 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
   }
 
   Future<void> _quit() async {
+    unawaited(OneCopy.quitting());
     await save();
     try {
       await _tray.dispose();
@@ -642,8 +644,13 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
   Future<void> _fire(ShortcutAction action) => switch (action) {
     ShortcutAction.newNoteAnywhere => _summonForNewNote(),
     ShortcutAction.openMenuBarPanel => _togglePanel(),
+    _ when summonInstead?.call() ?? false => Future<void>.value(),
     _ => toggleWindow(),
   };
+
+  /// Opens what is on screen for the summon shortcut to open instead of
+  /// showing or hiding the window, and says whether there was any.
+  bool Function()? summonInstead;
 
   Future<void> _togglePanel() async {
     if (await panel.isSupported) return panel.toggle();

@@ -5,6 +5,8 @@ import '../../calendar/meeting_notes.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../data/note_days.dart';
+import '../../meetings/meeting_control.dart';
+import '../meeting_note_record.dart';
 import '../note_day_scope.dart';
 import 'calendar_parts.dart';
 
@@ -15,6 +17,7 @@ class MeetingLineScope extends InheritedWidget {
     super.key,
     required this.open,
     required this.colorOf,
+    this.recording,
     required super.child,
   });
 
@@ -24,12 +27,18 @@ class MeetingLineScope extends InheritedWidget {
   /// The colour of the calendar [meeting] is on, where this device has it.
   final Color Function(NoteMeeting meeting) colorOf;
 
+  /// Meeting recording, on a computer that records meetings: Record beside
+  /// the line, and the recording while it goes on.
+  final MeetingControl? recording;
+
   static MeetingLineScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<MeetingLineScope>();
 
   @override
   bool updateShouldNotify(MeetingLineScope oldWidget) =>
-      open != oldWidget.open || colorOf != oldWidget.colorOf;
+      open != oldWidget.open ||
+      colorOf != oldWidget.colorOf ||
+      recording != oldWidget.recording;
 }
 
 /// The words of a note's meeting line: the meeting's title where the note
@@ -61,23 +70,37 @@ String meetingMention(
     : meeting.title;
 
 /// The meeting line under a meeting note's title (V08, P04): a quiet chip
-/// with the meeting's time and people that opens its Details. Null for a
-/// note made from no meeting.
+/// with the meeting's time and people that opens its Details, and
+/// [recorded], the meeting's recording, after it. Only [recorded] for a
+/// note made from no meeting, and null without either.
 Widget? noteMeetingLine(
   BuildContext context, {
   required String noteId,
   required String noteTitle,
   required bool phone,
+  Widget? recorded,
 }) {
   final meeting = NoteDayScope.maybeOf(context)?.meetingOf(noteId);
   final scope = MeetingLineScope.maybeOf(context);
-  if (meeting == null || scope == null) return null;
-  return MeetingLine(
+  if (meeting == null || scope == null) return recorded;
+  final line = MeetingLine(
     meeting: meeting,
     noteTitle: noteTitle,
     color: scope.colorOf(meeting),
     phone: phone,
     onTap: () => scope.open(noteId, meeting),
+  );
+  final recording = scope.recording;
+  if (recording == null && recorded == null) return line;
+  return Row(
+    mainAxisSize: MainAxisSize.min,
+    spacing: 6,
+    children: [
+      Flexible(child: line),
+      if (recording != null)
+        MeetingNoteRecord(control: recording, meeting: meeting, phone: phone),
+      ?recorded,
+    ],
   );
 }
 
@@ -108,6 +131,7 @@ class MeetingLine extends StatelessWidget {
     );
     return Align(
       alignment: Alignment.centerLeft,
+      widthFactor: 1,
       child: CalendarTap(
         key: const ValueKey('note-meeting-line'),
         onTap: onTap,

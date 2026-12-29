@@ -447,6 +447,11 @@ class CalendarDay extends StatelessWidget {
     return _Opening(
       hour: today ? now.hour : _dayStarts,
       before: today,
+      head:
+          !today &&
+          (list.allDay.isNotEmpty ||
+              list.allDayTasks.isNotEmpty ||
+              anytime.isNotEmpty),
       builder: scroll,
     );
   }
@@ -478,7 +483,8 @@ const int _dayStarts = 8;
 /// head where now and the hour after show from there, else at the hour now
 /// is in, with a little of the one before it ([before]); another day at
 /// its first hour of the morning, or at the top where that hour already
-/// shows there and the day can't scroll it up. It keeps to that
+/// shows there and the day can't scroll it up, or where it has something
+/// all day ([head]), so that shows. It keeps to that
 /// hour while what's on the day loads, until the person scrolls; from then
 /// on it's left where they put it.
 class _Opening extends StatefulWidget {
@@ -486,10 +492,15 @@ class _Opening extends StatefulWidget {
     required this.hour,
     required this.before,
     required this.builder,
+    this.head = false,
   });
 
   final int hour;
   final bool before;
+
+  /// Whether it opens at its head, where what's on the day with no hour
+  /// leads the list.
+  final bool head;
 
   /// The day's list, scrolled by the controller given, its hours [_Anchor]s.
   final Widget Function(ScrollController controller) builder;
@@ -520,6 +531,10 @@ class _OpeningState extends State<_Opening> {
 
   void _place() {
     if (!mounted || !_held || !_scroll.hasClients) return;
+    if (widget.head) {
+      _jump(_scroll.position.minScrollExtent);
+      return;
+    }
     final at = _boxOf(_hour);
     if (at == null) return;
     final position = _scroll.position;

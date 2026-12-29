@@ -478,6 +478,54 @@ void main() {
         );
       }, variant: onMac);
 
+      testWidgets('another day with something all day opens at its head, '
+          'All day in view; one without still opens at 8 (KAP-1051 N1)', (
+        t,
+      ) async {
+        final (:memory, log: _, times: _) = await pumpCalendarPage(
+          t,
+          source: await boardSource(t),
+          day: calendarToday,
+          size: const Size(400, 760),
+          sidebar: false,
+          now: () => DateTime(2026, 12, 9, 10, 40),
+        );
+        final view = t.getRect(dayList(calendarToday));
+        ScrollPosition position(DateTime day) => t
+            .state<ScrollableState>(
+              find
+                  .descendant(
+                    of: dayList(day),
+                    matching: find.byType(Scrollable),
+                  )
+                  .first,
+            )
+            .position;
+        expect(position(calendarToday).maxScrollExtent, greaterThan(0));
+        expect(position(calendarToday).pixels, 0);
+        for (final words in ['All day', "Ana's birthday"]) {
+          expect(
+            t
+                .getRect(
+                  find
+                      .descendant(
+                        of: dayList(calendarToday),
+                        matching: find.text(words),
+                      )
+                      .first,
+                )
+                .top,
+            greaterThanOrEqualTo(view.top),
+            reason: words,
+          );
+        }
+
+        final next = DateTime(2026, 12, 11);
+        memory.step(1);
+        await t.pumpAndSettle();
+        opensAt(t, next, 8, before: false, why: 'nothing all day');
+      }, variant: onMac);
+
       testWidgets('the arrows and a day clicked in Month open another day '
           'where the grid starts it, and Today goes back to now', (t) async {
         final memory = await at3(t, 400);

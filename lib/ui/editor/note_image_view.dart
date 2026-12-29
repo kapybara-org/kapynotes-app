@@ -12,6 +12,7 @@ import '../../data/note_attachment.dart';
 import '../../data/blob_store.dart';
 import '../../images/note_image_provider.dart';
 import '../context_menu.dart';
+import '../phone_upright.dart';
 import '../tonal_button.dart';
 import 'card_mover.dart';
 import 'note_image_layout.dart';
@@ -882,6 +883,19 @@ class _NoteImageViewerState extends State<NoteImageViewer> {
   final GlobalKey _closeKey = GlobalKey();
   final Map<int, Offset> _outsideDown = {};
   final Set<int> _activePointers = {};
+  late final VoidCallback _standUpright;
+
+  @override
+  void initState() {
+    super.initState();
+    _standUpright = PhoneUpright.instance.letTurn();
+  }
+
+  @override
+  void dispose() {
+    _standUpright();
+    super.dispose();
+  }
 
   bool _contains(GlobalKey key, Offset globalPosition) {
     final box = key.currentContext?.findRenderObject();

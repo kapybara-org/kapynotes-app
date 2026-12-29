@@ -160,10 +160,11 @@ class GemmaSummarizer implements Summarizer {
   Future<String> answer({
     required String instructions,
     required String prompt,
+    int? maxTokens,
   }) async {
     final written = (await _queued(
       '$instructions\n\n$prompt',
-      maxTokens: answerTokens,
+      maxTokens: maxTokens ?? answerTokens,
     )).trim();
     if (written.isEmpty) {
       throw const SummarizerUnavailable(
