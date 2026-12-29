@@ -838,12 +838,15 @@ class _AddTaskState extends State<_AddTask> {
     if (id == null || !mounted) return;
     final inToday = _controller.openIn(null).any((item) => item.id == id);
     if (inToday && widget.memory.taskList == CalendarTaskList.today) return;
-    final where = inToday
-        ? 'Today'
-        : time != null
-        ? relativeDay(time.day, widget.today)
-        : 'Tasks';
-    Toast.show(context, 'Added to $where');
+    Toast.show(context, switch (time) {
+      _ when inToday => 'Added to Today',
+      final time? =>
+        'Added for ${switch (relativeDay(time.day, widget.today)) {
+          final day && ('Today' || 'Tomorrow' || 'Yesterday') => day.toLowerCase(),
+          final day => day,
+        }}',
+      null => 'Added to To plan',
+    });
   }
 
   Future<void> _pickTime(BuildContext chip) async {
