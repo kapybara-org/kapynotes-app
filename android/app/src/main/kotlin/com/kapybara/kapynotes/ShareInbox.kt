@@ -127,9 +127,10 @@ object ShareInbox {
                         Uri::class.java,
                     ) ?: emptyList()
                 else -> return null
-                // Beside words, the clip's picture is only the share sheet's
-                // preview of them, as Chrome's of a page, not something shared.
-            }.ifEmpty { if (words == null) clipUris(shared) else emptyList() }.distinct()
+                // In a share of text, the clip's picture is only the share
+                // sheet's preview of it, as Chrome's of a page, not something
+                // shared; a picture with a caption keeps its picture.
+            }.ifEmpty { if (words == null || !isText(shared)) clipUris(shared) else emptyList() }.distinct()
         // A share with nothing in it still opens an empty share, so the app
         // can say it couldn't add it rather than open as if nothing came.
         val (readable, unreadable) = all.partition { isOthers(context, it) && mayRead(context, it) }
@@ -201,6 +202,8 @@ object ShareInbox {
      */
     private fun subject(shared: Intent): String? =
         shared.getStringExtra(Intent.EXTRA_SUBJECT)?.trim()?.takeIf { it.isNotEmpty() }
+
+    private fun isText(shared: Intent): Boolean = shared.type?.startsWith("text/") ?: true
 
     private fun clipUris(intent: Intent): List<Uri> {
         val clip = intent.clipData ?: return emptyList()
