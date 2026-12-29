@@ -54,6 +54,7 @@ jobs:
         shell: bash
         env:
           OUT: ${{ github.workspace }}/out
+          MAC_TEST_SECONDS: '1200'
         run: bash tool/ci/mac_tests.sh integration_test/zz_kapy292_zoom_test.dart integration_test/zz_kapy292_outline_time_test.dart 2>&1 | tee out/test.log
 
       - name: The outline's times
