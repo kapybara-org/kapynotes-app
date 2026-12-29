@@ -404,7 +404,10 @@ class MeetingNotification {
     ControlAsking(:final call, :final meeting, :final unwritten) =>
       DesktopNotice(
         title: askingTitle(call.name, meeting),
-        body: _withUnwritten(askingLines(meeting).first, unwritten),
+        body: _withUnwritten(
+          askingLines(meeting, unwritten: unwritten != null).first,
+          unwritten,
+        ),
         actions: const [('not-now', 'Not now'), ('record', 'Record')],
         urgency: NoticeUrgency.critical,
       ),

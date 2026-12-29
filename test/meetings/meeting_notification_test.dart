@@ -258,8 +258,12 @@ void main() {
           const asking = ControlAsking(_zoom, null, unwritten: 'fr');
           expect(
             notification.noticeFor(asking)!.body,
-            'written down on this computer\nThis computer can\u2019t write down '
+            'recorded on this computer\nThis computer can\u2019t write down '
             'French',
+          );
+          expect(
+            notification.noticeFor(const ControlAsking(_zoom, null))!.body,
+            'written down on this computer',
           );
           const started = ControlStarted(
             byItself: false,
@@ -270,6 +274,33 @@ void main() {
           );
           expect(
             notification.noticeFor(started)!.body,
+            'This computer can\u2019t write down French',
+          );
+          const byItself = ControlStarted(
+            byItself: true,
+            line: null,
+            meeting: null,
+            recorded: Duration.zero,
+            unwritten: 'fr',
+          );
+          expect(
+            notification.noticeFor(byItself)!.body,
+            'Started by itself: this meeting is set to record\n'
+            'This computer can\u2019t write down French',
+          );
+          const live = ControlLive(
+            offTheRecord: false,
+            time: Duration(minutes: 3),
+            open: false,
+            menu: false,
+            lineCopied: false,
+            meeting: null,
+            roomOnly: false,
+            callSilent: false,
+            unwritten: 'fr',
+          );
+          expect(
+            notification.noticeFor(live)!.body,
             'This computer can\u2019t write down French',
           );
           dispose(time);
