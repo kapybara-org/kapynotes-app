@@ -87,6 +87,39 @@ void main() {
     expect(makePostLabel(credit: false), 'Make a post');
   });
 
+  testWidgets('the mark wraps with the last word of its sentence, never '
+      'alone at the start of the next line', (tester) async {
+    const note = 'Ran 5k after work, first run in a while.';
+    const post = 'Ran 5k after work, first run in a while. It felt good to be out.';
+    for (var width = 160.0; width <= 420; width += 2) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.light(),
+          home: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: width,
+              child: KapyPostText(
+                post,
+                note: note,
+                style: const TextStyle(fontSize: 14, height: 1.4),
+              ),
+            ),
+          ),
+        ),
+      );
+      final text = tester.getRect(find.byKey(const ValueKey('post-text')));
+      final mark = tester.getRect(
+        find.byKey(const ValueKey('post-not-in-note')),
+      );
+      expect(
+        mark.left - text.left,
+        greaterThan(6 + 1),
+        reason: 'at $width the mark starts a line on its own',
+      );
+    }
+  });
+
   testWidgets('the mark of a sentence its note doesn\'t hold is never the '
       "accent's orange", (tester) async {
     for (final theme in [KapyTheme.light(), KapyTheme.dark()]) {

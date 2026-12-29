@@ -2927,10 +2927,10 @@ class KapyAiController extends KapyAi {
   /// Said when a draft is too long to keep as a note.
   static const _draftTooLongForNote = 'This draft is too long for a note.';
 
-  /// Said for a question to change a draft that came from a note Kapy AI
-  /// may not read now.
+  /// Said for a question to change a post that came from a note Kapy AI
+  /// may no longer read.
   static const _postUnread =
-      'Kapy AI can’t read the note this post comes from now.';
+      'Kapy AI can no longer read the note this post came from.';
 
   static const _draftUnread =
       'Kapy AI can’t read this draft now, since it came from a note in '

@@ -202,6 +202,10 @@ class PostNetworkChoice extends StatelessWidget {
   }
 }
 
+/// Holds a sentence's last word and its [NotInNoteMark] on one line, so the
+/// mark never starts a line where it would read as the next sentence's.
+const String _wordJoiner = '\u2060';
+
 /// A post's words, as plain text: its Markdown as words, a link as its
 /// words alone, as Copy has them. Each sentence its note doesn't hold
 /// ([notInNote]) is underlined and followed by [notInNoteWords], so it is
@@ -240,6 +244,7 @@ class KapyPostText extends StatelessWidget {
           ),
         ),
       );
+      spans.add(const TextSpan(text: _wordJoiner));
       spans.add(
         WidgetSpan(
           alignment: PlaceholderAlignment.middle,
