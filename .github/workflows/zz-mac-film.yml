@@ -1,0 +1,40 @@
+# KAPY-300 scratch: films the Mac window's look at start. Lives only on
+# kapy300/mac-film and runs only when that branch is pushed as
+# kapy300/mac-film-go, once the Captain frees a Mac.
+name: zz Mac start film
+
+on:
+  push:
+    branches:
+      - kapy300/mac-film-go
+
+permissions:
+  contents: read
+
+jobs:
+  film:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/flutter
+        with:
+          flutter-version: '3.50.4'
+      - run: flutter pub get --enforce-lockfile
+      - run: bash tool/ci/gemma_natives.sh
+      - name: Build the app as the Mac checks do
+        env:
+          FLUTTER_XCODE_CODE_SIGN_IDENTITY: '-'
+          FLUTTER_XCODE_CODE_SIGN_STYLE: Manual
+          FLUTTER_XCODE_DEVELOPMENT_TEAM: ''
+        run: flutter build macos --debug --no-pub --dart-define=KAPYNOTES_SYNC=false
+      - name: Film the starts
+        run: swift tool/ci/zz_mac_look_film.swift "build/macos/Build/Products/Debug/Kapy Notes.app" film
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-film
+          path: film
+          retention-days: 3
