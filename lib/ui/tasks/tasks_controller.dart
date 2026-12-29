@@ -731,6 +731,25 @@ class TasksController extends ChangeNotifier {
     return true;
   }
 
+  /// Puts the open tasks of the note [noteId], in the order its lines hold
+  /// them, on [days] with no hour, one for one, repeating never: what Add to
+  /// my to-dos does for the note it has just written. A null day leaves its
+  /// task without one. Answers how many went on a day.
+  Future<int> dayTasksInOrder(String noteId, List<DateTime?> days) async {
+    if (days.every((day) => day == null)) return 0;
+    await reconcileNow();
+    final items = read().open.where((item) => item.note.id == noteId).toList()
+      ..sort((a, b) => a.line.start.compareTo(b.line.start));
+    var placed = 0;
+    for (final (i, item) in items.take(days.length).indexed) {
+      final day = days[i];
+      if (day == null) continue;
+      setDay(item, day, keepRepeat: false);
+      placed++;
+    }
+    return placed;
+  }
+
   /// Chosen: a dot, so it waits in Up next or is your choice so far.
   void dot(TaskItem item) {
     final at = _stamp();
