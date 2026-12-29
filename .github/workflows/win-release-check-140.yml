@@ -25,10 +25,10 @@ permissions:
 
 env:
   OLD_URL: https://dl.kapynotes.com/downloads/KapyNotes-1.39.2-setup.exe
-  RUN_ID: '52445227963'
-  ARTIFACT: windows-installer-unsigned
-  TOOLS_REF: 45fe8746f4f559e924e3f26047c688f313010acb
-  NEW_VERSION: 1.39.2.115
+  RUN_ID: '52490408509'
+  ARTIFACT: windows
+  TOOLS_REF: 04bb90721ee524dc28c8937f3aaa200c8bcf341b
+  NEW_VERSION: 1.40.0.117
   REAL_UPDATE: ''
 
 jobs:
