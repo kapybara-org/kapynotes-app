@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/gestures.dart';
@@ -221,6 +223,118 @@ void main() {
       await settle(tester);
     });
 
+    testWidgets('Find a task (KAP-1090): every word in a task, its '
+        'description or its note name; open ones in list order, then Later '
+        'with its day, then Done; esc puts the page back', (tester) async {
+      await setUpTasks(tester, errands);
+      await addNotes([
+        'Lisbon trip\n☐ Book the Sintra train\n☐ Pack adapters',
+        'Garage\n☐ Ask about the brakes\n  call them before noon',
+      ]);
+      final days = await waitingFor('Lisbon trip', DateTime(2026, 11, 20));
+      await tester.runAsync(
+        () => tasks.setDone(item('Call the garage'), done: true),
+      );
+      await pumpScreen(tester, days: days);
+      final screen = tester.state<TasksScreenState>(find.byType(TasksScreen));
+      screen.openFind();
+      await tester.pumpAndSettle();
+      final field = find.byKey(const ValueKey('tasks-find-field'));
+      expect(
+        tester.widget<TextField>(field).decoration?.hintText,
+        'Find a task…',
+      );
+      expect(find.byKey(const ValueKey('tasks-add-row')), findsNothing);
+
+      await tester.enterText(field, 'the');
+      await tester.pump();
+      double y(String text) => tester.getTopLeft(find.text(text)).dy;
+      expect(find.text('Book flights'), findsNothing);
+      expect(find.text('Send the report'), findsOneWidget);
+      expect(y('Send the report'), lessThan(y('Ask about the brakes')));
+      expect(y('Ask about the brakes'), lessThan(y('Later')));
+      expect(y('Later'), lessThan(y('Book the Sintra train')));
+      expect(y('Book the Sintra train'), lessThan(y('Done')));
+      expect(y('Done'), lessThan(y('Call the garage')));
+
+      await tester.enterText(field, 'lisbon pack');
+      await tester.pump();
+      expect(find.text('Pack adapters'), findsOneWidget);
+      expect(find.text('Book the Sintra train'), findsNothing);
+
+      await tester.enterText(field, 'noon');
+      await tester.pump();
+      await hoverOn(tester, find.text('Ask about the brakes'));
+      await tester.tap(
+        find.byKey(ValueKey('task-do-now-${item('Ask about the brakes').id}')),
+      );
+      await settle(tester);
+      expect(field, findsNothing);
+      expect(
+        (tasks.choiceIn(null).stage as DoNowStage).item.words,
+        'Ask about the brakes',
+      );
+
+      screen.openFind();
+      await tester.pumpAndSettle();
+      await tester.enterText(field, 'report');
+      await tester.pump();
+      await tester.tap(box('Send the report'));
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await settle(tester);
+      expect(find.text('Send the report'), findsOneWidget);
+      expect(
+        tasks.read().done.any((i) => i.words == 'Send the report'),
+        isTrue,
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(field, findsNothing);
+      expect(find.byKey(const ValueKey('tasks-add-row')), findsOneWidget);
+    });
+
+    testWidgets('Find a task with nothing found says so and offers to add the '
+        'words as a task', (tester) async {
+      await setUpTasks(tester, errands);
+      await pumpScreen(tester);
+      tester.state<TasksScreenState>(find.byType(TasksScreen)).openFind();
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('tasks-find-field')),
+        'Renew passport',
+      );
+      await tester.pump();
+      expect(find.text('No tasks match “Renew passport”'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('tasks-find-add')));
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await settle(tester);
+      expect(find.byKey(const ValueKey('tasks-find-field')), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('tasks-just-added')),
+          matching: find.text('Renew passport'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a phone gets the same results, from Search\'s "Show all N in '
+        'Tasks"', (tester) async {
+      await setUpTasks(tester, errands);
+      await addNotes(['Lisbon trip\n☐ Book the Sintra train\n☐ Pack adapters']);
+      await pumpScreen(tester, phone: true, onFilter: (_) {});
+      tasks.requestFind('book');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('tasks-find-results')), findsOneWidget);
+      expect(phoneRow('Book flights'), findsOneWidget);
+      expect(phoneRow('Book the Sintra train'), findsOneWidget);
+      expect(phoneRow('Pay the rent'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('tasks-find-close')));
+      await settle(tester);
+      expect(phoneRow('Pay the rent'), findsOneWidget);
+    });
+
     for (final phone in [true, false]) {
       testWidgets('a ${phone ? 'phone' : 'desktop'} Tasks only 30 pt wide '
           'lays out without an error', (tester) async {
@@ -411,10 +525,9 @@ void main() {
       });
     }
 
-    testWidgets("every task's box is the 16 px circle, open or ticked on the "
-        'page and ticked in the Done view, on a phone and on the desktop', (
-      tester,
-    ) async {
+    testWidgets("every task's box is one circle, open or ticked on the page "
+        'and ticked in the Done view: 20 px on a phone, as its board draws '
+        'it, and 16 px on the desktop', (tester) async {
       await setUpTasks(tester, errands);
       await tester.runAsync(
         () => tasks.setDone(item('Pay the rent'), done: true),
@@ -438,7 +551,7 @@ void main() {
             reason: reason,
           );
           for (final tick in ticks) {
-            expect(tick.size, const Size.square(16), reason: reason);
+            expect(tick.size, Size.square(phone ? 20 : 16), reason: reason);
           }
         }
       }
@@ -632,46 +745,190 @@ void main() {
       await settle(tester);
     });
 
-    testWidgets('Stop choosing is one quiet line under the foot, a 44 pt '
-        'target on a phone, with ↵ on a desktop; screen readers hear the '
-        'whole task it starts', (tester) async {
-      await setUpTasks(
+    testWidgets(
+      'Stop choosing is one semibold line in ink, under the foot on a '
+      'desktop with ↵ and beside it on a phone as a 44 pt target; screen '
+      'readers hear the whole task it starts',
+      (tester) async {
+        await setUpTasks(
+          tester,
+          'Errands\n☐ Ask Ana which Sintra palace to skip\n☐ B\n☐ C',
+        );
+        tester.view.physicalSize =
+            const Size(1200, 1000) * tester.view.devicePixelRatio;
+        addTearDown(tester.view.resetPhysicalSize);
+        for (final phone in [false, true]) {
+          await pumpScreen(tester, phone: phone);
+          final start = find.byKey(const ValueKey('tasks-start'));
+          final label = find.descendant(
+            of: start,
+            matching: find.text('Stop choosing'),
+          );
+          final reason = 'phone: $phone';
+          expect(label, findsOneWidget, reason: reason);
+          expect(
+            find.bySemanticsLabel(
+              'Stop choosing and start Ask Ana which Sintra palace to skip',
+            ),
+            findsOneWidget,
+            reason: reason,
+          );
+          expect(
+            tester.widget<Text>(label).style!.color,
+            TaskInk.of(tester.element(label)).text,
+            reason: reason,
+          );
+          expect(tester.getSize(label).height, phone ? 18 : 16, reason: reason);
+          expect(tester.getSize(start).height, phone ? 44 : 28, reason: reason);
+          if (phone) {
+            expect(
+              tester.getRect(start).right,
+              tester
+                  .getRect(find.byKey(const ValueKey('tasks-pair-right')))
+                  .right,
+              reason: 'beside the foot, at the pair\'s right edge',
+            );
+            expect(
+              tester.getCenter(start).dy,
+              moreOrLessEquals(
+                tester.getCenter(find.textContaining('Nothing comes off')).dy,
+                epsilon: 1,
+              ),
+            );
+          } else {
+            expect(
+              tester.getTopLeft(label).dx,
+              tester.getTopLeft(find.textContaining('Nothing comes off')).dx,
+              reason: reason,
+            );
+          }
+          expect(
+            find.descendant(of: start, matching: find.text('↵')),
+            phone ? findsNothing : findsOneWidget,
+            reason: reason,
+          );
+        }
+        await settle(tester);
+      },
+    );
+
+    testWidgets('on a phone Pick stands beside the task, at the card\'s '
+        'middle; past 1.3x text it goes under it, so the words keep the '
+        'card\'s width', (tester) async {
+      await setUpTasks(tester, errands);
+      for (final (scale, beside) in [(1.0, true), (1.3, true), (2.0, false)]) {
+        await pumpScreen(tester, phone: true, textScale: scale);
+        final card = find.byKey(const ValueKey('tasks-pair-left'));
+        final pick = find.descendant(of: card, matching: find.text('Pick'));
+        final words = find
+            .descendant(of: card, matching: find.byType(Text))
+            .at(1);
+        final reason = 'at ${scale}x';
+        if (beside) {
+          expect(
+            tester.getRect(pick).left,
+            greaterThan(tester.getRect(words).right),
+            reason: reason,
+          );
+          expect(
+            tester.getCenter(pick).dy,
+            moreOrLessEquals(tester.getCenter(card).dy, epsilon: 2),
+            reason: reason,
+          );
+        } else {
+          expect(
+            tester.getRect(pick).top,
+            greaterThan(tester.getRect(words).bottom),
+            reason: reason,
+          );
+        }
+      }
+      await settle(tester);
+    });
+
+    for (final theme in [KapyTheme.light(), KapyTheme.dark()]) {
+      testWidgets('${theme.brightness.name}: the "seen" ring is drawn whole in '
+          'its wedge\'s ink, so it stands out on the grey panel, and Pick '
+          'wears the "No note" pill\'s fill, so it shows on its card', (
         tester,
-        'Errands\n☐ Ask Ana which Sintra palace to skip\n☐ B\n☐ C',
-      );
-      for (final phone in [false, true]) {
-        await pumpScreen(tester, phone: phone);
-        final start = find.byKey(const ValueKey('tasks-start'));
-        final label = find.descendant(
-          of: start,
-          matching: find.text('Stop choosing'),
-        );
-        final reason = 'phone: $phone';
-        expect(label, findsOneWidget, reason: reason);
+      ) async {
+        await setUpTasks(tester, errands);
+        for (final phone in [false, true]) {
+          await pumpScreen(tester, phone: phone, theme: theme);
+          final pie = find.descendant(
+            of: find.byKey(const ValueKey('tasks-pair')),
+            matching: find.byType(ChecklistPie),
+          );
+          final ink = TaskInk.of(tester.element(pie.last));
+          expect(
+            tester.renderObject(
+              find.descendant(of: pie.last, matching: find.byType(CustomPaint)),
+            ),
+            paints..circle(
+              color: ink.quiet,
+              strokeWidth: 1.5,
+              style: PaintingStyle.stroke,
+            ),
+            reason: 'phone: $phone',
+          );
+          final pick = tester.widget<Container>(
+            find
+                .ancestor(
+                  of: find.descendant(
+                    of: find.byKey(const ValueKey('tasks-pair-left')),
+                    matching: find.text('Pick'),
+                  ),
+                  matching: find.byType(Container),
+                )
+                .first,
+          );
+          final fill = (pick.decoration! as BoxDecoration).color!;
+          expect(fill, ink.fill, reason: 'phone: $phone');
+          double contrast(Color a, Color b) {
+            final x = a.computeLuminance(), y = b.computeLuminance();
+            return (math.max(x, y) + 0.05) / (math.min(x, y) + 0.05);
+          }
+
+          expect(
+            contrast(fill, ink.card),
+            greaterThanOrEqualTo(1.1),
+            reason: 'Pick stands off its card, phone: $phone',
+          );
+        }
+        await settle(tester);
+      });
+    }
+
+    testWidgets('in a narrow, low window the pair gets tighter: Stop choosing '
+        'beside the foot, and at 1.5x text the sentence under the heading '
+        'goes first', (tester) async {
+      await setUpTasks(tester, errands);
+      for (final scale in [1.0, 1.5]) {
+        await pumpScreen(tester, size: const Size(400, 720), textScale: scale);
+        final reason = 'at ${scale}x';
         expect(
-          find.bySemanticsLabel(
-            'Stop choosing and start Ask Ana which Sintra palace to skip',
+          tester.getCenter(find.byKey(const ValueKey('tasks-start'))).dy,
+          moreOrLessEquals(
+            tester.getCenter(find.textContaining('Nothing comes off')).dy,
+            epsilon: 12 * scale,
           ),
-          findsOneWidget,
           reason: reason,
         );
         expect(
-          tester.widget<Text>(label).style!.color,
-          TaskInk.of(tester.element(label)).quiet,
+          find.byKey(const ValueKey('tasks-pair-explain')),
+          scale == 1 ? findsOneWidget : findsNothing,
           reason: reason,
         );
-        expect(tester.getSize(label).height, phone ? 18 : 16, reason: reason);
-        expect(tester.getSize(start).height, phone ? 44 : 28, reason: reason);
-        expect(
-          tester.getTopLeft(label).dx,
-          tester.getTopLeft(find.textContaining('Nothing comes off')).dx,
-          reason: reason,
+        final words = tester.getRect(
+          find.descendant(
+            of: find.byKey(const ValueKey('tasks-pair-left')),
+            matching: find.text('First on your list'),
+          ),
         );
-        expect(
-          find.descendant(of: start, matching: find.text('↵')),
-          phone ? findsNothing : findsOneWidget,
-          reason: reason,
+        final card = tester.getRect(
+          find.byKey(const ValueKey('tasks-pair-left')),
         );
+        expect(words.top - card.top, lessThan(14 * scale), reason: reason);
       }
       await settle(tester);
     });
@@ -704,6 +961,7 @@ void main() {
         await setUpTasks(tester, errands);
         await pumpScreen(tester);
         final ink = TaskInk.of(tester.element(find.byType(TasksScreen)));
+        final line = tester.element(find.byType(TasksScreen)).palette.desk.line;
         Color edgeOf(String side) {
           final box = tester.widget<Container>(
             find
@@ -719,17 +977,17 @@ void main() {
         }
 
         final start = find.byKey(const ValueKey('tasks-start'));
-        expect(edgeOf('left'), ink.edge);
+        expect(edgeOf('left'), line);
         final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
         addTearDown(mouse.removePointer);
         await mouse.addPointer(location: Offset.zero);
         await mouse.moveTo(tester.getCenter(start));
         await tester.pump();
         expect(edgeOf('left'), ink.mark);
-        expect(edgeOf('right'), ink.edge);
+        expect(edgeOf('right'), line);
         await mouse.moveTo(Offset.zero);
         await tester.pump();
-        expect(edgeOf('left'), ink.edge);
+        expect(edgeOf('left'), line);
 
         FocusManager.instance.highlightStrategy =
             FocusHighlightStrategy.alwaysTraditional;
@@ -747,7 +1005,7 @@ void main() {
         await tester.pump();
         await tester.pump();
         expect(edgeOf('left'), ink.mark);
-        expect(edgeOf('right'), ink.edge);
+        expect(edgeOf('right'), line);
 
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);
         await settle(tester);
@@ -1118,6 +1376,60 @@ void main() {
         },
       );
     }
+
+    for (final phone in [false, true]) {
+      testWidgets('a time gone by with the task still open reads in the '
+          'danger colour, as on the calendar; one still to come stays quiet '
+          '(${phone ? 'phone' : 'computer'}, KAP-1067)', (tester) async {
+        await setUpTasks(tester, list(4));
+        tasks.setWhen(
+          item('Errand 3'),
+          TaskTime(DateTime(2026, 11, 17), 8 * 60, alert: false),
+          repeat: null,
+        );
+        tasks.setWhen(
+          item('Errand 4'),
+          TaskTime(DateTime(2026, 11, 17), 18 * 60, alert: false),
+          repeat: null,
+        );
+        await pumpScreen(tester, phone: phone);
+        if (row('Errand 4').evaluate().isEmpty) {
+          await tester.tap(find.byKey(const ValueKey('tasks-more')));
+          await settle(tester);
+        }
+        Color colourOf(String words) => tester
+            .widget<Text>(
+              find.descendant(
+                of: row(words),
+                matching: find.byKey(const ValueKey('task-time')),
+              ),
+            )
+            .style!
+            .color!;
+        final palette = tester.element(find.byType(TasksScreen)).palette;
+        expect(colourOf('Errand 3'), palette.desk.overdue);
+        expect(colourOf('Errand 4'), isNot(palette.desk.overdue));
+        await settle(tester);
+      });
+    }
+
+    testWidgets('each note\'s mark is a round dot, grey without a coloured '
+        'tag, which turns into a pie once one of its to-dos is done '
+        '(KAP-1067)', (tester) async {
+      await setUpTasks(tester, list(3));
+      await pumpScreen(tester);
+      final palette = tester.element(find.byType(TasksScreen)).palette;
+      final dot = tester.widget<Container>(
+        find.byKey(const ValueKey('note-dot')).first,
+      );
+      expect((dot.decoration! as BoxDecoration).color, palette.checkboxBorder);
+      expect((dot.decoration! as BoxDecoration).shape, BoxShape.circle);
+      expect(find.byKey(const ValueKey('note-dot-pie')), findsNothing);
+      await tasks.setDone(item('Errand 1'), done: true);
+      await settle(tester);
+      expect(find.byKey(const ValueKey('note-dot-pie')), findsWidgets);
+      await settle(tester);
+    });
 
     for (final phone in [false, true]) {
       testWidgets('a task ticked today shows no time '
@@ -2304,8 +2616,10 @@ void main() {
     await settle(tester);
   });
 
-  testWidgets('a task added below the fold says so in a toast, and the list '
-      'stays where it is', (tester) async {
+  testWidgets('a task added to a long list shows in sight under Just added '
+      '(KAP-1090), with no toast, and the list stays where it is', (
+    tester,
+  ) async {
     await setUpTasks(
       tester,
       ['Errands', for (var i = 1; i <= 14; i++) '☐ Errand $i'].join('\n'),
@@ -2325,9 +2639,50 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(find.text('Added to the end of the list'), findsOneWidget);
+    expect(find.text('Added to the end of the list'), findsNothing);
     expect(tester.getTopLeft(find.text('Errand 1').first), first);
-    Toast.debugTimeUp();
+    final added = tester.getRect(find.text('Book the dentist'));
+    expect(added.bottom, lessThanOrEqualTo(420));
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('tasks-just-added')),
+        matching: find.text('Book the dentist'),
+      ),
+      findsOneWidget,
+    );
+    await settle(tester);
+  });
+
+  testWidgets('a task added while the page is scrolled down is brought into '
+      'view under Just added', (tester) async {
+    await setUpTasks(
+      tester,
+      ['Errands', for (var i = 1; i <= 14; i++) '☐ Errand $i'].join('\n'),
+    );
+    await pumpScreen(tester, size: const Size(900, 420));
+    await tester.ensureVisible(find.textContaining('more task'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('more task'));
+    await settle(tester);
+    await tester.drag(
+      find.byType(SingleChildScrollView).first,
+      const Offset(0, -900),
+    );
+    await settle(tester);
+    expect(find.text('Errand 1').hitTestable(), findsNothing);
+    addFocus.requestFocus();
+    await tester.pump();
+    await tester.enterText(
+      find.byKey(const ValueKey('tasks-add-field')),
+      'Book the dentist',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+    final added = tester.getRect(find.text('Book the dentist'));
+    expect(added.top, greaterThanOrEqualTo(0));
+    expect(added.bottom, lessThanOrEqualTo(420));
+    expect(find.text('Added to the end of the list'), findsNothing);
     await settle(tester);
   });
 
@@ -2497,6 +2852,178 @@ void main() {
     await settle(tester);
   });
 
+  group('Just added and Do now out of turn (KAP-1090)', () {
+    Finder justAdded(String text) => find.descendant(
+      of: find.byKey(const ValueKey('tasks-just-added')),
+      matching: find.text(text),
+    );
+    Finder doNowOf(String words) =>
+        find.byKey(ValueKey('task-do-now-${item(words).id}'));
+    String? onDoNow() => switch (tasks.choiceIn(null).stage) {
+      DoNowStage(:final item) => item.words,
+      _ => null,
+    };
+
+    Future<void> add(WidgetTester tester, String words) async {
+      addFocus.requestFocus();
+      await tester.pump();
+      await tester.pump();
+      await tester.enterText(
+        find.byKey(const ValueKey('tasks-add-field')),
+        words,
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+      await tester.pump();
+    }
+
+    testWidgets('a new task shows once, under Just added between the card '
+        'and Up next, newest first and three at most, with Do now always '
+        'there; "N more tasks" counts only the list, and it is still there '
+        'after leaving Tasks', (tester) async {
+      await setUpTasks(
+        tester,
+        ['Errands', for (var i = 1; i <= 8; i++) '☐ Errand $i'].join('\n'),
+      );
+      await pumpScreen(tester);
+      for (final words in ['One', 'Two', 'Three', 'Four']) {
+        await add(tester, words);
+      }
+      await settle(tester);
+      expect(find.text('Just added'), findsOneWidget);
+      final group = find.byKey(const ValueKey('tasks-just-added'));
+      final rows = [
+        for (final words in ['Four', 'Three', 'Two'])
+          tester.getTopLeft(justAdded(words)).dy,
+      ];
+      expect(rows, orderedEquals([...rows]..sort()));
+      expect(justAdded('One'), findsNothing);
+      for (final words in ['Four', 'Three', 'Two']) {
+        expect(find.text(words), findsOneWidget);
+        expect(
+          find.descendant(of: group, matching: doNowOf(words)),
+          findsOneWidget,
+        );
+      }
+      expect(
+        tester.getRect(group).top,
+        greaterThan(
+          tester.getRect(find.byKey(const ValueKey('tasks-pair'))).bottom,
+        ),
+      );
+      expect(
+        tester.getRect(group).bottom,
+        lessThan(tester.getTopLeft(find.text('Up next')).dy),
+      );
+      // 8 errands and One: two on the card, five in Up next, two folded.
+      expect(find.text('2 more tasks'), findsOneWidget);
+      expect(find.text('Added to the end of the list'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox());
+      await pumpScreen(tester);
+      expect(justAdded('Four'), findsOneWidget);
+
+      await tester.tap(doNowOf('Four'));
+      await settle(tester);
+      expect(onDoNow(), 'Four');
+      expect(justAdded('Four'), findsNothing);
+      expect(justAdded('Three'), findsOneWidget);
+    });
+
+    testWidgets('Do now while adding: its button beside ↵ Add, and ⌘↵ in the '
+        'field, add the task as Do now; with the field empty ⌘↵ there '
+        'finishes nothing', (tester) async {
+      await setUpTasks(tester, errands);
+      await pumpScreen(tester);
+      addFocus.requestFocus();
+      await tester.pump();
+      expect(find.byKey(const ValueKey('tasks-add-do-now')), findsNothing);
+      await tester.enterText(
+        find.byKey(const ValueKey('tasks-add-field')),
+        'Call the bank',
+      );
+      await tester.pump();
+      final add = tester.getRect(
+        find.byKey(const ValueKey('tasks-add-button')),
+      );
+      final doNow = tester.getRect(
+        find.byKey(const ValueKey('tasks-add-do-now')),
+      );
+      expect(doNow.right, lessThanOrEqualTo(add.left));
+      expect(doNow.center.dy, closeTo(add.center.dy, 1));
+      expect(find.text('⌘↵ Do now'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('tasks-add-do-now')));
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await settle(tester);
+      expect(onDoNow(), 'Call the bank');
+      expect(find.text('Just added'), findsNothing);
+
+      addFocus.requestFocus();
+      await tester.pump();
+      await tester.enterText(
+        find.byKey(const ValueKey('tasks-add-field')),
+        'Water the plants',
+      );
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.meta);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.meta);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await settle(tester);
+      expect(onDoNow(), 'Water the plants');
+      expect(item('Call the bank').dotted, isTrue);
+
+      final open = tasks.read().open.length;
+      addFocus.requestFocus();
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.meta);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.meta);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await settle(tester);
+      expect(onDoNow(), 'Water the plants');
+      expect(tasks.read().open.length, open);
+    });
+
+    testWidgets('on a computer Do now shows on a row on hover, quietly, and '
+        'starts it; the old Do now comes back once it is done', (tester) async {
+      await setUpTasks(tester, errands);
+      tasks.startWith(item('Send the report'));
+      await pumpScreen(tester);
+      expect(doNowOf('Pay the rent'), findsNothing);
+      await hoverOn(tester, find.text('Pay the rent'));
+      expect(doNowOf('Pay the rent'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: doNowOf('Pay the rent'),
+          matching: find.text('Do now'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(doNowOf('Pay the rent'));
+      await settle(tester);
+      expect(onDoNow(), 'Pay the rent');
+      await tester.runAsync(() => tasks.finish(item('Pay the rent')));
+      await settle(tester);
+      expect(onDoNow(), 'Send the report');
+    });
+
+    testWidgets('a phone shows Just added with its Do now, and keeps Do now '
+        'off the other rows', (tester) async {
+      await setUpTasks(tester, errands);
+      await pumpScreen(tester, phone: true);
+      await add(tester, 'Buy stamps');
+      addFocus.unfocus();
+      await settle(tester);
+      expect(justAdded('Buy stamps'), findsOneWidget);
+      expect(doNowOf('Buy stamps'), findsOneWidget);
+      expect(doNowOf('Pay the rent'), findsNothing);
+      await tester.tap(doNowOf('Buy stamps'));
+      await settle(tester);
+      expect(onDoNow(), 'Buy stamps');
+    });
+  });
+
   group('the band', () {
     Future<void> pumpBand(WidgetTester tester, {ThemeData? theme}) async {
       await tester.pumpWidget(
@@ -2519,6 +3046,41 @@ void main() {
       );
       await tester.pump();
     }
+
+    testWidgets('Find a task sits beside the count, with its tooltip '
+        '(KAP-1090)', (tester) async {
+      await setUpTasks(tester, errands);
+      var found = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Scaffold(
+            body: Row(
+              children: [
+                const Spacer(),
+                TasksBandActions(
+                  controller: tasks,
+                  filter: const TaskFilter.all(),
+                  onChooseAgain: () {},
+                  onFind: () => found++,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final button = find.byKey(const ValueKey('tasks-find'));
+      expect(find.byTooltip('Find a task'), findsOneWidget);
+      expect(
+        tester.getTopLeft(button).dx,
+        greaterThan(
+          tester.getTopRight(find.byKey(const ValueKey('tasks-done-today'))).dx,
+        ),
+      );
+      await tester.tap(button);
+      expect(found, 1);
+    });
 
     testWidgets('Today and the date, how much is done today, and Choose again '
         'only while something is chosen', (tester) async {
@@ -2599,8 +3161,10 @@ void main() {
 
     for (final theme in [KapyTheme.dark(), KapyTheme.light()]) {
       testWidgets("${theme.brightness.name}: the pie's ring is the board's, "
-          '1.5 wide, the off track on dark and the secondary ink on light '
-          '(2L9H-0, 2L2Y-0)', (tester) async {
+          '1.5 wide, the quiet ink on dark, where the off track vanished on '
+          'the page, and the secondary ink on light (2L9H-0, 2L2Y-0)', (
+        tester,
+      ) async {
         await setUpTasks(tester, errands);
         await pumpBand(tester, theme: theme);
 
@@ -2615,7 +3179,7 @@ void main() {
           paints..circle(
             radius: 6.25,
             color: theme.brightness == Brightness.dark
-                ? palette.switchTrackOff
+                ? palette.textTertiary
                 : palette.textSecondary,
             strokeWidth: 1.5,
             style: PaintingStyle.stroke,
@@ -2752,10 +3316,10 @@ void main() {
     });
   });
 
-  for (final width in [400.0, 520.0]) {
+  for (final width in [400.0, 640.0]) {
     testWidgets('the window composer at $width wide, with a time and a long '
-        'note, keeps ↵ Add inside its card at the right end, and the note '
-        'its full 200 where there is room', (tester) async {
+        'note, keeps ↵ Add inside its card at the right end, Do now beside '
+        'it, and the note its full 200 where there is room', (tester) async {
       const title = 'Weekly planning with the design and product teams';
       await setUpTasks(tester, '$title\n☐ One');
       await pumpScreen(tester, size: Size(width, 800), textScale: 1.5);
@@ -2788,7 +3352,12 @@ void main() {
       final picker = tester.getRect(
         find.byKey(const ValueKey('tasks-note-picker')),
       );
-      if (width == 520) expect(picker.width, 200);
+      final doNow = tester.getRect(
+        find.byKey(const ValueKey('tasks-add-do-now')),
+      );
+      expect(doNow.right, lessThanOrEqualTo(add.left));
+      expect(picker.right, lessThanOrEqualTo(doNow.left));
+      if (width == 640) expect(picker.width, 200);
       await settle(tester);
     });
   }
@@ -2803,6 +3372,35 @@ void main() {
       of: find.byKey(ValueKey('phone-task-${item.id}')),
       matching: find.text(item.words),
     );
+
+    testWidgets("Up next's circles line up with its heading and the pair's "
+        'panel, at the start of their 44 pt targets, and a tap at the '
+        'target\'s outer edge ticks', (tester) async {
+      await setUpTasks(tester, errands);
+      await pumpScreen(tester, phone: true);
+      final heading = tester.getRect(find.text('Up next'));
+      final panel = tester.getRect(find.byKey(const ValueKey('tasks-pair')));
+      final open = tasks.read().open.firstWhere(
+        (item) => phoneBox(item).evaluate().isNotEmpty,
+      );
+      final tick = tester.getRect(
+        find.descendant(of: phoneBox(open), matching: find.byType(TaskTick)),
+      );
+      expect(tick.left, moreOrLessEquals(heading.left, epsilon: 0.5));
+      expect(tick.size, const Size(20, 20), reason: "the board's circle");
+      expect(tick.left, moreOrLessEquals(panel.left, epsilon: 0.5));
+      final target = tester.getRect(phoneBox(open));
+      expect(target.size, const Size(44, 44));
+      expect(target.left, moreOrLessEquals(panel.left, epsilon: 0.5));
+      expect(
+        tester.getRect(find.byKey(ValueKey('phone-task-${open.id}'))).right,
+        moreOrLessEquals(panel.right, epsilon: 0.5),
+        reason: "the row's end stays at the page's",
+      );
+      await tester.tapAt(target.centerLeft + const Offset(2, 0));
+      await settle(tester);
+      expect(tasks.read().done.map((item) => item.id), contains(open.id));
+    });
 
     testWidgets("Done's untick is the open rows' 44 pt target, in their "
         'place, with the words where theirs start', (tester) async {
@@ -2933,8 +3531,8 @@ void main() {
     });
 
     testWidgets(
-      'the card with First on your list is the card colour with a 0.5 px '
-      'ring at radius 14, 16 in at the top, sides and bottom (2MND-0)',
+      'the pair is a grey panel at radius 18 with no ring, its two cards '
+      'on it, 16 in at the top, sides and bottom (KAP-1067)',
       (tester) async {
         await setUpTasks(tester, errands);
         await pumpScreen(tester, phone: true);
@@ -2957,11 +3555,22 @@ void main() {
           16,
         );
         final fill = card.decoration! as BoxDecoration;
-        expect(fill.borderRadius, BorderRadius.circular(14));
-        expect(fill.color, KapyTheme.darkPalette.cardBackground);
-        expect(fill.boxShadow, [
-          const BoxShadow(color: Color(0x12FFFFFF), spreadRadius: 0.5),
-        ]);
+        expect(fill.borderRadius, BorderRadius.circular(18));
+        expect(fill.color, KapyTheme.darkPalette.trackBackground);
+        expect(fill.boxShadow, isNull);
+        final option = tester.widget<Container>(
+          find
+              .descendant(
+                of: find.byKey(const ValueKey('tasks-pair-left')),
+                matching: find.byType(Container),
+              )
+              .first,
+        );
+        expect(
+          (option.decoration! as BoxDecoration).color,
+          KapyTheme.darkPalette.cardBackground,
+          reason: 'each card on the panel',
+        );
         await settle(tester);
       },
     );
@@ -3258,11 +3867,29 @@ void main() {
       await tester.pump();
       expect(find.text('Added to the end of the list'), findsNothing);
       expect(tester.getRect(find.byKey(const ValueKey('tasks-do-now'))), doNow);
+      // Just added stands between the card and Up next (KAP-1090), so the
+      // rows under it move down together, each its own height.
+      final shift =
+          tester
+              .getTopLeft(
+                words(
+                  tasks.read().open.firstWhere((i) => i.id == rows.keys.first),
+                ),
+              )
+              .dy -
+          rows.values.first.dy;
       for (final MapEntry(:key, :value) in rows.entries) {
         final row = tasks.read().open.firstWhere((i) => i.id == key);
-        expect(tester.getTopLeft(words(row)), value);
+        expect(tester.getTopLeft(words(row)), value.translate(0, shift));
       }
       expect(words(item('Four')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('tasks-just-added')),
+          matching: find.text('Four'),
+        ),
+        findsOneWidget,
+      );
       await settle(tester);
     });
 
@@ -3450,8 +4077,10 @@ void main() {
       });
     }
 
-    testWidgets('on a phone, Increase contrast outlines the pair\'s choices '
-        'in the theme\'s contrast line, and moves nothing', (tester) async {
+    testWidgets('on a phone, Increase contrast turns the hairline round the '
+        'pair\'s choices into the theme\'s contrast line, and moves nothing', (
+      tester,
+    ) async {
       await canonical(tester);
       final rects = <bool, List<Rect>>{};
       for (final increaseContrast in [false, true]) {
@@ -3461,7 +4090,10 @@ void main() {
         );
         await pumpScreen(tester, phone: true, theme: theme);
         await settle(tester);
-        final line = theme.extension<CalcPalette>()!.controlBorder;
+        final palette = theme.extension<CalcPalette>()!;
+        final line = increaseContrast
+            ? palette.controlBorder
+            : palette.desk.line;
         rects[increaseContrast] = [];
         for (final side in ['tasks-pair-left', 'tasks-pair-right']) {
           final card = find.descendant(
@@ -3473,11 +4105,9 @@ void main() {
             (box.decoration as BoxDecoration?)?.border,
             (box.foregroundDecoration as BoxDecoration?)?.border,
           ].nonNulls;
-          expect(
-            borders,
-            increaseContrast ? [Border.all(color: line)] : isEmpty,
-            reason: '$side, increaseContrast: $increaseContrast',
-          );
+          expect(borders, [
+            Border.all(color: line),
+          ], reason: '$side, increaseContrast: $increaseContrast');
           rects[increaseContrast]!.addAll([
             tester.getRect(card.first),
             tester.getRect(
@@ -3561,14 +4191,24 @@ void main() {
               isNull,
               reason: reason,
             );
+            // With it off, the add row keeps its thin line, drawn over it
+            // as the contrast line is, so nothing moves between them.
+            final thin = key == 'tasks-add-row' && !increaseContrast;
             expect(
               (box.foregroundDecoration as BoxDecoration?)?.border,
-              increaseContrast ? Border.all(color: line) : isNull,
+              increaseContrast
+                  ? Border.all(color: line)
+                  : thin
+                  ? Border.all(
+                      color: theme.extension<CalcPalette>()!.separator,
+                      width: 1 / tester.view.devicePixelRatio,
+                    )
+                  : isNull,
               reason: reason,
             );
             expect(
               (box.foregroundDecoration as BoxDecoration?)?.borderRadius,
-              increaseContrast
+              increaseContrast || thin
                   ? (box.decoration as BoxDecoration?)?.borderRadius
                   : isNull,
               reason: reason,

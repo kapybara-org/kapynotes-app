@@ -24,6 +24,9 @@ import java.util.UUID
  *   adb shell am start -n com.kapybara.kapynotes/.ShareTestSender \
  *     --ez send true --es type image/jpeg
  *
+ * With `--es text …` (and `--es subject …`) the share carries words beside
+ * the files, as Apple Notes' or a chat's text with pictures.
+ *
  * It stays a few seconds after sharing, so its grants outlast the share's
  * hand-over.
  *
@@ -68,6 +71,8 @@ class ShareTestSender : Activity() {
                     putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(files))
                 }
                 clipData = clip
+                intent.getStringExtra("text")?.let { putExtra(Intent.EXTRA_TEXT, it) }
+                intent.getStringExtra("subject")?.let { putExtra(Intent.EXTRA_SUBJECT, it) }
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         startActivity(share)

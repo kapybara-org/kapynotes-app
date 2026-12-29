@@ -4,10 +4,12 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../ai/kapy_ai.dart';
+import '../ai/posts.dart';
 import '../ai/recording_context.dart';
 import '../ai/recording_translation.dart';
 import '../audio/dictation.dart';
 import '../core/phone_keyboard.dart';
+import '../core/platform.dart';
 import '../core/region_time.dart';
 import '../core/theme.dart';
 import '../data/note_attachment.dart';
@@ -17,13 +19,17 @@ import '../speech/speech_errors.dart';
 import '../speech/summarizer.dart';
 import '../speech/summary_instructions.dart';
 import '../sync/sync_api.dart';
+import 'context_menu.dart';
 import 'dictation_button.dart';
 import 'editor/editor_context_menu.dart';
 import 'kapy_ai/kapy_ai_conversation.dart' show KapyAiNotice;
 import 'kapy_ai/kapy_ai_markdown.dart';
 import 'kapy_ai/kapy_ai_parts.dart';
 import 'kapy_ai/kapy_ai_picker.dart';
+import 'kapy_ai/kapy_ai_post.dart'
+    show KapyPostText, PostMark, PostNetworkChoice, postWordsOf;
 import 'pill_scroller.dart';
+import 'share_dialog.dart' show PostOpenButton;
 import 'voice_translate_picker.dart';
 
 /// Kapy AI, for asking about one recording, and what its cards open.
@@ -124,7 +130,8 @@ class VoiceAsk extends StatefulWidget {
 
   /// Writes a post of [kind] from the transcript, with the person's own
   /// instruction for [VoiceTakeKind.custom], and keeps it on the recording.
-  /// Throws when it can't. Null when there is nothing to write one from.
+  /// Throws when it can't, and [RewriteQuestion] for a post the recording
+  /// holds too little for. Null when there is nothing to write one from.
   final Future<VoiceTake> Function(VoiceTakeKind kind, String? instruction)?
   onWrite;
 
@@ -161,6 +168,9 @@ class _VoiceAskState extends State<VoiceAsk> {
   ({VoiceTakeKind kind, String? instruction})? _asked;
   bool _writing = false;
   String? _writeError;
+
+  /// Asked for a post, the one question the recording left instead.
+  String? _question;
 
   /// Your own words…: what is sent from the bar becomes a post's
   /// instruction rather than a question.
@@ -322,6 +332,7 @@ class _VoiceAskState extends State<VoiceAsk> {
       _asked = (kind: kind, instruction: instruction);
       _writing = true;
       _writeError = null;
+      _question = null;
       _ownWords = false;
       _open = true;
       _earlier = false;
@@ -334,6 +345,9 @@ class _VoiceAskState extends State<VoiceAsk> {
         _post = take.at;
         _asked = null;
       });
+    } on RewriteQuestion catch (thin) {
+      if (!mounted) return;
+      setState(() => _question = thin.question);
     } catch (error) {
       if (!mounted) return;
       setState(() => _writeError = _describe(error));
@@ -358,6 +372,29 @@ class _VoiceAskState extends State<VoiceAsk> {
       _earlier = false;
       _picking = false;
     });
+  }
+
+  /// The network Make a post writes for: the one Kapy AI wrote for last.
+  PostNetwork get _network => _ai?.postNetwork ?? PostNetwork.linkedin;
+
+  /// The newest post on this recording for [network], if there is one.
+  VoiceTake? _takeFor(PostNetwork network) {
+    final kind = takeKindFor(network);
+    for (final take in widget.ref.takes.reversed) {
+      if (take.kind == kind) return take;
+    }
+    return null;
+  }
+
+  /// A network with a post on this recording already shows it again; any
+  /// other writes one, from the recording's own allowance.
+  void _pickNetwork(PostNetwork network) {
+    final take = _takeFor(network);
+    if (take != null) {
+      _showPost(take);
+    } else {
+      unawaited(_write(takeKindFor(network), null));
+    }
   }
 
   void _showPost(VoiceTake take) => setState(() {
@@ -524,20 +561,28 @@ class _VoiceAskState extends State<VoiceAsk> {
     final posting = widget.onWrite != null;
     Widget question(String text) =>
         _Starter(label: text, onPressed: _answering ? null : () => _ask(text));
-    Widget post(VoiceTakeKind kind) => _Starter(
-      label: kind == VoiceTakeKind.custom
-          ? 'Your own words…'
-          : _postTitle(kind),
-      icon: _postIcon(kind),
-      onPressed: _writing
-          ? null
-          : kind == VoiceTakeKind.custom
-          ? () {
-              setState(() => _ownWords = true);
-              _focus.requestFocus();
-            }
-          : () => unawaited(_write(kind, null)),
-    );
+    final makePost = posting
+        ? _Starter(
+            key: const ValueKey('voice-ask-make-post'),
+            label: 'Make a post',
+            icon: KapyIcons.sparklesOutlined,
+            onPressed: _writing
+                ? null
+                : () => unawaited(_write(takeKindFor(_network), null)),
+          )
+        : null;
+    final ownWords = posting && _asking
+        ? _Starter(
+            label: 'Your own words…',
+            icon: KapyIcons.pencilEditRounded,
+            onPressed: _writing
+                ? null
+                : () {
+                    setState(() => _ownWords = true);
+                    _focus.requestFocus();
+                  },
+          )
+        : null;
     // In a language that isn't the person's, Translate to it follows the
     // first question, in view on a phone; otherwise Translate to… waits at
     // the end, before Your own words….
@@ -559,16 +604,15 @@ class _VoiceAskState extends State<VoiceAsk> {
             onTranslate: _answering ? null : () => _translate(_scope, target),
             onPick: _answering ? null : _pickTranslation,
           );
-    // Questions and posts in turn, so both are in view on a phone.
+    // Make a post after the first question, so both are in view on a phone.
     final starters = [
       if (questions.isNotEmpty) question(questions[0]),
       if (target != null) ?translate,
-      if (posting) post(VoiceTakeKind.x),
+      ?makePost,
       if (questions.length > 1) question(questions[1]),
-      if (posting) post(VoiceTakeKind.linkedin),
       if (questions.length > 2) question(questions[2]),
       if (target == null) ?translate,
-      if (posting && _asking) post(VoiceTakeKind.custom),
+      ?ownWords,
     ];
     if (starters.isEmpty && history.isEmpty) return const SizedBox.shrink();
     return SizedBox(
@@ -1072,9 +1116,13 @@ class _VoiceAskState extends State<VoiceAsk> {
     for (final chat in _history)
       (
         key: ValueKey('voice-ask-earlier-${chat.id}'),
-        icon: _translationIn(chat) == null
-            ? KapyIcons.messageQuestionRounded
-            : KapyIcons.translateRounded,
+        icon: KapyIcon(
+          _translationIn(chat) == null
+              ? KapyIcons.messageQuestionRounded
+              : KapyIcons.translateRounded,
+          size: 16,
+          color: context.palette.textTertiary,
+        ),
         title: chat.title,
         preview:
             (_answers(chat.messages).firstOrNull ??
@@ -1089,7 +1137,9 @@ class _VoiceAskState extends State<VoiceAsk> {
     for (final take in widget.ref.takes)
       (
         key: ValueKey('voice-ask-earlier-take-${take.at}'),
-        icon: _postIcon(take.kind),
+        icon:
+            _postGlyph(take.kind, context.palette.textTertiary, 16) ??
+            const SizedBox.square(dimension: 16),
         title: _postTitle(take.kind, take.instruction),
         preview: take.text,
         at: DateTime.fromMillisecondsSinceEpoch(take.at),
@@ -1102,6 +1152,7 @@ class _VoiceAskState extends State<VoiceAsk> {
     final asked = take == null
         ? _asked!
         : (kind: take.kind, instruction: take.instruction);
+    final network = takeNetwork(asked.kind);
     final Widget body;
     if (take != null) {
       final insert = widget.onInsert;
@@ -1110,53 +1161,80 @@ class _VoiceAskState extends State<VoiceAsk> {
       body = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SelectableText(
-            contextMenuBuilder: kapyTextFieldMenu,
-            take.text,
-            style: TextRole.reading.inColor(palette.textPrimary),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              if (insert != null) _insertButton(palette, take.text),
-              if (copy != null)
-                KapyAiIconButton(
-                  key: const ValueKey('voice-ask-copy'),
-                  icon: KapyIcons.copyRounded,
-                  tooltip: 'Copy',
-                  extent: 28,
-                  iconSize: 15,
-                  radius: AppRadii.control,
-                  color: palette.textTertiary,
-                  onPressed: () => copy(take.text),
+          if (network == null)
+            SelectableText(
+              contextMenuBuilder: kapyTextFieldMenu,
+              take.text,
+              style: TextRole.reading.inColor(palette.textPrimary),
+            )
+          else ...[
+            // Every sentence is checked against what was said: a post
+            // holds only the recording's words.
+            KapyPostText(
+              take.text,
+              style: TextRole.reading.inColor(palette.textPrimary),
+              note: widget.ref.transcript?.text,
+            ),
+            if (network == PostNetwork.x || network == PostNetwork.threads) ...[
+              const SizedBox(height: 8),
+              Text(
+                '${postWordsOf(take.text).runes.length} of ${network.limit} '
+                'characters',
+                key: const ValueKey('post-size'),
+                style: TextRole.body.inColor(
+                  palette.textTertiary,
+                  line: 16,
+                  touch: false,
                 ),
-              KapyAiIconButton(
-                key: const ValueKey('voice-ask-again'),
-                icon: KapyIcons.refreshRounded,
-                tooltip: 'Try again',
-                extent: 28,
-                iconSize: 15,
-                radius: AppRadii.control,
-                color: palette.textTertiary,
-                onPressed: () => unawaited(_write(take.kind, take.instruction)),
               ),
-              const Spacer(),
-              if (remove != null)
+            ],
+          ],
+          const SizedBox(height: 10),
+          if (network != null)
+            ..._postWayOut(palette, take, network)
+          else
+            Row(
+              children: [
+                if (insert != null) _insertButton(palette, take.text),
+                if (copy != null)
+                  KapyAiIconButton(
+                    key: const ValueKey('voice-ask-copy'),
+                    icon: KapyIcons.copyRounded,
+                    tooltip: 'Copy',
+                    extent: 28,
+                    iconSize: 15,
+                    radius: AppRadii.control,
+                    color: palette.textTertiary,
+                    onPressed: () => copy(take.text),
+                  ),
                 KapyAiIconButton(
-                  key: const ValueKey('voice-ask-remove'),
-                  icon: KapyIcons.deleteOutlined,
-                  tooltip: 'Remove',
+                  key: const ValueKey('voice-ask-again'),
+                  icon: KapyIcons.refreshRounded,
+                  tooltip: 'Try again',
                   extent: 28,
                   iconSize: 15,
                   radius: AppRadii.control,
                   color: palette.textTertiary,
-                  onPressed: () {
-                    remove(take);
-                    _close();
-                  },
+                  onPressed: () =>
+                      unawaited(_write(take.kind, take.instruction)),
                 ),
-            ],
-          ),
+                const Spacer(),
+                if (remove != null)
+                  KapyAiIconButton(
+                    key: const ValueKey('voice-ask-remove'),
+                    icon: KapyIcons.deleteOutlined,
+                    tooltip: 'Remove',
+                    extent: 28,
+                    iconSize: 15,
+                    radius: AppRadii.control,
+                    color: palette.textTertiary,
+                    onPressed: () {
+                      remove(take);
+                      _close();
+                    },
+                  ),
+              ],
+            ),
         ],
       );
     } else if (_writing) {
@@ -1168,6 +1246,14 @@ class _VoiceAskState extends State<VoiceAsk> {
           line: 19,
           touch: false,
         ),
+      );
+    } else if (_question case final question?) {
+      // Too little to post: the one question that would make it worth one,
+      // never a take.
+      body = Text(
+        question,
+        key: const ValueKey('voice-ask-post-question'),
+        style: TextRole.reading.inColor(palette.textPrimary),
       );
     } else {
       body = Column(
@@ -1199,12 +1285,11 @@ class _VoiceAskState extends State<VoiceAsk> {
           earlier: _earlierEntries().isNotEmpty,
           title: Row(
             children: [
-              KapyIcon(
-                _postIcon(asked.kind),
-                size: 15,
-                color: palette.textSecondary,
-              ),
-              const SizedBox(width: 8),
+              if (_postGlyph(asked.kind, palette.textSecondary, 15)
+                  case final glyph?) ...[
+                glyph,
+                const SizedBox(width: 8),
+              ],
               Expanded(
                 child: Text(
                   _postTitle(asked.kind, asked.instruction),
@@ -1223,11 +1308,144 @@ class _VoiceAskState extends State<VoiceAsk> {
         Flexible(
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
-            child: body,
+            child: network == null
+                ? body
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      PostNetworkChoice(
+                        chosen: network,
+                        written: {
+                          for (final kept in widget.ref.takes)
+                            ?takeNetwork(kept.kind),
+                        },
+                        onPick: _writing ? null : _pickNetwork,
+                        touch: widget.compact,
+                      ),
+                      const SizedBox(height: 12),
+                      body,
+                    ],
+                  ),
           ),
         ),
       ],
     );
+  }
+
+  /// Under a recording's post, as under a draft of one: its one main
+  /// button, which copies it and opens the network; Copy beside it, quiet,
+  /// unless Copy is the main one; Try again; and Insert into note and
+  /// Remove behind More. The line under them says what Open does.
+  List<Widget> _postWayOut(
+    CalcPalette palette,
+    VoiceTake take,
+    PostNetwork network,
+  ) {
+    final insert = widget.onInsert;
+    final copy = widget.onCopy;
+    final remove = widget.onRemove;
+    final mobile = AppPlatform.isMobile;
+    final copyIsMain = network == PostNetwork.instagram && !mobile;
+    final line = mobile ? null : postOpenLine(network);
+    return [
+      Row(
+        children: [
+          PostOpenButton(network: network, text: take.text, phone: mobile),
+          const SizedBox(width: 6),
+          if (copy != null && !copyIsMain)
+            KapyAiIconButton(
+              key: const ValueKey('voice-ask-copy'),
+              icon: KapyIcons.copyRounded,
+              tooltip: 'Copy',
+              extent: 28,
+              iconSize: 15,
+              radius: AppRadii.control,
+              color: palette.textTertiary,
+              onPressed: () => copy(take.text),
+            ),
+          KapyAiIconButton(
+            key: const ValueKey('voice-ask-again'),
+            icon: KapyIcons.refreshRounded,
+            tooltip: 'Try again',
+            extent: 28,
+            iconSize: 15,
+            radius: AppRadii.control,
+            color: palette.textTertiary,
+            onPressed: () => unawaited(_write(take.kind, take.instruction)),
+          ),
+          const Spacer(),
+          if (insert != null || remove != null)
+            Builder(
+              builder: (button) => KapyAiIconButton(
+                key: const ValueKey('voice-ask-post-more'),
+                icon: KapyIcons.moreHorizontalRounded,
+                tooltip: 'More',
+                extent: 28,
+                iconSize: 15,
+                radius: AppRadii.control,
+                color: palette.textTertiary,
+                onPressed: () => unawaited(_postMore(button, take)),
+              ),
+            ),
+        ],
+      ),
+      if (line != null) ...[
+        const SizedBox(height: 6),
+        Text(
+          line,
+          key: const ValueKey('post-open-line'),
+          style: TextRole.body.inColor(
+            palette.textTertiary,
+            line: 16,
+            touch: false,
+          ),
+        ),
+      ],
+    ];
+  }
+
+  Future<void> _postMore(BuildContext button, VoiceTake take) async {
+    final insert = widget.onInsert;
+    final remove = widget.onRemove;
+    final box = button.findRenderObject()! as RenderBox;
+    final choice = await showKapyContextMenu<String>(
+      context: button,
+      globalPosition: box.localToGlobal(box.size.bottomLeft(Offset.zero)),
+      items: kapyMenuItems(
+        (
+          heading: null,
+          groups: [
+            [
+              if (insert != null)
+                const KapyMenuAction(
+                  value: 'insert',
+                  label: 'Insert into note',
+                  icon: KapyIcons.noteAddRounded,
+                ),
+            ],
+            [
+              if (remove != null)
+                const KapyMenuAction(
+                  value: 'remove',
+                  label: 'Remove',
+                  icon: KapyIcons.deleteOutlined,
+                  destructive: true,
+                ),
+            ],
+          ],
+        ),
+        key: (value) => 'voice-ask-post-$value',
+        height: AppPlatform.hasPointer ? 32 : 44,
+      ),
+    );
+    if (!mounted) return;
+    switch (choice) {
+      case 'insert':
+        insert?.call(take.text);
+      case 'remove':
+        remove?.call(take);
+        _close();
+    }
   }
 
   Widget _insertButton(CalcPalette palette, String text) => TextButton.icon(
@@ -1292,26 +1510,29 @@ class _VoiceAskState extends State<VoiceAsk> {
 /// A row of Earlier: a question asked, or a post made.
 typedef _Earlier = ({
   Key key,
-  KapyIconData icon,
+  Widget icon,
   String title,
   String preview,
   DateTime at,
   VoidCallback open,
 });
 
-/// What a post is called on its starter, over it in the drawer and in
-/// Earlier: the starter's label, or the person's own words.
-String _postTitle(VoiceTakeKind kind, [String? instruction]) => switch (kind) {
-  VoiceTakeKind.x => 'Create X post',
-  VoiceTakeKind.linkedin => 'Create LinkedIn post',
-  VoiceTakeKind.custom => instruction ?? 'Your own words',
-};
+/// What a post is called over it in the drawer and in Earlier: its
+/// network's post, or the person's own words.
+String _postTitle(VoiceTakeKind kind, [String? instruction]) =>
+    switch (takeNetwork(kind)) {
+      final network? => network.title,
+      null => instruction ?? 'Your own words',
+    };
 
-KapyIconData _postIcon(VoiceTakeKind kind) => switch (kind) {
-  VoiceTakeKind.x => KapyIcons.newTwitter,
-  VoiceTakeKind.linkedin => KapyIcons.linkedin,
-  VoiceTakeKind.custom => KapyIcons.pencilEditRounded,
-};
+/// A post's network's own mark, or the pencil of the person's own words;
+/// null for LinkedIn, which has no mark here.
+Widget? _postGlyph(VoiceTakeKind kind, Color color, double size) =>
+    switch (takeNetwork(kind)) {
+      final network? when !PostMark.has(network) => null,
+      final network? => PostMark(network, size: size),
+      null => KapyIcon(KapyIcons.pencilEditRounded, size: size, color: color),
+    };
 
 /// "12 minutes", or "1 minute".
 String _minutes(Duration duration) {
@@ -1564,7 +1785,7 @@ class _EarlierRow extends StatelessWidget {
     required this.onPressed,
   });
 
-  final KapyIconData icon;
+  final Widget icon;
   final String title;
   final String preview;
   final DateTime at;
@@ -1582,10 +1803,7 @@ class _EarlierRow extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: KapyIcon(icon, size: 16, color: palette.textTertiary),
-            ),
+            Padding(padding: const EdgeInsets.only(top: 2), child: icon),
             const SizedBox(width: 10),
             Expanded(
               child: Column(

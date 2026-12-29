@@ -23,7 +23,7 @@ class GoogleCalendarReader implements RemoteCalendarReader {
       'nextPageToken,nextSyncToken,items(id,status,summary,start,end,'
       'location,description,hangoutLink,conferenceData(entryPoints('
       'entryPointType,uri)),organizer(email,displayName,self),attendees('
-      'email,displayName,responseStatus,self),recurringEventId,'
+      'email,displayName,responseStatus,self,resource),recurringEventId,'
       'originalStartTime,eventType,iCalUID)';
 
   @override
@@ -194,6 +194,7 @@ CalendarEvent? googleEvent(Map<String, Object?> json, CalendarInfo calendar) {
           email: _text(person['email']),
           response: answer,
           self: self,
+          room: person['resource'] == true,
         ),
       );
     }

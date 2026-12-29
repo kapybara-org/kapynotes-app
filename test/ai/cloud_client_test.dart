@@ -6,9 +6,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kapy_notes/ai/answer_engine.dart';
+import 'package:kapy_notes/ai/answer_handles.dart';
 import 'package:kapy_notes/ai/cloud_client.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/ai/lookups.dart';
+import 'package:kapy_notes/ai/posts.dart';
 import 'package:kapy_notes/ai/retrieval.dart';
+import 'package:kapy_notes/calc/engine.dart';
+import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/mcp/mcp_library.dart';
 import 'package:kapy_notes/sync/sync_api.dart';
 
 import 'ai_fakes.dart';
@@ -87,6 +93,63 @@ void main() {
       'history': [
         {'role': 'user', 'text': 'Earlier'},
       ],
+    });
+  });
+
+  group('a rich answer', () {
+    AnswerRequest rich() => AnswerRequest(
+      question: request.question,
+      notes: [
+        ...request.notes,
+        ReadNote(
+          id: '',
+          title: 'Attached: Lease.txt',
+          text: '[File m1 "Lease.txt"]',
+          edited: DateTime.utc(2026, 11, 2),
+        ),
+      ],
+      history: request.history,
+      today: request.today,
+      handles: AnswerHandles(),
+    );
+
+    Future<Map<String, Object?>> sent(
+      Future<void> Function(KapyCloudClient cloud) ask,
+    ) async {
+      final log = <http.Request>[];
+      final cloud = client(
+        (_) =>
+            http.Response(jsonEncode({'answer': 'Yes.', 'usage': usage}), 200),
+        log: log,
+      );
+      await ask(cloud);
+      return jsonDecode(log.single.body) as Map<String, Object?>;
+    }
+
+    test('a streamed answer asks for one, and each note goes with its ref, '
+        'never its id', () async {
+      final body = await sent(
+        (cloud) => cloud.stream(KapyModel.cloud, rich()).join(),
+      );
+      expect(body['rich'], 1);
+      final notes = (body['notes']! as List).cast<Map<String, Object?>>();
+      expect(notes.first['ref'], 'n1');
+      expect(notes.last.containsKey('ref'), isFalse);
+      expect(jsonEncode(body), isNot(contains('never-sent')));
+      expect(body.containsKey('lookups'), isFalse);
+    });
+
+    test('without handles, or for the whole answer at once, it is as '
+        'before', () async {
+      for (final body in [
+        await sent((cloud) => cloud.stream(KapyModel.cloud, request).join()),
+        await sent((cloud) => cloud.answer(KapyModel.cloud, rich())),
+      ]) {
+        expect(body.containsKey('rich'), isFalse);
+        expect([
+          for (final note in body['notes']! as List) (note as Map)['ref'],
+        ], everyElement(isNull));
+      }
     });
   });
 
@@ -311,6 +374,97 @@ void main() {
         throwsA(isA<AnswerFailed>()),
       );
     });
+  });
+
+  group('a post (KAP-1079)', () {
+    late KapyLookups lookups;
+
+    setUp(() async {
+      final notes = NotesStore(MemoryStore(), now: () => testNow);
+      await notes.load();
+      lookups = KapyLookups(
+        library: McpLibrary(notes: notes, engine: () => CalcEngine()),
+        chats: () => const [],
+        now: () => testNow,
+        engine: () => CalcEngine(),
+      );
+    });
+
+    AnswerRequest posting(
+      KapyWebSearch? web, {
+      AnswerHandles? handles,
+      PostNetwork post = PostNetwork.x,
+    }) => AnswerRequest(
+      question: postQuestion,
+      notes: request.notes,
+      today: request.today,
+      handles: handles ?? AnswerHandles(),
+      post: post,
+      webSearch: web,
+      searchFor: const ['Pena Palace opening hours'],
+      searchAgreed: 'mark.1234',
+      lookups: lookups,
+    );
+
+    Future<Map<String, Object?>> sent(AnswerRequest asked) async {
+      final log = <http.Request>[];
+      final cloud = client(
+        (_) =>
+            http.Response(jsonEncode({'answer': 'Yes.', 'usage': usage}), 200),
+        log: log,
+      );
+      await cloud.stream(KapyModel.cloud, asked).join();
+      return jsonDecode(log.single.body) as Map<String, Object?>;
+    }
+
+    test('goes rich, with its network, and never with lookups or a search, '
+        'whatever the search mode, off included', () async {
+      for (final web in [null, ...KapyWebSearch.values]) {
+        final body = await sent(posting(web));
+        expect(body['post'], 'x', reason: '$web');
+        expect(body['rich'], 1, reason: '$web');
+        for (final key in [
+          'webSearch',
+          'searchFor',
+          'searchAgreed',
+          'lookups',
+          'library',
+          'rounds',
+        ]) {
+          expect(body.containsKey(key), isFalse, reason: '$key with $web');
+        }
+      }
+    });
+
+    test('names each network as the contract does', () async {
+      for (final network in PostNetwork.values) {
+        expect(
+          (await sent(posting(null, post: network)))['post'],
+          network.wire,
+        );
+      }
+    });
+
+    test(
+      'the same request without a post still searches and looks up',
+      () async {
+        final body = await sent(
+          AnswerRequest(
+            question: request.question,
+            notes: request.notes,
+            today: request.today,
+            handles: AnswerHandles(),
+            webSearch: KapyWebSearch.on,
+            searchFor: const ['Pena Palace opening hours'],
+            lookups: lookups,
+          ),
+        );
+        expect(body.containsKey('post'), isFalse);
+        expect(body['webSearch'], 'on');
+        expect(body['searchFor'], ['Pena Palace opening hours']);
+        expect(body['lookups'], 1);
+      },
+    );
   });
 
   group('searching the web', () {

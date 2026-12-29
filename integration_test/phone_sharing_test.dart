@@ -264,10 +264,10 @@ void main() {
   }
 
   /// A note's sheet, the way a person reaches it: its row's menu on the
-  /// Shared page, then Sharing.
+  /// Shared page, then Share.
   Future<void> openSheetFor(WidgetTester tester, String title) async {
     await longPressRow(tester, title);
-    await tester.tap(menuAction('Sharing'));
+    await tester.tap(menuAction('Share'));
     await settleOnClock(tester);
     expect(sheet, findsOneWidget);
   }
@@ -293,7 +293,7 @@ void main() {
 
   group('#245, #255 and #256', () {
     testWidgets('the Shared page lists what is shared, and a row’s menu '
-        'offers Sharing', (tester) async {
+        'offers Share', (tester) async {
       await shareAround(tester);
       await openSharedPage(tester);
 
@@ -344,10 +344,10 @@ void main() {
       await settledShot(tester, 'phone-sharing-shared-page');
 
       await longPressRow(tester, 'Trip budget');
-      expect(menuAction('Sharing'), findsOneWidget);
+      expect(menuAction('Share'), findsOneWidget);
       await settledShot(tester, 'phone-sharing-shared-row-menu');
 
-      await tester.tap(menuAction('Sharing'));
+      await tester.tap(menuAction('Share'));
       await settleOnClock(tester);
       expect(sheet, findsOneWidget);
       expect(memberRow('user-2'), findsOneWidget);
@@ -357,8 +357,9 @@ void main() {
 
     // The app builds its invite link service only over the real server, so
     // this sheet opens over a fake one, as test/share_dialog_test.dart does.
-    testWidgets('the owner’s sheet in P09’s layout: the email field, the '
-        'access segments, Share and the invite link row', (tester) async {
+    testWidgets('the owner’s sheet in a6KY’s layout: the field, then with '
+        'somebody in it Can view inside it and the button across the sheet, '
+        '"or", and the link row', (tester) async {
       final sam = Device(server, userId: 'user-1', device: 'sam');
       addTearDown(sam.dispose);
       late Note note;
@@ -376,42 +377,50 @@ void main() {
       await tester.pumpWidget(
         JoiningScope.value(
           joining: joining,
-          child: opener(sam.notes.byId(note.id)!, sam.sharing),
+          child: opener(
+            sam.notes.byId(note.id)!,
+            sam.sharing,
+            pages: sam.pages,
+          ),
         ),
       );
       await tester.tap(find.text('open'));
       await settleOnClock(tester);
 
-      Finder segment(String label) => find.descendant(
-        of: find.byKey(const ValueKey('share-role')),
-        matching: find.text(label),
-      );
+      final role = find.byKey(const ValueKey('share-role'));
       expect(sheet, findsOneWidget);
       expect(find.byKey(const ValueKey('share-dialog')), findsNothing);
       expect(
-        tester.getSize(find.byKey(const ValueKey('share-email'))).height,
+        tester.getSize(find.byKey(const ValueKey('share-who'))).height,
         44,
       );
-      expect(
-        tester.getSize(find.byKey(const ValueKey('share-role'))).height,
-        36,
-      );
-      expect(segment('Can edit'), findsOneWidget);
-      expect(segment('Can view'), findsOneWidget);
-      expect(find.byKey(const ValueKey('share-submit-Share')), findsOneWidget);
-      expect(find.byKey(const ValueKey('share-link')), findsOneWidget);
-      expect(find.textContaining('Off · Turn on'), findsOneWidget);
+      expect(role, findsNothing);
+      expect(find.byKey(const ValueKey('share-submit-Invite')), findsNothing);
+      expect(find.byKey(const ValueKey('share-or')), findsOneWidget);
+      expect(find.byKey(const ValueKey('share-link-copy')), findsOneWidget);
       expect(memberRow('user-2'), findsOneWidget);
       expect(find.byKey(const ValueKey('stop-sharing')), findsOneWidget);
       await settledShot(tester, 'phone-sharing-owner-sheet');
 
-      await tester.tap(segment('Can view'));
-      await tester.pumpAndSettle();
-      final viewer = tester.widget<TextButton>(
-        find.byKey(const ValueKey('share-role-viewer')),
+      await tester.enterText(
+        find.byKey(const ValueKey('share-email')),
+        'arjun@example.com ',
       );
-      expect(viewer.style!.backgroundColor?.resolve({}), isNotNull);
-      await settledShot(tester, 'phone-sharing-owner-sheet-can-view');
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: role, matching: find.text('Can view')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('share-submit-Invite')), findsOneWidget);
+      await tester.tap(role);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('share-role-member')));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: role, matching: find.text('Can edit')),
+        findsOneWidget,
+      );
+      await settledShot(tester, 'phone-sharing-owner-sheet-can-edit');
     }, skip: !phone);
 
     testWidgets('the viewer’s sheet, and the sheet for a whole share', (

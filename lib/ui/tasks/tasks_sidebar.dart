@@ -95,11 +95,11 @@ List<TaskFilterChoice> taskFilterChoices({
 }
 
 /// The mark before a filter's name: Today's list, Done's tick, or the note's
-/// swatch, in [ink].
+/// dot, in [ink].
 Widget taskFilterMark(TaskFilterChoice choice, Color ink, {double size = 16}) =>
     switch (choice) {
-      TaskFilterChoice(noNote: true) => const NoteSwatch(note: null, size: 8),
-      TaskFilterChoice(:final note?) => NoteSwatch(note: note, size: 8),
+      TaskFilterChoice(noNote: true) => const NoteDot(note: null),
+      TaskFilterChoice(:final note?) => NoteDot(note: note),
       TaskFilterChoice(filter: TaskFilter(done: true)) => KapyIcon(
         KapyIcons.checkRounded,
         size: size,
@@ -148,64 +148,67 @@ class TasksSidebar extends StatelessWidget {
       today: today,
       labelOf: labelOf,
     );
-    return ColoredBox(
-      color: palette.sidebarColor,
-      child: SafeArea(
-        right: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            windowBar,
-            Expanded(
-              // The rows' fill and hover are ink, which lands on the nearest
-              // Material: this one, over the sidebar's colour, not the
-              // window's under it.
-              child: Material(
-                type: MaterialType.transparency,
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
-                  children: [
-                    for (final (index, choice) in choices.indexed) ...[
-                      if (index == 2)
-                        const Padding(
-                          padding: EdgeInsets.only(top: 16, bottom: 4),
-                          child: NotesGroupHeading(
-                            label: 'From notes',
-                            section: true,
+    return NoteDotCounts(
+      board: board,
+      child: ColoredBox(
+        color: palette.sidebarColor,
+        child: SafeArea(
+          right: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              windowBar,
+              Expanded(
+                // The rows' fill and hover are ink, which lands on the nearest
+                // Material: this one, over the sidebar's colour, not the
+                // window's under it.
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+                    children: [
+                      for (final (index, choice) in choices.indexed) ...[
+                        if (index == 2)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 16, bottom: 4),
+                            child: NotesGroupHeading(
+                              label: 'From notes',
+                              section: true,
+                            ),
                           ),
-                        ),
-                      SideListRow(
-                        key: ValueKey('tasks-filter-${choice.key}'),
-                        mark: taskFilterMark(
-                          choice,
-                          SideListRow.markInk(
-                            palette,
-                            selected: filter == choice.filter,
+                        SideListRow(
+                          key: ValueKey('tasks-filter-${choice.key}'),
+                          mark: taskFilterMark(
+                            choice,
+                            SideListRow.markInk(
+                              palette,
+                              selected: filter == choice.filter,
+                            ),
+                            size: SideListRow.markSize,
                           ),
-                          size: SideListRow.markSize,
+                          label: choice.label,
+                          meta: '${choice.count}',
+                          selected: filter == choice.filter,
+                          onPressed: () => onFilter(choice.filter),
+                          onMenu: switch ((choice.note, onNoteMenu)) {
+                            (final note?, final onMenu?) when !choice.noNote =>
+                              (context, at) => onMenu(context, note, at),
+                            _ => null,
+                          },
                         ),
-                        label: choice.label,
-                        meta: '${choice.count}',
-                        selected: filter == choice.filter,
-                        onPressed: () => onFilter(choice.filter),
-                        onMenu: switch ((choice.note, onNoteMenu)) {
-                          (final note?, final onMenu?) when !choice.noNote =>
-                            (context, at) => onMenu(context, note, at),
-                          _ => null,
-                        },
-                      ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
-            ),
-            if (onGotIt case final onGotIt?)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-                child: HowTasksWorksCard(onGotIt: onGotIt),
-              ),
-            const _MethodLine(),
-          ],
+              if (onGotIt case final onGotIt?)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+                  child: HowTasksWorksCard(onGotIt: onGotIt),
+                ),
+              const _MethodLine(),
+            ],
+          ),
         ),
       ),
     );
@@ -360,7 +363,8 @@ class HowTasksWorksCard extends StatelessWidget {
   final bool floating;
 
   static const _lines = [
-    'Today has one list. New tasks join the end.',
+    'Today has one list. New tasks join the end. Do now on a task starts '
+        'it at once.',
     'To choose, Tasks shows two at a time. Pick the more important one with '
         '← or →, and the next one comes in.',
     'Your last pick becomes Do now, and earlier picks wait in Up next. Not '

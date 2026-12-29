@@ -38,6 +38,7 @@ enum ShortcutAction {
   toggleAlwaysOnTop,
   toggleKapyAi,
   newKapyChat,
+  kapyAiLargeView,
   deleteNote,
   printNote,
   exportNote,
@@ -98,9 +99,10 @@ extension ShortcutActionCopy on ShortcutAction {
     ShortcutAction.toggleAlwaysOnTop => 'Keep window on top',
     ShortcutAction.toggleKapyAi => 'Open or close Kapy AI',
     ShortcutAction.newKapyChat => 'New Kapy AI chat',
+    ShortcutAction.kapyAiLargeView => 'Kapy AI large view',
     ShortcutAction.deleteNote => 'Archive current note',
     ShortcutAction.printNote => 'Print',
-    ShortcutAction.exportNote => 'Export',
+    ShortcutAction.exportNote => 'Save as a file',
     ShortcutAction.openSettings => 'Open settings',
     ShortcutAction.zoomIn => 'Zoom in',
     ShortcutAction.zoomOut => 'Zoom out',
@@ -170,6 +172,9 @@ extension ShortcutActionCopy on ShortcutAction {
       'Ask about your notes in a panel beside the page, or put it away',
     ShortcutAction.newKapyChat =>
       'Start a new Kapy AI chat about the note you are in, ready to type',
+    ShortcutAction.kapyAiLargeView =>
+      'Make Kapy AI large, with your chats and drafts beside the chat, or go '
+          'back to the panel',
     ShortcutAction.deleteNote =>
       'Move the note you are editing to Archived Notes, or delete it for good '
           'if it is already there',
@@ -982,6 +987,15 @@ class ShortcutPrefs extends ChangeNotifier {
         meta: useMeta,
         control: !useMeta,
         shift: true,
+      ),
+      // Option on the key that opens Kapy AI, for the same Kapy AI made
+      // large. Alt alone beside J elsewhere, where Ctrl+Alt is AltGr on
+      // international layouts.
+      ShortcutAction.kapyAiLargeView => ShortcutBinding(
+        logicalKey: LogicalKeyboardKey.keyJ,
+        physicalKey: PhysicalKeyboardKey.keyJ,
+        meta: useMeta,
+        alt: true,
       ),
       // What the machine itself uses to take a row out of a list: Cmd+Delete
       // in the Finder and in Apple's own Notes, Shift+Delete in Explorer.

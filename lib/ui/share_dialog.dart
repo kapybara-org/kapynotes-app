@@ -1,21 +1,32 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../ai/posts.dart' show PostNetwork, postOpenUri;
 import '../billing/billing.dart';
 import '../core/haptics.dart';
 import '../core/platform.dart';
+import '../core/system_share.dart';
 import '../core/popup_keyboard.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
 import '../data/note.dart';
+import '../images/image_clipboard.dart';
+import '../pages/note_pages.dart';
+import '../pages/page_builder.dart';
+import '../pages/page_document.dart';
+import '../pages/page_email.dart';
 import '../sync/joining.dart';
 import '../sync/presence.dart';
 import '../sync/safety.dart';
 import '../sync/sharing.dart';
 import '../sync/spaces.dart';
-import '../sync/sync_api.dart' show SyncRefusedException;
+import '../sync/sync_api.dart'
+    show SyncRefusedException, SyncTransientException;
 import 'account/encryption_pane.dart' show changeDate;
 import 'billing/pro_sheet.dart';
 import 'control_surface.dart';
@@ -29,13 +40,107 @@ import 'join/space_link_panel.dart';
 import 'profile_avatar.dart';
 import 'safety_dialogs.dart';
 import 'sharing_sheet.dart';
+import 'shared_sign.dart' show pageAsItWas;
+import 'tonal_button.dart';
 
-/// The share sheet for one note: who can see it, and what each of them may do.
+/// What leaves the app from Share beside the people: the thing as text for a
+/// chat, as a file, to another app, and as a post.
+class ShareOut {
+  const ShareOut({
+    required this.text,
+    this.saveAsFile,
+    this.makePost,
+    this.postSpendsCredit = false,
+    this.page,
+  });
+
+  /// The note as a page anyone with the link can open. Null where the thing
+  /// can't be a page.
+  final SharePage? page;
+
+  /// The thing as plain text, for Copy as text and Other apps….
+  final Future<String> Function() text;
+
+  /// Save as a file: the four formats, then the system's Save window, or on
+  /// a phone its Save or Share. Null where there is no file to make.
+  final Future<void> Function()? saveAsFile;
+
+  /// Make a post, which opens Kapy AI's draft of a post. Null leaves the
+  /// row out.
+  final VoidCallback? makePost;
+
+  /// Whether Kapy AI Cloud writes the post, so a credit would be spent.
+  final bool postSpendsCredit;
+}
+
+/// How a note becomes a page: the draft made when Copy link or Update is
+/// pressed, never when Share opens, and what would stay out of it.
+class SharePage {
+  const SharePage({
+    required this.kind,
+    required this.draft,
+    this.leftOut = PageLeftOut.none,
+    this.guests = const [],
+    this.declined = const [],
+    this.guestsCut = false,
+    this.stillWriting,
+  });
+
+  final PageKind kind;
+
+  /// Whether a meeting's notes are still being written into the note, so
+  /// the page waits for them.
+  final bool Function()? stillWriting;
+
+  /// A meeting's guests from its calendar event, filled in as chips: never
+  /// this account, a room, or a guest who said no.
+  final List<ShareGuest> guests;
+
+  /// Guests who said no to the call: the first suggestions, not filled in.
+  final List<ShareGuest> declined;
+
+  /// The note kept only its first guests and the event isn't on this
+  /// device, so some may be missing.
+  final bool guestsCut;
+
+  /// The note as it is when pressed, with a meeting's [MeetingParts].
+  final PageDraftMaker Function(MeetingParts? parts) draft;
+
+  /// What stays in the note, as far as is known before its pictures are
+  /// read.
+  final PageLeftOut leftOut;
+}
+
+/// Somebody on a meeting's calendar event: the name the calendar gives,
+/// where it gives one.
+class ShareGuest {
+  const ShareGuest({required this.email, this.name});
+
+  final String email;
+  final String? name;
+}
+
+/// Opens an email in the person's own mail app, and says whether one
+/// opened. Tests stand in for the mail app here.
+@visibleForTesting
+Future<bool> Function(PageEmail email) debugOpenMailApp = _openMailApp;
+
+Future<bool> _openMailApp(PageEmail email) async {
+  try {
+    return await launchUrl(email.mailto);
+  } on Object {
+    return false;
+  }
+}
+
+/// The one Share, for a note: who can see it and what each of them may do,
+/// its link, and every other way the note leaves the app.
 ///
-/// Person first: a person is added by address, with the access they get, and
-/// then they appear in the list with the same access, changeable one tap away.
-/// Nothing here names a space, and nothing here can take the note away from
-/// its owner.
+/// Always in the same order (one-share.md): who, what they can do and the one
+/// button once somebody is there, the people with access, the link, Make a
+/// post, then Copy as text, Save as a file and Other apps…. Rows that make no
+/// sense for the note aren't there. Signed out, one line with Sign in stands
+/// in place of the people and the link.
 ///
 /// When the note is already shared together with other notes, adding somebody
 /// asks whether they get only this note or every note they would otherwise
@@ -43,8 +148,13 @@ import 'sharing_sheet.dart';
 Future<void> showShareDialog(
   BuildContext context, {
   required Note note,
-  required Sharing sharing,
+  required Sharing? sharing,
+  required ShareOut out,
   Billing? billing,
+  NotePages? pages,
+  String? subtitle,
+  bool myDay = false,
+  VoidCallback? onSignIn,
 }) {
   keepMobilePopupKeyboardClosed();
   return showSharingSheet(
@@ -53,10 +163,60 @@ Future<void> showShareDialog(
       note: note,
       sharing: sharing,
       billing: billing,
+      pages: pages,
+      out: out,
+      subtitle: subtitle,
+      myDay: myDay,
+      onSignIn: onSignIn,
       asSheet: asSheet,
     ),
   );
 }
+
+/// The one Share for words that aren't a note of their own: a recording's
+/// summary or what was said, titled by [subtitle].
+Future<void> showShareTextSheet(
+  BuildContext context, {
+  required String subtitle,
+  required ShareOut out,
+}) => showSharingSheet(
+  context,
+  (asSheet) => Builder(
+    builder: (context) => _SheetScaffold(
+      asSheet: asSheet,
+      title: 'Share',
+      subtitle: subtitle,
+      onClose: () => Navigator.of(context).pop(),
+      send: _SendLine(out: out, subject: subtitle),
+    ),
+  ),
+);
+
+/// The one Share for a picture, the month's look back: the picture itself,
+/// Copy picture, Save picture and Other apps….
+Future<void> showSharePictureSheet(
+  BuildContext context, {
+  required Uint8List png,
+  required String name,
+  required String subtitle,
+  required Future<void> Function() savePicture,
+}) => showSharingSheet(
+  context,
+  (asSheet) => Builder(
+    builder: (context) => _SheetScaffold(
+      asSheet: asSheet,
+      title: 'Share',
+      subtitle: subtitle,
+      onClose: () => Navigator.of(context).pop(),
+      body: _PictureRows(
+        png: png,
+        name: name,
+        subject: subtitle,
+        savePicture: savePicture,
+      ),
+    ),
+  ),
+);
 
 /// A whole shared space's people, opened from the list or from Settings,
 /// without a note in hand. Its notes are managed from the notes themselves.
@@ -86,12 +246,33 @@ class _NoteShareSheet extends StatefulWidget {
     required this.note,
     required this.sharing,
     required this.billing,
+    required this.pages,
+    required this.out,
+    required this.subtitle,
+    required this.myDay,
+    required this.onSignIn,
     required this.asSheet,
   });
 
   final Note note;
-  final Sharing sharing;
+
+  /// The account's pages. Null, or off on the server, leaves the page out
+  /// of the sheet.
+  final NotePages? pages;
+
+  /// Null while signed out: the sheet then offers Sign in in place of the
+  /// people and the link, and everything else works as it does signed in.
+  final Sharing? sharing;
   final Billing? billing;
+  final ShareOut out;
+
+  /// What the header says under Share in place of the note's title: My
+  /// day's date.
+  final String? subtitle;
+
+  /// My day: private, so nobody is filled in, and Make a post stands first.
+  final bool myDay;
+  final VoidCallback? onSignIn;
   final bool asSheet;
 
   @override
@@ -103,22 +284,47 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
   final _focus = FocusNode();
   final _rows = FocusNode(canRequestFocus: false, skipTraversal: true);
   final _chips = <String>[];
-  SpaceRole _role = SpaceRole.member;
+  SpaceRole _role = SpaceRole.viewer;
   _Audience _audience = _Audience.thisNote;
   bool _busy = false;
+  bool _proAsked = false;
+  bool _pagesProAsked = false;
   String? _error;
+
+  /// What stayed out of the page this sheet last made or updated, exactly:
+  /// before that, [SharePage.leftOut]'s guess.
+  PageLeftOut? _leftOut;
+
+  /// The email no mail app took, for the sheet to offer to copy.
+  PageEmail? _noMailApp;
+
+  /// What of a meeting goes on its page and in the email.
+  late MeetingParts _parts =
+      widget.pages?.pageOf(widget.note.id)?.record?.parts ??
+      const MeetingParts();
+
+  /// Whether Change is open, under the button.
+  bool _changingParts = false;
+
+  /// Whether a meeting's guests have been filled in, once.
+  bool _guestsIn = false;
   String? _notice;
   String? _loadedLinkOf;
 
-  Sharing get _sharing => widget.sharing;
+  /// Only where the sheet is signed in: every path that reaches this checks
+  /// [Widget.sharing] first.
+  Sharing get _sharing => widget.sharing!;
 
   /// The note as it stands, so a move made while the sheet is open shows at
   /// once.
-  Note get _note => _sharing.noteById(widget.note.id) ?? widget.note;
+  Note get _note => widget.sharing?.noteById(widget.note.id) ?? widget.note;
 
   Space? get _space {
     final note = _note;
-    return note.spaceId == null ? null : _sharing.spaceById(note.spaceId);
+    final sharing = widget.sharing;
+    return note.spaceId == null || sharing == null
+        ? null
+        : sharing.spaceById(note.spaceId);
   }
 
   bool get _isOwner => _space?.isOwner ?? true;
@@ -126,17 +332,33 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
   @override
   void initState() {
     super.initState();
-    _sharing.addListener(_changed);
-    _sharing.presenceChanges.addListener(_changed);
+    widget.sharing?.addListener(_changed);
+    widget.sharing?.presenceChanges.addListener(_changed);
+    widget.pages?.addListener(_changed);
     _focus.addListener(_changed);
     _rows.addListener(_changed);
-    unawaited(_refreshQuietly());
+    if (widget.sharing != null) unawaited(_refreshQuietly());
+    if (widget.pages case final pages? when !pages.loaded) {
+      unawaited(pages.refresh().catchError((Object _) {}));
+    }
+    _fillInGuests();
+  }
+
+  /// A meeting's guests as chips, once pages are known to be on: only then
+  /// does Can view email them a page rather than invite them.
+  void _fillInGuests() {
+    final page = widget.out.page;
+    if (_guestsIn || page == null || !_pageShown || widget.myDay) return;
+    _guestsIn = true;
+    if (_chips.isNotEmpty || _email.text.isNotEmpty) return;
+    _chips.addAll({for (final guest in page.guests) guest.email.toLowerCase()});
   }
 
   @override
   void dispose() {
-    _sharing.removeListener(_changed);
-    _sharing.presenceChanges.removeListener(_changed);
+    widget.sharing?.removeListener(_changed);
+    widget.sharing?.presenceChanges.removeListener(_changed);
+    widget.pages?.removeListener(_changed);
     _focus.removeListener(_changed);
     _rows.removeListener(_changed);
     _focus.dispose();
@@ -144,14 +366,16 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
     _email.dispose();
     // A removal held for Undo goes out once the sheet closes: after this
     // frame, since sending tells listeners at once and the tree is locked.
-    final sharing = _sharing;
-    final noteId = widget.note.id;
-    scheduleMicrotask(() => sharing.sendHeldRemovalsQuietly(noteId));
+    if (widget.sharing case final sharing?) {
+      final noteId = widget.note.id;
+      scheduleMicrotask(() => sharing.sendHeldRemovalsQuietly(noteId));
+    }
     super.dispose();
   }
 
   void _changed() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(_fillInGuests);
   }
 
   Future<void> _refreshQuietly() async {
@@ -189,22 +413,60 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
       }
       if (mounted && notice != null) setState(() => _notice = notice);
     } catch (error) {
-      if (mounted) setState(() => _error = describeSharingError(error));
+      if (!mounted) return;
+      setState(
+        () => _error = switch (error) {
+          _PageWords(:final words) => words,
+          _ => describeSharingError(error),
+        },
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  void _typed(String _) {
-    if (_error == null && _notice == null) {
-      setState(() {});
-      return;
-    }
+  /// Typing clears what the sheet last said, and an address followed by a
+  /// comma, a semicolon or a space becomes a chip, as a pasted list does.
+  void _typed(String typed) {
     setState(() {
       _error = null;
       _notice = null;
+      _proAsked = false;
+    });
+    if (!typed.contains(RegExp(r'[,;\s]'))) return;
+    final parts = typed.split(RegExp(r'[,;\s]+'));
+    final rest = parts.removeLast();
+    final done = [
+      for (final part in parts)
+        if (part.isNotEmpty) part,
+    ];
+    if (done.isEmpty || !done.every(_looksLikeEmail)) return;
+    setState(() {
+      for (final address in done) {
+        final lower = address.toLowerCase();
+        if (!_chips.contains(lower)) _chips.add(lower);
+      }
+      _email.value = TextEditingValue(
+        text: rest,
+        selection: TextSelection.collapsed(offset: rest.length),
+      );
     });
   }
+
+  /// Return in the field: what is typed becomes a chip, and nothing is sent.
+  void _submitted() {
+    final typed = _email.text.trim();
+    if (typed.isEmpty) return;
+    if (!_split(typed).every(_looksLikeEmail)) {
+      setState(() => _error = _notAnEmail);
+      return;
+    }
+    for (final address in _split(typed)) {
+      _addChip(address);
+    }
+  }
+
+  static const String _notAnEmail = 'That doesn’t look like an email address.';
 
   void _addChip(String email) {
     final address = email.trim().toLowerCase();
@@ -214,13 +476,21 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
       _email.clear();
       _error = null;
       _notice = null;
+      _proAsked = false;
     });
     _focus.requestFocus();
   }
 
   void _removeChip(String email) {
-    setState(() => _chips.remove(email));
+    setState(() {
+      _chips.remove(email);
+      _proAsked = false;
+    });
   }
+
+  /// Somebody is in the field: a chip, or a whole address typed.
+  bool get _someoneIn =>
+      _chips.isNotEmpty || _looksLikeEmail(_email.text.trim());
 
   static bool _looksLikeEmail(String address) =>
       RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(address);
@@ -246,13 +516,27 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
         invite.email.toLowerCase(),
     };
     final query = _email.text.trim().toLowerCase();
+    bool wanted(String name, String email) =>
+        !taken.contains(email) &&
+        !_chips.contains(email) &&
+        (query.isEmpty ||
+            name.toLowerCase().contains(query) ||
+            email.contains(query));
+    final declined = [
+      for (final guest in widget.out.page?.declined ?? const <ShareGuest>[])
+        if (_pageShown && wanted(guest.name ?? '', guest.email.toLowerCase()))
+          SharePerson(
+            email: guest.email.toLowerCase(),
+            name: guest.name?.trim().isNotEmpty ?? false
+                ? guest.name!.trim()
+                : guest.email,
+          ),
+    ];
     return [
+      ...declined,
       for (final person in _sharing.people)
-        if (!taken.contains(person.email) &&
-            !_chips.contains(person.email) &&
-            (query.isEmpty ||
-                person.name.toLowerCase().contains(query) ||
-                person.email.contains(query)))
+        if (!declined.any((said) => said.email == person.email) &&
+            wanted(person.name, person.email))
           person,
     ].take(4).toList();
   }
@@ -266,24 +550,54 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
 
   Future<void> _share() async {
     final addresses = _addresses;
-    if (addresses.isEmpty) {
-      setState(() => _error = "Add someone's email first.");
+    if (addresses.isEmpty) return;
+    if (!addresses.every(_looksLikeEmail)) {
+      setState(() => _error = _notAnEmail);
       return;
     }
-    for (final address in addresses) {
-      if (!_looksLikeEmail(address)) {
-        setState(() => _error = '“$address” isn’t an email address.');
-        return;
-      }
+    if (_emailing) {
+      await _emailPeople(addresses);
+      return;
+    }
+    // Without Pro the button shows what Pro adds, in the sheet, and sends
+    // nothing.
+    if (_outOfPro) {
+      setState(() => _proAsked = true);
+      return;
     }
     final allNotes = _audience == _Audience.allNotes;
     // Several people on a note nobody else is on go into one space made for
     // them, rather than one person's space with everybody else invited after.
     final group = _space == null && addresses.length > 1;
+    // The note moves into a space of its own, and its page can't go with it.
+    final pages = widget.pages;
+    final paged = _space == null && pages?.pageOf(_note.id) != null;
+    if (paged) {
+      final ok = await askFirst(
+        context,
+        title: 'Share this note to edit together?',
+        body:
+            'Its page goes off, because the note moves. You can make a new '
+            'one after.',
+        action: 'Invite',
+      );
+      if (ok != true || !mounted) return;
+    }
     await _run(() async {
       if (_note.isHidden) {
         throw const SyncRefusedException(409, 'hidden-note', {});
       }
+      // As late as the move allows, so a refusal before it leaves the page
+      // on; the server switches it off with the move in any case.
+      Future<void> pageOff() async {
+        if (!paged) return;
+        try {
+          await pages!.switchOff(_note.id);
+        } on PageRefusal {
+          // Already off: the move goes ahead.
+        }
+      }
+
       if (group) {
         final made = await _sharing.createSpace(groupSpaceName(addresses));
         try {
@@ -294,8 +608,10 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
           await _endQuietly(made.id);
           rethrow;
         }
+        await pageOff();
         await _sharing.shareNote(_note.id, spaceId: made.id);
       } else {
+        await pageOff();
         for (final address in addresses) {
           await _sharing.addPerson(
             _note.id,
@@ -564,59 +880,27 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
     }
   }
 
-  /// Turning the link on shows it to hand out at once; turning it off says it
-  /// lets nobody else in.
-  Future<void> _toggleLink(Joining joining, bool on) async {
+  /// Switch off, asked first: everyone who has the link loses it, and a new
+  /// one is a new link.
+  Future<void> _switchOffLink(Joining joining) async {
     final space = _space;
-    if (!on) {
-      if (space == null) return;
-      await _run(() async {
-        await joining.turnOffLink(space.id);
-        if (!mounted) return;
-        setState(
-          () => _notice =
-              'The link is off, so it lets nobody else in. Everyone already '
-              'in stays.',
-        );
-      });
-      return;
-    }
+    if (space == null) return;
+    final ok = await askFirst(
+      context,
+      title: 'Switch off the link?',
+      body:
+          'The page stops opening for everyone who has the link. Switching '
+          'it on again makes a new link.',
+      action: 'Switch off',
+      cancel: 'Keep it on',
+    );
+    if (ok != true || !mounted) return;
+    final host = context;
     await _run(() async {
-      final link = space == null
-          ? await _makeLinkFor(joining)
-          : await joining.makeLink(
-              space.id,
-              role: SpaceRole.viewer,
-              approval: false,
-            );
-      await Clipboard.setData(ClipboardData(text: link.url.toString()));
-      if (!mounted) return;
-      setState(
-        () => _notice =
-            'Link copied. Anyone who opens it can view, in Kapy Notes.',
-      );
+      await joining.turnOffLink(space.id);
+      Haptics.switched();
+      if (host.mounted) Toast.show(host, 'The link is off');
     });
-  }
-
-  /// A note shared by link: a space of its own, its link, then the note, so
-  /// the link opens this note and nothing shared before it.
-  Future<JoinLink> _makeLinkFor(Joining joining) async {
-    if (_note.isHidden) {
-      throw const SyncRefusedException(409, 'hidden-note', {});
-    }
-    final space = await _sharing.createSpace(kLinkSpaceName);
-    try {
-      final link = await joining.makeLink(
-        space.id,
-        role: SpaceRole.viewer,
-        approval: false,
-      );
-      await _sharing.shareNote(_note.id, spaceId: space.id);
-      return link;
-    } catch (_) {
-      await _endQuietly(space.id);
-      rethrow;
-    }
   }
 
   /// Ends a space this sheet just made for nobody. Best effort: if it cannot
@@ -635,6 +919,35 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final sharing = widget.sharing;
+    final subtitle = widget.subtitle ?? _note.title;
+    if (sharing == null) {
+      return _SheetScaffold(
+        asSheet: widget.asSheet,
+        title: 'Share',
+        subtitle: subtitle,
+        onClose: () => Navigator.of(context).pop(),
+        send: _SendLine(
+          out: widget.out,
+          subject: _note.title,
+          postInMore: !widget.myDay,
+        ),
+        body: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (widget.onSignIn case final signIn?)
+              _SignInLine(
+                onSignIn: () {
+                  Navigator.of(context).pop();
+                  signIn();
+                },
+              ),
+            if (widget.myDay) _PostRow(out: widget.out, quiet: false),
+          ],
+        ),
+      );
+    }
     final space = _space;
     final owner = _isOwner;
     final joining = JoiningScope.of(context);
@@ -648,7 +961,7 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
           : owner
           ? 'Share'
           : 'Shared with you',
-      subtitle: _note.title,
+      subtitle: subtitle,
       onClose: () => Navigator.of(context).pop(),
       more: space == null || owner
           ? null
@@ -666,29 +979,29 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
                   'Hidden notes are never shared. To share this one, take it '
                   'out of Hidden first.',
             )
-          else if (_outOfPro)
-            _StatePanel(
-              key: const ValueKey('share-free'),
-              icon: KapyIcons.groupOutlined,
-              title: 'Sharing is part of Pro',
-              body:
-                  'Share notes with the people you choose and edit together. '
-                  'The people you invite don’t need Pro.',
-              action: FilledButton(
-                onPressed: () =>
-                    showProSheet(context, billing: widget.billing!),
-                child: const Text('See Pro'),
-              ),
-            )
           else if (!owner)
             ..._memberBody(context, space!)
-          else
+          else ...[
             ..._ownerBody(context, space, joining, enabled),
+            if (widget.myDay) _PostRow(out: widget.out, quiet: _someoneIn),
+          ],
         ],
       ),
+      send: _note.isHidden
+          ? null
+          : _SendLine(
+              out: owner ? widget.out : _withoutPost(widget.out),
+              subject: _note.title,
+              postInMore: !widget.myDay,
+            ),
       actions: _actions(space: space, owner: owner, enabled: enabled),
     );
   }
+
+  /// A note somebody else shared: theirs to make a post of, not this
+  /// reader's.
+  static ShareOut _withoutPost(ShareOut out) =>
+      ShareOut(text: out.text, saveAsFile: out.saveAsFile);
 
   /// Only when the server says this account can't share: an account whose
   /// plan has not been answered yet, or that the server lets share without
@@ -702,14 +1015,10 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
     Joining? joining,
     bool enabled,
   ) {
-    final firstUse = _sharing.teams.isEmpty && space == null;
     final others = _otherNotes;
-    final questionsScope = space != null && others.length > 1;
+    final questionsScope = space != null && others.length > 1 && !_emailing;
+    final someone = _someoneIn;
     return [
-      if (firstUse) ...[
-        const _Intro(key: ValueKey('share-first-use')),
-        const SizedBox(height: 16),
-      ],
       if (_sharing.isOffline) ...[
         _Banner(
           key: const ValueKey('share-offline'),
@@ -724,17 +1033,115 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
         ),
         const SizedBox(height: 12),
       ],
-      if (_chips.isNotEmpty) ...[
-        _Chips(emails: _chips, onRemove: enabled ? _removeChip : null),
-        const SizedBox(height: 8),
-      ],
-      _EmailField(
-        controller: _email,
-        focus: _focus,
-        enabled: enabled,
-        onChanged: _typed,
-        onSubmit: enabled ? () => unawaited(_share()) : null,
+      _PeopleRow(
+        field: _WhoField(
+          controller: _email,
+          focus: _focus,
+          chips: [for (final email in _chips) (email, _chipLabel(email))],
+          enabled: enabled,
+          onChanged: _typed,
+          onSubmit: enabled ? _submitted : null,
+          onRemove: enabled ? _removeChip : null,
+          trailing: someone
+              ? _RoleChoice(
+                  role: _role,
+                  enabled: enabled,
+                  onRole: (role) => setState(() {
+                    _role = role;
+                    _proAsked = false;
+                  }),
+                )
+              : null,
+        ),
+        button: someone
+            ? _MainButton(
+                key: const ValueKey('share-submit-Invite'),
+                label: _busy
+                    ? 'Sharing…'
+                    : _emailing
+                    ? _emailLabel
+                    : 'Invite',
+                onPressed: enabled ? _share : null,
+              )
+            : null,
+        line: !someone
+            ? null
+            : _proAsked
+            ? _StatePanel(
+                key: const ValueKey('share-free'),
+                icon: KapyIcons.groupOutlined,
+                title: 'Editing together is part of Pro',
+                body:
+                    'Share notes with the people you choose and edit together. '
+                    'The people you invite don’t need Pro.',
+                action: FilledButton(
+                  onPressed: () =>
+                      showProSheet(context, billing: widget.billing!),
+                  child: const Text('See Pro'),
+                ),
+              )
+            : _emailing
+            ? switch (_emailLine(context)) {
+                null => null,
+                final line => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    line,
+                    if (_meetingParts != null && _changingParts)
+                      _PartsChoice(
+                        parts: _parts,
+                        enabled: enabled,
+                        onChanged: (parts) => setState(() => _parts = parts),
+                      ),
+                  ],
+                ),
+              }
+            : Text(
+                'They get an email and see it in Shared.',
+                key: const ValueKey('share-line'),
+                style: TextRole.meta.inColor(context.palette.textTertiary),
+              ),
       ),
+      if (_pageShown &&
+          (widget.out.page?.guestsCut ?? false) &&
+          _chips.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+            'Only the first 8 guests are kept with the note. Add anyone '
+            'missing.',
+            key: const ValueKey('share-guests-cut'),
+            style: TextRole.meta.inColor(context.palette.textSecondary),
+          ),
+        ),
+      if (_noMailApp case final email?)
+        _StatePanel(
+          key: const ValueKey('share-no-mail-app'),
+          icon: KapyIcons.mailOutlined,
+          title: 'No mail app opened',
+          body:
+              'Copy the message and the addresses, and paste them into an '
+              'email.',
+          action: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton(
+                key: const ValueKey('share-copy-message'),
+                onPressed: () =>
+                    _copyMailPart('${email.subject}\n\n${email.body}'),
+                child: const Text('Copy message'),
+              ),
+              TonalButton(
+                weight: _buttonWeight,
+                key: const ValueKey('share-copy-addresses'),
+                neutral: true,
+                onPressed: () => _copyMailPart(email.to.join(', ')),
+                label: 'Copy addresses',
+              ),
+            ],
+          ),
+        ),
       if (_focus.hasFocus || _rows.hasFocus || _email.text.isNotEmpty)
         // The field's own: they show only while it has focus, so a press on
         // one must not take that focus away before it lifts.
@@ -748,13 +1155,14 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
                   _SuggestionRow(
                     key: ValueKey('share-suggest-${person.email}'),
                     person: person,
+                    note: _saidNo(person.email) ? 'said no to the call' : null,
                     onTap: enabled ? () => _addChip(person.email) : null,
                   ),
               ],
             ),
           ),
         ),
-      if (questionsScope && (_chips.isNotEmpty || _email.text.isNotEmpty)) ...[
+      if (someone && questionsScope) ...[
         const SizedBox(height: 14),
         _ScopeChoice(
           noteId: _note.id,
@@ -767,26 +1175,6 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
           onChanged: (value) => setState(() => _audience = value),
         ),
       ],
-      if (_chips.isNotEmpty || _email.text.isNotEmpty) ...[
-        const SizedBox(height: 12),
-        Text(
-          'They’ll get an email and see it in Shared',
-          style: chromeStyle(
-            size: AppTypeScale.caption,
-            line: null,
-            weight: AppWeight.regular,
-            color: context.palette.textTertiary,
-          ),
-        ),
-      ],
-      SizedBox(height: widget.asSheet ? 6 : 10),
-      _AccessAndShare(
-        role: _role,
-        enabled: enabled,
-        busy: _busy,
-        onRole: (role) => setState(() => _role = role),
-        onShare: _share,
-      ),
       if (_notice case final notice?) ...[
         const SizedBox(height: 12),
         _Message(notice),
@@ -796,7 +1184,7 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
         _Message(error, key: const ValueKey('share-error'), isError: true),
       ],
       if (space != null) ...[
-        const SizedBox(height: 4),
+        const _Divider(),
         _PeopleWithAccess(
           sharing: _sharing,
           space: space,
@@ -820,21 +1208,365 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
           onCancelInvite: (invite) => _cancelInvite(space, invite),
         ),
       ],
-      if (joining != null) ...[
+      if (_joinLink(space, joining) case final link?) ...[
+        const _OrDivider(),
         _LinkRow(
-          joining: joining,
-          spaceId: space?.id,
+          link: link,
           enabled: enabled,
           opensMore: (space?.liveNotes ?? 0) > 1
               ? 'The link opens ${_notesPhrase(space!.liveNotes)} here, not '
                     'only this one.'
               : null,
-          onToggle: (on) => _toggleLink(joining, on),
-          onCopy: _copyLinkOf,
+          onCopy: () => _copyLinkOf(link),
+          onSwitchOff: () => _switchOffLink(joining!),
         ),
+      ] else if (_pageShown) ...[
+        const _OrDivider(),
+        _PageRow(
+          page: widget.pages!.pageOf(_note.id),
+          changed: _changedSincePage,
+          enabled: !_busy,
+          leftOut: (_leftOut ?? widget.out.page!.leftOut).line,
+          onCopy: _copyPageLink,
+          onUpdate: _updatePage,
+          onSwitchOff: _switchOffPage,
+        ),
+        if (_pagesProAsked) ...[
+          const SizedBox(height: 12),
+          _StatePanel(
+            key: const ValueKey('share-pages-pro'),
+            icon: KapyIcons.linkRounded,
+            title: 'Pages are part of Pro',
+            body:
+                'Make a page of any note that anyone can open, without the '
+                'app.',
+            action: FilledButton(
+              onPressed: () => showProSheet(context, billing: widget.billing!),
+              child: const Text('See Pro'),
+            ),
+          ),
+        ],
       ],
     ];
   }
+
+  // -------------------------------------------------------------------------
+  // The page
+  // -------------------------------------------------------------------------
+
+  /// A link made before pages, on the space the note is shared in: it keeps
+  /// its row, with Switch off, and is the only link the sheet shows.
+  JoinLink? _joinLink(Space? space, Joining? joining) =>
+      space == null || joining == null ? null : joining.linkOf(space.id);
+
+  /// Whether the sheet offers the note as a page: the server has pages on,
+  /// the note can be one, and it is this account's to publish.
+  bool get _pageShown => _pageOfferable && _isOwner;
+
+  /// Somebody else's note, which only they may make a page of: the sheet
+  /// says so where the link would be.
+  bool get _pageOfferedToOwner => _pageOfferable && !_isOwner;
+
+  bool get _pageOfferable =>
+      (widget.pages?.on ?? false) && widget.out.page != null && !_note.isHidden;
+
+  /// Can view, where the note can be a page: the button fills an email in
+  /// the person's own mail app with the page's link, and nobody is added
+  /// to a space.
+  bool get _emailing => _role == SpaceRole.viewer && _pageShown;
+
+  /// "Email 2 people", "Email 1 person": who gets it.
+  String get _emailLabel {
+    final count = _addresses.length;
+    return count == 1 ? 'Email 1 person' : 'Email $count people';
+  }
+
+  /// A meeting's notes still being written: the page waits, and says so.
+  bool _waitsForNotes() {
+    if (!(widget.out.page?.stillWriting?.call() ?? false)) return false;
+    Toast.show(
+      context,
+      'The notes are still being written. You can share them when they’re '
+      'ready.',
+    );
+    return true;
+  }
+
+  /// Email N people: the page, made on this press when it isn't out yet and
+  /// put again first when it is older than the note, so the mail and the
+  /// page say one thing; then the email in the person's own mail app. A
+  /// page that can't be put opens no mail. Kapy Notes sends nothing.
+  Future<void> _emailPeople(List<String> addresses) async {
+    final pages = widget.pages!;
+    final page = widget.out.page!;
+    final host = context;
+    if (_waitsForNotes()) return;
+    final names = [
+      for (final address in addresses)
+        switch (_chipLabel(address)) {
+          final label when label != address => label,
+          _ => null,
+        },
+    ];
+    setState(() => _noMailApp = null);
+    final older = _pageOlder;
+    await _runPage(() async {
+      PageDraft? made;
+      PageDraftMaker keeping(MeetingParts? parts) {
+        final drafted = _drafting(parts);
+        return ({required id, required update}) async =>
+            made = await drafted(id: id, update: update);
+      }
+
+      final keep = keeping(_meetingParts);
+      final live = pages.pageOf(_note.id);
+      final Uri link;
+      if (live?.link case final out?) {
+        link = out;
+        final parts = _meetingParts ?? live!.record?.parts;
+        if (older) {
+          await pages.update(_note, draft: keeping(parts), parts: parts);
+        } else {
+          made = await page.draft(live!.record?.parts ?? _meetingParts)(
+            id: live.id,
+            update: live.record?.update ?? 0,
+          );
+        }
+      } else {
+        link = await pages.make(
+          _note,
+          kind: page.kind,
+          draft: keep,
+          parts: _meetingParts,
+        );
+      }
+      final short = AppPlatform.isWindows || AppPlatform.isLinux;
+      final sender = switch (made?.document.sender) {
+        final String name when name.trim().isNotEmpty => name,
+        _ => null,
+      };
+      final email = switch (made?.document.meeting) {
+        final meeting? => meetingEmail(
+          to: addresses,
+          names: names,
+          meeting: meeting,
+          link: link,
+          sender: sender,
+          now: DateTime.now(),
+          short: short,
+        ),
+        null => noteEmail(
+          to: addresses,
+          names: names,
+          title: _note.title,
+          text: _withoutTitle(await widget.out.text()),
+          link: link,
+          sender: sender,
+          short: short,
+        ),
+      };
+      final opened = await debugOpenMailApp(email);
+      if (!mounted) return;
+      if (!opened) {
+        setState(() => _noMailApp = email);
+        return;
+      }
+      setState(() {
+        _chips.clear();
+        _email.clear();
+      });
+      Haptics.succeeded();
+      if (host.mounted) Toast.show(host, 'The email is ready in your mail app');
+    }, doing: older ? 'The page can be updated' : 'The page can be made');
+  }
+
+  /// Copy as text's form without its first line where that is the title,
+  /// which the email's subject already is.
+  String _withoutTitle(String text) {
+    final title = _note.title.trim();
+    final lines = text.split('\n');
+    if (title.isEmpty || lines.first.trim() != title) return text.trim();
+    return lines.skip(1).join('\n').trim();
+  }
+
+  Future<void> _copyMailPart(String text) =>
+      Clipboard.setData(ClipboardData(text: text));
+
+  /// Whether a page is out whose link this device holds, and it is older
+  /// than the note: Email N people puts the note as it is now first.
+  bool get _pageOlder =>
+      widget.pages?.pageOf(_note.id)?.link != null && _changedSincePage;
+
+  /// Whether the note changed after its page was last put, or a meeting's
+  /// parts were changed since.
+  bool get _changedSincePage {
+    final page = widget.pages?.pageOf(_note.id);
+    final at = page?.updatedAt;
+    if (at == null) return false;
+    final parts = _meetingParts;
+    final was = page?.record?.parts;
+    return _note.updatedAt.isAfter(at) ||
+        (parts != null && was != null && parts != was);
+  }
+
+  /// The draft maker [SharePage] gives, keeping what it says stayed out.
+  PageDraftMaker _drafting(MeetingParts? parts) {
+    final make = widget.out.page!.draft(parts);
+    return ({required id, required update}) async {
+      final draft = await make(id: id, update: update);
+      if (mounted) setState(() => _leftOut = draft.leftOut);
+      return draft;
+    };
+  }
+
+  /// Copy link: the page's link when it's out, or a page made for this
+  /// press. Nothing is made by opening the sheet.
+  Future<void> _copyPageLink() async {
+    final pages = widget.pages!;
+    final host = context;
+    if (pages.pageOf(_note.id)?.link case final link?) {
+      await Clipboard.setData(ClipboardData(text: link.toString()));
+      if (host.mounted) Toast.show(host, 'Link copied');
+      return;
+    }
+    if (_waitsForNotes()) return;
+    await _runPage(() async {
+      final link = await pages.make(
+        _note,
+        kind: widget.out.page!.kind,
+        draft: _drafting(_meetingParts),
+        parts: _meetingParts,
+      );
+      await Clipboard.setData(ClipboardData(text: link.toString()));
+      if (host.mounted) Toast.show(host, 'Link copied');
+    });
+  }
+
+  /// Update: the note as it is now, behind the same link.
+  Future<void> _updatePage() async {
+    final pages = widget.pages!;
+    final host = context;
+    final parts = _meetingParts ?? pages.pageOf(_note.id)?.record?.parts;
+    if (_waitsForNotes()) return;
+    await _runPage(() async {
+      await pages.update(_note, draft: _drafting(parts), parts: parts);
+      if (!host.mounted) return;
+      Toast.show(host, 'The page shows the note as it is now');
+    }, doing: 'The page can be updated');
+  }
+
+  /// Switch off, asked first: the link stops opening for everyone, and a
+  /// new one is a new link.
+  Future<void> _switchOffPage() async {
+    final ok = await askFirst(
+      context,
+      title: 'Switch off the link?',
+      body:
+          'The page stops opening for everyone who has the link. Switching '
+          'it on again makes a new link.',
+      action: 'Switch off',
+      cancel: 'Keep it on',
+    );
+    if (ok != true || !mounted) return;
+    final host = context;
+    await _runPage(() async {
+      await widget.pages!.switchOff(_note.id);
+      Haptics.switched();
+      if (host.mounted) Toast.show(host, 'The link is off');
+    }, doing: 'The link can be switched off');
+  }
+
+  /// One page action, through [_run] for the sharing terms, with what the
+  /// server refused said in the sheet's own words, and offline what [doing]
+  /// waits for: the page made, updated, or the link switched off.
+  Future<void> _runPage(
+    Future<void> Function() action, {
+    String doing = 'The page can be made',
+  }) async {
+    setState(() => _pagesProAsked = false);
+    await _run(() async {
+      try {
+        await action();
+      } on PagesNeedPro {
+        if (mounted) setState(() => _pagesProAsked = true);
+      } on PagesOff {
+        // The row has gone with the server's answer: nothing to say.
+      } on PageRefusal catch (refusal) {
+        throw _PageWords(_pageRefusalWords(refusal));
+      } on SyncTransientException {
+        throw _PageWords('You’re offline. $doing once you’re back online.');
+      }
+    });
+  }
+
+  /// What a chip says: the person's name where this account knows it.
+  String _chipLabel(String email) {
+    for (final person in _sharing.people) {
+      if (person.email == email) return person.name;
+    }
+    final page = widget.out.page;
+    for (final guest in [...?page?.guests, ...?page?.declined]) {
+      final name = guest.name?.trim() ?? '';
+      if (guest.email.toLowerCase() == email && name.isNotEmpty) return name;
+    }
+    return email;
+  }
+
+  /// Under Email 2 people, for a meeting: what goes, and Change; on
+  /// Windows and Linux, what the shorter email holds. For any other note,
+  /// nothing, as the mail app shows the message, unless its page is older
+  /// than the note, which the press updates first: said here before it.
+  Widget? _emailLine(BuildContext context) {
+    final quiet = TextRole.meta.inColor(context.palette.textTertiary);
+    final older = _pageOlder;
+    if (_meetingParts == null) {
+      return older
+          ? Text(
+              'The note as it is now',
+              key: const ValueKey('share-line'),
+              style: quiet,
+            )
+          : null;
+    }
+    final now = older ? ', as they are now' : '';
+    return Column(
+      key: const ValueKey('share-line'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text('${_partsPhrase(_parts)}$now · ', style: quiet),
+            _InlineAction(
+              key: const ValueKey('share-parts-change'),
+              label: 'Change',
+              onTap: () => setState(() => _changingParts = !_changingParts),
+            ),
+          ],
+        ),
+        if (AppPlatform.isWindows || AppPlatform.isLinux)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              'Your mail app gets the summary and the link. The decisions '
+              'and to-dos are on the page.',
+              key: const ValueKey('share-line-short'),
+              style: quiet,
+            ),
+          ),
+      ],
+    );
+  }
+
+  bool _saidNo(String email) =>
+      widget.out.page?.declined.any(
+        (guest) => guest.email.toLowerCase() == email,
+      ) ??
+      false;
+
+  /// A meeting's parts, where the note is a meeting; null for any other.
+  MeetingParts? get _meetingParts =>
+      widget.out.page?.kind == PageKind.meeting ? _parts : null;
 
   Future<void> _copyLinkOf(JoinLink link) async {
     final host = context;
@@ -887,8 +1619,12 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
       ),
       const SizedBox(height: 10),
       Text(
-        'Only ${space.shortNameOf(space.ownerId)} can add people or change '
-        'access.',
+        _pageOfferedToOwner
+            ? 'Only ${space.shortNameOf(space.ownerId)} can add people, '
+                  'change access or make a page of it.'
+            : 'Only ${space.shortNameOf(space.ownerId)} can add people or '
+                  'change access.',
+        key: const ValueKey('share-owner-only'),
         style: chromeStyle(
           size: AppTypeScale.caption,
           line: AppTypeScale.caption * 1.4,
@@ -908,7 +1644,7 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
     required bool owner,
     required bool enabled,
   }) {
-    if (space == null || _note.isHidden || _outOfPro) return const [];
+    if (space == null || _note.isHidden) return const [];
     if (!owner) {
       return [
         (
@@ -1417,20 +2153,25 @@ class _SheetScaffold extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.onClose,
-    required this.body,
+    this.body,
     this.actions = const [],
     this.more,
+    this.send,
   });
 
   final bool asSheet;
   final String title;
   final String subtitle;
   final VoidCallback onClose;
-  final Widget body;
+  final Widget? body;
   final List<_FooterAction> actions;
 
   /// The quiet menu beside close, for what is rare enough not to earn a row.
   final Widget? more;
+
+  /// Copy as text and More: on a computer at the left of Done, on a phone
+  /// the last line of the body.
+  final Widget? send;
 
   @override
   Widget build(BuildContext context) {
@@ -1443,7 +2184,7 @@ class _SheetScaffold extends StatelessWidget {
           minimumSize: Size(0, phone ? 44 : 28),
           padding: const EdgeInsets.symmetric(horizontal: 8),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          textStyle: TextRole.body.inColor(color),
+          textStyle: TextRole.body.inColor(color, weight: AppWeight.medium),
         );
         return Column(
           mainAxisSize: MainAxisSize.min,
@@ -1459,7 +2200,17 @@ class _SheetScaffold extends StatelessWidget {
               child: FadingScroll(
                 fadeKey: const ValueKey('share-fade'),
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-                child: body,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ?body,
+                    if (send case final send? when phone) ...[
+                      if (body != null) const _Divider(),
+                      send,
+                    ],
+                  ],
+                ),
               ),
             ),
             DecoratedBox(
@@ -1478,29 +2229,70 @@ class _SheetScaffold extends StatelessWidget {
                   12,
                   phone ? 0 : 8,
                 ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Wrap(
-                        crossAxisAlignment: WrapCrossAlignment.center,
+                child: Builder(
+                  builder: (context) {
+                    final words = Wrap(
+                      alignment: WrapAlignment.end,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        for (final action in actions)
+                          TextButton(
+                            key: action.key,
+                            onPressed: action.onPressed,
+                            style: text(palette.textSecondary),
+                            child: Text(action.label),
+                          ),
+                        TextButton(
+                          key: const ValueKey('share-done'),
+                          onPressed: onClose,
+                          style: text(palette.textPrimary),
+                          child: const Text('Done'),
+                        ),
+                      ],
+                    );
+                    final send = this.send;
+                    if (send == null || phone) {
+                      return Row(
                         children: [
-                          for (final action in actions)
-                            TextButton(
-                              key: action.key,
-                              onPressed: action.onPressed,
-                              style: text(palette.textSecondary),
-                              child: Text(action.label),
+                          Expanded(
+                            child: Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                for (final action in actions)
+                                  TextButton(
+                                    key: action.key,
+                                    onPressed: action.onPressed,
+                                    style: text(palette.textSecondary),
+                                    child: Text(action.label),
+                                  ),
+                              ],
                             ),
+                          ),
+                          TextButton(
+                            key: const ValueKey('share-done'),
+                            onPressed: onClose,
+                            style: text(palette.textPrimary),
+                            child: const Text('Done'),
+                          ),
                         ],
-                      ),
-                    ),
-                    TextButton(
-                      key: const ValueKey('share-done'),
-                      onPressed: onClose,
-                      style: text(palette.textPrimary),
-                      child: const Text('Done'),
-                    ),
-                  ],
+                      );
+                    }
+                    // Side by side while they fit, else the ways out over
+                    // the words, which keep to the right.
+                    return OverflowBar(
+                      alignment: MainAxisAlignment.spaceBetween,
+                      overflowAlignment: OverflowBarAlignment.end,
+                      overflowSpacing: 4,
+                      spacing: 8,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(left: 8),
+                          child: send,
+                        ),
+                        words,
+                      ],
+                    );
+                  },
                 ),
               ),
             ),
@@ -1530,7 +2322,7 @@ class _SheetScaffold extends StatelessWidget {
           label: title,
           child: SizedBox(
             key: const ValueKey('share-dialog'),
-            width: 480,
+            width: 500,
             child: content,
           ),
         ),
@@ -1611,64 +2403,6 @@ class _Header extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// The three promises, until this account has shared once.
-class _Intro extends StatelessWidget {
-  const _Intro({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    const lines = [
-      (
-        KapyIcons.lockRounded,
-        'Only the people you add can read it. Not even Kapy can.',
-      ),
-      (KapyIcons.editOutlined, 'Choose who can edit and who can only view.'),
-      (
-        KapyIcons.restoreRounded,
-        'Stop sharing any time. The note stays with you.',
-      ),
-    ];
-    return KapyControlSurface(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (final (icon, text) in lines)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(top: 1),
-                    child: KapyIcon(
-                      icon,
-                      size: AppControlMetrics.iconAdornment,
-                      color: palette.textTertiary,
-                    ),
-                  ),
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: Text(
-                      text,
-                      style: chromeStyle(
-                        size: AppTypeScale.small,
-                        line: AppTypeScale.small * 1.4,
-                        weight: AppWeight.regular,
-                        color: palette.textSecondary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-        ],
       ),
     );
   }
@@ -2156,10 +2890,14 @@ class _RowMenu extends StatelessWidget {
 /// What a person row's menu opens from: their access, or that they are
 /// invited, with a chevron while it can be changed.
 class _AccessButton extends StatelessWidget {
-  const _AccessButton(this.label, {required this.chevron});
+  const _AccessButton(this.label, {required this.chevron, this.small = false});
 
   final String label;
   final bool chevron;
+
+  /// In the people field on a Mac or a PC, at the chips' size, so two
+  /// names, the + and this stand in one row.
+  final bool small;
 
   @override
   Widget build(BuildContext context) {
@@ -2172,7 +2910,12 @@ class _AccessButton extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(label, style: TextRole.body.inColor(palette.textSecondary)),
+            Text(
+              label,
+              style: (small && !phone ? TextRole.label : TextRole.body).inColor(
+                palette.textSecondary,
+              ),
+            ),
             if (chevron) ...[
               const SizedBox(width: 4),
               KapyIcon(
@@ -2196,7 +2939,6 @@ class _EmailField extends StatelessWidget {
     required this.enabled,
     required this.onChanged,
     required this.onSubmit,
-    this.focus,
     this.hint = 'Add people by email',
   });
 
@@ -2204,7 +2946,6 @@ class _EmailField extends StatelessWidget {
   final bool enabled;
   final ValueChanged<String> onChanged;
   final VoidCallback? onSubmit;
-  final FocusNode? focus;
   final String hint;
 
   @override
@@ -2221,7 +2962,6 @@ class _EmailField extends StatelessWidget {
       key: const ValueKey('share-email'),
       contextMenuBuilder: kapyTextFieldMenu,
       controller: controller,
-      focusNode: focus,
       enabled: enabled,
       keyboardType: TextInputType.emailAddress,
       autocorrect: false,
@@ -2284,8 +3024,8 @@ class _AccessSegments extends StatelessWidget {
         spacing: 2,
         children: [
           for (final (value, label) in const [
-            (SpaceRole.member, 'Can edit'),
             (SpaceRole.viewer, 'Can view'),
+            (SpaceRole.member, 'Can edit'),
           ])
             Semantics(
               selected: value == role,
@@ -2321,10 +3061,18 @@ class _AccessSegments extends StatelessWidget {
 }
 
 class _SuggestionRow extends StatelessWidget {
-  const _SuggestionRow({super.key, required this.person, required this.onTap});
+  const _SuggestionRow({
+    super.key,
+    required this.person,
+    required this.onTap,
+    this.note,
+  });
 
   final SharePerson person;
   final VoidCallback? onTap;
+
+  /// What the calendar says of them, after their name: said no to the call.
+  final String? note;
 
   @override
   Widget build(BuildContext context) {
@@ -2343,7 +3091,7 @@ class _SuggestionRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    person.name,
+                    note == null ? person.name : '${person.name} · $note',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: chromeStyle(
@@ -2371,65 +3119,6 @@ class _SuggestionRow extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _Chips extends StatelessWidget {
-  const _Chips({required this.emails, required this.onRemove});
-
-  final List<String> emails;
-  final ValueChanged<String>? onRemove;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Wrap(
-      key: const ValueKey('share-chips'),
-      spacing: 6,
-      runSpacing: 6,
-      children: [
-        for (final email in emails)
-          Container(
-            key: ValueKey('share-chip-$email'),
-            padding: const EdgeInsets.fromLTRB(9, 4, 4, 4),
-            decoration: BoxDecoration(
-              color: palette.controlBackground,
-              borderRadius: BorderRadius.circular(AppRadii.pill),
-              border: Border.all(color: palette.controlBorder),
-            ),
-            child: InkLayer(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    email,
-                    style: chromeStyle(
-                      size: AppTypeScale.caption,
-                      line: null,
-                      weight: AppWeight.regular,
-                      color: palette.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(width: 2),
-                  InkWell(
-                    key: ValueKey('share-chip-remove-$email'),
-                    onTap: onRemove == null ? null : () => onRemove!(email),
-                    borderRadius: BorderRadius.circular(AppRadii.pill),
-                    child: Padding(
-                      padding: const EdgeInsets.all(2),
-                      child: KapyIcon(
-                        KapyIcons.closeRounded,
-                        size: AppControlMetrics.iconInline,
-                        color: palette.textTertiary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-      ],
     );
   }
 }
@@ -2571,7 +3260,7 @@ class _ChoiceRow extends StatelessWidget {
   }
 }
 
-/// Can edit or can view, and the one button that sends it.
+/// Can view or can edit, and the one button, which says what happens next.
 class _AccessAndShare extends StatelessWidget {
   const _AccessAndShare({
     required this.role,
@@ -2580,7 +3269,7 @@ class _AccessAndShare extends StatelessWidget {
     required this.onRole,
     required this.onShare,
     this.field,
-    this.action = 'Share',
+    this.action = 'Invite',
   });
 
   final SpaceRole role;
@@ -2643,99 +3332,586 @@ class _AccessAndShare extends StatelessWidget {
   }
 }
 
-/// The note's invitation link, as one switch.
+/// The first line of Share: the field, and with the first person in it the
+/// one button beside it, and a quiet line under them. On a phone the button
+/// runs across the sheet, under the line.
+class _PeopleRow extends StatelessWidget {
+  const _PeopleRow({required this.field, this.button, this.line});
+
+  final Widget field;
+  final Widget? button;
+  final Widget? line;
+
+  @override
+  Widget build(BuildContext context) {
+    final phone = _OnPhone.of(context);
+    final button = this.button;
+    final line = this.line;
+    if (phone) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          field,
+          if (line != null) ...[const SizedBox(height: 10), line],
+          if (button != null) ...[const SizedBox(height: 12), button],
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(child: field),
+            if (button != null) ...[const SizedBox(width: 8), button],
+          ],
+        ),
+        if (line != null) ...[const SizedBox(height: 8), line],
+      ],
+    );
+  }
+}
+
+/// What somebody new may do, quietly at the field's end: Can view ⌄.
+class _RoleChoice extends StatelessWidget {
+  const _RoleChoice({
+    required this.role,
+    required this.enabled,
+    required this.onRole,
+  });
+
+  final SpaceRole role;
+  final bool enabled;
+  final ValueChanged<SpaceRole> onRole;
+
+  @override
+  Widget build(BuildContext context) => _RowMenu(
+    key: const ValueKey('share-role'),
+    enabled: enabled,
+    tooltip: 'What they can do',
+    onSelected: (value) =>
+        onRole(value == 'edit' ? SpaceRole.member : SpaceRole.viewer),
+    items: [
+      for (final (value, choice) in const [
+        ('view', SpaceRole.viewer),
+        ('edit', SpaceRole.member),
+      ])
+        PopupMenuItem(
+          key: ValueKey('share-role-${choice.name}'),
+          value: value,
+          height: _menuRow,
+          child: _Ticked(_accessLabel(choice), ticked: choice == role),
+        ),
+    ],
+    child: _AccessButton(_accessLabel(role), chevron: true, small: true),
+  );
+}
+
+/// A menu line with a tick at its end when it's the one chosen.
+class _Ticked extends StatelessWidget {
+  const _Ticked(this.label, {required this.ticked});
+
+  final String label;
+  final bool ticked;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    selected: ticked,
+    child: Row(
+      children: [
+        Expanded(child: Text(label)),
+        if (ticked)
+          KapyIcon(
+            KapyIcons.checkRounded,
+            size: 14,
+            color: context.palette.textSecondary,
+          ),
+      ],
+    ),
+  );
+}
+
+/// The sheet's one main button, beside the field: as tall as the field on a
+/// computer, across the sheet on a phone.
+class _MainButton extends StatelessWidget {
+  const _MainButton({super.key, required this.label, required this.onPressed});
+
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final phone = _OnPhone.of(context);
+    return FilledButton(
+      onPressed: onPressed,
+      style: FilledButton.styleFrom(
+        minimumSize: Size(0, phone ? 44 : 32),
+        padding: EdgeInsets.symmetric(horizontal: phone ? 16 : 14),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        textStyle: TextRole.control.style(
+          context.palette,
+          weight: AppWeight.medium,
+        ),
+      ),
+      child: Text(label),
+    );
+  }
+}
+
+/// "or", small, between the people and the link: the link is the other way.
+class _OrDivider extends StatelessWidget {
+  const _OrDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    Widget line() => Expanded(
+      child: Container(
+        height: AppHairline.of(context),
+        color: palette.textPrimary.withValues(alpha: 0.06),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          line(),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Text(
+              'or',
+              key: const ValueKey('share-or'),
+              // Two thin letters: the tertiary grey reads lighter on them
+              // than on a line of words (rc-log844 L1).
+              style: TextRole.meta.inColor(palette.textSecondary),
+            ),
+          ),
+          line(),
+        ],
+      ),
+    );
+  }
+}
+
+/// The people in the field, as chips, and the address being typed, all in
+/// one box, with what they may do at its end once somebody is in it. On a
+/// computer, once the field holds people and is left, a + stands in for the
+/// empty space to type in.
+class _WhoField extends StatelessWidget {
+  const _WhoField({
+    required this.controller,
+    required this.focus,
+    required this.chips,
+    required this.enabled,
+    required this.onChanged,
+    required this.onSubmit,
+    required this.onRemove,
+    this.trailing,
+  });
+
+  final TextEditingController controller;
+  final FocusNode focus;
+
+  /// Each person in, by address and what the chip calls them.
+  final List<(String, String)> chips;
+  final bool enabled;
+  final ValueChanged<String> onChanged;
+  final VoidCallback? onSubmit;
+  final ValueChanged<String>? onRemove;
+
+  /// Can view ⌄, with the first person.
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final phone = _OnPhone.of(context);
+    final text = TextRole.body.style(palette);
+    final radius = BorderRadius.circular(phone ? 9 : 6);
+    final field = TextField(
+      key: const ValueKey('share-email'),
+      contextMenuBuilder: kapyTextFieldMenu,
+      controller: controller,
+      focusNode: focus,
+      enabled: enabled,
+      keyboardType: TextInputType.emailAddress,
+      autocorrect: false,
+      enableSuggestions: false,
+      onChanged: onChanged,
+      onSubmitted: (_) => onSubmit?.call(),
+      style: text,
+      textAlignVertical: TextAlignVertical.center,
+      cursorColor: palette.accentText,
+      cursorWidth: 1.5,
+      decoration: InputDecoration(
+        hintText: chips.isEmpty ? 'Add people by email' : 'Add someone',
+        hintStyle: text.copyWith(color: palette.textTertiary),
+        isCollapsed: true,
+        filled: false,
+        border: InputBorder.none,
+        constraints: BoxConstraints(minHeight: phone ? 32 : 24),
+        contentPadding: EdgeInsets.symmetric(vertical: phone ? 6 : 3),
+      ),
+    );
+    final chipViews = [
+      for (final (email, label) in chips)
+        _Chip(
+          key: ValueKey('share-chip-$email'),
+          email: email,
+          label: label,
+          onRemove: onRemove == null ? null : () => onRemove!(email),
+        ),
+    ];
+    final trailing = this.trailing;
+    return ListenableBuilder(
+      listenable: Listenable.merge([focus, controller]),
+      builder: (context, _) {
+        final folded =
+            !phone &&
+            chips.isNotEmpty &&
+            !focus.hasFocus &&
+            controller.text.isEmpty;
+        final typing = folded
+            ? Offstage(child: field)
+            : Padding(
+                padding: EdgeInsets.only(left: chips.isEmpty || phone ? 0 : 6),
+                child: field,
+              );
+        final plus = Tooltip(
+          message: 'Add someone',
+          child: InkWell(
+            key: const ValueKey('share-add'),
+            onTap: enabled ? focus.requestFocus : null,
+            canRequestFocus: false,
+            customBorder: const CircleBorder(),
+            child: Container(
+              width: 24,
+              height: 24,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: palette.controlBorder),
+                color: palette.controlBackground,
+              ),
+              child: KapyIcon(
+                KapyIcons.addRounded,
+                size: 14,
+                color: palette.textSecondary,
+              ),
+            ),
+          ),
+        );
+        final Widget inside;
+        if (phone) {
+          inside = Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (chipViews.isNotEmpty) ...[
+                Wrap(
+                  key: const ValueKey('share-chips'),
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: chipViews,
+                ),
+                const SizedBox(height: 4),
+              ],
+              Row(
+                children: [
+                  Expanded(child: typing),
+                  if (trailing != null) SizedBox(height: 32, child: trailing),
+                ],
+              ),
+            ],
+          );
+        } else {
+          inside = Row(
+            children: [
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, box) => Wrap(
+                    key: const ValueKey('share-chips'),
+                    spacing: 4,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      ...chipViews,
+                      if (folded) ...[
+                        plus,
+                        typing,
+                      ] else
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minWidth: chips.isEmpty
+                                ? box.maxWidth
+                                : (box.maxWidth / 2).clamp(0, 140),
+                            maxWidth: box.maxWidth,
+                          ),
+                          child: IntrinsicWidth(child: typing),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              if (trailing != null) ...[
+                Container(
+                  width: AppHairline.of(context),
+                  height: 16,
+                  margin: const EdgeInsets.only(left: 6),
+                  color: palette.textPrimary.withValues(alpha: 0.12),
+                ),
+                SizedBox(height: 24, child: trailing),
+              ],
+            ],
+          );
+        }
+        return GestureDetector(
+          onTap: enabled ? focus.requestFocus : null,
+          behavior: HitTestBehavior.opaque,
+          child: Container(
+            key: const ValueKey('share-who'),
+            constraints: BoxConstraints(minHeight: phone ? 44 : 32),
+            padding: EdgeInsets.fromLTRB(
+              chips.isEmpty ? (phone ? 12 : 10) : 4,
+              chips.isEmpty ? (phone ? 5 : 3) : 3,
+              trailing == null ? (phone ? 12 : 10) : 0,
+              chips.isEmpty ? (phone ? 5 : 3) : 3,
+            ),
+            decoration: BoxDecoration(
+              color: palette.textPrimary.withValues(alpha: 0.04),
+              borderRadius: radius,
+              border: Border.fromBorderSide(
+                focus.hasFocus
+                    ? palette.focusEdge
+                    : const BorderSide(color: Colors.transparent),
+              ),
+            ),
+            child: inside,
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// One person in the field, by name where the account knows it, with the
+/// cross that takes them out again.
+class _Chip extends StatelessWidget {
+  const _Chip({
+    super.key,
+    required this.email,
+    required this.label,
+    required this.onRemove,
+  });
+
+  final String email;
+  final String label;
+  final VoidCallback? onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final phone = _OnPhone.of(context);
+    return Semantics(
+      label: label == email ? email : '$label, $email',
+      excludeSemantics: true,
+      child: Container(
+        padding: EdgeInsets.fromLTRB(phone ? 12 : 8, 2, phone ? 4 : 3, 2),
+        decoration: BoxDecoration(
+          color: palette.controlBackground,
+          borderRadius: BorderRadius.circular(AppRadii.pill),
+          border: Border.all(color: palette.controlBorder),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: (phone ? TextRole.body : TextRole.label).style(
+                  palette,
+                  color: palette.textPrimary,
+                  weight: AppWeight.medium,
+                ),
+              ),
+            ),
+            SizedBox(width: phone ? 6 : 4),
+            Tooltip(
+              message: 'Remove $label',
+              child: InkWell(
+                key: ValueKey('share-chip-remove-$email'),
+                onTap: onRemove,
+                customBorder: const CircleBorder(),
+                child: Padding(
+                  padding: EdgeInsets.all(phone ? 4 : 1),
+                  child: Container(
+                    width: phone ? 20 : 16,
+                    height: phone ? 20 : 16,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: palette.textPrimary.withValues(alpha: 0.06),
+                    ),
+                    child: KapyIcon(
+                      KapyIcons.closeRounded,
+                      size: phone ? 12 : 10,
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The quiet line between the sheet's parts.
+class _Divider extends StatelessWidget {
+  const _Divider();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 12),
+    child: Container(
+      height: AppHairline.of(context),
+      color: context.palette.textPrimary.withValues(alpha: 0.06),
+    ),
+  );
+}
+
+/// A row of Share with its round icon, its words, and what it does at the
+/// end: the link, and My day's Make a post.
+class _IconRow extends StatelessWidget {
+  const _IconRow({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.detail,
+    this.trailing,
+  });
+
+  final KapyIconData icon;
+  final String title;
+  final Widget? detail;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final phone = _OnPhone.of(context);
+    final face = phone ? 36.0 : 32.0;
+    final row = ConstrainedBox(
+      constraints: BoxConstraints(minHeight: phone ? 56 : 44),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          children: [
+            Container(
+              width: face,
+              height: face,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: palette.textPrimary.withValues(alpha: 0.05),
+              ),
+              child: KapyIcon(
+                icon,
+                size: phone ? 18 : 16,
+                color: palette.textSecondary,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextRole.body.style(
+                      palette,
+                      weight: AppWeight.medium,
+                    ),
+                  ),
+                  if (detail case final detail?) ...[
+                    const SizedBox(height: 1),
+                    DefaultTextStyle.merge(
+                      style: TextRole.meta.inColor(palette.textTertiary),
+                      child: detail,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (trailing case final trailing?) ...[
+              const SizedBox(width: 12),
+              trailing,
+            ],
+          ],
+        ),
+      ),
+    );
+    return row;
+  }
+}
+
+/// A link made before pages, to the space the note is shared in: who can
+/// open it, Switch off and Copy link, as it stood before.
 class _LinkRow extends StatelessWidget {
   const _LinkRow({
-    required this.joining,
-    required this.spaceId,
+    required this.link,
     required this.enabled,
-    required this.onToggle,
     required this.onCopy,
+    required this.onSwitchOff,
     this.opensMore,
   });
 
-  final Joining joining;
-  final String? spaceId;
+  final JoinLink link;
   final bool enabled;
-  final ValueChanged<bool> onToggle;
-  final ValueChanged<JoinLink> onCopy;
+  final VoidCallback onCopy;
+  final VoidCallback onSwitchOff;
   final String? opensMore;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final spaceId = this.spaceId;
-    final link = spaceId == null ? null : joining.linkOf(spaceId);
-    final on = link != null;
-    final detail = switch (link) {
-      null => 'Off · Turn on to invite people without their email',
-      final link => '${_linkRoleLabel(link)} · they still need to sign in',
-    };
+    final link = this.link;
     final phone = _OnPhone.of(context);
+    final quiet = TextRole.meta.inColor(palette.textTertiary);
     return Column(
+      key: const ValueKey('share-link'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Container(
-            height: AppHairline.of(context),
-            color: palette.textPrimary.withValues(alpha: 0.06),
+        _IconRow(
+          icon: KapyIcons.linkRounded,
+          title: link.role == SpaceRole.member
+              ? 'Anyone with the link can edit'
+              : 'Anyone with the link can view',
+          detail: Wrap(
+            key: const ValueKey('share-link-detail'),
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (link.approval)
+                Text('They ask to join, and you let them in · ', style: quiet),
+              _InlineAction(
+                key: const ValueKey('share-link-off'),
+                label: 'Switch off',
+                onTap: enabled ? onSwitchOff : null,
+              ),
+            ],
+          ),
+          trailing: TonalButton(
+            weight: _buttonWeight,
+            key: const ValueKey('share-link-copy'),
+            neutral: true,
+            onPressed: enabled ? onCopy : null,
+            label: 'Copy link',
           ),
         ),
-        ConstrainedBox(
-          key: const ValueKey('share-link'),
-          constraints: BoxConstraints(minHeight: phone ? 52 : 0),
-          child: Padding(
-            padding: EdgeInsets.only(
-              top: phone ? 4 : 10,
-              bottom: phone ? 0 : 4,
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Invite link', style: TextRole.body.style(palette)),
-                      const SizedBox(height: 1),
-                      Text(
-                        detail,
-                        key: const ValueKey('share-link-detail'),
-                        style: TextRole.meta.style(palette),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                if (on)
-                  TextButton(
-                    key: const ValueKey('share-link-copy'),
-                    onPressed: enabled ? () => onCopy(link) : null,
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(0, 30),
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                    ),
-                    child: const Text('Copy link'),
-                  ),
-                Semantics(
-                  label: 'Invite link',
-                  child: GestureDetector(
-                    key: const ValueKey('share-link-switch'),
-                    onTap: enabled
-                        ? () {
-                            onToggle(!on);
-                            Haptics.switched();
-                          }
-                        : null,
-                    behavior: HitTestBehavior.opaque,
-                    child: _LinkSwitch(value: on, enabled: enabled),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        if (opensMore != null)
+        if (opensMore case final opensMore?)
           Padding(
             padding: EdgeInsets.only(top: phone ? 2 : 4),
             child: Row(
@@ -2748,7 +3924,7 @@ class _LinkRow extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    opensMore!,
+                    opensMore,
                     key: const ValueKey('share-link-scope'),
                     style: TextRole.meta.inColor(palette.textSecondary),
                   ),
@@ -2759,54 +3935,741 @@ class _LinkRow extends StatelessWidget {
       ],
     );
   }
-
-  static String _linkRoleLabel(JoinLink link) => link.role == SpaceRole.viewer
-      ? 'Anyone with the link can view'
-      : 'Anyone with the link can edit';
 }
 
-/// The invite link's switch: a 30 × 18 slot with a 14 knob, quiet when off.
-class _LinkSwitch extends StatelessWidget {
-  const _LinkSwitch({required this.value, required this.enabled});
+/// What of a meeting goes, as the quiet line says it: "Summary, decisions
+/// and to-dos".
+String _partsPhrase(MeetingParts parts) {
+  final chosen = [
+    if (parts.summary) 'summary',
+    if (parts.decisions) 'decisions',
+    if (parts.todos) 'to-dos',
+    if (parts.said) 'what was said',
+  ];
+  if (chosen.isEmpty) return '';
+  final list = chosen.length == 1
+      ? chosen.single
+      : '${chosen.take(chosen.length - 1).join(', ')} and ${chosen.last}';
+  return '${list[0].toUpperCase()}${list.substring(1)}';
+}
 
-  final bool value;
+/// Change, in the sheet: which of a meeting's parts go on its page. One
+/// stays chosen at least.
+class _PartsChoice extends StatelessWidget {
+  const _PartsChoice({
+    required this.parts,
+    required this.enabled,
+    required this.onChanged,
+  });
+
+  final MeetingParts parts;
   final bool enabled;
+  final ValueChanged<MeetingParts> onChanged;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    return Semantics(
-      toggled: value,
-      enabled: enabled,
-      child: Opacity(
-        opacity: enabled ? 1 : 0.45,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 140),
-          curve: Curves.easeOutCubic,
-          width: 30,
-          height: 18,
-          padding: const EdgeInsets.all(2),
-          decoration: BoxDecoration(
-            color: value
-                ? palette.accentFill
-                : palette.textPrimary.withValues(alpha: 0.07),
-            borderRadius: BorderRadius.circular(9),
+    final quiet = TextRole.meta.inColor(palette.textSecondary);
+    final chosen = [
+      parts.summary,
+      parts.decisions,
+      parts.todos,
+      parts.said,
+    ].where((on) => on).length;
+    Widget part(
+      String key,
+      String label,
+      bool on,
+      MeetingParts Function(bool on) toggled, {
+      String? detail,
+    }) => CheckboxListTile(
+      key: ValueKey('share-part-$key'),
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      controlAffinity: ListTileControlAffinity.leading,
+      // The sheet's one orange is its button: the ticks are ink.
+      activeColor: palette.textPrimary,
+      checkColor: palette.surfaceBackground,
+      value: on,
+      onChanged: !enabled || (on && chosen == 1)
+          ? null
+          : (value) => onChanged(toggled(value ?? false)),
+      title: Text(label),
+      subtitle: detail == null ? null : Text(detail, style: quiet),
+    );
+    // The phone's sheet paints its own ground, so the rows' ink needs a
+    // surface of their own to show on.
+    return Material(
+      key: const ValueKey('share-parts'),
+      type: MaterialType.transparency,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            part(
+              'summary',
+              'Summary',
+              parts.summary,
+              (on) => parts.copyWith(summary: on),
+            ),
+            part(
+              'decisions',
+              'Decisions',
+              parts.decisions,
+              (on) => parts.copyWith(decisions: on),
+            ),
+            part(
+              'todos',
+              'To-dos, by person',
+              parts.todos,
+              (on) => parts.copyWith(todos: on),
+            ),
+            part(
+              'said',
+              'What was said',
+              parts.said,
+              (on) => parts.copyWith(said: on),
+              detail: 'Everything said in the call, written down.',
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'The recording itself is never shared.',
+              key: const ValueKey('share-parts-recording'),
+              style: quiet,
+            ),
+            if (parts.said)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  'Everything said goes on the page, marked as you or the '
+                  'others.',
+                  key: const ValueKey('share-parts-said'),
+                  style: quiet,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// What the sheet says when the server refused a page, in words.md's words.
+String _pageRefusalWords(PageRefusal refusal) => switch (refusal) {
+  PageLimitReached(:final limit, :final max) => switch (limit) {
+    'live' =>
+      'You have $max pages switched on. Switch one off to make another.',
+    'new-per-day' => 'That’s $max new pages today. You can make more tomorrow.',
+    'pictures' =>
+      'Your pages hold a lot of pictures already. Switch off a page with '
+          'pictures to make room.',
+    'updates-per-day' =>
+      'That’s $max updates today. You can update it again tomorrow.',
+    _ =>
+      'This note is too big for a page. Fewer or smaller pictures would fit.',
+  },
+  PageTooBig() =>
+    'This note is too big for a page. Fewer or smaller pictures would fit.',
+  PagesBlocked() =>
+    'You can’t make pages on this account. Write to hello@kapynotes.com if '
+        'you think this is wrong.',
+  PageGone(removed: true) => 'This page was taken down after a report.',
+  PageGone() => 'This page is off now. Copy link makes a new one.',
+  PagesNeedPro() || PagesOff() => 'That did not work.',
+};
+
+/// A page refusal in its words, through the sheet's one place for errors.
+class _PageWords implements Exception {
+  const _PageWords(this.words);
+
+  final String words;
+}
+
+/// The note as a page: who can open it, and Copy link. Once it's out, when
+/// it was put, Update when the note has changed since, and Switch off.
+class _PageRow extends StatelessWidget {
+  const _PageRow({
+    required this.page,
+    required this.changed,
+    required this.enabled,
+    required this.leftOut,
+    required this.onCopy,
+    required this.onUpdate,
+    required this.onSwitchOff,
+  });
+
+  /// The page that's out, or null before Copy link makes one.
+  final LivePage? page;
+  final bool changed;
+  final bool enabled;
+
+  /// What stays in the note, in one sentence; null when nothing does.
+  final String? leftOut;
+  final VoidCallback onCopy;
+  final VoidCallback onUpdate;
+  final VoidCallback onSwitchOff;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final page = this.page;
+    final phone = _OnPhone.of(context);
+    final quiet = TextRole.meta.inColor(palette.textSecondary);
+    final off = _InlineAction(
+      key: const ValueKey('share-link-off'),
+      label: 'Switch off',
+      onTap: enabled ? onSwitchOff : null,
+    );
+    final at = page?.updatedAt;
+    return Column(
+      key: const ValueKey('share-link'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _IconRow(
+          icon: KapyIcons.linkRounded,
+          title: 'Anyone with the link can view',
+          detail: page == null
+              ? const Text(
+                  'Opens in any browser, no app needed',
+                  key: ValueKey('share-link-detail'),
+                )
+              : Wrap(
+                  key: const ValueKey('share-link-detail'),
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (changed && page.link != null && at != null) ...[
+                      Text(
+                        '${pageAsItWas(at.toLocal(), now: DateTime.now())} · ',
+                        style: quiet,
+                      ),
+                      // Update and Switch off wrap together, never apart.
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _InlineAction(
+                            key: const ValueKey('share-link-update'),
+                            label: 'Update',
+                            onTap: enabled ? onUpdate : null,
+                          ),
+                          Text(' · ', style: quiet),
+                          off,
+                        ],
+                      ),
+                    ] else
+                      off,
+                  ],
+                ),
+          // A page whose key this device can't open can only go off.
+          trailing: page != null && page.link == null
+              ? null
+              : TonalButton(
+                  weight: _buttonWeight,
+                  key: const ValueKey('share-link-copy'),
+                  neutral: true,
+                  onPressed: enabled ? onCopy : null,
+                  label: 'Copy link',
+                ),
+        ),
+        if (leftOut case final leftOut?)
+          Padding(
+            padding: EdgeInsets.only(top: phone ? 2 : 4),
+            child: Row(
+              children: [
+                KapyIcon(
+                  KapyIcons.infoOutlined,
+                  size: phone ? 16 : 14,
+                  color: palette.textSecondary,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    leftOut,
+                    key: const ValueKey('share-link-left-out'),
+                    style: TextRole.meta.inColor(palette.textSecondary),
+                  ),
+                ),
+              ],
+            ),
           ),
-          child: AnimatedAlign(
-            duration: const Duration(milliseconds: 140),
-            curve: Curves.easeOutCubic,
-            alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-            child: Container(
-              width: 14,
-              height: 14,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: value ? palette.switchThumb : palette.textSecondary,
+      ],
+    );
+  }
+}
+
+/// Share's buttons are medium on a Mac or a PC, as on the board; a phone's
+/// keep the regular weight that lets its row of three fit.
+double get _buttonWeight =>
+    AppPlatform.hasPointer ? AppWeight.medium : AppWeight.regular;
+
+/// A few underlined words in a row's small line that do something: Switch
+/// off, Update, Change.
+class _InlineAction extends StatelessWidget {
+  const _InlineAction({super.key, required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final style = TextRole.meta
+        .inColor(palette.textSecondary)
+        .copyWith(
+          decoration: TextDecoration.underline,
+          decorationColor: palette.textSecondary,
+        );
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(4),
+        child: Padding(
+          padding: EdgeInsets.symmetric(vertical: _OnPhone.of(context) ? 6 : 1),
+          child: Text(label, style: style),
+        ),
+      ),
+    );
+  }
+}
+
+/// Signed out, in place of who and the link: what signing in adds.
+class _SignInLine extends StatelessWidget {
+  const _SignInLine({required this.onSignIn});
+
+  final VoidCallback onSignIn;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return KapyControlSurface(
+      key: const ValueKey('share-sign-in'),
+      padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Share with people, or by a link',
+                  style: TextRole.body.style(palette),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Sign in to send it by email, edit it together, or make a '
+                  'page anyone can open.',
+                  style: TextRole.meta.inColor(palette.textSecondary),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          TonalButton(
+            weight: _buttonWeight,
+            key: const ValueKey('share-sign-in-button'),
+            onPressed: onSignIn,
+            label: 'Sign in',
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Copy as text, and More with whatever else there is: every way the thing
+/// leaves the app that isn't to a person or by the link. On a phone Other
+/// apps… stands beside Copy as text, for that is WhatsApp and Messages. A
+/// menu of one is no menu: that one stands there itself.
+class _SendLine extends StatelessWidget {
+  const _SendLine({
+    required this.out,
+    required this.subject,
+    this.postInMore = true,
+  });
+
+  final ShareOut out;
+
+  /// What the thing is called, for the system's sheet.
+  final String subject;
+
+  /// My day keeps Make a post in a row of its own instead.
+  final bool postInMore;
+
+  Future<void> _copy(BuildContext context) async {
+    final text = await out.text();
+    await Clipboard.setData(ClipboardData(text: text));
+    if (context.mounted) Toast.show(context, 'Copied as text');
+  }
+
+  Future<void> _otherApps(BuildContext context, BuildContext button) async {
+    final from = _rectOf(button);
+    final text = await out.text();
+    final outcome = await SystemShare.shareText(
+      text,
+      subject: subject,
+      from: from,
+    );
+    // Where the system's sheet can't open, the words are on the clipboard
+    // to paste instead, and the toast says so.
+    if (outcome == SystemShareOutcome.failed ||
+        outcome == SystemShareOutcome.unsupported) {
+      await Clipboard.setData(ClipboardData(text: text));
+      if (context.mounted) Toast.show(context, 'Copied as text');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final phone = _OnPhone.of(context);
+    final post = postInMore ? out.makePost : null;
+    final save = out.saveAsFile;
+    final credit = out.postSpendsCredit ? ' · 1 credit' : '';
+    final _OutButton? other = SystemShare.isOffered
+        ? (
+            key: const ValueKey('share-other-apps'),
+            icon: KapyIcons.shareRounded,
+            label: 'Other apps…',
+            onPressed: (button) => _otherApps(context, button),
+          )
+        : null;
+    final standing = <_OutButton>[
+      (
+        key: const ValueKey('share-copy-text'),
+        icon: KapyIcons.copyRounded,
+        label: 'Copy as text',
+        onPressed: (_) => _copy(context),
+      ),
+      if (phone) ?other,
+    ];
+    final more = <_OutButton>[
+      if (save != null)
+        (
+          key: const ValueKey('share-save-file'),
+          icon: KapyIcons.downloadRounded,
+          label: 'Save as a file',
+          onPressed: (button) {
+            Navigator.of(button).pop();
+            unawaited(save());
+          },
+        ),
+      if (!phone) ?other,
+      if (post != null)
+        (
+          key: const ValueKey('share-post'),
+          icon: KapyIcons.quillWriteOutlined,
+          label: 'Make a post$credit',
+          onPressed: (_) => _makePost(context, post),
+        ),
+    ];
+    if (more.length == 1) standing.add(more.removeLast());
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (final button in standing)
+          Builder(
+            builder: (context) => TonalButton(
+              weight: _buttonWeight,
+              key: button.key,
+              neutral: true,
+              icon: phone ? null : button.icon,
+              label: button.label,
+              onPressed: () => button.onPressed!(context),
+            ),
+          ),
+        if (more.isNotEmpty) _MoreOut(items: more),
+      ],
+    );
+  }
+}
+
+/// Where a pressed button is on screen, for the system's sheet to point at.
+Rect? _rectOf(BuildContext button) {
+  final box = button.findRenderObject();
+  if (box is! RenderBox || !box.hasSize) return null;
+  return box.localToGlobal(Offset.zero) & box.size;
+}
+
+/// One way out at the foot of Share. It is handed the context of what was
+/// pressed, for the system's sheet to point at.
+typedef _OutButton = ({
+  Key key,
+  KapyIconData icon,
+  String label,
+  void Function(BuildContext button)? onPressed,
+});
+
+/// More, at the foot of Share: a small menu of the ways out that don't stand
+/// on the line themselves.
+class _MoreOut extends StatelessWidget {
+  const _MoreOut({required this.items});
+
+  final List<_OutButton> items;
+
+  void _open(BuildContext context) {
+    final button = _rectOf(context)!;
+    Toast.hide(true);
+    showKapyContextMenu<int>(
+      context: context,
+      globalPosition: button.bottomRight.translate(0, 4),
+      preferredGlobalBounds: Offset.zero & MediaQuery.sizeOf(context),
+      avoidGlobalBounds: button,
+      items: [
+        for (final (index, item) in items.indexed)
+          PopupMenuItem(
+            key: item.key,
+            value: index,
+            height: _menuRow,
+            child: Text(item.label),
+          ),
+      ],
+    ).whenComplete(() => Toast.hide(false)).then((index) {
+      if (index != null && context.mounted) {
+        items[index].onPressed?.call(context);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Builder(
+    builder: (context) => TonalButton(
+      weight: _buttonWeight,
+      key: const ValueKey('share-out-more'),
+      neutral: true,
+      opensMenu: true,
+      onPressed: () => _open(context),
+      label: 'More',
+    ),
+  );
+}
+
+/// Share closes for the post's draft, which opens in Kapy AI.
+void _makePost(BuildContext context, VoidCallback post) {
+  Navigator.of(context).pop();
+  post();
+}
+
+/// My day's own row, under the link: Make a post, the one orange button
+/// there.
+class _PostRow extends StatelessWidget {
+  const _PostRow({required this.out, required this.quiet});
+
+  final ShareOut out;
+
+  /// Somebody is in the field, so sending to them is the orange one.
+  final bool quiet;
+
+  @override
+  Widget build(BuildContext context) {
+    final makePost = out.makePost;
+    if (makePost == null) return const SizedBox.shrink();
+    void post() => _makePost(context, makePost);
+    final phone = _OnPhone.of(context);
+    final credit = out.postSpendsCredit ? ' · 1 credit' : '';
+    return _IconRow(
+      key: const ValueKey('share-post'),
+      icon: KapyIcons.quillWriteOutlined,
+      title: 'For LinkedIn or X$credit',
+      trailing: quiet
+          ? TonalButton(
+              weight: _buttonWeight,
+              key: const ValueKey('share-post-button'),
+              neutral: true,
+              onPressed: post,
+              label: 'Make a post',
+            )
+          : FilledButton(
+              key: const ValueKey('share-post-button'),
+              onPressed: post,
+              style: FilledButton.styleFrom(
+                minimumSize: Size(0, phone ? 36 : 28),
+                padding: EdgeInsets.symmetric(horizontal: phone ? 16 : 12),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: const Text('Make a post'),
+            ),
+    );
+  }
+}
+
+/// Opens a post's network, the post copied first. Tests stand in for the
+/// browser here.
+@visibleForTesting
+Future<bool> Function(Uri link) debugOpenPostLink = (link) =>
+    launchUrl(link, mode: LaunchMode.externalApplication);
+
+/// A post's one main button (one-share.md, What stands first): Open
+/// LinkedIn, Open X or Open Threads, which copies the post and opens the
+/// network to paste it into; an Instagram caption's Copy; on a phone the
+/// system's sheet. Copy stands beside it, quiet, and the line that says so
+/// under them. Kapy Notes never posts.
+class PostOpenButton extends StatelessWidget {
+  const PostOpenButton({
+    super.key,
+    required this.network,
+    required this.text,
+    this.phone = false,
+  });
+
+  final PostNetwork network;
+
+  /// The post, as Copy copies it.
+  final String text;
+
+  /// On a phone, where the system's sheet takes the post.
+  final bool phone;
+
+  @override
+  Widget build(BuildContext context) {
+    final open = phone ? null : postOpenUri(network, text);
+    final label = phone
+        ? 'Share'
+        : open == null
+        ? 'Copy'
+        : 'Open ${network.label}';
+    return Builder(
+      builder: (button) => FilledButton(
+        key: const ValueKey('post-open'),
+        onPressed: () => unawaited(_go(button, open)),
+        style: FilledButton.styleFrom(
+          minimumSize: Size(0, phone ? 36 : 30),
+          padding: EdgeInsets.symmetric(horizontal: phone ? 16 : 12),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        child: Text(label, maxLines: 1),
+      ),
+    );
+  }
+
+  Future<void> _go(BuildContext button, Uri? open) async {
+    if (phone) {
+      final outcome = await SystemShare.shareText(
+        text,
+        subject: network.title,
+        from: _rectOf(button),
+      );
+      if (outcome != SystemShareOutcome.failed &&
+          outcome != SystemShareOutcome.unsupported) {
+        return;
+      }
+      await Clipboard.setData(ClipboardData(text: text));
+      if (button.mounted) Toast.show(button, 'Copied as text');
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: text));
+    final opened = open != null && await debugOpenPostLink(open);
+    if (!opened && button.mounted) {
+      Toast.show(button, 'Copied', icon: KapyIcons.copyRounded);
+    }
+  }
+}
+
+/// The look back's picture, and Copy picture, Save picture and Other apps….
+class _PictureRows extends StatelessWidget {
+  const _PictureRows({
+    required this.png,
+    required this.name,
+    required this.subject,
+    required this.savePicture,
+  });
+
+  final Uint8List png;
+  final String name;
+  final String subject;
+  final Future<void> Function() savePicture;
+
+  Future<void> _copy(BuildContext context) async {
+    try {
+      await const ImageClipboard().writePicture(png);
+      if (context.mounted) Toast.show(context, 'Copied');
+    } on Object {
+      if (context.mounted) {
+        Toast.show(context, 'The picture couldn’t be copied', isError: true);
+      }
+    }
+  }
+
+  Future<void> _otherApps(BuildContext button) async {
+    final from = _rectOf(button);
+    // Where a note's export goes too: the one folder Android hands files
+    // out of, emptied by the next export rather than now, since the other
+    // app reads the file after the sheet answers.
+    final directory = Directory(
+      '${(await getTemporaryDirectory()).path}/export',
+    );
+    await directory.create(recursive: true);
+    final file = File('${directory.path}/$name');
+    await file.writeAsBytes(png, flush: true);
+    await SystemShare.shareFile(
+      file.path,
+      mimeType: 'image/png',
+      suggestedName: name,
+      from: from,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final phone = _OnPhone.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: phone ? 320 : 260),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadii.control),
+              child: Image.memory(
+                png,
+                key: const ValueKey('share-picture'),
+                semanticLabel: subject,
+                fit: BoxFit.contain,
               ),
             ),
           ),
         ),
-      ),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            TonalButton(
+              weight: _buttonWeight,
+              key: const ValueKey('share-save-picture'),
+              neutral: true,
+              icon: KapyIcons.downloadRounded,
+              label: 'Save picture',
+              onPressed: () => unawaited(savePicture()),
+            ),
+            const Spacer(),
+            TonalButton(
+              weight: _buttonWeight,
+              key: const ValueKey('share-copy-picture'),
+              icon: KapyIcons.copyRounded,
+              label: 'Copy picture',
+              onPressed: () => _copy(context),
+            ),
+          ],
+        ),
+        if (SystemShare.isOffered) ...[
+          const _Divider(),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Builder(
+              builder: (button) => TonalButton(
+                weight: _buttonWeight,
+                key: const ValueKey('share-other-apps'),
+                neutral: true,
+                icon: KapyIcons.shareRounded,
+                label: 'Other apps…',
+                onPressed: () => unawaited(_otherApps(button)),
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

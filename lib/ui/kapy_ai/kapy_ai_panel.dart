@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../ai/kapy_ai.dart';
 import '../../ai/period_scope.dart';
+import '../../ai/posts.dart' show PostNetwork, postSuggestion;
 import '../../ai/talk/kapy_talk.dart';
 import '../../audio/dictation.dart';
 import '../../audio/microphone_settings.dart';
@@ -26,6 +27,7 @@ import '../editor/change_wash.dart';
 import '../editor/editor_context_menu.dart';
 import '../editor_panes.dart' show NoteDragData, NoteDraggable;
 import '../regular_width.dart';
+import '../share_dialog.dart' show PostOpenButton;
 import '../side_panel.dart';
 import '../window_pane.dart';
 import '../touch_reach.dart';
@@ -34,6 +36,7 @@ import 'kapy_ai_attach.dart';
 import 'kapy_ai_chats.dart';
 import 'kapy_ai_conversation.dart';
 import 'kapy_ai_credits.dart';
+import 'kapy_ai_draft.dart';
 import 'kapy_ai_mentions.dart';
 import 'kapy_ai_parts.dart';
 import 'kapy_ai_picker.dart';
@@ -82,7 +85,9 @@ class KapyAiPanelController extends ChangeNotifier {
     RecapPeriod? period,
     String? draft,
     bool chats = false,
+    bool large = false,
   }) {
+    _large = large || (_open && _large);
     _open = true;
     _onScreen = noteId;
     _setAside = null;
@@ -93,6 +98,27 @@ class KapyAiPanelController extends ChangeNotifier {
   }
 
   bool _chats = false;
+  bool _large = false;
+
+  /// Whether Kapy AI is open in its large view: over the page in a sheet the
+  /// size of the window on a computer, and in place of the list and the page
+  /// beside a tablet's rail, with the chats at its left and an open draft at
+  /// its right.
+  bool get isLarge => _open && _large;
+
+  /// The open panel made large: its header's Large view, ⌥⌘J, the menu.
+  void enlarge() {
+    if (!_open || _large) return;
+    _large = true;
+    notifyListeners();
+  }
+
+  /// Back to the panel from the large view: ⌥⌘J, its header's button, Esc.
+  void leaveLarge() {
+    if (!isLarge) return;
+    _large = false;
+    notifyListeners();
+  }
 
   /// Whether the panel should show the chats, once.
   bool takeChats() {
@@ -143,6 +169,7 @@ class KapyAiPanelController extends ChangeNotifier {
   void close() {
     if (!_open) return;
     _open = false;
+    _large = false;
     ChangeWash.letGo();
     notifyListeners();
   }
@@ -189,6 +216,74 @@ class KapyAiPanelController extends ChangeNotifier {
 
   /// The period chip's ✕: the next question starts a chat about all notes.
   void detachPeriod() => scopeTo(null);
+
+  ({String chatId, String draftId})? _shownDraft;
+  String? _shownVersion;
+
+  /// The draft open from [chatId]'s chat, beside it in the large view, in
+  /// its place in the panel, or over everything on a phone; null when none
+  /// is, or when another chat is on screen.
+  String? shownDraft(String? chatId) => switch (_shownDraft) {
+    (:final draftId, chatId: final shown) when shown == chatId => draftId,
+    _ => null,
+  };
+
+  /// Opens [draftId] from [chatId]'s chat at its latest version, or at the
+  /// one the answer [version] holds.
+  void showDraft(String chatId, String draftId, {String? version}) {
+    _shownDraft = (chatId: chatId, draftId: draftId);
+    _shownVersion = version;
+    notifyListeners();
+  }
+
+  /// The answer holding the version the draft opened at; null for its
+  /// latest.
+  String? get shownVersion => _shownVersion;
+
+  /// Back to the chat.
+  void closeDraft() {
+    if (_shownDraft == null) return;
+    _shownDraft = null;
+    _shownVersion = null;
+    notifyListeners();
+  }
+}
+
+/// The large view's columns (Paper a1): the chats at its left, and an open
+/// draft at its right.
+const double kapyAiLargeChatsWidth = 248;
+const double kapyAiLargeDraftWidth = 488;
+
+/// The least the large view's chat keeps beside an open draft; with less
+/// room the draft takes the chat's place.
+const double _largeChatLeast = 400;
+
+/// The narrowest window whose sheet the large view is drawn on, on a
+/// computer: its chats and a chat of [_largeChatLeast], inside its inset.
+/// A narrower window keeps the panel, which there already covers the page,
+/// and gives the large view back once it is wide enough again. A tablet's
+/// large view takes the list's and the note's place instead, never this
+/// sheet, and is always drawn.
+const double kapyAiLargeLeast =
+    kapyAiLargeChatsWidth + _largeChatLeast + 2 * KapyAiLargeSheet.inset;
+
+/// Whether the window that holds [context] is wide enough for the large
+/// view's sheet ([kapyAiLargeLeast]).
+bool kapyAiLargeFits(BuildContext context) =>
+    MediaQuery.sizeOf(context).width >= kapyAiLargeLeast;
+
+/// Set by [KapyAiDock] over its panel while its window is too narrow for
+/// the large view's sheet, so the panel stays the panel.
+class _LargeHeld extends InheritedWidget {
+  const _LargeHeld({required this.held, required super.child});
+
+  final bool held;
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_LargeHeld>()?.held ?? false;
+
+  @override
+  bool updateShouldNotify(_LargeHeld old) => old.held != held;
 }
 
 /// The panel's width beside the page: a pane of 372 inside its inset from
@@ -210,6 +305,10 @@ const double kapyAiTakesPageBelow = 2 * kapyAiPanelWidth;
 /// the panel beside the page, over it in a narrow window, and on a phone's
 /// sheet pulled up to full height.
 ///
+/// Docked, it can be made large ([KapyAiPanelController.isLarge]): the chats
+/// always at its left, the chat centred at a width that reads well, and an
+/// open draft at its right, each control of the panel still there.
+///
 /// [compact] is the phone's sheet resting over the note it was opened from
 /// (M10): Kapy AI and Close, what it is about, the chat, and one field that
 /// asks about the note. It keeps this state, so a question asked or typed
@@ -228,7 +327,7 @@ class KapyAiPanel extends StatefulWidget {
     this.now = DateTime.now,
     this.compact = false,
     this.inSheet = false,
-    this.besideChats = false,
+    this.largeShortcut,
     this.onExpand,
     this.mentionPlace,
     this.onAddToNote,
@@ -239,6 +338,7 @@ class KapyAiPanel extends StatefulWidget {
     this.onTalkEnded,
     this.addTalkTime,
     this.talkTimeChanges,
+    this.offersPost,
   });
 
   final bool compact;
@@ -260,16 +360,18 @@ class KapyAiPanel extends StatefulWidget {
   /// Fires when what [addTalkTime] answers may have changed.
   final Listenable? talkTimeChanges;
 
+  /// Whether the note [noteId] offers Make a post among the suggestions:
+  /// enough words, and no meeting's or hidden note.
+  final bool Function(String noteId)? offersPost;
+
   /// The composer's mic; none without one.
   final DictationController? dictation;
 
   /// Where the person is, for what @ and Add offer; null offers nothing.
   final KapyMentionPlace Function()? mentionPlace;
 
-  /// In the regular layout's main pane, opened from the rail, with the chats
-  /// in the column beside it: the header is the open chat's title alone, as
-  /// the chats, New chat and the way out are the column's and the rail's.
-  final bool besideChats;
+  /// The keys of Large view and Back to the panel, for their tooltips.
+  final String? largeShortcut;
 
   /// On a phone's sheet, pulled up to full height or resting. Docked beside
   /// or over the page, on a desktop or a tablet, it is D10's panel.
@@ -329,7 +431,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   bool _chats = false;
   bool _picking = false;
 
-  /// Beside the chats, the open chat's title as a field while it is
+  /// In the large view, the open chat's title as a field while it is
   /// renamed, and its question while it is deleted.
   final _title = TextEditingController();
   bool _renaming = false;
@@ -343,6 +445,72 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   List<KapyMentionOffer> _offers = const [];
 
   KapyAi get _ai => widget.kapyAi;
+
+  /// Whether it is the large view: docked, made large, and in a window
+  /// wide enough for it.
+  bool get _large =>
+      widget.controller.isLarge &&
+      !widget.inSheet &&
+      !widget.compact &&
+      !_LargeHeld.of(context);
+
+  /// The chats opened before and after the one on screen in the large view,
+  /// for the back and forward gestures, most recent last.
+  final _earlier = <String>[];
+  final _later = <String>[];
+  bool _stepping = false;
+
+  /// Whether the answer being written was asked from an open draft, to
+  /// change it: it streams in there, and a notice that holds it up shows
+  /// in the chat.
+  bool _askedFromDraft = false;
+
+  /// Whether that answer has started: the question shows in the chat a
+  /// moment before it does, or before a notice holds it up.
+  bool _draftAnswerStarted = false;
+
+  /// The draft open from the chat on screen.
+  String? get _shownDraft => widget.controller.shownDraft(_ai.current?.id);
+
+  /// The note Save as a note's Add to goes into: the one open beside, while
+  /// it can take it.
+  KapyDraftNoteBeside? get _draftNote {
+    final id = _noteId;
+    if (id == null || widget.onAddToNote == null) return null;
+    final note = widget.noteOf(id);
+    return note == null ? null : (id: id, title: note.title);
+  }
+
+  /// Opens a draft the chat holds: in the chat's place beside a note, and
+  /// over everything on a phone, until its Chat goes back.
+  void _openDraft(String draftId, {String? version}) {
+    final chat = _ai.current;
+    if (chat == null) return;
+    if (!widget.inSheet && !widget.compact) {
+      widget.controller.showDraft(chat.id, draftId, version: version);
+      return;
+    }
+    unawaited(
+      showKapyDraftScreen(
+        context,
+        kapyAi: _ai,
+        chatId: chat.id,
+        draftId: draftId,
+        version: version,
+        noteBeside: _draftNote,
+        share: _postOut,
+        now: widget.now,
+        onOpenNote: widget.onOpenNote,
+      ),
+    );
+  }
+
+  /// The version the draft beside the field has on screen.
+  final _draftShown = KapyDraftShown();
+
+  /// A post's way out, from the one Share: its main button, beside Copy.
+  Widget _postOut(BuildContext context, String text, PostNetwork network) =>
+      PostOpenButton(network: network, text: text, phone: AppPlatform.isMobile);
 
   /// The chat on screen when last looked, so the chip follows another.
   String? _chatId;
@@ -483,11 +651,37 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   /// Another chat on screen, from the chats or a question that started one,
   /// carries its own chip.
   void _followChat() {
+    // A post just written opens its draft (KAP-1079).
+    if (!_ai.answering) {
+      if (_ai.takePostWritten() case final written?
+          when written.chatId == _ai.current?.id) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _ai.current?.id == written.chatId) {
+            _openDraft(written.draftId);
+          }
+        });
+      }
+    }
+    if (_askedFromDraft) {
+      // A notice that holds up a change asked for shows in the chat.
+      if (_ai.pending != null) {
+        _askedFromDraft = _draftAnswerStarted = false;
+        widget.controller.closeDraft();
+      } else if (_ai.answering) {
+        _draftAnswerStarted = true;
+      } else if (_draftAnswerStarted) {
+        _askedFromDraft = _draftAnswerStarted = false;
+      }
+    }
     final chat = _ai.current;
     if (chat?.id != _chatId && (_renaming || _deleting)) {
       setState(() => _renaming = _deleting = false);
     }
     if (chat == null || chat.id == _chatId) return;
+    if (_large && !_stepping && _chatId != null) {
+      _earlier.add(_chatId!);
+      _later.clear();
+    }
     _chatId = chat.id;
     widget.controller.scopeTo(chat.scope);
   }
@@ -524,6 +718,26 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       _picking = false;
     });
     final period = widget.controller.period;
+    // Beside an open draft a question goes with the draft, and may change
+    // it. One with files or picks asks as any question does.
+    final chat = _ai.current;
+    final drafting = keepField ? null : _shownDraft;
+    if (chat != null &&
+        drafting != null &&
+        files.isEmpty &&
+        (period != null || widget.controller.mentions.isEmpty)) {
+      _askedFromDraft = true;
+      _draftAnswerStarted = false;
+      unawaited(
+        _ai.askAboutDraft(
+          chat,
+          drafting,
+          question,
+          version: _draftShown.version,
+        ),
+      );
+      return;
+    }
     unawaited(
       _ai.ask(
         question,
@@ -572,8 +786,9 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   }
 
   /// Esc closes what is on top first: the picker, then an answer being
-  /// written, which it stops as Stop does, then the panel. While an input
-  /// method is composing in the field, Esc is the input method's.
+  /// written, which it stops as Stop does, then an open draft, then the
+  /// large view back to the panel, then the panel. While an input method is
+  /// composing in the field, Esc is the input method's.
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent ||
         event.logicalKey != LogicalKeyboardKey.escape) {
@@ -582,10 +797,16 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     if (_field.value.isComposingRangeValid) {
       return KeyEventResult.skipRemainingHandlers;
     }
-    if (_picking) {
+    if (_renaming || _deleting) {
+      setState(() => _renaming = _deleting = false);
+    } else if (_picking) {
       setState(() => _picking = false);
     } else if (_ai.answering) {
       _ai.stopAnswer();
+    } else if (_shownDraft != null && !widget.inSheet && !widget.compact) {
+      widget.controller.closeDraft();
+    } else if (_large) {
+      widget.controller.leaveLarge();
     } else {
       widget.onClose();
     }
@@ -711,6 +932,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                   widget.controller.attachments,
                 ]),
                 builder: (context, _) {
+                  if (_large) return _largeView();
                   if (_ai.talk case final talk?) return _talking(talk);
                   final noteId = _noteId;
                   if (widget.compact && noteId != null) return _compact(noteId);
@@ -845,6 +1067,347 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
         canAddTime: widget.addTalkTime?.call() != null,
       );
 
+  /// The large view (KAP-1068, Paper a1): the chats always at the left, the
+  /// chat centred at [kapyAiReadingWidth] under its own header, and an open
+  /// draft at the right. Where the room left beside the chats can't hold
+  /// both, the draft takes the chat's place, as it does in the panel.
+  Widget _largeView() {
+    final palette = context.palette;
+    final chat = _ai.current;
+    final draftId = chat == null ? null : _shownDraft;
+    final talk = _ai.talk;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final chats = math.min(kapyAiLargeChatsWidth, box.maxWidth * 0.32);
+        final beside =
+            chat != null &&
+            draftId != null &&
+            talk == null &&
+            box.maxWidth - chats - kapyAiLargeDraftWidth >= _largeChatLeast;
+        return Row(
+          key: const ValueKey('kapy-ai-large'),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(width: chats, child: _largeChats()),
+            Expanded(
+              child: ColoredBox(
+                color: palette.editorBackground,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _largeHeader(),
+                    if (talk != null)
+                      Expanded(
+                        child: ListenableBuilder(
+                          listenable: widget.talkTimeChanges ?? const _Never(),
+                          builder: (context, _) =>
+                              _talkView(talk, _ai.talkNoteId, sheet: false),
+                        ),
+                      )
+                    else ...[
+                      Expanded(child: _largeChat(draftBeside: beside)),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Align(
+                          alignment: Alignment.topCenter,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              maxWidth: kapyAiReadingWidth + 16,
+                            ),
+                            child: _composer(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            if (beside)
+              DecoratedBox(
+                key: const ValueKey('kapy-ai-large-draft'),
+                position: DecorationPosition.foreground,
+                decoration: BoxDecoration(
+                  border: Border(
+                    left: BorderSide(
+                      color: palette.separator,
+                      width: AppHairline.of(context),
+                    ),
+                  ),
+                ),
+                child: SizedBox(
+                  width: kapyAiLargeDraftWidth,
+                  child: _draftView(chat, draftId),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  /// The large view's round buttons: 30 beside a pointer (Paper a1), and a
+  /// finger's 44 on a tablet.
+  double get _largeButton => AppPlatform.hasPointer ? 30 : 44;
+
+  /// The large view's left column: Kapy AI and New chat, then the chats
+  /// with everything they do in the panel.
+  Widget _largeChats() {
+    final palette = context.palette;
+    return ColoredBox(
+      key: const ValueKey('kapy-ai-large-chats'),
+      color: palette.sidebarBackground,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: 56,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 18, right: 12),
+              child: Row(
+                children: [
+                  KapyIcon(
+                    KapyIcons.sparklesOutlined,
+                    key: const ValueKey('kapy-ai-mark'),
+                    size: 18,
+                    color: palette.textPrimary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        'Kapy AI',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: handTitle(
+                          size: 18,
+                          line: 24,
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ),
+                  // It puts the caret straight back in the field.
+                  KeepsKeyboard(
+                    child: KapyAiIconButton(
+                      key: const ValueKey('kapy-ai-new-chat'),
+                      icon: KapyIcons.editOutlined,
+                      tooltip: 'New chat',
+                      extent: _largeButton,
+                      radius: _largeButton / 2,
+                      onPressed: _newChat,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Expanded(
+            child: KapyAiChats(
+              kapyAi: _ai,
+              now: widget.now(),
+              onOpened: () => setState(() => _picking = false),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The large view's chat, under its header's soft edge, with the picker
+  /// over it while it is open.
+  Widget _largeChat({required bool draftBeside}) {
+    final palette = context.palette;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        _body(draftBeside: draftBeside),
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: _HeaderEdge(color: palette.editorBackground),
+        ),
+        if (_picking) ...[
+          KeepsKeyboard(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => setState(() => _picking = false),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: kapyAiReadingWidth),
+                child: KapyAiPicker(
+                  key: _menu,
+                  kapyAi: _ai,
+                  onPick: _pick,
+                  onUpgrade: _upgradeToCloud,
+                  onManageAccounts: () {
+                    setState(() => _picking = false);
+                    widget.onManageAccounts();
+                  },
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// The large view's header (Paper a42): the chat's title, then Back to the
+  /// panel and More (Rename, Delete) together, then the way out of Kapy AI.
+  /// Rename and Delete are done in the title's place.
+  Widget _largeHeader() {
+    final palette = context.palette;
+    final chat = _ai.current;
+    Widget button(
+      String key,
+      KapyIconData icon,
+      String tooltip,
+      VoidCallback onPressed,
+    ) => KapyAiIconButton(
+      key: ValueKey(key),
+      icon: icon,
+      tooltip: tooltip,
+      extent: _largeButton,
+      radius: _largeButton / 2,
+      iconSize: 16,
+      onPressed: onPressed,
+    );
+    return Container(
+      key: const ValueKey('kapy-ai-large-header'),
+      height: 56,
+      color: palette.editorBackground,
+      padding: const EdgeInsetsDirectional.only(start: 20, end: 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: _chatTitle(
+              chat,
+              TextRole.body.inColor(
+                palette.textPrimary,
+                weight: AppWeight.medium,
+                line: 18,
+              ),
+            ),
+          ),
+          if (!_renaming && !_deleting) ...[
+            const SizedBox(width: 8),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: palette.sidebarBackground,
+                borderRadius: BorderRadius.circular(_largeButton / 2),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    button(
+                      'kapy-ai-panel-view',
+                      KapyIcons.panelViewRounded,
+                      ['Back to the panel', ?widget.largeShortcut].join('  '),
+                      widget.controller.leaveLarge,
+                    ),
+                    if (chat != null)
+                      Builder(
+                        builder: (context) => button(
+                          'kapy-ai-chat-more',
+                          KapyIcons.moreHorizontalRounded,
+                          'More',
+                          () => unawaited(_chatMenu(context, chat)),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
+          button(
+            'kapy-ai-close',
+            KapyIcons.closeRounded,
+            'Close',
+            widget.onClose,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The open chat's title, or a field while it is renamed, or its Delete
+  /// asked while it is deleted. Esc keeps the old name.
+  Widget _chatTitle(KapyChat? chat, TextStyle style) {
+    final palette = context.palette;
+    return switch ((chat, _renaming, _deleting)) {
+      (final chat?, true, _) => Focus(
+        onKeyEvent: (node, event) {
+          if (event is KeyDownEvent &&
+              event.logicalKey == LogicalKeyboardKey.escape) {
+            setState(() => _renaming = false);
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: TextField(
+          key: const ValueKey('kapy-ai-chat-title-field'),
+          controller: _title,
+          autofocus: true,
+          style: style,
+          cursorColor: palette.accent,
+          textInputAction: TextInputAction.done,
+          contextMenuBuilder: kapyTextFieldMenu,
+          decoration: const InputDecoration.collapsed(hintText: 'Chat name'),
+          onSubmitted: (_) => _rename(chat),
+          onTapOutside: (_) => _rename(chat),
+        ),
+      ),
+      (final chat?, _, true) => Row(
+        children: [
+          Expanded(
+            child: Text(
+              'Delete this chat? This can’t be undone.',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextRole.body.inColor(palette.textSubheading),
+            ),
+          ),
+          KapyAiButton(
+            'Delete',
+            key: const ValueKey('kapy-ai-chat-delete'),
+            destructive: true,
+            onPressed: () {
+              setState(() => _deleting = false);
+              _ai.deleteChat(chat.id);
+            },
+          ),
+          const SizedBox(width: 8),
+          KapyAiButton(
+            'Cancel',
+            onPressed: () => setState(() => _deleting = false),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
+      _ => Semantics(
+        header: true,
+        child: Text(
+          chat?.title ?? 'New chat',
+          key: const ValueKey('kapy-ai-chat-title'),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: style,
+        ),
+      ),
+    };
+  }
+
   void _talkWayOn(KapyTalkWayOn way, String? noteId) {
     switch (way) {
       case KapyTalkWayOn.again || KapyTalkWayOn.newTalk:
@@ -886,15 +1449,47 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   }
 
   /// A swipe or the mouse's Back and Forward over the panel: back from the
-  /// chat to the chats, and forward to the chat again.
+  /// chat to the chats, and forward to the chat again. In the large view,
+  /// where the chats are always in sight, they move between the chats
+  /// opened, as a browser's do between pages.
   bool _stepChats(BackForwardStep step) {
+    if (_large) return _stepLarge(step == BackForwardStep.back);
     final chats = step == BackForwardStep.back;
+    if (chats && !_chats && _shownDraft != null) {
+      widget.controller.closeDraft();
+      return true;
+    }
     if (chats == _chats) return false;
     setState(() {
       _chats = chats;
       _picking = false;
     });
     return true;
+  }
+
+  bool _stepLarge(bool back) {
+    if (back && _shownDraft != null) {
+      widget.controller.closeDraft();
+      return true;
+    }
+    final from = back ? _earlier : _later;
+    final to = back ? _later : _earlier;
+    while (from.isNotEmpty) {
+      final id = from.removeLast();
+      if (id == _ai.current?.id || !_ai.chats.any((chat) => chat.id == id)) {
+        continue;
+      }
+      if (_ai.current?.id case final current?) to.add(current);
+      _stepping = true;
+      try {
+        _ai.openChat(id);
+      } finally {
+        _stepping = false;
+      }
+      setState(() => _picking = false);
+      return true;
+    }
+    return false;
   }
 
   /// The sheet resting over the note (M10).
@@ -979,6 +1574,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                   addToNoteTitle: widget.addToNoteTitle,
                   now: widget.now(),
                   compact: true,
+                  onOpenDraft: _openDraft,
                 ),
         ),
         _compactComposer(),
@@ -1139,8 +1735,8 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     );
   }
 
-  /// The open chat's More, beside the chats (34S4-0): Rename and Delete,
-  /// each done in the header.
+  /// The large view's More (34S4-0): Rename and Delete, each done in the
+  /// header.
   Future<void> _chatMenu(BuildContext button, KapyChat chat) async {
     final box = button.findRenderObject() as RenderBox?;
     if (box == null) return;
@@ -1169,7 +1765,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
           ],
         ),
         key: (value) => 'kapy-ai-chat-$value',
-        height: 44,
+        height: AppPlatform.hasPointer ? 32 : 44,
       ),
     );
     if (!mounted || choice == null) return;
@@ -1198,100 +1794,10 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   /// D10's header where the panel is docked. A phone's full-height sheet has
   /// no board of its own, so it keeps the hand-lettered title and the clock.
   /// Docked, the chats' icon follows what the chip asks about: a note with a
-  /// clock beside a note (2KXO-0), a clock for a period (Q5N-0).
+  /// clock beside a note (2KXO-0), a clock for a period (Q5N-0), and Large
+  /// view sits before the way out (KAP-1068).
   Widget _header() {
     final palette = context.palette;
-    if (widget.besideChats) {
-      final chat = _ai.current;
-      final style = TextRole.title.inColor(palette.textHeading, touch: true);
-      return Container(
-        key: const ValueKey('kapy-ai-chat-title'),
-        height: 52,
-        padding: const EdgeInsetsDirectional.only(start: 32, end: 4),
-        decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(
-              color: palette.pageBorder,
-              width: AppHairline.of(context),
-            ),
-          ),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: switch ((chat, _renaming, _deleting)) {
-                (final chat?, true, _) => TextField(
-                  key: const ValueKey('kapy-ai-chat-title-field'),
-                  controller: _title,
-                  autofocus: true,
-                  style: style,
-                  textInputAction: TextInputAction.done,
-                  contextMenuBuilder: kapyTextFieldMenu,
-                  decoration: const InputDecoration.collapsed(
-                    hintText: 'Chat name',
-                  ),
-                  onSubmitted: (_) => _rename(chat),
-                  onTapOutside: (_) => _rename(chat),
-                ),
-                (final chat?, _, true) => Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Delete this chat? This can’t be undone.',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextRole.body.inColor(
-                          palette.textSubheading,
-                          touch: true,
-                        ),
-                      ),
-                    ),
-                    KapyAiButton(
-                      'Delete',
-                      key: const ValueKey('kapy-ai-chat-delete'),
-                      destructive: true,
-                      onPressed: () {
-                        setState(() => _deleting = false);
-                        _ai.deleteChat(chat.id);
-                      },
-                    ),
-                    const SizedBox(width: 8),
-                    KapyAiButton(
-                      'Cancel',
-                      onPressed: () => setState(() => _deleting = false),
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                ),
-                _ => Semantics(
-                  header: true,
-                  child: Text(
-                    chat?.title ?? 'New chat',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: style,
-                  ),
-                ),
-              },
-            ),
-            if (chat != null && !_renaming && !_deleting)
-              Builder(
-                builder: (button) => CompactIconButton(
-                  key: const ValueKey('kapy-ai-chat-more'),
-                  tooltip: 'More',
-                  extent: AppControlMetrics.iconButtonExtent,
-                  radius: 10,
-                  onPressed: () => _chatMenu(button, chat),
-                  icon: KapyIcon(
-                    KapyIcons.moreVerticalRounded,
-                    size: AppControlMetrics.iconAction,
-                  ),
-                ),
-              ),
-          ],
-        ),
-      );
-    }
     final docked = !widget.inSheet;
     final period = widget.controller.period != null;
     // Over the whole page of a narrow window it leads with the way back to
@@ -1379,6 +1885,18 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
               ),
             ),
             const SizedBox(width: 2),
+            if (docked && !_LargeHeld.of(context)) ...[
+              KapyAiIconButton(
+                key: const ValueKey('kapy-ai-large-view'),
+                icon: KapyIcons.largeViewRounded,
+                tooltip: ['Large view', ?widget.largeShortcut].join('  '),
+                extent: button.extent,
+                radius: button.radius,
+                iconSize: 16,
+                onPressed: widget.controller.enlarge,
+              ),
+              const SizedBox(width: 2),
+            ],
             if (!docked && period)
               // A period's chat from the Recaps drawer closes with an ×
               // in a circle (PKW-0).
@@ -1414,9 +1932,17 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     );
   }
 
-  Widget _body() {
+  /// The chat, what a new one says, or an open draft in the chat's place.
+  /// [draftBeside] while the large view shows the open draft at its right,
+  /// whose card in the chat then says so.
+  Widget _body({bool draftBeside = false}) {
     final chat = _ai.current;
     final period = widget.controller.period;
+    // Beside a note, an open draft takes the chat's place, with Chat as the
+    // way back; on a phone it opens over everything instead.
+    if (chat != null && !widget.inSheet && !widget.compact && !draftBeside) {
+      if (_shownDraft case final draftId?) return _draftView(chat, draftId);
+    }
     if (period != null && (chat == null || chat.scope != period)) {
       return KapyAiPeriodEmpty(
         period: period,
@@ -1435,7 +1961,11 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
             : kapyAttachedLine(attached),
         menu: _picking ? _menu : null,
         // Over a whole narrow page it reads as it does in the pane.
-        width: widget.inSheet ? null : kapyAiPanelWidth - WindowPane.inset,
+        width: widget.inSheet
+            ? null
+            : _large
+            ? kapyAiReadingWidth
+            : kapyAiPanelWidth - WindowPane.inset,
         notice: locked == null
             ? null
             : KapyAiNotice(
@@ -1457,6 +1987,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                 'Summarise this note',
                 'What’s still open here?',
                 ?_ai.suggestionFor(noteId),
+                if (widget.offersPost?.call(noteId) ?? false) postSuggestion,
               ],
         onAsk: _ask,
       );
@@ -1474,11 +2005,36 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       addToNoteTitle: widget.addToNoteTitle,
       onEditQuestion: _edit,
       onFollowUp: (question) => _ask(question, keepField: true),
+      onOpenDraft: _openDraft,
+      large: _large,
+      shownDraft: draftBeside ? _shownDraft : null,
       note: switch (_noteId) {
         final noteId? => _ai.noteText(noteId),
         null => null,
       },
       now: widget.now(),
+    );
+  }
+
+  /// The draft open from [chat]: in the chat's place in the panel, with Chat
+  /// as the way back, and in the large view beside the chat, or in its place
+  /// where there is no room beside it, with × as the way back.
+  Widget _draftView(KapyChat chat, String draftId) {
+    final version = widget.controller.shownVersion;
+    return KapyDraftView(
+      key: ValueKey('kapy-ai-draft-$draftId-$version'),
+      kapyAi: _ai,
+      chatId: chat.id,
+      draftId: draftId,
+      version: version,
+      layout: _large ? KapyDraftLayout.beside : KapyDraftLayout.panel,
+      changing: _askedFromDraft && _ai.answering,
+      noteBeside: _draftNote,
+      share: _postOut,
+      shown: _draftShown,
+      now: widget.now,
+      onClose: widget.controller.closeDraft,
+      onOpenNote: _openNote,
     );
   }
 
@@ -1657,6 +2213,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
         (typed || draft.files.isNotEmpty) && !draft.adding && !_ai.answering;
     final line = typed && _ai.answering ? 'Kapy AI is still answering' : null;
     final hint = switch (period) {
+      _ when _shownDraft != null && !_chats => kapyAiHintBesideDraft,
       null when noteId != null => kapyAiHintBesideNote,
       null => 'Ask Kapy AI…',
       _ when _ai.current?.scope == period => 'Ask a follow-up…',
@@ -2006,8 +2563,10 @@ class _ScopeChip extends StatelessWidget {
 
 /// Places [panel] beside [child], the page, while it is open: in a column of
 /// its own on a wide window, over the page's right edge on a narrow one, and
-/// over the whole page on a narrower one still.
-class KapyAiDock extends StatelessWidget {
+/// over the whole page on a narrower one still. Made large, the panel is a
+/// sheet the size of the window over a dimmed app instead, the same panel
+/// moved, so nothing in it starts over.
+class KapyAiDock extends StatefulWidget {
   const KapyAiDock({
     super.key,
     required this.kapyAi,
@@ -2028,10 +2587,75 @@ class KapyAiDock extends StatelessWidget {
       context.dependOnInheritedWidgetOfExactType<_PanelOpen>() != null;
 
   @override
+  State<KapyAiDock> createState() => _KapyAiDockState();
+}
+
+class _KapyAiDockState extends State<KapyAiDock> {
+  final _panel = GlobalKey(debugLabel: 'kapy-ai-panel-placed');
+
+  /// The portal to the sheet over the window, moved and not made anew when
+  /// the window crosses [kapyAiTakesPageBelow] and the pane moves from
+  /// beside the page to over it: a portal made anew stays hidden, and the
+  /// large view with it.
+  final _portal = GlobalKey(debugLabel: 'kapy-ai-large-portal');
+  final _sheet = OverlayPortalController();
+  bool _large = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _sheet.show();
+    widget.controller.addListener(_raise);
+  }
+
+  @override
+  void didUpdateWidget(KapyAiDock old) {
+    super.didUpdateWidget(old);
+    if (old.controller == widget.controller) return;
+    old.controller.removeListener(_raise);
+    widget.controller.addListener(_raise);
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_raise);
+    super.dispose();
+  }
+
+  /// Made large, the sheet goes over whatever was put over the window
+  /// before it.
+  void _raise() {
+    final large = widget.controller.isLarge;
+    if (large && !_large) _sheet.show();
+    _large = large;
+  }
+
+  @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([controller, kapyAi]),
+    listenable: Listenable.merge([widget.controller, widget.kapyAi]),
     builder: (context, _) {
-      final open = controller.isOpen && kapyAi.enabled;
+      final open = widget.controller.isOpen && widget.kapyAi.enabled;
+      final fits = kapyAiLargeFits(context);
+      final large = open && widget.controller.isLarge && fits;
+      final panel = KeyedSubtree(
+        key: _panel,
+        child: _LargeHeld(held: !fits, child: widget.panel),
+      );
+      // Made large, the pane keeps its place beside the page, empty under
+      // the dimmed app, so going back to it moves nothing; the panel lies on
+      // the sheet over the window meanwhile.
+      final placed = OverlayPortal(
+        key: _portal,
+        controller: _sheet,
+        overlayLocation: OverlayChildLocation.rootOverlay,
+        overlayChildBuilder: (context) => large
+            ? KapyAiLargeSheet(
+                onLeave: widget.controller.leaveLarge,
+                child: panel,
+              )
+            : const SizedBox.shrink(),
+        child: large ? const SizedBox.expand() : panel,
+      );
       // Beside the page, which narrows for it, wherever it leaves the page
       // as wide as itself; over the whole page where it would not.
       return LayoutBuilder(
@@ -2041,12 +2665,70 @@ class KapyAiDock extends StatelessWidget {
               ? kapyAiPanelWidth
               : double.infinity,
           overlayKey: const ValueKey('kapy-ai-overlay'),
-          panel: open ? panel : null,
-          child: open ? _PanelOpen(child: child) : child,
+          paneHidden: large,
+          panel: open ? placed : null,
+          child: open ? _PanelOpen(child: widget.child) : widget.child,
         ),
       );
     },
   );
+}
+
+/// The large view on a computer (Paper a1): the app dimmed, and over it a
+/// sheet the size of the window, 24 in from its edges, with the corners of
+/// a window. A click on the dimmed app goes back to the panel, as Esc does.
+class KapyAiLargeSheet extends StatelessWidget {
+  const KapyAiLargeSheet({
+    super.key,
+    required this.onLeave,
+    required this.child,
+  });
+
+  final VoidCallback onLeave;
+  final Widget child;
+
+  /// How far in from the window's edges the sheet stands.
+  static const double inset = 24;
+
+  static const double radius = 18;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Stack(
+      key: const ValueKey('kapy-ai-large-sheet'),
+      fit: StackFit.expand,
+      children: [
+        GestureDetector(
+          key: const ValueKey('kapy-ai-large-dim'),
+          behavior: HitTestBehavior.opaque,
+          onTap: onLeave,
+          child: const ColoredBox(color: Color(0x47000000)),
+        ),
+        SafeArea(
+          minimum: const EdgeInsets.all(inset),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: palette.editorBackground,
+              borderRadius: BorderRadius.circular(radius),
+              boxShadow: const [
+                BoxShadow(color: Color(0x1F000000), spreadRadius: 0.5),
+                BoxShadow(
+                  color: Color(0x29000000),
+                  offset: Offset(0, 24),
+                  blurRadius: 64,
+                ),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(radius),
+              child: child,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class _PanelOpen extends InheritedWidget {
@@ -2383,13 +3065,16 @@ class _Never implements Listenable {
 /// The pane's colour under Kapy AI's header, fading to nothing over the top
 /// of the chat, so what scrolls up passes softly under the header.
 class _HeaderEdge extends StatelessWidget {
-  const _HeaderEdge();
+  const _HeaderEdge({this.color});
 
   static const double height = 12;
 
+  /// What lies under the header; the pane's colour unless given.
+  final Color? color;
+
   @override
   Widget build(BuildContext context) {
-    final pane = context.palette.sidebarColor;
+    final pane = color ?? context.palette.sidebarColor;
     return IgnorePointer(
       child: Container(
         key: const ValueKey('kapy-ai-header-edge'),

@@ -18,6 +18,7 @@ import '../speech/transcriber.dart';
 import '../ui/draw/drawing_geometry.dart';
 import '../ui/draw/drawing_painter.dart';
 import 'answer_engine.dart';
+import 'answer_handles.dart';
 import 'file_words.dart';
 import 'kapy_ai.dart';
 import 'media_native.dart';
@@ -203,6 +204,11 @@ class NoteMediaReader {
   /// at, a video's stills and speech, an audio file's speech, a document's
   /// text, and anything else by its name and type. Never a video or a sound
   /// itself.
+  ///
+  /// With [handles], for a rich answer, each of those files is marked with
+  /// its handle, `[Picture m1 "name"]`, and each note's own pictures, videos,
+  /// recordings, files and drawing where they sit ([AnswerHandles.marked]),
+  /// so the answer can show them.
   Future<GatheredMedia> gather({
     required List<ReadNote> notes,
     required NotesStore store,
@@ -211,6 +217,7 @@ class NoteMediaReader {
     Set<String> wordsOnly = const {},
     List<KapyAttachment> attached = const [],
     DateTime? attachedAt,
+    AnswerHandles? handles,
   }) async {
     final byId = {for (final note in store.allNotes) note.id: note};
     final images = <AnswerImage>[];
@@ -243,9 +250,19 @@ class NoteMediaReader {
       final words = StringBuffer();
       final stored = await _attachments?.fileFor(file.hash);
       final name = file.name.replaceAll('"', "'");
+      String label(String kind, [String more = '']) => handles == null
+          ? '[$kind "$name"$more]'
+          : handles.mark(
+              AnswerMedia.attached(
+                AnswerMediaKind.ofAttached(file.kind),
+                hash: file.hash,
+                name: file.name,
+              ),
+              more: more,
+            );
       switch (file.kind) {
         case KapyAttachmentKind.picture:
-          words.write('[Picture "$name"]');
+          words.write(label('Picture'));
           if (stored == null) {
             missing++;
           } else if (free(1) == 1) {
@@ -262,7 +279,7 @@ class NoteMediaReader {
             }
           }
         case KapyAttachmentKind.video:
-          words.write('[Video "$name"]');
+          words.write(label('Video'));
           if (stored == null) {
             missing++;
           } else if (videos >= NoteMediaCaps.videos) {
@@ -275,7 +292,7 @@ class NoteMediaReader {
             } else if (heard.isNotEmpty) {
               words
                 ..clear()
-                ..write('[Video "$name", what\'s said]\n$heard');
+                ..write('${label('Video', ", what's said")}\n$heard');
             }
             final fractions = file.durationMs > 0 && file.durationMs < 10000
                 ? const [0.25, 0.75]
@@ -295,7 +312,7 @@ class NoteMediaReader {
             }
           }
         case KapyAttachmentKind.audio:
-          words.write('[Audio "$name"]');
+          words.write(label('Audio'));
           if (stored == null) {
             missing++;
           } else {
@@ -305,7 +322,7 @@ class NoteMediaReader {
             } else if (heard.isNotEmpty) {
               words
                 ..clear()
-                ..write('[Audio "$name", what\'s said]\n$heard');
+                ..write('${label('Audio', ", what's said")}\n$heard');
             }
           }
         case KapyAttachmentKind.file:
@@ -315,8 +332,8 @@ class NoteMediaReader {
               : await _fileText(file.hash, stored, extension);
           words.write(
             text == null
-                ? '[File "$name", ${file.mime}]'
-                : '[File "$name"]\n$text',
+                ? label('File', ', ${file.mime}')
+                : '${label('File')}\n$text',
           );
           if (stored == null) {
             missing++;
@@ -505,7 +522,17 @@ class NoteMediaReader {
         }
       }
 
-      var text = readNote.text;
+      var text = handles == null
+          ? readNote.text
+          : handles.marked(
+              note,
+              readNote.text,
+              most: min(
+                budget.charsPerNote,
+                readNote.text.length + max(0, room),
+              ),
+            );
+      room -= text.length - readNote.text.length;
       if (words.isNotEmpty) {
         final more = words.toString();
         final fits = max(0, min(room, budget.charsPerNote - text.length));

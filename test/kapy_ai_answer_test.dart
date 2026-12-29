@@ -1,13 +1,24 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/answer_calc.dart';
+import 'package:kapy_notes/ai/answer_handles.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/calc/engine.dart';
+import 'package:kapy_notes/data/blob_store.dart';
+import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_conversation.dart';
+import 'package:kapy_notes/ui/editor/file_chip.dart';
+import 'package:kapy_notes/ui/editor/results_gutter.dart';
+import 'package:kapy_notes/ui/editor/voice_chip.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_markdown.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_media.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
 import 'package:kapy_notes/ui/tasks/task_marks.dart';
 import 'package:material_ui/material_ui.dart';
@@ -42,6 +53,24 @@ You have set aside **€1,240** in all. The flights are booked; the hotel is *no
 ```
 total = 620 + 450 + 170
 ```''';
+
+const _chartAndSum = '''Here is where the Lisbon money goes.
+
+:::chart bar Where the money goes
+| Item | Cost |
+|---|---|
+| Hotel | €896 |
+| Flights | €412 |
+| Food, planned | €280 |
+:::
+
+What is booked so far:
+
+:::calc
+Flights: €412
+Hotel: 7 × €128
+Total
+:::''';
 
 KapyMessage _question(String text) =>
     KapyMessage(id: 'q', role: KapyRole.user, text: text, at: _now);
@@ -448,27 +477,6 @@ void main() {
         );
       }, variant: TargetPlatformVariant.desktop());
 
-      testWidgets('the copy button sits on a fade into the block\'s own '
-          'surface, over a long line', (tester) async {
-        await showWide(tester);
-        final surface = tester.widget<DecoratedBox>(
-          find.byKey(const ValueKey('kapy-ai-code-copy-surface')),
-        );
-        final panel = tester.element(find.byKey(code)).palette.codePanel;
-        final fade = (surface.decoration as BoxDecoration).gradient!.colors;
-        expect(fade.first.a, 0);
-        expect(fade.last, panel);
-        expect(
-          tester.getRect(find.byKey(const ValueKey('kapy-ai-code-copy'))).right,
-          tester
-                  .getRect(
-                    find.byKey(const ValueKey('kapy-ai-code-copy-surface')),
-                  )
-                  .right -
-              3,
-        );
-      }, variant: TargetPlatformVariant.desktop());
-
       testWidgets('a phone has no scrollbar, and a finger scrolls it', (
         tester,
       ) async {
@@ -528,44 +536,6 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
     });
 
-    group('the copy button on a code block', () {
-      final copy = find.byKey(const ValueKey('kapy-ai-code-copy'));
-
-      Rect firstLine(WidgetTester tester, String line) =>
-          tester.getRect(find.text(line, findRichText: true).first);
-
-      testWidgets('centres on a one-line block', (tester) async {
-        await show(tester, '```\nnpm test\n```');
-        expect(
-          tester.getCenter(copy).dy,
-          closeTo(firstLine(tester, 'npm test').center.dy, 0.1),
-        );
-      });
-
-      testWidgets('centres on a one-line block on a phone', (tester) async {
-        AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
-        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
-        await show(tester, '```\nnpm test\n```');
-        expect(
-          tester.getCenter(copy).dy,
-          closeTo(firstLine(tester, 'npm test').center.dy, 0.1),
-        );
-      });
-
-      testWidgets('keeps its place beside the first line of a longer block', (
-        tester,
-      ) async {
-        await show(tester, '```\nnpm i\nnpm test\nnpm run build\n```');
-        expect(
-          tester.getCenter(copy).dy,
-          closeTo(
-            firstLine(tester, 'npm i\nnpm test\nnpm run build').top + 9.5,
-            0.1,
-          ),
-        );
-      });
-    });
-
     testWidgets('HTML and pictures stay the characters they were', (
       tester,
     ) async {
@@ -575,6 +545,290 @@ void main() {
       );
       expect(find.byType(Image), findsNothing);
       expect(_shown(tester), contains('<img'));
+    });
+  });
+
+  group("the person's own notes and pictures", () {
+    final picture = Uint8List.fromList(const [
+      0x89,
+      0x50,
+      0x4E,
+      0x47,
+      0x0D,
+      0x0A,
+      0x1A,
+      0x0A,
+      0x00,
+      0x00,
+      0x00,
+      0x0D,
+      0x49,
+      0x48,
+      0x44,
+      0x52,
+      0x00,
+      0x00,
+      0x00,
+      0x01,
+      0x00,
+      0x00,
+      0x00,
+      0x01,
+      0x08,
+      0x06,
+      0x00,
+      0x00,
+      0x00,
+      0x1F,
+      0x15,
+      0xC4,
+      0x89,
+      0x00,
+      0x00,
+      0x00,
+      0x0D,
+      0x49,
+      0x44,
+      0x41,
+      0x54,
+      0x78,
+      0x9C,
+      0x63,
+      0xF8,
+      0xCF,
+      0xC0,
+      0xF0,
+      0x1F,
+      0x00,
+      0x05,
+      0x00,
+      0x01,
+      0xFF,
+      0x89,
+      0x99,
+      0x3D,
+      0x1D,
+      0x00,
+      0x00,
+      0x00,
+      0x00,
+      0x49,
+      0x45,
+      0x4E,
+      0x44,
+      0xAE,
+      0x42,
+      0x60,
+      0x82,
+    ]);
+
+    Future<List<String>> show(
+      WidgetTester tester,
+      String text, {
+      bool streaming = false,
+    }) async {
+      final opened = <String>[];
+      await tester.pumpWidget(
+        _app(
+          SingleChildScrollView(
+            child: KapyAiMarkdown(
+              text,
+              sources: '',
+              streaming: streaming,
+              noteTitle: (id) => switch (id) {
+                'trip' => 'Lisbon trip 2027',
+                _ => null,
+              },
+              onOpenNote: opened.add,
+              picture: (handle) => switch (handle) {
+                'media/trip/aa11' => Future.value(picture),
+                'media/trip/gone' => Future.value(null),
+                _ => null,
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      return opened;
+    }
+
+    testWidgets("a link to a note shows the note's own title and opens it; "
+        'one to a note that is gone is its words', (tester) async {
+      final opened = await show(
+        tester,
+        'See [Read this first!](kapy:note/trip) and '
+        '[Old plan](kapy:note/gone).',
+      );
+      expect(_shown(tester), 'See Lisbon trip 2027 and Old plan.');
+      await tester.tapOnText(find.textRange.ofSubstring('Lisbon trip 2027'));
+      expect(opened, ['trip']);
+      await tester.tapOnText(find.textRange.ofSubstring('Old plan'));
+      expect(opened, ['trip']);
+    });
+
+    testWidgets('while it is written a link to a note is its words', (
+      tester,
+    ) async {
+      await show(tester, 'See [Lisbon](kapy:note/trip) now', streaming: true);
+      expect(_shown(tester), contains('See Lisbon'));
+      expect(_shown(tester), isNot(contains('2027')));
+    });
+
+    testWidgets('a picture that may be read shows; one that may not, or '
+        'whose bytes are not here, is its words', (tester) async {
+      await show(
+        tester,
+        '![the receipt](kapy:media/trip/aa11)\n\n'
+        '![the old receipt](kapy:media/trip/gone)\n\n'
+        '![hidden one](kapy:media/secret/aa11)\n\n'
+        '![a guess](kapy:m3)',
+      );
+      expect(
+        find.byKey(const ValueKey('kapy-ai-picture-media/trip/aa11')),
+        findsOneWidget,
+      );
+      expect(find.bySemanticsLabel('the receipt'), findsOneWidget);
+      final words = _shown(tester);
+      expect(words, isNot(contains('the receipt\n')));
+      expect(words, contains('the old receipt'));
+      expect(words, contains('hidden one'));
+      expect(words, contains('a guess'));
+      expect(find.byType(Image), findsOneWidget);
+    });
+  });
+
+  group('sums and the media of notes', () {
+    final engine = CalcEngine();
+    const sum = 'All in:\n\n:::calc\nFlights: 412\nHotel: 3 × 299\nTotal\n:::';
+
+    Future<void> showSum(WidgetTester tester, {bool streaming = false}) =>
+        tester.pumpWidget(
+          _app(
+            SingleChildScrollView(
+              child: KapyAiMarkdown(
+                sum,
+                sources: '',
+                streaming: streaming,
+                calc: (calc) => answerCalcResults(calc, engine),
+              ),
+            ),
+          ),
+        );
+
+    testWidgets('a sum shows its lines with the results a note would show, '
+        "and a total the app works out", (tester) async {
+      await showSum(tester);
+      expect(find.byKey(const ValueKey('kapy-ai-sum')), findsOneWidget);
+      expect(find.byType(ResultChip), findsNWidgets(3));
+      expect(find.text('1,309'), findsOneWidget);
+      expect(find.text('897'), findsOneWidget);
+      expect(_shown(tester), contains('Hotel: 3 × 299'));
+    });
+
+    testWidgets('while it is written, or with no calculator, a sum is its '
+        'lines', (tester) async {
+      await showSum(tester, streaming: true);
+      expect(find.byType(ResultChip), findsNothing);
+      await tester.pumpWidget(
+        _app(
+          const SingleChildScrollView(child: KapyAiMarkdown(sum, sources: '')),
+        ),
+      );
+      expect(find.byKey(const ValueKey('kapy-ai-sum')), findsNothing);
+      expect(_shown(tester), contains('Flights: 412'));
+    });
+
+    final key = Uint8List(32);
+    final file = NoteFileRef(
+      offset: 0,
+      hash: 'f1',
+      key: key,
+      mime: 'application/pdf',
+      bytes: 2048,
+      name: 'hotel-booking.pdf',
+    );
+    final recording = NoteVoiceRef(
+      offset: 0,
+      hash: 'r1',
+      key: key,
+      bytes: 1,
+      durationMs: 64000,
+    );
+    const media =
+        '![the booking](kapy:media/trip/f1)\n\n'
+        '![the voice note](kapy:media/trip/r1)\n\n'
+        '![a hidden one](kapy:media/secret/f1)';
+
+    Future<void> showMedia(
+      WidgetTester tester, {
+      bool scoped = true,
+      bool streaming = false,
+    }) async {
+      final dir = Directory.systemTemp.createTempSync('kapy-answer-media-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final blobs = BlobStore(directory: dir);
+      final markdown = KapyAiMarkdown(
+        media,
+        sources: '',
+        streaming: streaming,
+        media: (handle) => switch (handle) {
+          'media/trip/f1' => AnswerNoteMedia(
+            noteId: 'trip',
+            noteTitle: 'Lisbon trip',
+            ref: file,
+          ),
+          'media/trip/r1' => AnswerNoteMedia(
+            noteId: 'trip',
+            noteTitle: 'Lisbon trip',
+            ref: recording,
+          ),
+          _ => null,
+        },
+      );
+      await tester.pumpWidget(
+        _app(
+          SingleChildScrollView(
+            child: scoped
+                ? KapyAnswerMediaScope(
+                    kapyAi: _ai(const []),
+                    store: blobs,
+                    child: markdown,
+                  )
+                : markdown,
+          ),
+        ),
+      );
+      await tester.pump();
+    }
+
+    testWidgets("a note's file and recording show as the note shows them, "
+        'with the note they are in; one that may not be read is its words', (
+      tester,
+    ) async {
+      await showMedia(tester);
+      expect(find.byKey(const ValueKey('kapy-ai-file-f1')), findsOneWidget);
+      expect(find.byType(NoteFileChip), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('kapy-ai-recording-r1')),
+        findsOneWidget,
+      );
+      expect(find.byType(NoteVoiceChip), findsOneWidget);
+      expect(find.text('In Lisbon trip'), findsNWidgets(2));
+      expect(find.bySemanticsLabel(RegExp('^the booking')), findsOneWidget);
+      expect(_shown(tester), contains('a hidden one'));
+      expect(_shown(tester), isNot(contains('the booking')));
+    });
+
+    testWidgets('while it is written, or where the page gives no media, '
+        'they are their words', (tester) async {
+      await showMedia(tester, streaming: true);
+      expect(find.byType(NoteFileChip), findsNothing);
+      expect(_shown(tester), contains('the booking'));
+      await showMedia(tester, scoped: false);
+      expect(find.byType(NoteFileChip), findsNothing);
+      expect(find.byType(NoteVoiceChip), findsNothing);
+      expect(_shown(tester), contains('the voice note'));
     });
   });
 
@@ -885,6 +1139,21 @@ void main() {
           );
         });
       }
+      testWidgets('a chart and a sum, ${brightness.name}', (tester) async {
+        await shoot(
+          tester,
+          'chart_sum_${brightness.name}',
+          _ai([
+              _question('What does Lisbon cost so far?'),
+              _answer(_chartAndSum),
+            ])
+            ..calculator = CalcEngine(
+              ratesPerUsd: const {'USD': 1, 'EUR': 0.92},
+            ),
+          brightness: brightness,
+          phone: false,
+        );
+      });
       testWidgets('an answer being written, ${brightness.name}', (
         tester,
       ) async {

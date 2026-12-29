@@ -50,6 +50,7 @@ class CloudSummarizer implements Summarizer {
     required String lang,
     required String instruction,
     String? jobId,
+    String? post,
   }) async {
     final api = _requireApi(jobId);
     final result = await api.rewrite(
@@ -57,7 +58,9 @@ class CloudSummarizer implements Summarizer {
       lang: lang,
       text: text,
       instruction: instruction,
+      post: post,
     );
+    if (result.question) throw RewriteQuestion(result.text);
     return result.text;
   }
 

@@ -607,6 +607,53 @@ void main() {
     }
   });
 
+  test('the new Calendar and Tasks roles read in every theme, both sides '
+      'and with Increase Contrast, and leave the older roles as they were', () {
+    double contrast(Color a, Color b) {
+      final la = a.computeLuminance(), lb = b.computeLuminance();
+      return (max(la, lb) + 0.05) / (min(la, lb) + 0.05);
+    }
+
+    expect(DeskRoles.tagDot, 7);
+    final light = KapyTheme.palette(AppTheme.riverbank, Brightness.light);
+    expect(light.desk.side, const Color(0xFFF4F4F4));
+    expect(light.desk.count, const Color(0xFF6B6B6B));
+    expect(light.desk.overdue, light.dangerText);
+    final dark = KapyTheme.palette(AppTheme.riverbank, Brightness.dark);
+    expect(dark.desk.count, const Color(0xFF8F8F8F));
+    for (final theme in AppTheme.values) {
+      for (final side in Brightness.values) {
+        final plain = KapyTheme.palette(theme, side);
+        for (final p in [plain, plain.withIncreasedContrast()]) {
+          final why =
+              '${theme.name} ${side.name} '
+              '${p.increasedContrast ? 'contrast' : ''}';
+          final desk = p.desk;
+          for (final ground in [desk.side, desk.hover]) {
+            expect(
+              contrast(desk.count, ground),
+              greaterThanOrEqualTo(4.5),
+              reason: '$why count on $ground',
+            );
+          }
+          for (final ground in [desk.pastWash, p.editorBackground]) {
+            expect(
+              contrast(desk.past, ground),
+              greaterThanOrEqualTo(4.5),
+              reason: '$why past on $ground',
+            );
+          }
+          expect(
+            contrast(desk.overdue, p.editorBackground),
+            greaterThanOrEqualTo(4.5),
+            reason: '$why overdue',
+          );
+          expect(desk.pastWash, isNot(p.editorBackground), reason: why);
+        }
+      }
+    }
+  });
+
   group('menus, popovers and dialogs (KAP-1008)', () {
     tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
 

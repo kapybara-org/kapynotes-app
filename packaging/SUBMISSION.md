@@ -1062,7 +1062,8 @@ so neither value is ever written here, in a test or in a script: copy them from
 Infisical into each store's fields. Both accounts share one password and one
 passphrase deliberately: one thing to paste, one thing to get wrong.
 
-**Google Play → App content → App access → Add new instructions:**
+**Google Play → App content → Sign in details**, entry `Reviewer account
+(sharing demo)`:
 
 | Field | Value |
 | --- | --- |
@@ -1070,17 +1071,25 @@ passphrase deliberately: one thing to paste, one thing to get wrong.
 | Username | `review@kapynotes.com` |
 | Password | `STORE_REVIEW_PASSWORD` from Infisical |
 
-Other information required to access the app, 491 of the 500 characters
-allowed once the passphrase from Infisical replaces the bracket, and the same
-text belongs in Apple's App Review notes:
+The live text of that entry is in Play Console, and the values only in
+Infisical. Play's field for the other information takes at most 500
+characters, so its text is shorter than the steps below and not a copy of
+them. The steps are the ones in 1.39.2's App Review notes
+(`packaging/store-notes/1.39.2/review-notes.txt`), which match 1.39.2's
+screens. There the release workflow fills `[password]` and `[passphrase]`
+from the `STORE_REVIEW_PASSWORD` and `STORE_REVIEW_PASSPHRASE` secrets:
 
-> Sign in with the password: on the sign-in screen tap "Use a password" (a
-> code would have to be emailed to you). You will then be asked for an
-> encryption passphrase, because the notes are encrypted. Enter:
-> [STORE_REVIEW_PASSPHRASE]
+> Our sign-in emails won't reach you, so please use the password:
+> 1. Open Settings (on an iPhone, the round button at the top right of Notes;
+>    on an iPad, in the side bar) > Account & sync.
+> 2. Tap Continue with email.
+> 3. Enter review@kapynotes.com and [password], then tap Sign in. No code is
+>    needed.
+> 4. The notes are end-to-end encrypted, so you're asked to unlock them: enter
+>    [passphrase] and tap Unlock.
 >
-> A shared space is already set up. Its other member is a second account with
-> the SAME password and passphrase: review-b@kapynotes.com
+> A shared space is already set up. Its other member, review-b@kapynotes.com,
+> has the same password and passphrase.
 >
 > Block and report: Settings > Sharing (on any invitation), and a note's Share
 > sheet (beside a member, and Report this note).
@@ -1116,11 +1125,10 @@ third matters because 1.14.0's notes state in as many words that *the app does
 not record audio itself in this version* — a sentence that has to be retracted
 in the same breath as the build that retracts it.
 
-The first sentence is the one that is easy to leave out and expensive to.
-Sign-in opens on "we will email you a code", and *Use a password* is a text
-button beside it — a reviewer who types the address and presses the obvious
-button lands on a code screen waiting for an email they will never get, which
-is indistinguishable from credentials that do not work.
+The first line is the one that is easy to leave out and expensive to. Signing
+in normally means a code we email, and a reviewer who waits for one waits for
+an email they will never get, which is indistinguishable from credentials
+that do not work. The password, with no code, is the way in for them.
 
 **Both addresses are on `kapynotes.com`**, so a reviewer reading them sees the
 product they are reviewing rather than a company they have never heard of. A

@@ -107,14 +107,16 @@
             <!-- Links are app_links' to hand to the app. Left on, Flutter would
                  push a link's path as a route, and there is no such route. -->
             <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
-            <!-- What the join pages' "Open in Kapy Notes" button opens. Only
-                 these two hosts, so no other kapynotes:// link lands here. -->
+            <!-- What the join pages' "Open in Kapy Notes" button opens, and a
+                 shared page's Add to my to-dos. Only these hosts, so no other
+                 kapynotes:// link lands here. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="kapynotes" android:host="join" />
                 <data android:scheme="kapynotes" android:host="space" />
+                <data android:scheme="kapynotes" android:host="add" />
             </intent-filter>
             <!-- An invitation or a space's link opening the app in one tap,
                  once Android has checked kapynotes.com/.well-known/assetlinks.json.
@@ -127,10 +129,22 @@
                 <data android:scheme="https" android:host="kapynotes.com" android:pathPrefix="/join/" />
                 <data android:scheme="https" android:host="kapynotes.com" android:pathPrefix="/space/" />
             </intent-filter>
+            <!-- A shared page's Add to my to-dos, its to-dos after the #, once
+                 Android has checked go.kapynotes.com/.well-known/assetlinks.json.
+                 A filter of its own, so that host's check stands apart from
+                 kapynotes.com's. Until it passes, the link opens its page. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="go.kapynotes.com" android:path="/add" />
+            </intent-filter>
         </activity>
-        <!-- Kapy Notes in another app's Share list, for photos, videos and
-             audio only. It passes the share on to MainActivity and closes
-             at once (ShareActivity.kt), so it is never seen, kept in
+        <!-- Kapy Notes in another app's Share list, for photos, videos,
+             audio, text and links (text/plain, and text/html for rich
+             text). A share of several kinds at once comes as */*, which
+             these match too. It passes the share on to MainActivity and
+             closes at once (ShareActivity.kt), so it is never seen, kept in
              Recents or come back to with Back. -->
         <activity
             android:name=".ShareActivity"
@@ -145,6 +159,8 @@
                 <data android:mimeType="image/*" />
                 <data android:mimeType="video/*" />
                 <data android:mimeType="audio/*" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="text/html" />
             </intent-filter>
         </activity>
         <!-- A recording in progress while the app is out of sight. Stops

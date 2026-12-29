@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:convert' show utf8;
+import 'dart:io' show Directory, File, FileSystemException, Platform;
 import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 import 'package:file_selector/file_selector.dart' show XFile;
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable, setEquals;
 import 'package:flutter/gestures.dart' show GestureBinding;
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
@@ -20,6 +22,11 @@ import 'package:flutter/services.dart'
         SystemUiOverlayStyle;
 import 'package:material_ui/material_ui.dart';
 
+import '../ai/note_media.dart' show drawingPicture;
+import '../pages/page_builder.dart';
+import '../pages/page_document.dart' show PageKind;
+import '../pages/note_pages.dart'
+    show LivePage, NotePages, PageOffReason, pagesOffLine;
 import '../audio/noise_removals.dart';
 import '../calendar/calendar_agenda.dart';
 import '../calendar/calendar_model.dart';
@@ -51,15 +58,19 @@ import '../meetings/meeting_player.dart';
 import '../meetings/meeting_placement.dart'
     show meetingTodoAt, meetingTodoWords;
 import '../audio/linux_voice_player.dart';
+import 'add_todos_ask.dart';
 import 'meetings/meeting_block.dart';
 import 'meetings/meeting_transcript.dart';
 import '../export/note_export.dart';
+import '../export/note_text.dart' show renderNoteShareText;
 import '../speech/cloud_access.dart';
 import '../speech/local_model_store.dart';
 import '../speech/summarizer.dart';
 import '../speech/transcriber.dart';
 import '../speech/transcription_queue.dart';
+import '../core/add_link.dart';
 import '../core/app_zoom.dart';
+import '../core/deep_links.dart';
 import '../core/desktop_integration.dart';
 import '../core/escape_key.dart';
 import '../core/haptics.dart';
@@ -75,6 +86,7 @@ import '../core/type_ahead.dart';
 import '../data/engine_provider.dart';
 import '../data/attachment_limits.dart';
 import '../data/time_zones.dart';
+import '../data/blob_store.dart' show BlobStore;
 import '../data/auto_titles.dart';
 import '../data/daily_separator.dart';
 import '../data/editor_workspace.dart';
@@ -93,6 +105,7 @@ import '../data/note_drawing.dart';
 import '../files/file_picker.dart';
 import '../data/note_attachment.dart';
 import '../data/note_format.dart';
+import '../paste/shared_text.dart';
 import '../mcp/mcp_library.dart' show McpRefusal;
 import '../data/notes_store.dart';
 import '../data/shown_results.dart';
@@ -134,6 +147,7 @@ import '../sync/presence.dart';
 import '../sync/spaces.dart';
 import '../data/rates.dart';
 import 'share_dialog.dart';
+import 'shared_sign.dart';
 import '../data/shortcut_prefs.dart';
 import '../data/store_updates.dart';
 import '../data/task_folds.dart';
@@ -147,6 +161,7 @@ import '../print/print_note.dart';
 import '../video/video_picker.dart';
 import '../video/video_shrink.dart';
 import 'desktop_camera_window.dart';
+import 'editor/full_screen_media.dart';
 import 'editor/note_editor.dart';
 import 'editor/note_field.dart' show NoteFieldState, ScrollSpot;
 import 'editor/note_header.dart' show DateLineSaved, NoteFolders;
@@ -177,8 +192,9 @@ import 'phone_tab_row.dart';
 import 'hidden_notes_gate.dart';
 import 'kapy_ai/kapy_ai_mentions.dart' show KapyMentionPlace;
 import 'kapy_ai/kapy_ai_attach.dart' show kapyAttachFiles;
-import 'kapy_ai/kapy_ai_chats_column.dart';
+import 'kapy_ai/kapy_ai_media.dart';
 import 'kapy_ai/kapy_ai_panel.dart';
+import 'kapy_ai/kapy_ai_post.dart' show MakePostChip;
 import 'kapy_ai/kapy_ai_talk.dart';
 import 'kapy_ai/kapy_ask_bar.dart';
 import 'kapy_ai/kapy_ai_quick.dart';
@@ -306,6 +322,8 @@ class HomePage extends StatefulWidget {
     this.folders,
     this.days,
     this.reminderTaps,
+    this.addLinks,
+    this.deepLinks,
     this.openingNoteId,
     required this.store,
     this.welcomeNoteId,
@@ -318,6 +336,7 @@ class HomePage extends StatefulWidget {
     this.meetingAppIcon,
     this.meetingLineEdits,
     this.meetingNotesToRead,
+    this.meetingNotesToShare,
     this.meetingControl,
     this.meetingNotes,
     this.meetingKeptDays,
@@ -365,6 +384,14 @@ class HomePage extends StatefulWidget {
   /// Taps on reminders, for a phone's page to open: its note, or Tasks with
   /// the task's Details. Null on a desktop, whose window opens them.
   final ReminderTaps? reminderTaps;
+
+  /// Links that opened the app, for the to-dos a shared page hands over
+  /// with Add to my to-dos. Null in tests that don't need them.
+  final DeepLinks? addLinks;
+
+  /// Links that open the app: the places in it they lead to (`kapynotes://
+  /// notebooks`) are opened here, once nothing is left over the page.
+  final DeepLinks? deepLinks;
 
   /// The note this launch opens on, ahead of the one it would: a reminder's,
   /// tapped with the app closed, on its own day and, on a phone, over the
@@ -415,6 +442,10 @@ class HomePage extends StatefulWidget {
   /// Each event is a meeting note to open from its title, there to be read:
   /// Open on Notes are ready.
   final Stream<String>? meetingNotesToRead;
+
+  /// Each event is a meeting note to open with its Share: Share on Notes
+  /// are ready.
+  final Stream<String>? meetingNotesToShare;
 
   /// The meeting recording the live control shows, on a computer that
   /// records meetings: a meeting note offers Record beside its meeting.
@@ -509,6 +540,7 @@ Duration untilNextDay(DateTime now) =>
 class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   StreamSubscription<void>? _meetingLineEdits;
   StreamSubscription<String>? _meetingNotesToRead;
+  StreamSubscription<String>? _meetingNotesToShare;
   static const String _pendingImageNoteKey = 'pendingImageNote.v1';
 
   final FocusScopeNode _desktopShortcutFocus = FocusScopeNode(
@@ -694,6 +726,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   bool _importOpen = false;
   bool _archiveMode = false;
   bool _hiddenMode = false;
+
   bool _trashMode = false;
   bool _hiddenAuthBusy = false;
   int _hiddenSystemUiDepth = 0;
@@ -933,6 +966,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ),
     );
     _meetingNotesToRead = widget.meetingNotesToRead?.listen(_readMeetingNote);
+    _meetingNotesToShare = widget.meetingNotesToShare?.listen(_openWithShare);
+    FullScreenMedia.changes.addListener(_onFullScreenMedia);
     FocusManager.instance.addListener(_syncStatusBar);
     FocusManager.instance.addListener(_endReading);
     _wireMeetings();
@@ -1050,6 +1085,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.account?.addListener(_offerRecoveryKey);
     widget.account?.addListener(_tellStorageFull);
     widget.account?.addListener(_rememberSignedIn);
+    widget.account?.addListener(_followPages);
+    _followPages();
     _rememberSignedIn();
     // The system-wide new-note shortcut has already raised the window by the
     // time this runs; the note itself is this page's to make.
@@ -1085,6 +1122,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.recording?.onFinished = _deliverRecording;
     widget.recording?.addListener(_onRecordingChanged);
     widget.reminderTaps?.addListener(_openReminderTap);
+    widget.addLinks?.addListener(_addLinkArrived);
+    widget.deepLinks?.addListener(_onLinkedPlace);
+    // A link can be waiting from before the page was built: the one the app
+    // was opened with.
+    _onLinkedPlace();
     _reconcileSelection();
     // Keep timers and mascot work behind the first editable frame.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1099,6 +1141,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // camera over the picture the user just chose.
       unawaited(_runInitialImageAndWidgetActions());
       _openReminderTap();
+      _addLinkArrived();
       unawaited(_takeShares(sweep: true));
     });
   }
@@ -1120,12 +1163,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     NoteDraggable.carrying.removeListener(_onCarrying);
     CalendarDraggable.carrying.removeListener(_onCalendarCarrying);
     widget.reminderTaps?.removeListener(_openReminderTap);
+    widget.addLinks?.removeListener(_addLinkArrived);
     unawaited(_meetingLineEdits?.cancel());
     unawaited(_meetingNotesToRead?.cancel());
+    unawaited(_meetingNotesToShare?.cancel());
+    unawaited(_wentOff?.cancel());
     _unwireMeetings(widget);
     _meetingTranscript.dispose();
     _voicePanel.dispose();
     if (_visitEscapes) EscapeKey.releaseLast(_escapeVisit);
+    widget.deepLinks?.removeListener(_onLinkedPlace);
     _tasksScroll.dispose();
     _writingBack?.cancel();
     widget.account?.sync?.leaveNote(_selectedId);
@@ -1136,6 +1183,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     WindowChrome.fullScreen.removeListener(_onFullScreen);
     if (_statusBarHidden) unawaited(StatusBar.setHidden(false));
     WidgetsBinding.instance.removeObserver(this);
+    FullScreenMedia.changes.removeListener(_onFullScreenMedia);
     widget.notes.removeListener(_onNotesChanged);
     widget.prefs.removeListener(_onTopChanged);
     widget.prefs.removeListener(_focusModeChanged);
@@ -1162,6 +1210,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.account?.removeListener(_offerRecoveryKey);
     widget.account?.removeListener(_rememberSignedIn);
     widget.account?.removeListener(_tellStorageFull);
+    widget.account?.removeListener(_followPages);
     widget.desktopIntegration?.onNewNoteRequested = null;
     widget.desktopIntegration?.onOpenRequested = null;
     widget.desktopIntegration?.window = null;
@@ -1232,6 +1281,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   @override
   void didChangeMetrics() {
     _syncStatusBar();
+    _releaseHeldLayout();
     final layout = _windowLayout;
     if (mounted && layout != _layoutWas) {
       final was = _layoutWas;
@@ -1659,18 +1709,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// It stops at anything the person could not close themselves, as the
   /// first-run steps and the recovery key's dialogs are built, and at
   /// anything they are typing in, which closing would throw away.
-  Future<bool> _uncoverPage() async {
-    final page = ModalRoute.of(context);
-    if (page == null || page.isCurrent) return true;
-    var stopped = false;
-    Navigator.of(context).popUntil((route) {
-      if (route == page) return true;
-      stopped = _staysOverPage(route);
-      return stopped;
-    });
-    await WidgetsBinding.instance.endOfFrame;
-    return !stopped;
-  }
+  Future<bool> _uncoverPage() async => await _routeLeftOverPage() == null;
 
   /// Whether [route] was built not to be closed from outside, or holds the
   /// text field being typed in, with something typed.
@@ -1906,25 +1945,38 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// What other apps shared, on a new question in Kapy AI, or, chosen with
   /// Add to Notes or with Kapy AI switched off, into the note the person
-  /// picks, with any words written for Kapy AI above the files. Builds made
-  /// without Kapy AI take nothing.
+  /// picks, with any words written for Kapy AI above the files. Text and
+  /// links go to Kapy AI as a file of their words, and into a note as the
+  /// person's own words, read as a paste is. Builds made without Kapy AI
+  /// take nothing.
   Future<void> _receiveShared(SharedItems items) async {
     final ai = _kapyAi;
     if (ai == null) return;
-    if (items.isEmpty) {
+    final shared = await readSharedWords(
+      items.texts,
+      markdown: widget.prefs.markdownEnabled,
+    );
+    if (!mounted) return;
+    final words = items.words;
+    if (shared == null &&
+        items.files.isEmpty &&
+        words == null &&
+        items.over == 0 &&
+        items.unread == 0 &&
+        items.tooBig.isEmpty) {
       _uncoverShare();
       Toast.show(context, 'Couldn’t add what you shared', isError: true);
       return;
     }
-    final words = items.words;
     final toNote = !ai.enabled || items.toNote;
-    if (toNote || (items.files.isEmpty && words == null)) {
+    final nothing = items.files.isEmpty && shared == null;
+    if (toNote || (nothing && words == null)) {
       // A share that started the app stays covered until the picker is up
       // over the page.
-      if (items.files.isEmpty) _uncoverShare();
+      if (nothing) _uncoverShare();
       // Words with nothing to go with them aren't lost either: they are
       // copied, for the person to paste.
-      final copied = items.files.isEmpty && words != null;
+      final copied = nothing && words != null;
       if (copied) await Clipboard.setData(ClipboardData(text: words));
       if (!mounted) return;
       _sayWhatShareLeft(
@@ -1933,17 +1985,67 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         over: items.over,
         question: !toNote,
         copied: copied,
+        cut: shared?.cut ?? false,
       );
-      if (items.files.isNotEmpty) {
-        await _addSharedToNote(items.files, words: words);
+      if (!nothing) {
+        await _addSharedToNote(items.files, words: words, shared: shared);
       }
       return;
     }
     final room = _kapyPanel.attachments.room;
-    await _openKapyAiWithFiles(items.files, words: items.words);
+    final written = shared == null ? null : await _sharedWordsFile(shared);
     if (!mounted) return;
-    final past = items.files.length - room;
-    _sayWhatShareLeft(ai, items, over: items.over + (past > 0 ? past : 0));
+    final files = [?written, ...items.files];
+    try {
+      await _openKapyAiWithFiles(files, words: items.words);
+    } finally {
+      if (written != null) unawaited(_deleteSharedWordsFile(written));
+    }
+    if (!mounted) return;
+    final past = files.length - room;
+    _sayWhatShareLeft(
+      ai,
+      items,
+      over: items.over + (past > 0 ? past : 0),
+      cut: shared?.cut ?? false,
+    );
+  }
+
+  /// Words other apps shared, by the hash of the file of them handed to
+  /// Kapy AI: Add to a note and New note put these words in a note, as Add
+  /// to Notes does, rather than the file. The latest few are kept.
+  final Map<String, SharedWords> _sharedWords = {};
+
+  /// [shared] as a file for Kapy AI's composer, named for them, which it
+  /// reads by its text, as any text file attached. Nothing is sent until
+  /// the person asks.
+  Future<XFile?> _sharedWordsFile(SharedWords shared) async {
+    final bytes = Uint8List.fromList(utf8.encode(shared.words));
+    try {
+      final dir = await Directory.systemTemp.createTemp('kapy-shared-');
+      final name = sanitizeFileName('${shared.name.replaceAll('/', '-')}.txt');
+      final file = File('${dir.path}${Platform.pathSeparator}$name');
+      await file.writeAsBytes(bytes, flush: true);
+      _sharedWords.remove(BlobStore.hashOf(bytes));
+      _sharedWords[BlobStore.hashOf(bytes)] = shared;
+      while (_sharedWords.length > KapyAttachment.perQuestion) {
+        _sharedWords.remove(_sharedWords.keys.first);
+      }
+      return XFile(file.path, mimeType: 'text/plain', name: name);
+    } on FileSystemException catch (error) {
+      debugPrint(
+        'KapyNotes: shared words could not be kept: ${error.osError?.errorCode}',
+      );
+      return null;
+    }
+  }
+
+  Future<void> _deleteSharedWordsFile(XFile file) async {
+    try {
+      await File(file.path).parent.delete(recursive: true);
+    } on FileSystemException {
+      // The system clears its temporary folder in time.
+    }
   }
 
   /// Says which of what was shared didn't come in, [over] of it past what
@@ -1954,6 +2056,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     required int over,
     bool question = true,
     bool copied = false,
+    bool cut = false,
   }) {
     final left = over == 1 ? '1 was' : '$over were';
     final refusals = [
@@ -1970,6 +2073,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         items.unread == 1
             ? '1 file couldn’t be read.'
             : '${items.unread} files couldn’t be read.',
+      if (items.unreadText) 'The text couldn’t be read.',
+      if (cut) 'The text was too long, so only its start was kept.',
       if (copied) 'What you wrote is copied.',
     ];
     if (refusals.isEmpty) return;
@@ -1997,17 +2102,23 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void _showResults() => widget.prefs.resultsVisible = true;
 
   /// With Kapy AI switched off, what was shared goes into a note, as the
-  /// quick option Add to a note puts it.
-  Future<void> _addSharedToNote(List<XFile> files, {String? words}) =>
-      kapyShareToNote(
-        context,
-        kapyAi: _kapyAi!,
-        files: files,
-        source: _kapyNoteSource,
-        put: (files, {into}) => _putKapyFiles(files, into: into, words: words),
-        onOpen: _openKapySource,
-        onPicking: _uncoverShare,
-      );
+  /// quick option Add to a note puts it, with the words [shared] before
+  /// the files.
+  Future<void> _addSharedToNote(
+    List<XFile> files, {
+    String? words,
+    SharedWords? shared,
+  }) => kapyShareToNote(
+    context,
+    kapyAi: _kapyAi!,
+    files: files,
+    withWords: shared != null,
+    source: _kapyNoteSource,
+    put: (files, {into}) =>
+        _putKapyFiles(files, into: into, words: words, shared: [?shared]),
+    onOpen: _openKapySource,
+    onPicking: _uncoverShare,
+  );
 
   static String _clipShared(String name) =>
       name.length <= 40 ? name : '${name.substring(0, 39)}…';
@@ -2631,6 +2742,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
 
     if (_mountedEditorFor(at.noteId) != null) return run();
+    // On a phone, a recording from Kapy AI's answer is in a note under its
+    // sheet: the sheet goes first, so the note opens where it is seen.
+    if (_kapySheet case final sheet? when sheet.isActive) {
+      sheet.navigator?.removeRoute(sheet);
+    }
     _openFromPanel(at.noteId);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) run();
@@ -2687,11 +2803,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             ),
       onRewrite: widget.summarizer == null || ref.transcript == null
           ? null
-          : (instruction) => widget.summarizer!.rewrite(
+          : (instruction, {post}) => widget.summarizer!.rewrite(
               text: ref.transcript!.text,
               lang: ref.transcript!.lang,
               instruction: instruction,
               jobId: ref.transcript!.jobId,
+              post: post,
             ),
       summaryInstruction: widget.voicePrefs?.effectiveSummaryInstruction,
       onSaveSummaryInstruction: widget.voicePrefs == null
@@ -3025,11 +3142,65 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
-  /// The layout the window has (see [windowLayoutOf]). Read from the window
-  /// because selection is also reconciled, and the list shown, outside build.
-  WindowLayout get _windowLayout {
+  /// The layout the window has (see [windowLayoutOf]), or the one held under
+  /// a full-screen photo or video. Read from the window because selection is
+  /// also reconciled, and the list shown, outside build.
+  WindowLayout get _windowLayout => _heldLayout ?? _layoutOfWindow;
+
+  WindowLayout get _layoutOfWindow {
     final view = WidgetsBinding.instance.platformDispatcher.views.first;
     return windowLayoutOf(zoomedSizeOf(view), view.displayFeatures);
+  }
+
+  Size get _windowPixels =>
+      WidgetsBinding.instance.platformDispatcher.views.first.physicalSize;
+
+  /// The layout kept under a full-screen photo or video on a phone or
+  /// tablet, and the window's size and insets with it, while the phone turns
+  /// with it. So the note under it is the same page, laid out as it was, at
+  /// the same place, when it closes: built again for the turned window, or
+  /// only laid out at its width, the note would come back somewhere else.
+  /// Held only while the window is its size then or that size turned, and
+  /// after it closes only until a phone stands upright again: a window that
+  /// unfolds or is resized under it, or a tablet left turned, is laid out
+  /// at its own size at once.
+  WindowLayout? _heldLayout;
+  MediaQueryData? _heldWindow;
+  Size? _heldPixels;
+
+  void _onFullScreenMedia() {
+    if (!mounted || !AppPlatform.isMobile) return;
+    if (FullScreenMedia.isOpen) {
+      if (_heldLayout != null) return;
+      _heldLayout = _layoutOfWindow;
+      _heldWindow = MediaQuery.of(context);
+      _heldPixels = _windowPixels;
+    } else {
+      _releaseHeldLayout();
+    }
+  }
+
+  void _releaseHeldLayout() {
+    final held = _heldLayout;
+    final pixels = _heldPixels;
+    if (held == null || pixels == null) return;
+    final now = _windowPixels;
+    final turned = now == pixels.flipped && now != pixels;
+    if (FullScreenMedia.isOpen
+        ? now == pixels || turned
+        : turned && _layoutOfWindow != held) {
+      return;
+    }
+    _heldLayout = _heldWindow = _heldPixels = null;
+    if (!mounted) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+    } else {
+      setState(() {});
+    }
   }
 
   /// The phone's layout or the regular one, both showing one note at a time
@@ -4574,6 +4745,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
+  /// Opens [id] there to be read, then its Share over it.
+  void _openWithShare(String id) {
+    if (widget.notes.byId(id) == null) return;
+    _readMeetingNote(id);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _shareNote(id);
+    });
+  }
+
   void _endReading() {
     final id = _readingNoteId;
     if (id != null && (_mountedEditorFor(id)?.hasKeyboard ?? false)) {
@@ -4637,6 +4817,119 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           .readMeetings(start, end)
           .then((events) => open(named(events)), onError: (_) => open(null)),
     );
+  }
+
+  bool _askingToAdd = false;
+
+  void _addLinkArrived() => unawaited(_offerTodos());
+
+  /// To-dos a shared page's link handed over, once the page is up: shown
+  /// first, and added only with Add, as a new note Tasks reads.
+  Future<void> _offerTodos() async {
+    final links = widget.addLinks;
+    if (_askingToAdd || !mounted || links?.pendingAdd == null) return;
+    switch (links!.takeAdd()) {
+      case null:
+        return;
+      case AddLinkEmpty():
+        Toast.show(context, 'This link doesn’t hold any to-dos.');
+      case AddLinkTodos(:final todos):
+        _askingToAdd = true;
+        try {
+          if (await askToAddTodos(context, todos) && mounted) {
+            await _addTodos(todos);
+          }
+        } finally {
+          _askingToAdd = false;
+        }
+        // Another may have arrived while that one was asking.
+        if (mounted) unawaited(_offerTodos());
+    }
+  }
+
+  /// Writes [todos] as a new note's checklist, with their days.
+  Future<void> _addTodos(AddTodos todos) async {
+    if (!(_noteLimit?.canCreate ?? true)) {
+      await _explainNoteLimit(creating: true);
+      return;
+    }
+    final note = widget.notes.create(
+      body: addTodosNoteBody(todos, markdown: widget.prefs.markdownEnabled),
+      authored: false,
+    );
+    await _taskController?.dayTasksInOrder(note.id, [
+      for (final item in todos.items) item.due,
+    ]);
+    if (mounted) Toast.show(context, 'Added to Tasks');
+  }
+
+  void _onLinkedPlace() {
+    if (mounted && widget.deepLinks?.place != null) {
+      unawaited(_openLinkedPlace());
+    }
+  }
+
+  bool _openingLinkedPlace = false;
+
+  /// The place a link leads to, opened as the person would open it: Settings
+  /// or a sheet over the page goes, as for a widget's tap, but the first-run
+  /// steps and anything being typed in stay, and the link waits behind them
+  /// until they close.
+  Future<void> _openLinkedPlace() async {
+    if (_openingLinkedPlace) return;
+    _openingLinkedPlace = true;
+    try {
+      // After the frame, so the first-run steps a first start opens are up.
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+      if (await _routeLeftOverPage() case final left?) {
+        unawaited(left.popped.then((_) => _onLinkedPlace()));
+        return;
+      }
+      if (!mounted) return;
+      switch (widget.deepLinks?.takePlace()) {
+        case AppPlace.notebooks:
+          _showNotebooksFromLink();
+        case null:
+          return;
+      }
+    } finally {
+      _openingLinkedPlace = false;
+    }
+  }
+
+  /// Closes what is over the page that the person could close themselves
+  /// (see [_uncoverPage]), and returns what is left over it, or null. The
+  /// page is the app's first route; found by that rather than by its
+  /// [ModalRoute], whose every change would otherwise build the page again.
+  Future<Route<dynamic>?> _routeLeftOverPage() async {
+    Route<dynamic>? left;
+    var closed = false;
+    Navigator.of(context).popUntil((route) {
+      if (route.isFirst) return true;
+      if (_staysOverPage(route)) {
+        left = route;
+        return true;
+      }
+      closed = true;
+      return false;
+    });
+    if (closed) await WidgetsBinding.instance.endOfFrame;
+    return left;
+  }
+
+  /// Notebooks from `kapynotes://notebooks`: the rail's Notebooks on a
+  /// tablet, and on a phone the sidebar ☰ opens, over Notes unless a note or
+  /// a list is open, which stays as it is under it.
+  void _showNotebooksFromLink() {
+    if (widget.folders == null) return;
+    if (_notebooksOnRail) return _showNotebooks();
+    final open = _sidebarMenu;
+    if (open == null) return;
+    if (!_phonePageShown && _phoneLevelPage == null) {
+      if (_phoneTab != PhoneTab.notes) _selectPhoneTab(PhoneTab.notes);
+    }
+    open();
   }
 
   /// A phone's tapped reminder, once the page is up: its note, Tasks with
@@ -4817,6 +5110,62 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
+  /// The notes out as a page when the list and the open note last showed
+  /// their signs.
+  Set<String> _paged = const {};
+
+  /// The titles of the notes out as a page, as last seen: a note deleted on
+  /// another device has none left to say which page went off.
+  final _pagedTitles = <String, String>{};
+
+  NotePages? _pagesWatched;
+  StreamSubscription<List<(String, PageOffReason)>>? _wentOff;
+
+  /// A page made or switched off shows, or takes away, its note's sign.
+  void _followPages() {
+    final pages = widget.account?.pages;
+    if (!identical(pages, _pagesWatched)) {
+      unawaited(_wentOff?.cancel());
+      _pagesWatched = pages;
+      _wentOff = pages?.wentOff.listen(_saySwitchedOff);
+    }
+    final all = pages?.all ?? const <LivePage>[];
+    for (final page in all) {
+      final note = widget.notes.byId(page.noteId);
+      if (note != null) _pagedTitles[page.noteId] = note.name;
+    }
+    final paged = {for (final page in all) page.noteId};
+    if (setEquals(paged, _paged)) return;
+    setState(() => _paged = paged);
+  }
+
+  /// Pages a change from another device switched off, said once.
+  void _saySwitchedOff(List<(String, PageOffReason)> went) {
+    var told = false;
+    for (final (noteId, reason) in went) {
+      final title = _pagedTitles.remove(noteId);
+      final said = _pagesWatched?.takeSaidHere(noteId) ?? false;
+      if (said || told || title == null || !mounted) continue;
+      told = true;
+      final because = switch (reason) {
+        PageOffReason.hidden => 'is hidden',
+        PageOffReason.trashed => 'is in the trash',
+        PageOffReason.deleted => 'was deleted',
+      };
+      Toast.show(
+        context,
+        'The page of “$title” is off, because the note $because.',
+      );
+    }
+  }
+
+  /// What of [note] is out, for its sign in the list and under its title.
+  SharedSign? _sharedSignOf(Note note) => SharedSign.of(
+    note,
+    sharing: widget.account?.sharing,
+    pages: widget.account?.pages,
+  );
+
   /// A device that has been signed in had its notes in the account too, so
   /// the hint that they are only on this device is never for it, and signed
   /// out it asks to sign in again.
@@ -4897,31 +5246,29 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return note == null ? null : () => unawaited(_exportNote(note));
   }
 
-  void _exportNoteById(String id) {
+  /// Asks which format, then exports [note] in it. Only what this device
+  /// holds goes in: a picture that isn't here says so instead.
+  void _saveAsFileById(String id) {
     if (widget.notes.byId(id) case final note?) unawaited(_exportNote(note));
   }
 
-  /// Asks which format, then exports [note] in it. Only what this device
-  /// holds goes in: a picture that isn't here says so instead.
   Future<void> _exportNote(Note note) async {
     final choice = await showNoteExportChooser(context);
     if (choice == null || !mounted) return;
-    final blobs = widget.notes.blobs;
-    await runNoteExport(
-      context,
-      choice,
-      NoteExportRequest(
-        note: note,
-        markdown: widget.prefs.markdownEnabled,
-        showResults: widget.prefs.resultsVisible,
-        calculationsHidden: widget.notes.calculationsHidden(note.id),
-        engine: widget.engines.engine,
-        writingFont: widget.prefs.writingFont,
-        day: _ownDayOf(note),
-        bytesOf: blobs.read,
-      ),
-    );
+    await runNoteExport(context, choice, _exportRequest(note));
   }
+
+  /// [note] as it reads on screen, for a file or for Share's text.
+  NoteExportRequest _exportRequest(Note note) => NoteExportRequest(
+    note: note,
+    markdown: widget.prefs.markdownEnabled,
+    showResults: widget.prefs.resultsVisible,
+    calculationsHidden: widget.notes.calculationsHidden(note.id),
+    engine: widget.engines.engine,
+    writingFont: widget.prefs.writingFont,
+    day: _ownDayOf(note),
+    bytesOf: widget.notes.blobs.read,
+  );
 
   /// What the archive shortcut does to the note that is open.
   ///
@@ -4949,7 +5296,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         if (_canEditNote(widget.notes.byId(id))) id,
     ];
     if (going.isEmpty) return;
-    _letGo(going);
+    _letGo(going, pageGoes: false);
     final archivingSelected = going.contains(_selectedId);
     final reopen = archivingSelected ? _selectedId : null;
     final place = reopen == null ? null : _workspace.placeOf(reopen);
@@ -4979,9 +5326,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  /// Forgets what the page kept for notes that are leaving the list.
-  void _letGo(Iterable<String> ids) {
+  /// What a toast adds when hiding or deleting [ids] takes pages off with
+  /// them, or null when none had one.
+  String? _pagesOffLine(Iterable<String> ids) {
+    final pages = widget.account?.pages;
+    if (pages == null) return null;
+    final all = ids.toList();
+    return pagesOffLine(
+      notes: all.length,
+      pages: all.where((id) => pages.pageOf(id) != null).length,
+      offline: widget.account?.sharing?.isOffline ?? false,
+    );
+  }
+
+  /// Forgets what the page kept for notes that are leaving the list. A note
+  /// hidden, put in the trash or deleted takes its page with it ([pageGoes]);
+  /// one archived keeps it.
+  void _letGo(Iterable<String> ids, {bool pageGoes = true}) {
+    final pages = widget.account?.pages;
     for (final id in ids) {
+      if (pageGoes) pages?.saidHere(id);
       if (id == _untouchedWelcomeId) _untouchedWelcomeId = null;
     }
   }
@@ -5087,6 +5451,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (going.isEmpty) return;
     _letGo(going);
     final hidingSelected = going.contains(_selectedId);
+    final pagesOff = _pagesOffLine(going);
     widget.notes.hideAll(going);
     _picks.clear();
     final shortcut = widget.shortcuts
@@ -5100,9 +5465,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         : 'Show it from Settings to find $them.';
     Toast.show(
       context,
-      going.length == 1
-          ? 'Moved to Hidden Notes. $discovery'
-          : 'Moved ${going.length} notes to Hidden Notes. $discovery',
+      '${going.length == 1 ? 'Moved to Hidden Notes' : 'Moved ${going.length} notes to Hidden Notes'}'
+      '. ${pagesOff ?? discovery}',
       icon: hiddenIcon,
     );
     if (hidingSelected) _afterOpenNoteLeft();
@@ -5386,6 +5750,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       for (final id in ids)
         if (!forGood.contains(id)) id,
     ];
+    final pagesOff = _pagesOffLine(trashing);
     _letGo(removing);
     final losingSelected = removing.contains(_selectedId);
     final reopen = losingSelected ? _selectedId : null;
@@ -5406,13 +5771,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final inItsPlace = _selectedId;
     final emptied = forGood.length - removed;
     final gone = emptied == 1 ? 'Note deleted' : '$emptied notes deleted';
+    final said = emptied == 0
+        ? forgottenMessage(deleted: trashing.length, removed: removed)
+        : removed == 0
+        ? gone
+        : '$gone, and $removed removed from your notes';
     Toast.show(
       context,
-      emptied == 0
-          ? forgottenMessage(deleted: trashing.length, removed: removed)
-          : removed == 0
-          ? gone
-          : '$gone, and $removed removed from your notes',
+      pagesOff == null ? said : '$said. $pagesOff',
       icon: trashing.isEmpty ? deleteIcon : trashIcon,
       action: 'Undo',
       onAction: () {
@@ -5601,8 +5967,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.prefs.lastOpenedNoteId = _selectedId;
   }
 
+  /// Leaves Hidden Notes, as the app goes to the background too, which locks
+  /// them: a hidden note's photo or video open full screen over the app goes
+  /// with them.
   void _leaveHiddenNotes() {
     if (!_hiddenMode || !mounted) return;
+    FullScreenMedia.closeAll();
     final previous = _selectedId;
     _picks.clear();
     setState(() {
@@ -6369,33 +6739,155 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return sync.collaboratorsIn(id);
   }
 
-  /// Opens the share sheet for a note. Before the account is unlocked there
-  /// is no key to share with, so Account & sync opens instead, on whatever
-  /// step is missing, and says that step is why it opened.
+  /// Opens Share for a note. Before the account is unlocked there is no key
+  /// to share with, so the sheet offers Sign in in place of the people and
+  /// the link, which opens Account & sync on whatever step is missing and
+  /// says that step is why it opened; copying and saving work all the same.
   void _shareNote(String id) {
     final note = widget.notes.byId(id);
     final account = widget.account;
-    final sharing = account?.sharing;
     if (note == null || note.isHidden || note.isArchived) return;
-    if (account == null) {
-      // A build with no sync at all has nobody to sign in as.
-      _showSettings();
-      return;
-    }
-    if (sharing == null) {
-      _showSettings(
-        section: SettingsSection.account,
-        notice: _stepBeforeSharing(account.state),
-      );
-      return;
-    }
+    final myDay = isDayEntry(note);
+    final day = _ownDayOf(note) ?? note.createdAt.toLocal();
     unawaited(
       showShareDialog(
         context,
         note: note,
-        sharing: sharing,
-        billing: account.billing,
+        sharing: account?.sharing,
+        billing: account?.billing,
+        pages: account?.pages,
+        out: _shareOut(note),
+        myDay: myDay,
+        subtitle: myDay ? '${Note.dayEntryTitle} · ${shortDate(day)}' : null,
+        // A build with no sync at all has nobody to sign in as.
+        onSignIn: account == null
+            ? null
+            : () => _showSettings(
+                section: SettingsSection.account,
+                notice: _stepBeforeSharing(account.state),
+              ),
       ),
+    );
+  }
+
+  /// Every way [note] leaves the app from Share besides people and the link.
+  ShareOut _shareOut(Note note) {
+    final ai = _kapyAi;
+    final post = ai != null && _canMakePost(note);
+    return ShareOut(
+      text: () async => renderNoteShareText(_exportRequest(note).read()),
+      saveAsFile: () => _exportNote(note),
+      makePost: post ? () => unawaited(ai.makePost(note.id)) : null,
+      postSpendsCredit: post && _postSpendsCredit(ai),
+      page: _sharePage(note),
+    );
+  }
+
+  /// [note] as a page: a meeting's chosen parts when it has its notes, or
+  /// the note itself; with a meeting's guests to fill in.
+  SharePage _sharePage(Note note) {
+    NoteMeetingRef? recordOf(Note note) => note.attachments
+        .whereType<NoteMeetingRef>()
+        .where((ref) => ref.outline != null)
+        .firstOrNull;
+    final record = recordOf(note);
+    final meeting = widget.days?.meetingOf(note.id);
+    final (guests, declined, cut) = _guestsOf(meeting);
+    return SharePage(
+      kind: record == null ? PageKind.note : PageKind.meeting,
+      leftOut: record == null
+          ? PageLeftOut.of(_exportRequest(note).read())
+          : PageLeftOut.none,
+      guests: record == null ? const [] : guests,
+      declined: record == null ? const [] : declined,
+      guestsCut: record != null && cut,
+      stillWriting: () => (widget.notes.byId(note.id) ?? note).attachments
+          .whereType<NoteMeetingRef>()
+          .any(
+            (ref) => switch (ref.stage) {
+              MeetingNoteStage.words ||
+              MeetingNoteStage.outline ||
+              MeetingNoteStage.needsSpeech => true,
+              _ => false,
+            },
+          ),
+      draft: (parts) => ({required id, required update}) {
+        final now = widget.notes.byId(note.id) ?? note;
+        final ref = recordOf(now);
+        return buildPageDraft(
+          print: _exportRequest(now).read(),
+          id: id,
+          update: update,
+          sender: switch (widget.account?.user?.name.trim()) {
+            final String name when name.isNotEmpty => name,
+            _ => null,
+          },
+          now: DateTime.now().toUtc(),
+          bytesOf: widget.notes.blobs.read,
+          drawing: () async => switch (now.drawing) {
+            final drawing? when !drawing.isEmpty => drawingPicture(
+              drawing.elements,
+            ),
+            _ => null,
+          },
+          meeting: ref == null
+              ? null
+              : MeetingPageSource(
+                  record: ref,
+                  event: widget.days?.meetingOf(note.id),
+                  parts: parts ?? const MeetingParts(),
+                ),
+          taskDone: (taskId) =>
+              widget.tasks?.index.byId(taskId)?.doneAt.v != null,
+        );
+      },
+    );
+  }
+
+  /// A meeting's guests for Share: from its event where this device holds
+  /// it, without this account, rooms, or those who said no, who come back
+  /// as suggestions; otherwise the people the note kept, and whether it may
+  /// have kept fewer than there were.
+  (List<ShareGuest>, List<ShareGuest>, bool) _guestsOf(NoteMeeting? meeting) {
+    if (meeting == null) return (const [], const [], false);
+    final key = meetingKey(meeting);
+    final event = _calendars
+        ?.eventsBetween(
+          DateTime.fromMillisecondsSinceEpoch(meeting.start, isUtc: true),
+          DateTime.fromMillisecondsSinceEpoch(meeting.end, isUtc: true),
+        )
+        .where((event) => eventMeetingKeys(event).contains(key))
+        .firstOrNull;
+    if (event != null) {
+      final people = [
+        for (final person in event.attendees)
+          if (!person.self &&
+              !person.room &&
+              (person.email?.trim() ?? '').isNotEmpty)
+            person,
+      ];
+      ShareGuest guest(CalendarPerson person) =>
+          ShareGuest(email: person.email!.trim(), name: person.name);
+      return (
+        [
+          for (final person in people)
+            if (person.response != CalendarResponse.declined) guest(person),
+        ],
+        [
+          for (final person in people)
+            if (person.response == CalendarResponse.declined) guest(person),
+        ],
+        false,
+      );
+    }
+    return (
+      [
+        for (final person in meeting.people)
+          if (person.email.trim().isNotEmpty)
+            ShareGuest(email: person.email.trim(), name: person.name),
+      ],
+      const <ShareGuest>[],
+      meeting.people.length >= meetingPeopleMax,
     );
   }
 
@@ -6482,11 +6974,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// The note on screen, which Kapy AI knows is open: none on the Tasks list,
-  /// on Kapy AI's own tab, on a phone's list with no note open, or for a
-  /// note Kapy AI may not read. A note open beside the Tasks list will
-  /// count once that panel arrives.
+  /// in Kapy AI's large view in place of a tablet's note, on a phone's list
+  /// with no note open, or for a note Kapy AI may not read. A note open
+  /// beside the Tasks list will count once that panel arrives.
   String? get _kapyNoteOnScreen {
-    if (_tasksMode || _calendarMode || _regularChats) {
+    if (_tasksMode || _calendarMode || _regularLarge) {
       return null;
     }
     if (_windowLayout == WindowLayout.phone && !_phonePageOpen) return null;
@@ -6494,8 +6986,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return id != null && _kapyNoteOf(id) != null ? id : null;
   }
 
-  /// Opens a note an answer read: see [_openFromPanel].
+  /// Opens a note an answer read: see [_openFromPanel]. A hidden note opens
+  /// only while Hidden Notes is open, from its list, and never otherwise.
   void _openKapySource(String id) {
+    final note = widget.notes.byId(id);
+    if (note == null || note.isTrashed) return;
+    if (note.isHidden) {
+      if (_hiddenMode) _openFromPage(id);
+      return;
+    }
     if (_kapyNoteOf(id) == null) return;
     _openFromPanel(id);
   }
@@ -6549,6 +7048,39 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _kapyPanel.composerFocus.requestFocus();
   }
 
+  /// ⌥⌘J, Alt+J elsewhere, and the menu's Large View: Kapy AI large, opened
+  /// from the note on screen or made large from the panel, and back to the
+  /// panel from the large view. A phone has no large view, and its sheet
+  /// toggles as ⌘J does.
+  void _toggleKapyAiLarge() {
+    final ai = _kapyAi;
+    if (ai == null || !ai.enabled) return;
+    if (_windowLayout == WindowLayout.phone) return _toggleKapyAi();
+    if (_kapyPanel.isLarge) return _kapyPanel.leaveLarge();
+    if (!_kapyAiLargeFits) {
+      if (!_kapyPanel.isOpen) _openKapyAi(fromNote: true);
+      return;
+    }
+    if (_kapyPanel.isOpen) {
+      _kapyPanel.enlarge();
+    } else {
+      _openKapyAi(fromNote: true, large: true);
+    }
+    if (_windowLayout == WindowLayout.regular) return;
+    _keepTypingForComposer();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _kapyPanel.isLarge) {
+        _kapyPanel.composerFocus.requestFocus();
+      }
+    });
+  }
+
+  /// Whether the large view is drawn here: always on a tablet, where it
+  /// takes the list's and the note's place; on a computer, while the
+  /// window is wide enough for its sheet. A narrower one keeps the panel.
+  bool get _kapyAiLargeFits =>
+      _windowLayout == WindowLayout.regular || kapyAiLargeFits(context);
+
   /// ⇧⌘J: a new chat from the note on screen, the panel or sheet open and
   /// its field ready to type in.
   void _newKapyChat() {
@@ -6571,13 +7103,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// The search fields' words follow the Settings switch, so they are drawn
   /// again when it changes.
   void _onKapyAi() {
+    // Make a post asked from anywhere, My day's chip or the Share sheet's
+    // More, shows its chat, where the draft opens once written.
+    if (_kapyAi?.takePostAsked() != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (_kapySheet != null || (_kapyPanel.isOpen && !_onPhone)) {
+          _kapyPanel.closeDraft();
+          return;
+        }
+        _openKapyAi(aboutNote: false);
+      });
+    }
     if (_kapyAiOn == _kapyAiWasOn) return;
     unawaited(_shares.tellKapyAi(on: _kapyAiOn));
-    setState(() {
-      _kapyAiWasOn = _kapyAiOn;
-      // Switched off, the rail's Kapy AI goes, so its chats do too.
-      if (!_kapyAiOn) _regularChats = false;
-    });
+    setState(() => _kapyAiWasOn = _kapyAiOn);
   }
 
   /// What a phone's search field reads: Drawings' names what it finds, and
@@ -6644,15 +7184,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // The drawer has closed itself by now, so the chat opens over Home.
     onAsk: _askAbout,
     saveAsNote: (note) => _createNote(body: note.body),
-    shareImage: (png, name) async {
-      final outcome = await TextFileExport.savePng(
-        png: png,
-        suggestedName: name,
-      );
-      if (outcome == FileExportOutcome.failed && mounted) {
-        Toast.show(context, "Couldn't save the image", isError: true);
-      }
-    },
+    shareImage: (png, name, title) => showSharePictureSheet(
+      context,
+      png: png,
+      name: name,
+      subtitle: title,
+      savePicture: () async {
+        final outcome = await TextFileExport.savePng(
+          png: png,
+          suggestedName: name,
+        );
+        if (outcome == FileExportOutcome.failed && mounted) {
+          Toast.show(context, "Couldn't save the image", isError: true);
+        }
+      },
+    ),
     onManageAccounts: () => _manageKapyAccounts(_kapyAi!),
     onSignIn: _kapySignIn,
     onUpgrade: _upgradeFor(ProFocus.recaps),
@@ -6698,6 +7244,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     bool typing = false,
     bool aboutNote = true,
     RecapPeriod? period,
+    bool large = false,
   }) {
     final ai = _kapyAi;
     if (ai == null || !ai.enabled) return;
@@ -6711,13 +7258,52 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (!_kapyPanel.isOpen && _windowLayout != WindowLayout.regular) {
         _keepTypingForComposer();
       }
-      _kapyPanel.open(noteId: noteId, period: period, draft: draft);
+      _kapyPanel.open(
+        noteId: noteId,
+        period: period,
+        draft: draft,
+        large: large,
+      );
       return;
     }
     FocusManager.instance.primaryFocus?.unfocus();
     _kapyPanel.open(noteId: noteId, period: period, draft: draft);
     _showKapySheet(ai, rest: fromNote && noteId != null, typing: typing);
   }
+
+  /// Make a post, under the words of a day's My day note (KAP-1079): never
+  /// on a meeting's note or a hidden one, nor while Kapy AI is off. Until
+  /// the first post it says what one costs on Kapy AI Cloud. Any other note
+  /// offers it in Share's More and among Kapy AI's suggestions.
+  Widget? _makePostChip(Note note, {required bool touch}) {
+    final ai = _kapyAi;
+    if (ai == null || !isDayEntry(note) || !_canMakePost(note)) return null;
+    return ListenableBuilder(
+      listenable: ai,
+      builder: (context, _) => MakePostChip(
+        touch: touch,
+        credit: _postSpendsCredit(ai),
+        onPressed: ai.answering ? null : () => unawaited(ai.makePost(note.id)),
+      ),
+    );
+  }
+
+  /// Whether [note] offers Make a post, from My day's chip, Share or Kapy
+  /// AI's suggestions: a day's My day with words, or a note with enough of
+  /// them, never a meeting's or a hidden one, nor while Kapy AI is off.
+  bool _canMakePost(Note note) {
+    final ai = _kapyAi;
+    return ai != null &&
+        ai.enabled &&
+        !note.isHidden &&
+        !_meetingWritten(note) &&
+        widget.days?.meetingOf(note.id) == null &&
+        ai.canMakePost(note.id);
+  }
+
+  /// Until the first post, what one costs on Kapy AI Cloud is said.
+  static bool _postSpendsCredit(KapyAi ai) =>
+      !ai.postsMade && ai.defaultModel.kind == KapyModelKind.cloud;
 
   /// Keeps what is typed as Kapy AI opens for its field, which takes the
   /// keyboard a frame or more later: before then it would land in the note,
@@ -6801,43 +7387,63 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     required ValueChanged<String> onOpenNote,
     bool compact = false,
     bool inSheet = false,
-    bool besideChats = false,
     VoidCallback? onExpand,
   }) {
     // Built with the page, so it knows the note on screen whenever a tab, a
     // day or a note opened from anywhere changes it.
     _kapyPanel.follow(_kapyNoteOnScreen, quietly: true);
     return _withKapyLinks(
-      KapyAiPanel(
-        kapyAi: ai,
-        compact: compact,
-        inSheet: inSheet,
-        besideChats: besideChats,
-        onExpand: onExpand,
-        controller: _kapyPanel,
-        noteOf: _kapyNoteOf,
-        onOpenNote: onOpenNote,
-        onManageAccounts: () => _manageKapyAccounts(ai),
-        onSignIn: _kapySignIn,
-        onUpgrade: _kapyUpgrade,
-        onAddToNote: _kapyAddToNote,
-        addToNoteTitle: widget.notes.byId(_selectedId ?? '')?.title,
-        onFilesToNote: _kapyFilesToNote,
-        onClose: onClose,
-        now: widget.notes.now,
-        mentionPlace: _kapyMentionPlace,
-        dictation: _dictation,
-        onTalk: platformTalks && ai.talkOffered
-            ? (noteId) => _startTalk(ai, noteId)
-            : null,
-        onTalkEnded: inSheet || compact
-            ? ({required saved}) => _talkEnded(ai, onClose, saved: saved)
-            : null,
-        addTalkTime: () => addTalkTimeFrom(context, widget.account?.billing),
-        talkTimeChanges: widget.account?.billing,
+      _withAnswerMedia(
+        ai,
+        KapyAiPanel(
+          kapyAi: ai,
+          compact: compact,
+          inSheet: inSheet,
+          largeShortcut: widget.shortcuts
+              .hintFor(ShortcutAction.kapyAiLargeView)
+              ?.keycapLabel,
+          onExpand: onExpand,
+          controller: _kapyPanel,
+          noteOf: _kapyNoteOf,
+          onOpenNote: onOpenNote,
+          onManageAccounts: () => _manageKapyAccounts(ai),
+          onSignIn: _kapySignIn,
+          onUpgrade: _kapyUpgrade,
+          onAddToNote: _kapyAddToNote,
+          addToNoteTitle: widget.notes.byId(_selectedId ?? '')?.title,
+          onFilesToNote: _kapyFilesToNote,
+          onClose: onClose,
+          now: widget.notes.now,
+          mentionPlace: _kapyMentionPlace,
+          dictation: _dictation,
+          onTalk: platformTalks && ai.talkOffered
+              ? (noteId) => _startTalk(ai, noteId)
+              : null,
+          onTalkEnded: inSheet || compact
+              ? ({required saved}) => _talkEnded(ai, onClose, saved: saved)
+              : null,
+          addTalkTime: () => addTalkTimeFrom(context, widget.account?.billing),
+          talkTimeChanges: widget.account?.billing,
+          offersPost: (noteId) => switch (widget.notes.byId(noteId)) {
+            final note? => _canMakePost(note),
+            null => false,
+          },
+        ),
       ),
     );
   }
+
+  /// [child] with answers showing the person's own videos, recordings and
+  /// files as their notes do.
+  Widget _withAnswerMedia(KapyAi ai, Widget child) => KapyAnswerMediaScope(
+    kapyAi: ai,
+    store: widget.notes.blobs,
+    fetch: widget.account?.imageFetch,
+    player: widget.player,
+    voiceStateFor: _voiceStateFor,
+    onOpenVoice: _openVoiceNote,
+    child: child,
+  );
 
   /// Starts a talk with Kapy about [noteId], or all the notes: on Free,
   /// what Pro brings instead, and the first time, what talking does. The
@@ -6930,44 +7536,59 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// [files] at the end of [into]'s note, as if attached there, or in a new
-  /// note for today when [into] is null. Null when nothing went in, having
-  /// said why.
+  /// note for today when [into] is null, after [words] and the words
+  /// [shared] from other apps. A file of shared words handed to Kapy AI
+  /// goes in as its words. Null when nothing went in, having said why.
   Future<KapyFilesPut?> _putKapyFiles(
     List<KapyAttachment> files, {
     String? into,
     String? words,
+    List<SharedWords> shared = const [],
   }) async {
     final ai = _kapyAi;
-    if (ai == null || files.isEmpty) return null;
+    final said = SharedWords.join([
+      ...shared,
+      for (final file in files) ?_sharedWords[file.hash],
+    ]);
+    files = [
+      for (final file in files)
+        if (!_sharedWords.containsKey(file.hash)) file,
+    ];
+    if (ai == null || (files.isEmpty && said == null)) return null;
     if (into == null && !(_noteLimit?.canCreate ?? true)) {
       unawaited(_explainNoteLimit(creating: true));
       return null;
     }
-    List<NoteAttachmentRef> media;
-    try {
-      media = await ai.noteMedia(files);
-    } on McpRefusal catch (refusal) {
-      if (mounted) Toast.show(context, refusal.message, isError: true);
-      return null;
-    } catch (error) {
-      debugPrint(
-        'KapyNotes: Kapy AI could not copy files into a note: '
-        '${error.runtimeType}',
-      );
-      media = const [];
+    var media = const <NoteAttachmentRef>[];
+    if (files.isNotEmpty) {
+      try {
+        media = await ai.noteMedia(files);
+      } on McpRefusal catch (refusal) {
+        if (mounted) Toast.show(context, refusal.message, isError: true);
+        return null;
+      } catch (error) {
+        debugPrint(
+          'KapyNotes: Kapy AI could not copy files into a note: '
+          '${error.runtimeType}',
+        );
+      }
+      if (!mounted) return null;
+      if (media.isEmpty) {
+        Toast.show(
+          context,
+          files.length == 1
+              ? 'Couldn’t add that file. Try again.'
+              : 'Couldn’t add those files. Try again.',
+          isError: true,
+        );
+        // The words still go in, without the files.
+        if (said == null) return null;
+        files = const [];
+      }
     }
-    if (!mounted) return null;
-    if (media.isEmpty) {
-      Toast.show(
-        context,
-        files.length == 1
-            ? 'Couldn’t add that file. Try again.'
-            : 'Couldn’t add those files. Try again.',
-        isError: true,
-      );
-      return null;
+    if (into == null) {
+      return _newKapyNote(files, media, words: words, shared: said);
     }
-    if (into == null) return _newKapyNote(files, media, words: words);
     final before = widget.notes.byId(into);
     if (!_takesKapyFiles(before)) {
       Toast.show(context, 'That note can’t be changed now', isError: true);
@@ -6975,7 +7596,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     final note = before!;
     final placed = appendMediaToBody(
-      body: _withWords(_bodyForEndAttachment(note), words),
+      body: _withWords(
+        _withWords(_bodyForEndAttachment(note), words),
+        said?.words,
+      ),
       existing: note.attachments,
       media: media,
     );
@@ -7001,12 +7625,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  /// A new note for today holding [media], named for what [files] are.
+  /// A new note for today holding [media], named for what [files] are, or
+  /// holding the words [shared] from other apps first, named as they are.
   KapyFilesPut _newKapyNote(
     List<KapyAttachment> files,
     List<NoteAttachmentRef> media, {
     String? words,
+    SharedWords? shared,
   }) {
+    if (shared != null) {
+      return _newSharedNote(media, shared: shared, words: words);
+    }
     final title = switch (kapyQuickKindOf(files)) {
       KapyQuickKind.photo => files.length == 1 ? 'Photo' : 'Photos',
       KapyQuickKind.video => files.length == 1 ? 'Video' : 'Videos',
@@ -7035,6 +7664,42 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return KapyFilesPut(
       noteId: note.id,
       title: title,
+      made: true,
+      undo: () {
+        final now = widget.notes.byId(note.id);
+        if (now == null) return true;
+        if (now.body != placed.body ||
+            now.attachments.length != placed.attachments.length) {
+          return false;
+        }
+        widget.notes.delete(note.id);
+        return true;
+      },
+    );
+  }
+
+  /// A new note for today holding the words [shared], as one they were
+  /// pasted into would, then [words] and [media].
+  KapyFilesPut _newSharedNote(
+    List<NoteAttachmentRef> media, {
+    required SharedWords shared,
+    String? words,
+  }) {
+    final placed = appendMediaToBody(
+      body: _withWords(shared.newNote, words),
+      existing: const [],
+      media: media,
+    );
+    final note = widget.notes.create(body: placed.body);
+    widget.notes.updateDocument(
+      note.id,
+      placed.body,
+      const [],
+      placed.attachments,
+    );
+    return KapyFilesPut(
+      noteId: note.id,
+      title: shared.name,
       made: true,
       undo: () {
         final now = widget.notes.byId(note.id);
@@ -8206,6 +8871,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         tags: widget.tags,
         listedTags: _listedTags,
         onOpenNote: _select,
+        onShareNote: _openWithShare,
         onImportNotes: _importNotes,
         onReplayIntro: () => replayIntro = true,
         closesOnceSignedIn: closesOnceSignedIn,
@@ -8578,6 +9244,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         setState(() => _taskFilter = TaskFilter.note(task.note.id));
       case NewNoteChoice(:final text):
         _createNote(body: text);
+      case FindTasksChoice(:final text):
+        _showSpace(LibrarySpace.tasks);
+        _taskController?.requestFind(text);
       case NewTaskChoice(:final text):
         _newTask(text);
       case NewDrawingChoice():
@@ -8658,7 +9327,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (tasks == null) return;
     _showSpace(LibrarySpace.tasks);
     if (text.isNotEmpty) {
-      unawaited(tasks.add(text));
+      unawaited(
+        tasks.add(text).then((id) {
+          if (id != null) tasks.noteAdded(id);
+        }),
+      );
       return;
     }
     TypeAhead.hold(ready: () => _taskAddFocus.hasPrimaryFocus);
@@ -9542,7 +10215,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ),
         );
 
-        if (!AppPlatform.isDesktop) return content;
+        if (!AppPlatform.isDesktop) {
+          return _HeldWindow(held: _heldWindow, child: content);
+        }
         return ListenableBuilder(
           listenable: _shortcutSources,
           builder: (context, _) => _DesktopShortcuts(
@@ -9565,7 +10240,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 ? () => _tasksPage.currentState?.stopReview() ?? false
                 : null,
             onSearch: _openCommandMenu,
-            onFindInNote: _tasksMode || _calendarMode
+            onFindInNote: _tasksMode
+                ? () => _tasksPage.currentState?.openFind()
+                : _calendarMode
                 ? null
                 : () => _selectedEditor?.openFind(),
             onNewTask: _taskController == null ? null : _newTask,
@@ -9615,6 +10292,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             onExportNote: _exportCommand,
             onToggleKapyAi: _kapyAi == null ? null : _kapyAiByKey,
             onNewKapyChat: _kapyAi == null ? null : _newKapyChat,
+            onKapyAiLargeView: _kapyAi == null ? null : _toggleKapyAiLarge,
             child: AppPlatform.isMacOS
                 ? ListenableBuilder(
                     listenable: _menuBarListenable,
@@ -9805,9 +10483,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                           : () => unawaited(_emptyTrash()),
                       picks: _picks,
                       onPicked: _actOnPicked,
-                      onShare: widget.account == null ? null : _shareNote,
-                      onExport: _exportNoteById,
+                      onShare: _shareNote,
+                      onSaveAsFile: _saveAsFileById,
                       sharing: widget.account?.sharing,
+                      pages: widget.account?.pages,
                       collaborators:
                           widget.account?.sync?.collaboratorsByNote ?? const {},
                       onOpenPerson: widget.account?.sharing == null
@@ -9990,6 +10669,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                 agenda: agenda,
                                 actions: _calendarActions,
                                 now: widget.notes.now,
+                                tasks: switch (_taskController) {
+                                  final controller? => CalendarSidebarTasks(
+                                    controller: controller,
+                                    today: taskToday,
+                                    labelOf: _taskNoteLabel,
+                                    folds: _taskFolds,
+                                    onNoteMenu: _showTaskNoteMenu,
+                                  ),
+                                  null => null,
+                                },
                                 windowBar: SidebarWindowBar(
                                   title: LibrarySpace.calendar.title,
                                   count: agenda.toPlan(_todayShown).length,
@@ -10564,7 +11253,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (!_specialMode)
         KapyMenuAction(
           value: 'share',
-          label: note?.isShared ?? false ? 'Manage sharing' : 'Share note',
+          label: 'Share',
           icon: KapyIcons.shareRounded,
           enabled: _shareSelected != null,
         ),
@@ -10575,13 +11264,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         hint: widget.shortcuts.hintFor(ShortcutAction.printNote)?.keycapLabel,
         enabled: note != null,
       ),
-      KapyMenuAction(
-        value: 'export',
-        label: 'Export…',
-        icon: KapyIcons.exportOutlined,
-        hint: widget.shortcuts.hintFor(ShortcutAction.exportNote)?.keycapLabel,
-        enabled: note != null,
-      ),
+      if (_specialMode)
+        KapyMenuAction(
+          value: 'export',
+          label: 'Save as a file',
+          icon: KapyIcons.exportOutlined,
+          hint: widget.shortcuts
+              .hintFor(ShortcutAction.exportNote)
+              ?.keycapLabel,
+          enabled: note != null,
+        ),
       KapyMenuAction(
         value: 'split',
         label: canSplit ? 'Split view' : splitBlocker ?? 'Split view',
@@ -10674,7 +11366,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     ];
   }
 
-  /// Print… and Export… for the note in front, from their keys and the Mac's
+  /// Print… and Save as a file for the note in front, from their keys and the Mac's
   /// File menu: none on Tasks or the calendar.
   VoidCallback? get _printCommand =>
       _tasksMode || _calendarMode ? null : _printOpenNote;
@@ -10755,15 +11447,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ),
         ],
         [
-          if (widget.account != null)
-            MacMenuItem(
-              'share',
-              note?.isShared ?? false ? 'Manage Sharing…' : 'Share Note…',
-              onChoose: notesPage ? _shareSelected : null,
-            ),
+          MacMenuItem(
+            'share',
+            'Share…',
+            onChoose: notesPage ? _shareSelected : null,
+          ),
           MacMenuItem(
             'exportNote',
-            'Export…',
+            'Save as a File…',
             keys: ShortcutAction.exportNote,
             onChoose: _exportCommand,
           ),
@@ -10797,6 +11488,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               _kapyPanel.isOpen ? 'Hide Kapy AI' : 'Show Kapy AI',
               keys: ShortcutAction.toggleKapyAi,
               onChoose: _toggleKapyAi,
+            ),
+          if (_kapyAi != null)
+            MacMenuItem(
+              'kapyAiLargeView',
+              'Large View',
+              keys: ShortcutAction.kapyAiLargeView,
+              onChoose: _toggleKapyAiLarge,
+              checked: _kapyPanel.isLarge && _kapyAiLargeFits,
             ),
         ],
         [
@@ -11046,12 +11745,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               label: widget.notes.isPinned(note.id) ? 'Unpin note' : 'Pin note',
               icon: KapyIcons.pinOutlined,
             ),
-          if (!_specialMode &&
-              widget.account != null &&
-              (note.isShared || mayEdit))
-            KapyMenuAction(
+          if (!_specialMode)
+            const KapyMenuAction(
               value: 'share',
-              label: note.isShared ? 'Sharing' : 'Share note',
+              label: 'Share',
               icon: KapyIcons.shareRounded,
             ),
           const KapyMenuAction(
@@ -11059,11 +11756,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             label: 'Print',
             icon: KapyIcons.printerOutlined,
           ),
-          const KapyMenuAction(
-            value: 'export',
-            label: 'Export…',
-            icon: KapyIcons.exportOutlined,
-          ),
+          if (_specialMode)
+            const KapyMenuAction(
+              value: 'export',
+              label: 'Save as a file',
+              icon: KapyIcons.exportOutlined,
+            ),
           if (widget.folders != null &&
               !_specialMode &&
               _canFile(note) &&
@@ -11400,9 +12098,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       onTogglePin: () => _togglePinnedNote(note.id),
       pinned: widget.notes.isPinned(note.id),
       folders: _canMoveToFolder(note) ? widget.folders : null,
-      onShare: widget.account == null ? null : () => _shareNote(note.id),
-      shared: note.isShared,
-      onExport: () => unawaited(_exportNote(note)),
+      onShare: note.isHidden || note.isArchived
+          ? null
+          : () => _shareNote(note.id),
+      onSaveAsFile: () => unawaited(_exportNote(note)),
       onHide: mayEdit && !note.isShared
           ? () => unawaited(_hideNote(note.id))
           : null,
@@ -11490,6 +12189,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       filter: filter,
                       onChooseAgain: () =>
                           _tasksPage.currentState?.chooseAgain(),
+                      onFind: () => _tasksPage.currentState?.openFind(),
                     ),
                   const TaskNoteToggle(),
                 ],
@@ -11902,8 +12602,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// the note (Duo, p-E-0): the rail, the list column and the note. Each
   /// part is the phone's own, the list on the phone's navigator and the note
   /// on its editor, so what a fold keeps is the very same widget. Kapy AI
-  /// takes the list column's place beside the note, or from the rail the
-  /// main pane, beside its chats.
+  /// takes the list column's place beside the note, or made large, from the
+  /// rail or its Large view, the list's and the note's, with its chats in a
+  /// column of its own.
   Widget _buildRegular(BuildContext context) {
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: Theme.of(context).brightness == Brightness.dark
@@ -11914,7 +12615,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         builder: (context, _) {
           final palette = context.palette;
           final ai = _kapyAiOn ? _kapyAi : null;
-          final chats = ai != null && _regularChats;
+          final large = _regularLarge;
           final chat = ai != null && _kapyPanel.isOpen
               ? KeyedSubtree(
                   key: _regularKapyAi,
@@ -11924,10 +12625,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     ),
                     child: _kapyAiPanel(
                       ai,
-                      besideChats: chats,
                       onClose: _kapyPanel.close,
                       onOpenNote: (id) {
-                        if (chats) _selectTouchSpace(TouchSpace.notes);
+                        if (large) _selectTouchSpace(TouchSpace.notes);
                         _openKapySource(id);
                       },
                     ),
@@ -11935,33 +12635,35 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 )
               : null;
           final selected = _shownNote(_selectedId);
-          final column = !chats && chat != null
-              ? chat
-              : chats || _regularListShown
-              ? NavigatorPopHandler(
-                  onPopWithResult: (_) {
-                    if (_phoneNavigator.currentState case final pages?) {
-                      unawaited(pages.maybePop());
-                    }
-                  },
-                  child: Navigator(
-                    key: _phoneNavigator,
-                    pages: [
-                      MaterialPage(
-                        key: _phoneListPage,
-                        child: _phoneList(root: true),
-                      ),
-                      if (_phoneLevelPage case final level?)
-                        MaterialPage(key: level, child: _phoneList()),
-                    ],
-                    onDidRemovePage: _popLevel,
-                    transitionDelegate: _folding
-                        ? const _AtOnce()
-                        : const DefaultTransitionDelegate<void>(),
-                  ),
-                )
-              : null;
-          final main = chats
+          final column = large
+              ? null
+              : chat ??
+                    (_regularListShown
+                        ? NavigatorPopHandler(
+                            onPopWithResult: (_) {
+                              if (_phoneNavigator.currentState
+                                  case final pages?) {
+                                unawaited(pages.maybePop());
+                              }
+                            },
+                            child: Navigator(
+                              key: _phoneNavigator,
+                              pages: [
+                                MaterialPage(
+                                  key: _phoneListPage,
+                                  child: _phoneList(root: true),
+                                ),
+                                if (_phoneLevelPage case final level?)
+                                  MaterialPage(key: level, child: _phoneList()),
+                              ],
+                              onDidRemovePage: _popLevel,
+                              transitionDelegate: _folding
+                                  ? const _AtOnce()
+                                  : const DefaultTransitionDelegate<void>(),
+                            ),
+                          )
+                        : null);
+          final main = large
               ? chat ?? ColoredBox(color: palette.sidebarColor)
               : selected == null && !_noteDays
               ? ColoredBox(
@@ -12050,12 +12752,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       MediaQuery.sizeOf(context).width >= 840;
 
   /// Kapy AI's panel in the regular layout, one widget wherever it stands,
-  /// so moving from beside the note to the main pane keeps what it shows.
+  /// so moving from beside the note to the large view keeps what it shows.
   final _regularKapyAi = GlobalKey();
 
   /// The rail's place open: the phone's tab, with Notes' Folders heading as
   /// a place of its own.
-  TouchSpace get _touchSpace => _regularChats
+  TouchSpace get _touchSpace => _regularLarge
       ? TouchSpace.kapyAi
       : switch (_phoneTab) {
           PhoneTab.tasks => TouchSpace.tasks,
@@ -12064,27 +12766,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           PhoneTab.notes => TouchSpace.notes,
         };
 
-  /// Whether the regular layout shows Kapy AI's chats in the list column,
-  /// from the rail, with the chat beside them in the main pane.
-  bool _regularChats = false;
+  /// Whether the regular layout shows Kapy AI's large view, the rail's Kapy
+  /// AI, in place of the list and the note.
+  bool get _regularLarge =>
+      _windowLayout == WindowLayout.regular && _kapyAiOn && _kapyPanel.isLarge;
 
   /// A place picked on the rail, as the phone's bar picks its tabs. Kapy AI
-  /// shows its chats beside the chat open, the one already open beside a
-  /// note if there is one; leaving it puts the chat away.
+  /// is its large view, with the chat already open beside a note if there is
+  /// one; leaving it puts the chat away.
   void _selectTouchSpace(TouchSpace space) {
     final again = space == _touchSpace;
-    if (space != TouchSpace.kapyAi && _regularChats) {
-      _kapyPanel.close();
-      setState(() => _regularChats = false);
-    }
+    if (space != TouchSpace.kapyAi && _regularLarge) _kapyPanel.close();
     switch (space) {
       case TouchSpace.notes || TouchSpace.folders when again:
         _selectPhoneTab(PhoneTab.notes);
       case TouchSpace.notes || TouchSpace.folders:
         _showHeading(folders: space == TouchSpace.folders);
+      case TouchSpace.kapyAi when _kapyPanel.isOpen:
+        _kapyPanel.enlarge();
       case TouchSpace.kapyAi:
-        setState(() => _regularChats = true);
-        if (!_kapyPanel.isOpen) _openKapyAi(aboutNote: false);
+        _openKapyAi(aboutNote: false, large: true);
       case TouchSpace.tasks:
         _showHome(tasks: true);
       case TouchSpace.calendar:
@@ -12216,12 +12917,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Back on the phone's tab's own page, where the picks, another tab, the
   /// Folders heading and a filter are in the page rather than pages of their
   /// own: Tasks returns to Notes, and the picks let
-  /// go, though not beside the rail's Kapy AI chats, which don't show them;
+  /// go, though not in the rail's Kapy AI, which doesn't show them;
   /// then another tab returns to Notes, the regular layout's Folders to the
   /// Notes heading, and Notes clears its filter.
   bool get _phoneRootHolds =>
       _tasksMode ||
-      (_picks.on && !_regularChats) ||
+      (_picks.on && !_regularLarge) ||
       _phoneTab != PhoneTab.notes ||
       (_foldersHeading && _windowLayout == WindowLayout.regular) ||
       _phoneAwayFromAllNotes ||
@@ -12230,7 +12931,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void _phoneRootBack() {
     if (_tasksMode) {
       _showHome(tasks: false);
-    } else if (_picks.on && !_regularChats) {
+    } else if (_picks.on && !_regularLarge) {
       _picks.clear();
     } else if (_phoneTab != PhoneTab.notes) {
       setState(() => _phoneTab = PhoneTab.notes);
@@ -12366,7 +13067,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       return regular ? level : _phoneSpaces(page: (_, _) => level);
     }
     final tasks = _taskController;
-    final ai = _kapyAiOn ? _kapyAi : null;
     // Built as the tab's own page whenever it is built: the pages a swipe
     // brings in are built as they show, under a level opened since too.
     Widget pageOf(PhoneTab tab) => _asPhoneRoot(
@@ -12387,21 +13087,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         PhoneTab.calendar => PhoneTab.calendar,
         _ => PhoneTab.notes,
       };
-      final chats = _regularChats && ai != null;
       return SafeArea(
         bottom: false,
         child: Stack(
           fit: StackFit.expand,
           children: [
             Visibility(
-              visible: open == PhoneTab.notes && !chats,
+              visible: open == PhoneTab.notes,
               maintainState: true,
               child: pageOf(PhoneTab.notes),
             ),
-            if (chats)
-              _regularChatsPage(ai)
-            else if (open != PhoneTab.notes)
-              pageOf(open),
+            if (open != PhoneTab.notes) pageOf(open),
           ],
         ),
       );
@@ -12476,7 +13172,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             : note != null && _meetingWritten(note)
             ? kapyMeetingSuggestions(person: person)
             : note != null
-            ? kapyNoteSuggestions(person: person)
+            ? kapyNoteSuggestions(person: person, post: _canMakePost(note))
             : kapyPageSuggestions(page, _pageFacts(ai)),
         viewLabel: note == null && period == null ? _askViewLabel : null,
         dictation: _dictation,
@@ -12890,19 +13586,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  /// Kapy AI's chats in the regular layout's list column, from the rail,
-  /// beside the chat open in the main pane.
-  Widget _regularChatsPage(KapyAi ai) => KapyAiChatsColumn(
-    kapyAi: ai,
-    // The chats are about no note, so neither is what they open.
-    onOpenChat: () => _openKapyAi(aboutNote: false),
-    onNewChat: () {
-      ai.newChat();
-      if (!_kapyPanel.isOpen) _openKapyAi(aboutNote: false);
-    },
-    now: widget.notes.now,
-  );
-
   /// Calendar's tab on a phone. All of it takes a press, so a swipe across
   /// its header's gaps turns to the tab beside; the week strip keeps its
   /// own swipe.
@@ -13256,9 +13939,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           : () => unawaited(_emptyTrash()),
       picks: _picks,
       onPicked: _actOnPicked,
-      onShare: widget.account == null ? null : _shareNote,
-      onExport: _exportNoteById,
+      onShare: _shareNote,
+      onSaveAsFile: _saveAsFileById,
       sharing: widget.account?.sharing,
+      pages: widget.account?.pages,
       onOpenPerson: widget.account?.sharing == null ? null : _openPerson,
       onStartSharing: widget.account?.sharing == null ? null : _startSharing,
       collaborators: widget.account?.sync?.collaboratorsByNote ?? const {},
@@ -14070,6 +14754,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               ? () => unawaited(_openAskBox(note: note))
               : null,
           askRoom: _asksAboutNote(note) ? _notePillRoom : 0,
+          underWords: _makePostChip(note, touch: true),
           resultsVisible: true,
           calculationsHidden: widget.notes.calculationsHidden(note.id),
           onCalculations: (calculates) => _sayCalculates(note.id, calculates),
@@ -14132,6 +14817,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           onReadOnlyPressed: _limitHolds(note)
               ? () => unawaited(_explainNoteLimit(creating: false))
               : null,
+          sharedSign: _sharedSignOf(note),
+          onSharedSign: () => _shareNote(note.id),
           onDocumentChanged: (body, formats, attachments, edit) =>
               _updateDocument(note.id, body, formats, attachments, edit),
           storedDocument: () => _storedDocument(note.id),
@@ -14190,6 +14877,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               _publishPreparedImage(note.id, staged, prepared),
           engine: widget.engines.engine,
           highlighter: widget.engines.highlighter,
+          underWords: _makePostChip(note, touch: !AppPlatform.hasPointer),
           resultsVisible: widget.prefs.resultsVisible,
           calculationsHidden: widget.notes.calculationsHidden(note.id),
           onCalculations: (calculates) => _sayCalculates(note.id, calculates),
@@ -14259,6 +14947,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           onReadOnlyPressed: _limitHolds(note)
               ? () => unawaited(_explainNoteLimit(creating: false))
               : null,
+          sharedSign: _sharedSignOf(note),
+          onSharedSign: () => _shareNote(note.id),
           onDocumentChanged: (body, formats, attachments, edit) =>
               _updateDocument(note.id, body, formats, attachments, edit),
           storedDocument: () => _storedDocument(note.id),
@@ -14505,6 +15195,7 @@ class _DesktopShortcuts extends StatelessWidget {
     required this.onExportNote,
     required this.onToggleKapyAi,
     required this.onNewKapyChat,
+    required this.onKapyAiLargeView,
     required this.shortcuts,
   });
 
@@ -14612,6 +15303,7 @@ class _DesktopShortcuts extends StatelessWidget {
   /// Null where Kapy AI is not built in, which leaves its chord unbound.
   final VoidCallback? onToggleKapyAi;
   final VoidCallback? onNewKapyChat;
+  final VoidCallback? onKapyAiLargeView;
   final ShortcutPrefs shortcuts;
 
   /// A cleared shortcut leaves no entry behind: the action keeps whatever
@@ -14685,6 +15377,8 @@ class _DesktopShortcuts extends StatelessWidget {
         ?onToggleKapyAi,
     ?shortcuts.bindingFor(ShortcutAction.newKapyChat)?.activator:
         ?onNewKapyChat,
+    ?shortcuts.bindingFor(ShortcutAction.kapyAiLargeView)?.activator:
+        ?onKapyAiLargeView,
     // A Mac's other next and previous tab, as Safari and Xcode have it:
     // Cmd+Shift+] and Cmd+Shift+[, which arrive as the braces they type.
     // Not when the person gave the chord to an action, since every match
@@ -15057,6 +15751,46 @@ class _MeetingRowAboveState extends State<_MeetingRowAbove> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The home page as a full-screen photo or video over it left it: laid out
+/// at the window's [held] size and insets while one is held, and at the
+/// window's own otherwise. Always the same widgets, so that holding and
+/// letting go keep every page under it.
+class _HeldWindow extends StatelessWidget {
+  const _HeldWindow({required this.held, required this.child});
+
+  final MediaQueryData? held;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final window = MediaQuery.of(context);
+    final held = this.held;
+    return ClipRect(
+      clipBehavior: held == null ? Clip.none : Clip.hardEdge,
+      child: OverflowBox(
+        alignment: Alignment.topLeft,
+        minWidth: held?.size.width,
+        maxWidth: held?.size.width,
+        minHeight: held?.size.height,
+        maxHeight: held?.size.height,
+        child: MediaQuery(
+          data: held == null
+              ? window
+              : window.copyWith(
+                  size: held.size,
+                  padding: held.padding,
+                  viewPadding: held.viewPadding,
+                  viewInsets: held.viewInsets,
+                  systemGestureInsets: held.systemGestureInsets,
+                  displayFeatures: held.displayFeatures,
+                ),
+          child: child,
+        ),
       ),
     );
   }

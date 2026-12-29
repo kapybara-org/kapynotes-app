@@ -194,17 +194,20 @@ void main() {
     expect(words(choice().rest), ['C']);
   });
 
-  test('Stop choosing makes your choice so far Do now; earlier picks stay in Up '
-      'next and the tasks not yet shown stay on the list', () async {
-    await start(six);
-    keep();
-    take();
-    later();
-    tasks.startWith(pair().left);
-    expect(doNow().words, 'C');
-    expect(words(choice().upNext), ['A']);
-    expect(words(choice().rest), ['B', 'D', 'E', 'F']);
-  });
+  test(
+    'Stop choosing makes your choice so far Do now; earlier picks stay in Up '
+    'next and the tasks not yet shown stay on the list',
+    () async {
+      await start(six);
+      keep();
+      take();
+      later();
+      tasks.startWith(pair().left);
+      expect(doNow().words, 'C');
+      expect(words(choice().upNext), ['A']);
+      expect(words(choice().rest), ['B', 'D', 'E', 'F']);
+    },
+  );
 
   test('tasks of notes picked up together are each asked about, a note\'s '
       'tasks together, oldest note first', () async {
@@ -536,6 +539,127 @@ void main() {
     later();
     tasks.moveToEnd(tasks.read().open[2]);
     expect(words(tasks.read().open), ['A', 'B', 'D', 'E', 'F', 'C']);
+  });
+
+  group('out of turn and just added (KAP-1090)', () {
+    TaskItem named(String words) =>
+        tasks.read().open.firstWhere((item) => item.words == words);
+
+    test(
+      'Do now out of turn over Do now: once it is done, or not finished, '
+      'the old Do now is back, with the picks waiting as they were',
+      () async {
+        await start(six);
+        take();
+        later();
+        tasks.startWith(pair().left);
+        expect(doNow().words, 'B');
+        expect(words(choice().upNext), ['A']);
+
+        later();
+        tasks.makeDoNow(named('E'));
+        expect(doNow().words, 'E');
+        expect(words(choice().upNext), ['B', 'A']);
+        later();
+        await tasks.finish(doNow());
+        expect(doNow().words, 'B');
+        expect(words(choice().upNext), ['A']);
+
+        later();
+        tasks.makeDoNow(named('D'));
+        later();
+        tasks.notFinished(doNow());
+        expect(doNow().words, 'B');
+        expect(words(choice().upNext), ['A']);
+        expect(words(tasks.read().open).last, 'D');
+      },
+    );
+
+    test('Do now out of turn mid-pair: once it is done, not finished or '
+        'ticked from its row, the pair goes on where it was', () async {
+      await start(six);
+      keep();
+      keep();
+      expect((pair().left.words, pair().right.words), ('A', 'D'));
+
+      later();
+      tasks.makeDoNow(named('F'));
+      expect(doNow().words, 'F');
+      later();
+      await tasks.finish(doNow());
+      expect((pair().left.words, pair().right.words), ('A', 'D'));
+
+      later();
+      tasks.makeDoNow(named('E'));
+      later();
+      tasks.notFinished(doNow());
+      expect((pair().left.words, pair().right.words), ('A', 'D'));
+
+      later();
+      tasks.makeDoNow(named('E'));
+      later();
+      await tasks.setDone(named('E'), done: true);
+      await Future<void>.delayed(Duration.zero);
+      expect((pair().left.words, pair().right.words), ('A', 'D'));
+      expect(pair().pairsLeft, 0);
+    });
+
+    test('Choose again forgets what a task started out of turn set '
+        'aside', () async {
+      await start(six);
+      keep();
+      later();
+      tasks.makeDoNow(named('F'));
+      later();
+      tasks.chooseAgain();
+      later();
+      tasks.startWith(pair().left);
+      later();
+      await tasks.finish(doNow());
+      expect(pair().left.words, 'B');
+      expect(pair().chosen, isFalse);
+    });
+
+    test('Just added holds the newest three, each leaving for good once '
+        'picked, Do now, sent to the end or done, and all of them when the '
+        'day ends; nothing is stored', () async {
+      final id = await start(three);
+      Future<void> add(String words) async {
+        later();
+        tasks.noteAdded((await tasks.add(words, noteId: id))!);
+      }
+
+      List<String> justAdded() => words(tasks.justAddedIn(null));
+      for (final each in ['D', 'E', 'F', 'G']) {
+        await add(each);
+      }
+      expect(justAdded(), ['G', 'F', 'E']);
+      expect(words(tasks.read().open), ['A', 'B', 'C', 'D', 'E', 'F', 'G']);
+      expect(tasks.justAddedIn(id).length, 3);
+      expect(store.data.keys.where((key) => key.contains('dded')), isEmpty);
+
+      later();
+      tasks.dot(named('F'));
+      later();
+      tasks.takeOutOfUpNext(named('F'));
+      expect(justAdded(), ['G', 'E']);
+      later();
+      tasks.moveToEnd(named('E'));
+      expect(justAdded(), ['G']);
+      later();
+      await tasks.setDone(named('G'), done: true);
+      expect(justAdded(), isEmpty);
+
+      await add('H');
+      later();
+      tasks.makeDoNow(named('H'));
+      expect(justAdded(), isEmpty);
+
+      await add('I');
+      expect(justAdded(), ['I']);
+      clock = DateTime(2026, 11, 20, 9);
+      expect(justAdded(), isEmpty);
+    });
   });
 
   test(

@@ -248,6 +248,7 @@ class PhoneCalendar private constructor(
             Attendees.ATTENDEE_EMAIL,
             Attendees.ATTENDEE_STATUS,
             Attendees.ATTENDEE_RELATIONSHIP,
+            Attendees.ATTENDEE_TYPE,
         )
         for (chunk in eventIds.chunked(400)) {
             activity.contentResolver.query(
@@ -263,6 +264,7 @@ class PhoneCalendar private constructor(
                         "email" to row.text(2),
                         "status" to if (row.isNull(3)) null else row.getInt(3),
                         "relationship" to if (row.isNull(4)) null else row.getInt(4),
+                        "type" to if (row.isNull(5)) null else row.getInt(5),
                     )
                 }
             }

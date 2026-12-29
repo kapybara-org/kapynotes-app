@@ -119,11 +119,16 @@ abstract class SpeechApi {
   /// Writes something else from the transcript: a post, or whatever
   /// [instruction] asks for. Spends from the same per-recording budget as a
   /// summary, which is what keeps it from being a free language model.
+  ///
+  /// With [post], the contract's network (KAP-1079), the server writes a
+  /// post for it by its own post rules and [instruction] isn't sent: the
+  /// server takes one or the other.
   Future<RewriteResult> rewrite({
     required String jobId,
     required String lang,
     required String text,
     required String instruction,
+    String? post,
   });
 }
 
@@ -132,7 +137,19 @@ class RewriteResult {
   final String engine;
   final String text;
 
-  const RewriteResult({required this.engine, required this.text});
+  /// For a post: the story it left out, the server's label for it.
+  final String? another;
+
+  /// For a post: the recording held too little to post, and [text] is the
+  /// one question that would make it worth one, never a take.
+  final bool question;
+
+  const RewriteResult({
+    required this.engine,
+    required this.text,
+    this.another,
+    this.question = false,
+  });
 }
 
 /// Error codes the server names, mirrored so the app can act on them rather
@@ -286,6 +303,7 @@ class HttpSpeechApi implements SpeechApi {
     required String lang,
     required String text,
     required String instruction,
+    String? post,
   }) async {
     final body = await _json(
       'POST',
@@ -294,10 +312,18 @@ class HttpSpeechApi implements SpeechApi {
         'jobId': jobId,
         'lang': lang,
         'text': text,
-        'instruction': instruction.trim(),
+        if (post != null) 'post': post else 'instruction': instruction.trim(),
       },
     );
-    return RewriteResult(engine: '${body['engine']}', text: '${body['text']}');
+    final another = body['another'];
+    return RewriteResult(
+      engine: '${body['engine']}',
+      text: '${body['text']}',
+      another: another is String && another.trim().isNotEmpty
+          ? another.trim()
+          : null,
+      question: post != null && body['question'] == 1,
+    );
   }
 
   Future<Map<String, Object?>> _json(

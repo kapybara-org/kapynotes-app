@@ -103,7 +103,11 @@ void main() {
       semantics.dispose();
       memory.setView(CalendarView.week);
       await tester.pumpAndSettle();
-      expect(['December 2026', 'Dec 2026', 'Dec'], contains(title(tester)));
+      expect([
+        '10–12 December 2026',
+        '10–12 Dec',
+        'Dec',
+      ], contains(title(tester)));
       expect(whole(tester, key('calendar-page-title')), isTrue);
     }, variant: onMac);
 
@@ -140,6 +144,10 @@ void main() {
         expect(size(), 17, reason: '$width wide');
       }
       await narrow(tester, 400);
+      expect(title(tester), 'Thu 10');
+      expect(size(), 17);
+      // Previous, Today and Next as one group leave the title these 10.
+      await narrow(tester, 390);
       expect(title(tester), 'Thu 10');
       expect(size(), 15);
       await narrow(tester, 400, view: CalendarView.week);
@@ -368,6 +376,38 @@ void main() {
       for (final words in [design, hiring]) {
         expect(words.left, greaterThanOrEqualTo(thursday.left));
         expect(words.right, lessThanOrEqualTo(thursday.right + 0.5));
+      }
+    }, variant: onMac);
+
+    testWidgets('400 wide, a title too narrow for one of its words keeps it '
+        'whole on one line, cut with an ellipsis, and no line of a meeting '
+        'breaks inside a word', (tester) async {
+      await narrow(tester, 400, view: CalendarView.week);
+      final design = tester.renderObject<RenderParagraph>(
+        find.text('Design review: Calendar'),
+      );
+      expect(design.maxLines, 1, reason: '"Desi" / "gn" before');
+      for (final element in find.byType(Text).evaluate()) {
+        final text = element.widget as Text;
+        final words = text.data;
+        if (words == null || !words.contains(' ')) continue;
+        final paragraph = element.renderObject! as RenderParagraph;
+        if ((paragraph.maxLines ?? 2) < 2) continue;
+        final boxes = paragraph.getBoxesForSelection(
+          TextSelection(baseOffset: 0, extentOffset: words.length),
+        );
+        final tops = {for (final box in boxes) box.top}.toList()..sort();
+        for (final top in tops.skip(1)) {
+          final start = paragraph
+              .getPositionForOffset(Offset(0, top + 1))
+              .offset;
+          if (start <= 0 || start >= words.length) continue;
+          expect(
+            words[start - 1] == ' ' || words[start] == ' ',
+            isTrue,
+            reason: '"$words" breaks at $start',
+          );
+        }
       }
     }, variant: onMac);
 
@@ -726,7 +766,7 @@ void main() {
 
         memory.setView(CalendarView.month);
         await t.pumpAndSettle();
-        await t.tap(key('calendar-month-day-12-14'));
+        await t.tap(key('calendar-month-date-12-14'));
         await t.pumpAndSettle();
         expect(memory.view, CalendarView.day);
         opensAt(t, DateTime(2026, 12, 14), 8, before: false, why: 'Month');

@@ -169,6 +169,8 @@ void main() {
         'is client ko kal call karna yaad dila dena',
         'is note mein ek task jod do',
         'is invoice ko pay karna yaad dilana.',
+        'is note ki ek list banao',
+        'is par ek chhota summary likho',
       ]) {
         expect(asksForChange(question), isTrue, reason: question);
       }

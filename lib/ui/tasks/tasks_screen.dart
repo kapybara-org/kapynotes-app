@@ -1,3 +1,5 @@
+export 'task_composer.dart' show moveTaskToNote;
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -35,16 +37,15 @@ import '../calendar/calendar_details.dart' show CalendarDetails;
 import '../page_taken.dart' show PageTaken, onePage;
 import '../page_toolbar.dart'
     show ActionsRoom, ToolbarActionsRoom, ToolbarCrumb;
-import '../reminders/reminder_notices.dart';
 import '../reminders/reminder_time.dart';
 import '../reminders/when_picker.dart' show WhenFor;
 import '../reminders/when_route.dart';
 import '../side_panel.dart';
 import '../split_view.dart' show PageStart, PastPane;
-import '../tag_colours.dart' show TagMarks;
 import '../sidebar_timestamp.dart';
 import '../window_pane.dart';
 import 'task_choice.dart';
+import 'task_composer.dart';
 import 'task_choice_cards.dart';
 import 'task_menu.dart';
 import 'task_place.dart';
@@ -88,7 +89,7 @@ String? get doneShortcutLabel => !AppPlatform.hasPointer
 /// Up next and the rest of the list in the order tasks were added. There are
 /// no dates to plan by and no sort: the method needs the one fixed order.
 /// The parts of Today a row can be held in for a visit.
-enum _Part { upNext, rest, done }
+enum _Part { upNext, rest, done, justAdded, found, foundLater, foundDone }
 
 class TasksScreen extends StatefulWidget {
   const TasksScreen({
@@ -276,6 +277,16 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
   /// puts the field away too.
   bool _composerRose = false;
 
+  /// Find a task: whether its field shows, and what it holds. While it holds
+  /// words, the page shows only the tasks they find.
+  bool _finding = false;
+  final _find = TextEditingController();
+  final _findFocus = FocusNode(debugLabel: 'Find a task');
+
+  /// Where the page was scrolled when Find a task opened, to go back to.
+  double? _findFrom;
+  final _findPage = GlobalKey();
+
   @override
   void initState() {
     super.initState();
@@ -283,6 +294,8 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     widget.addFocus.addListener(_focusChanged);
     _descriptionFocus.addListener(_focusChanged);
     widget.controller.sheetRequest.addListener(_takeSheetRequest);
+    widget.controller.findRequest.addListener(_takeFindRequest);
+    _find.addListener(_focusChanged);
     FocusManager.instance.addListener(_typingChanged);
     _listFocus.addListener(_listFocusChanged);
     _followFilter();
@@ -292,6 +305,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       if (!mounted) return;
       _typingChanged();
       _takeSheetRequest();
+      _takeFindRequest();
       // Once the frame's own focus moves have landed (the page it replaced
       // letting go, New task's add row), the pair's keys work at once.
       if (!widget.phone) scheduleMicrotask(_takeKeys);
@@ -421,6 +435,9 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     FocusManager.instance.removeListener(_typingChanged);
     widget.controller.sheetRequest.removeListener(_takeSheetRequest);
+    widget.controller.findRequest.removeListener(_takeFindRequest);
+    _find.dispose();
+    _findFocus.dispose();
     _listFocus.dispose();
     _pageFocus.dispose();
     widget.addFocus.removeListener(_focusChanged);
@@ -555,9 +572,13 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     return true;
   }
 
-  /// esc: stops going through old tasks, which changes no task. False when
-  /// that isn't showing.
+  /// esc: closes Find a task, or stops going through old tasks, which
+  /// changes no task. False when neither is showing.
   bool stopReview() {
+    if (_finding) {
+      closeFind();
+      return true;
+    }
     if (!_reviewing) return false;
     _stopReview();
     return true;
@@ -583,9 +604,89 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     return id == null ? null : _tasks.notes.byId(id);
   }
 
+  void _takeFindRequest() {
+    final request = widget.controller.findRequest.value;
+    if (request == null || !mounted || widget.sheet) return;
+    widget.controller.findRequest.value = null;
+    openFind(request.text);
+  }
+
+  ScrollPosition? get _scroll {
+    final page = _findPage.currentContext;
+    return page == null ? null : Scrollable.maybeOf(page)?.position;
+  }
+
+  /// Find a task, from the bar's button, ⌘F, or Search's "Show all N in
+  /// Tasks" with [text] in it.
+  void openFind([String? text]) {
+    if (!mounted || widget.sheet) return;
+    if (!_finding) _findFrom = _scroll?.pixels;
+    setState(() => _finding = true);
+    _find.value = text == null
+        ? _find.value.copyWith(
+            selection: TextSelection(
+              baseOffset: 0,
+              extentOffset: _find.text.length,
+            ),
+          )
+        : TextEditingValue(
+            text: text,
+            selection: TextSelection.collapsed(offset: text.length),
+          );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _finding) _findFocus.requestFocus();
+    });
+  }
+
+  /// Esc or ×: the page as it was before Find a task opened, or with [top]
+  /// at its top, where Do now shows.
+  void closeFind({bool top = false}) {
+    if (!_finding) return;
+    final back = top ? 0.0 : _findFrom;
+    _find.clear();
+    setState(() {
+      _finding = false;
+      _findFrom = null;
+      _held.removeWhere((_, held) => held.$1.index >= _Part.found.index);
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final scroll = _scroll;
+      if (!mounted || back == null || scroll == null || !scroll.hasPixels) {
+        return;
+      }
+      scroll.jumpTo(back.clamp(scroll.minScrollExtent, scroll.maxScrollExtent));
+    });
+    if (widget.phone) {
+      _findFocus.unfocus();
+    } else {
+      _listFocus.requestFocus();
+    }
+  }
+
+  /// Do now for [item], out of turn: whatever was on show waits for it.
+  /// From Find a task, the page goes back to its top, where it shows.
+  void _startNow(TaskItem item) {
+    _tasks.makeDoNow(item);
+    if (_finding) {
+      closeFind(top: true);
+      return;
+    }
+    final scroll = _scroll;
+    if (scroll != null && scroll.hasPixels && scroll.pixels > 0) {
+      unawaited(
+        scroll.animateTo(
+          0,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOut,
+        ),
+      );
+    }
+  }
+
   /// Adds what the composer holds: the words, with the description, time
-  /// and note given, and keeps the note for the next one.
-  Future<void> _add() async {
+  /// and note given, and keeps the note for the next one. With [now] it is
+  /// Do now at once; otherwise it heads Just added, brought into view.
+  Future<void> _add({bool now = false}) async {
     final words = _words.text;
     if (words.trim().isEmpty) return;
     final description = _description.text;
@@ -606,11 +707,30 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       description: description,
     );
     if (!mounted) return;
+    final item = id == null ? null : _tasks.read().byId(id);
+    if (now && item != null) {
+      setState(() => _washId = null);
+      _startNow(item);
+      return;
+    }
+    if (id != null) _tasks.noteAdded(id);
     setState(() => _washId = id);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final row = _washKey.currentContext;
-      // A row folded away under Up next's line is out of sight too.
       if (!mounted || (row != null && _inSight(row))) return;
+      if (row != null) {
+        unawaited(
+          Scrollable.ensureVisible(
+            row,
+            alignment: 0.2,
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOut,
+          ),
+        );
+        return;
+      }
+      // Added where this page doesn't show it, as a note another filter
+      // or a later day holds.
       Toast.show(context, 'Added to the end of the list');
     });
   }
@@ -796,9 +916,10 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               bottom: phone ? 120 : math.max(48, KapyBarRoom.of(context)),
             ),
             child: Column(
+              key: _findPage,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                ?filtered,
+                if (!_finding) ?filtered,
                 Align(
                   alignment: Alignment.topLeft,
                   child: Padding(
@@ -807,14 +928,32 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                     ),
                     child: SizedBox(
                       width: width,
-                      child: BackForwardSlide(
-                        child: widget.filter.done
-                            ? _done(board)
-                            : Focus(
-                                focusNode: _listFocus,
-                                onKeyEvent: _listKey,
-                                child: _today(board),
-                              ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (_finding)
+                            _FindRow(
+                              phone: phone,
+                              controller: _find,
+                              focus: _findFocus,
+                              onClose: closeFind,
+                            ),
+                          BackForwardSlide(
+                            child: _find.text.trim().isNotEmpty
+                                ? Focus(
+                                    focusNode: _listFocus,
+                                    onKeyEvent: _listKey,
+                                    child: _results(board),
+                                  )
+                                : widget.filter.done
+                                ? _done(board)
+                                : Focus(
+                                    focusNode: _listFocus,
+                                    onKeyEvent: _listKey,
+                                    child: _today(board),
+                                  ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -885,198 +1024,210 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
           ],
         );
       }
-      if (widget.phone) return page;
+      if (widget.phone) return NoteDotCounts(board: board, child: page);
       final panel = widget.notePanel;
       final note = _panelNote(board);
-      return LayoutBuilder(
-        builder: (context, box) {
-          // Under a Mac's row across the window, the body starts under the
-          // list's pane too, and the page past it ([PageStart]).
-          final start = PageStart.of(context);
-          final room = box.maxWidth - start;
-          // By the page's width once the list has settled, so the task
-          // keeps its place while the list slides.
-          _onePage = onePage(
-            context,
-            box.maxWidth - PageStart.settledOf(context),
-            was: _onePage,
-          );
-          final taken = _onePage && box.hasBoundedHeight;
-          final keysTaken = taken && details != null;
-          if (keysTaken != _taken) {
-            _taken = keysTaken;
-            // The keys go over with the task, and back with it.
-            if (_listFocus.hasFocus || _pageFocus.hasFocus) {
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (!mounted) return;
-                (keysTaken ? _pageFocus : _listFocus).requestFocus();
-              });
-            }
-          }
-          final noteAsked =
-              panel != null &&
-              note != null &&
-              panel.shown &&
-              !KapyAiDock.isOpenBeside(context);
-          final noteBeside =
-              panel != null &&
-              noteAsked &&
-              room - panel.width >= _listBesideNote;
-          // One panel holds the right edge at a time. A task's Details or Kapy
-          // AI, opened over the note, take it while they are open, and the
-          // note comes back as they close.
-          final noteShown = noteAsked && details == null;
-          // A task opened never moves the list. Its Details stand in a column
-          // at the right edge in the note's place, as wide, or where the
-          // page's column ends short of them, over the page's empty side;
-          // elsewhere they lie over the page's right side, as the note does
-          // in a narrow window.
-          final inNotesPlace = !taken && details != null && noteBeside;
-          final column =
-              !taken &&
-              (inNotesPlace ||
-                  details != null && _pageRoomBeside(room, _detailsWidth));
-          final columnWidth = panel != null && inNotesPlace
-              ? panel.width
-              : _detailsWidth;
-          final toolbar = widget.toolbar;
-          // In a page of one column the task takes the page under the bar,
-          // the list kept as it was under it for the way back. The page
-          // stands in the same place either side of the line, so a window
-          // dragged across it keeps the list where it was.
-          final shown = !box.hasBoundedHeight
-              ? page
-              : _takesSecondClick(
-                  PageTaken(
-                    paneKey: const ValueKey('task-page-pane'),
-                    pane: taken && details != null ? _pagePane(details) : null,
-                    under: page,
-                  ),
-                  over: taken,
-                )!;
-          final main = KeyedSubtree(
-            key: _mainKey,
-            child: TaskNoteScope(
-              available: note != null,
-              shown: noteShown,
-              onShow: () => _showNote(),
-              onToggle: noteShown ? _hideNote : () => _showNote(),
-              child: toolbar == null
-                  ? PastPane(child: shown)
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Padding(
-                          padding: EdgeInsets.only(
-                            right: column && !inNotesPlace ? columnWidth : 0,
-                          ),
-                          child: toolbar,
-                        ),
-                        Expanded(child: PastPane(child: shown)),
-                      ],
-                    ),
-            ),
-          );
-          // The page is read first and the task after it, wherever its
-          // panel stands.
-          final editor = details == null || taken
-              ? null
-              : Semantics(
-                  container: true,
-                  sortKey: const OrdinalSortKey(1),
-                  child: TaskEditor(
-                    key: ValueKey(details.id),
-                    item: details,
-                    tasks: _tasks,
-                    images: widget.images,
-                    onRenamed: (id) => setState(() => _sheetId = id),
-                    actions: _actionsFor(
-                      details,
-                      close: () => setState(() => _sheetId = null),
-                      follow: (id) => setState(() => _sheetId = id),
-                    ),
-                  ),
-                );
-          final listed = panel != null && note != null && noteShown
-              ? SidePanelDock(
-                  beside: noteBeside,
-                  width: panel.width,
-                  minWidth: LayoutPrefs.minTaskNoteWidth,
-                  maxWidth: LayoutPrefs.maxTaskNoteWidth,
-                  onWidthChanged: (width) => panel.width = width,
-                  resizeLabel: 'Resize note',
-                  onDismiss: _hideNote,
-                  overlayKey: const ValueKey('task-note-overlay'),
-                  panel: TaskNotePanel(
-                    note: note,
-                    editor: widget.noteEditor!(note, panel.editorKey(note.id)),
-                    onOpenInNotes: () => widget.onOpenNote(note.id),
-                    onClose: _hideNote,
-                  ),
-                  child: main,
-                )
-              : main;
-          // Over the page, nothing dims it: a click on a task still in view
-          // opens that one, and a second click on it changes its words.
-          // Where only a sliver would show beside them, they take it all.
-          // Given all the height it asks for, as inside a scroll view, the
-          // page has no edge to hold a panel at, and stands alone.
-          if (!box.hasBoundedHeight) {
-            _detailsFill = false;
-            return listed;
-          }
-          final fill =
-              room - _detailsWidth - 2 * WindowPane.inset < _leastBesideDetails;
-          _detailsFill = details != null && (taken || !column && fill);
-          final body = SidePanelDock(
-            beside: false,
-            width: fill ? room : _detailsWidth + WindowPane.inset,
-            overlayKey: const ValueKey('task-panel-overlay'),
-            hidesUnder: true,
-            panel: column ? null : _takesSecondClick(editor),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                Semantics(
-                  container: true,
-                  sortKey: const OrdinalSortKey(0),
-                  child: !column
-                      ? listed
-                      : inNotesPlace
-                      ? Padding(
-                          padding: EdgeInsets.only(right: columnWidth),
-                          child: listed,
-                        )
-                      : ClipRect(clipper: RightCut(columnWidth), child: listed),
-                ),
-                if (column && editor != null)
-                  Positioned(
-                    top: 0,
-                    right: 0,
-                    bottom: 0,
-                    width: columnWidth,
-                    child: editor,
-                  ),
-              ],
-            ),
-          );
-          // Escape anywhere in the page or the note puts the note away, once
-          // whatever had the key first, a menu or Details, has let it go.
-          return Focus(
-            canRequestFocus: false,
-            skipTraversal: true,
-            onKeyEvent: (node, event) {
-              if (!noteShown ||
-                  event is! KeyDownEvent ||
-                  event.logicalKey != LogicalKeyboardKey.escape) {
-                return KeyEventResult.ignored;
+      return NoteDotCounts(
+        board: board,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            // Under a Mac's row across the window, the body starts under the
+            // list's pane too, and the page past it ([PageStart]).
+            final start = PageStart.of(context);
+            final room = box.maxWidth - start;
+            // By the page's width once the list has settled, so the task
+            // keeps its place while the list slides.
+            _onePage = onePage(
+              context,
+              box.maxWidth - PageStart.settledOf(context),
+              was: _onePage,
+            );
+            final taken = _onePage && box.hasBoundedHeight;
+            final keysTaken = taken && details != null;
+            if (keysTaken != _taken) {
+              _taken = keysTaken;
+              // The keys go over with the task, and back with it.
+              if (_listFocus.hasFocus || _pageFocus.hasFocus) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (!mounted) return;
+                  (keysTaken ? _pageFocus : _listFocus).requestFocus();
+                });
               }
-              _hideNote();
-              return KeyEventResult.handled;
-            },
-            child: body,
-          );
-        },
+            }
+            final noteAsked =
+                panel != null &&
+                note != null &&
+                panel.shown &&
+                !KapyAiDock.isOpenBeside(context);
+            final noteBeside =
+                panel != null &&
+                noteAsked &&
+                room - panel.width >= _listBesideNote;
+            // One panel holds the right edge at a time. A task's Details or Kapy
+            // AI, opened over the note, take it while they are open, and the
+            // note comes back as they close.
+            final noteShown = noteAsked && details == null;
+            // A task opened never moves the list. Its Details stand in a column
+            // at the right edge in the note's place, as wide, or where the
+            // page's column ends short of them, over the page's empty side;
+            // elsewhere they lie over the page's right side, as the note does
+            // in a narrow window.
+            final inNotesPlace = !taken && details != null && noteBeside;
+            final column =
+                !taken &&
+                (inNotesPlace ||
+                    details != null && _pageRoomBeside(room, _detailsWidth));
+            final columnWidth = panel != null && inNotesPlace
+                ? panel.width
+                : _detailsWidth;
+            final toolbar = widget.toolbar;
+            // In a page of one column the task takes the page under the bar,
+            // the list kept as it was under it for the way back. The page
+            // stands in the same place either side of the line, so a window
+            // dragged across it keeps the list where it was.
+            final shown = !box.hasBoundedHeight
+                ? page
+                : _takesSecondClick(
+                    PageTaken(
+                      paneKey: const ValueKey('task-page-pane'),
+                      pane: taken && details != null
+                          ? _pagePane(details)
+                          : null,
+                      under: page,
+                    ),
+                    over: taken,
+                  )!;
+            final main = KeyedSubtree(
+              key: _mainKey,
+              child: TaskNoteScope(
+                available: note != null,
+                shown: noteShown,
+                onShow: () => _showNote(),
+                onToggle: noteShown ? _hideNote : () => _showNote(),
+                child: toolbar == null
+                    ? PastPane(child: shown)
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Padding(
+                            padding: EdgeInsets.only(
+                              right: column && !inNotesPlace ? columnWidth : 0,
+                            ),
+                            child: toolbar,
+                          ),
+                          Expanded(child: PastPane(child: shown)),
+                        ],
+                      ),
+              ),
+            );
+            // The page is read first and the task after it, wherever its
+            // panel stands.
+            final editor = details == null || taken
+                ? null
+                : Semantics(
+                    container: true,
+                    sortKey: const OrdinalSortKey(1),
+                    child: TaskEditor(
+                      key: ValueKey(details.id),
+                      item: details,
+                      tasks: _tasks,
+                      images: widget.images,
+                      onRenamed: (id) => setState(() => _sheetId = id),
+                      actions: _actionsFor(
+                        details,
+                        close: () => setState(() => _sheetId = null),
+                        follow: (id) => setState(() => _sheetId = id),
+                      ),
+                    ),
+                  );
+            final listed = panel != null && note != null && noteShown
+                ? SidePanelDock(
+                    beside: noteBeside,
+                    width: panel.width,
+                    minWidth: LayoutPrefs.minTaskNoteWidth,
+                    maxWidth: LayoutPrefs.maxTaskNoteWidth,
+                    onWidthChanged: (width) => panel.width = width,
+                    resizeLabel: 'Resize note',
+                    onDismiss: _hideNote,
+                    overlayKey: const ValueKey('task-note-overlay'),
+                    panel: TaskNotePanel(
+                      note: note,
+                      editor: widget.noteEditor!(
+                        note,
+                        panel.editorKey(note.id),
+                      ),
+                      onOpenInNotes: () => widget.onOpenNote(note.id),
+                      onClose: _hideNote,
+                    ),
+                    child: main,
+                  )
+                : main;
+            // Over the page, nothing dims it: a click on a task still in view
+            // opens that one, and a second click on it changes its words.
+            // Where only a sliver would show beside them, they take it all.
+            // Given all the height it asks for, as inside a scroll view, the
+            // page has no edge to hold a panel at, and stands alone.
+            if (!box.hasBoundedHeight) {
+              _detailsFill = false;
+              return listed;
+            }
+            final fill =
+                room - _detailsWidth - 2 * WindowPane.inset <
+                _leastBesideDetails;
+            _detailsFill = details != null && (taken || !column && fill);
+            final body = SidePanelDock(
+              beside: false,
+              width: fill ? room : _detailsWidth + WindowPane.inset,
+              overlayKey: const ValueKey('task-panel-overlay'),
+              hidesUnder: true,
+              panel: column ? null : _takesSecondClick(editor),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Semantics(
+                    container: true,
+                    sortKey: const OrdinalSortKey(0),
+                    child: !column
+                        ? listed
+                        : inNotesPlace
+                        ? Padding(
+                            padding: EdgeInsets.only(right: columnWidth),
+                            child: listed,
+                          )
+                        : ClipRect(
+                            clipper: RightCut(columnWidth),
+                            child: listed,
+                          ),
+                  ),
+                  if (column && editor != null)
+                    Positioned(
+                      top: 0,
+                      right: 0,
+                      bottom: 0,
+                      width: columnWidth,
+                      child: editor,
+                    ),
+                ],
+              ),
+            );
+            // Escape anywhere in the page or the note puts the note away, once
+            // whatever had the key first, a menu or Details, has let it go.
+            return Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onKeyEvent: (node, event) {
+                if (!noteShown ||
+                    event is! KeyDownEvent ||
+                    event.logicalKey != LogicalKeyboardKey.escape) {
+                  return KeyEventResult.ignored;
+                }
+                _hideNote();
+                return KeyEventResult.handled;
+              },
+              child: body,
+            );
+          },
+        ),
       );
     },
   );
@@ -1287,11 +1438,17 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     _Part? part,
     int index = 0,
     bool marks = true,
+    bool doNowShown = false,
+    String? day,
   }) {
     final done = item.line.done;
     final onTick = _tasks.canEdit(item.note)
         ? () => _tick(item, part, index)
         : null;
+    // Out of turn: Do now for any open task of today's list.
+    final onDoNow = done || item.doNow || (_tasks.waits?.call(item) ?? false)
+        ? null
+        : () => _startNow(item);
     final menu = _menuFor(
       board,
       item,
@@ -1312,6 +1469,8 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
         wash: item.id == _washId,
         menu: menu,
         onTick: onTick,
+        onDoNow: doNowShown ? onDoNow : null,
+        day: day,
         onOpen: () => _openSheet(item),
       );
     }
@@ -1326,6 +1485,9 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       chosen: _keysOnList && _listFocus.hasFocus && item.id == _sheetId,
       menu: menu,
       onTick: onTick,
+      onDoNow: onDoNow,
+      doNowShown: doNowShown,
+      day: day,
       editing: item.id == _editingId,
       // Over the whole page, the Details a double-click's first click
       // opened put themselves away, so the words change in view.
@@ -1507,6 +1669,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
   bool _blank(TaskBoard board) =>
       widget.phone &&
       !widget.sheet &&
+      !_finding &&
       !widget.filter.done &&
       _open(board).isEmpty &&
       _waiting(board).isEmpty &&
@@ -1537,21 +1700,46 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     final choice = _choice;
     final stage = choice.stage;
     String? labelOf(TaskItem item) => _labelOf(board, item);
-    final onStage = <String>{
+    // The cards' own tasks; the evening's rows give way to Just added.
+    final carded = <String>{
       ...switch (stage) {
         PairStage(:final left, :final right) => [left.id, right.id],
         DoNowStage(:final item) => [item.id],
-        EveningStage(:final left) => [for (final item in left) item.id],
-        EmptyStage() => const <String>[],
+        _ => const <String>[],
       },
     };
-    List<(int, TaskItem)> shown(Iterable<TaskItem> live, _Part part) => [
-      for (final (index, item) in _place(board, live, part, onStage).indexed)
+    final onStage = <String>{
+      ...carded,
+      if (stage case EveningStage(:final left)) ...[
+        for (final item in left) item.id,
+      ],
+    };
+    List<(int, TaskItem)> shown(
+      Iterable<TaskItem> live,
+      _Part part, [
+      Set<String>? staged,
+    ]) => [
+      for (final (index, item) in _place(
+        board,
+        live,
+        part,
+        staged ?? onStage,
+      ).indexed)
         (index, item),
     ];
-    final upNext = shown(choice.upNext, _Part.upNext);
-    final rest = shown(choice.rest, _Part.rest);
-    final done = shown(finished, _Part.done);
+    // Just added, newest first, apart from the list so none shows twice.
+    final justAdded = widget.sheet
+        ? const <(int, TaskItem)>[]
+        : shown(
+            _tasks.justAddedIn(_noteId).where((i) => !carded.contains(i.id)),
+            _Part.justAdded,
+            carded,
+          );
+    final apart = {for (final (_, item) in justAdded) item.id};
+    bool listed(TaskItem item) => !apart.contains(item.id);
+    final upNext = shown(choice.upNext.where(listed), _Part.upNext);
+    final rest = shown(choice.rest.where(listed), _Part.rest);
+    final done = shown(finished.where(listed), _Part.done);
     final waiting = _waiting(board);
     // Up next is what comes next: the picks, then the list, then what was
     // ticked today. The first few show; the rest fold under one line.
@@ -1599,7 +1787,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                 style: TextRole.body.inColor(ink.quiet, touch: false),
               ),
             )
-          else if (!phone)
+          else if (!phone && !_finding)
             _addRow(board),
         ],
         const SizedBox(height: 12),
@@ -1658,7 +1846,10 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
             finished: finished.length,
             phone: phone,
             onKeepGoing: _tasks.keepGoing,
-            left: [for (final item in left) _row(board, item)],
+            left: [
+              for (final item in left)
+                if (listed(item)) _row(board, item),
+            ],
           ),
         },
         if (stage is EveningStage && finished.isNotEmpty)
@@ -1669,6 +1860,23 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               onPressed: widget.onOpenDone,
             ),
           ),
+        if (justAdded.isNotEmpty) ...[
+          _Heading('Just added', phone: phone, start: 14),
+          _PhoneRows(
+            key: const ValueKey('tasks-just-added'),
+            phone: phone,
+            rows: [
+              for (final (index, item) in justAdded)
+                _row(
+                  board,
+                  item,
+                  part: _Part.justAdded,
+                  index: index,
+                  doNowShown: true,
+                ),
+            ],
+          ),
+        ],
         if (coming.isNotEmpty || reviewed != null) ...[
           if (headed)
             _UpNextHeading(
@@ -1700,7 +1908,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                 onStop: _stopReview,
               ),
             ),
-          _PhoneCard(
+          _PhoneRows(
             phone: phone,
             rows: [
               for (final (part, index, item) in coming.take(shownRows))
@@ -1715,7 +1923,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               onToggle: () => setState(() => _restOpen = !_restOpen),
             ),
             if (_restOpen)
-              _PhoneCard(
+              _PhoneRows(
                 phone: phone,
                 rows: [
                   for (final (part, index, item) in coming.skip(shownRows))
@@ -1745,9 +1953,13 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     _Part part,
     Set<String> staged,
   ) {
+    // Find a task holds its rows apart from Today's.
+    bool finding(_Part at) => at.index >= _Part.found.index;
     final rows = [
       for (final item in live)
-        if (!_held.containsKey(item.id)) item,
+        if (_held[item.id] case final held
+            when held == null || finding(held.$1) != finding(part))
+          item,
     ];
     final held = [
       for (final MapEntry(key: id, value: (at, index)) in _held.entries)
@@ -1814,7 +2026,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
 
   Widget _addRow(TaskBoard board) {
     final now = _tasks.now();
-    return _Composer(
+    return TaskComposer(
       phone: widget.phone,
       controller: _words,
       focus: widget.addFocus,
@@ -1827,7 +2039,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       shortcut: widget.newTaskShortcut,
       target: _addTarget,
       labelOf: widget.labelOf,
-      choices: _pickerNotes(board),
+      choices: taskPickerNotes(board, canEdit: _tasks.canEdit),
       onChoose: (noteId) => setState(() {
         _target = noteId;
         _targetChosen = true;
@@ -1835,8 +2047,137 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       onWhen: _pickAddTime,
       onPicking: (picking) => setState(() => _picking = picking),
       onSubmit: () => unawaited(_add()),
+      onDoNow: () => unawaited(_add(now: true)),
       onLeave: _listFocus.requestFocus,
     );
+  }
+
+  /// Find a task's results: today's open tasks in list order, then those
+  /// waiting for a later day with their day, then the done ones, newest
+  /// first, every one in view. Each can be ticked, opened and started.
+  Widget _results(TaskBoard board) {
+    final ink = TaskInk.of(context);
+    final phone = widget.phone;
+    final query = _find.text.trim();
+    final terms = noteSearchTerms(query);
+    bool found(TaskItem item) => board.finds(item, terms);
+    List<(int, TaskItem)> shown(Iterable<TaskItem> live, _Part part) => [
+      for (final (index, item) in _place(
+        board,
+        live.where(found),
+        part,
+        const {},
+      ).indexed)
+        (index, item),
+    ];
+    final today = _tasks.openIn(null);
+    final todayIds = {for (final item in today) item.id};
+    final open = shown(today, _Part.found);
+    final later = shown(
+      board.open.where((item) => !todayIds.contains(item.id)),
+      _Part.foundLater,
+    );
+    final done = shown(
+      [...board.done]..sort((a, b) => b.doneAt!.compareTo(a.doneAt!)),
+      _Part.foundDone,
+    );
+    if (open.isEmpty && later.isEmpty && done.isEmpty) {
+      final canAdd = switch (_addTarget) {
+        final target? => _tasks.canEdit(target),
+        null => true,
+      };
+      return Padding(
+        key: const ValueKey('tasks-find-none'),
+        padding: EdgeInsets.fromLTRB(phone ? 0 : 10, 20, phone ? 0 : 10, 0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'No tasks match “$query”',
+              style: TextRole.body.inColor(ink.secondary, touch: phone),
+            ),
+            if (canAdd) ...[
+              const SizedBox(height: 10),
+              TaskButton(
+                key: const ValueKey('tasks-find-add'),
+                semantics: 'Add “$query” as a task',
+                onPressed: () => _addFound(query),
+                height: phone ? 44 : 28,
+                innerHeight: phone ? 34 : 28,
+                padding: 10,
+                fill: ink.fill,
+                children: [
+                  KapyIcon(KapyIcons.addRounded, size: 14, color: ink.text),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      'Add “$query” as a task',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextRole.body.inColor(ink.text, touch: phone),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+    final days = NoteDayScope.maybeOf(context);
+    String? dayOf(TaskItem item) => switch (taskDay(item, days)) {
+      final day? => SidebarTimestamp.dayAndDate(day),
+      null => null,
+    };
+    return Column(
+      key: const ValueKey('tasks-find-results'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(height: phone ? 4 : 12),
+        if (open.isNotEmpty)
+          _PhoneRows(
+            phone: phone,
+            rows: [
+              for (final (index, item) in open)
+                _row(board, item, part: _Part.found, index: index),
+            ],
+          ),
+        if (later.isNotEmpty) ...[
+          _Heading('Later', phone: phone),
+          _PhoneRows(
+            phone: phone,
+            rows: [
+              for (final (index, item) in later)
+                _row(
+                  board,
+                  item,
+                  part: _Part.foundLater,
+                  index: index,
+                  day: dayOf(item),
+                ),
+            ],
+          ),
+        ],
+        if (done.isNotEmpty) ...[
+          _Heading('Done', phone: phone),
+          _PhoneRows(
+            phone: phone,
+            rows: [
+              for (final (index, item) in done)
+                _row(board, item, part: _Part.foundDone, index: index),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// "Add … as a task", when Find a task finds none: the words typed join
+  /// the list as any new task does.
+  void _addFound(String words) {
+    closeFind();
+    _words.text = words;
+    unawaited(_add());
   }
 
   /// When, for the task being written: a day, a time and Remind me, kept
@@ -1856,7 +2197,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
           : (day: time.day, minute: time.minute, alert: time.alert),
       repeat: _addRepeat,
       onSave: (choice) => setState(() {
-        _addTime = TaskTime(choice.day, choice.minute, alert: choice.alert);
+        _addTime = TaskTime(choice.day, choice.minute!, alert: choice.alert);
         _addRepeat = choice.repeat;
       }),
       onRemove: time == null
@@ -1913,17 +2254,6 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
         ),
       ),
     );
-  }
-
-  /// The notes the add row can write into: the ones with tasks that this
-  /// person can change, then the note for tasks with no note leads as
-  /// "No note".
-  List<Note> _pickerNotes(TaskBoard board) {
-    final seen = <String>{?board.home?.id};
-    return [
-      for (final item in [...board.open, ...board.done])
-        if (_tasks.canEdit(item.note) && seen.add(item.note.id)) item.note,
-    ];
   }
 
   /// What the Filtered chip names: the filter as its menu does.
@@ -2057,11 +2387,19 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
 }
 
 /// "Up next" over the chosen tasks.
+/// A part of the list's name, "Up next" or "Later": semibold, in ink.
+TextStyle _headingStyle(TaskInk ink, {required bool phone}) => phone
+    ? TextRole.body.inColor(ink.text, weight: AppWeight.semibold, touch: false)
+    : taskText(15, 20, ink.text, AppWeight.semibold);
+
 class _Heading extends StatelessWidget {
-  const _Heading(this.text, {required this.phone});
+  const _Heading(this.text, {required this.phone, this.start = 10});
 
   final String text;
   final bool phone;
+
+  /// Its inset on a computer: Up next's own, where it stands over that.
+  final double start;
 
   @override
   Widget build(BuildContext context) {
@@ -2071,13 +2409,8 @@ class _Heading extends StatelessWidget {
       child: Padding(
         padding: phone
             ? const EdgeInsets.only(top: 16, bottom: 2)
-            : const EdgeInsets.only(left: 10, top: 24, bottom: 6),
-        child: Text(
-          text,
-          style: phone
-              ? TextRole.body.inColor(ink.quiet, touch: false)
-              : TextRole.secondary.inColor(ink.quiet, touch: false),
-        ),
+            : EdgeInsets.only(left: start, top: 24, bottom: 6),
+        child: Text(text, style: _headingStyle(ink, phone: phone)),
       ),
     );
   }
@@ -2110,7 +2443,7 @@ class _UpNextHeading extends StatelessWidget {
         : TextRole.secondary.inColor(ink.quiet, touch: false);
     final heading = Semantics(
       header: true,
-      child: Text('Up next', style: style),
+      child: Text('Up next', style: _headingStyle(ink, phone: phone)),
     );
     final padding = phone
         ? const EdgeInsets.only(top: 16, bottom: 2)
@@ -2360,26 +2693,32 @@ class _NoTasks extends StatelessWidget {
   }
 }
 
-/// A phone's rows in a card, as Refine D v2 draws Up next (2MND-0); on a
-/// window the rows sit on the page.
-class _PhoneCard extends StatelessWidget {
-  const _PhoneCard({required this.phone, required this.rows});
+/// The list's rows on the page; on a phone a hairline parts each row from
+/// the next, from where the words start, as the phone's Tasks board draws
+/// Up next.
+class _PhoneRows extends StatelessWidget {
+  const _PhoneRows({super.key, required this.phone, required this.rows});
 
   final bool phone;
   final List<Widget> rows;
 
   @override
   Widget build(BuildContext context) {
-    final column = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: rows,
+    final line = Padding(
+      padding: const EdgeInsetsDirectional.only(start: 44),
+      child: Container(
+        height: AppHairline.of(context),
+        color: TaskInk.of(context).hairline,
+      ),
     );
-    if (!phone || rows.isEmpty) return column;
-    return Container(
-      padding: const EdgeInsets.only(left: 2, right: 16),
-      clipBehavior: Clip.antiAlias,
-      decoration: taskCard(context),
-      child: column,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (index, row) in rows.indexed) ...[
+          if (phone && index > 0) line,
+          row,
+        ],
+      ],
     );
   }
 }
@@ -2394,6 +2733,15 @@ String? _listTime(TaskItem item, DateTime now) => switch (item.entry.due) {
   ),
   (:final day, time: null) => reminderDay(day, today: dateOnly(now)),
   null => null,
+};
+
+/// Whether [item]'s time has gone by with it still open: its hour has
+/// passed, or with no hour its day has. Its time then reads in the danger
+/// colour, as on the calendar.
+bool _overdue(TaskItem item, DateTime now) => switch (item.entry.due) {
+  (:final day, time: final time?) => atMinute(day, time.minute).isBefore(now),
+  (:final day, time: null) => day.isBefore(dateOnly(now)),
+  null => false,
 };
 
 /// Later: how many tasks wait for their day, and the soonest of
@@ -2549,716 +2897,6 @@ class _FilterMenuRow extends StatelessWidget {
   }
 }
 
-/// Adding a task (Phone 2, Desktop 3): the words, and under them, while it
-/// is being written, a quiet Description line, then When, the note it goes
-/// into, and Add. Return in either field adds and keeps the composer for the
-/// next one; Shift-Return, or a phone keyboard's return, starts a new line
-/// in the description; esc leaves. On a window it rests as one row in the
-/// card's colour with its note and key; on a phone it is the sheet over the
-/// keyboard.
-class _Composer extends StatelessWidget {
-  const _Composer({
-    required this.phone,
-    required this.controller,
-    required this.focus,
-    required this.description,
-    required this.descriptionFocus,
-    required this.open,
-    required this.time,
-    required this.repeat,
-    required this.today,
-    required this.shortcut,
-    required this.target,
-    required this.labelOf,
-    required this.choices,
-    required this.onChoose,
-    required this.onWhen,
-    required this.onPicking,
-    required this.onSubmit,
-    required this.onLeave,
-  });
-
-  /// A phone's composer: larger words, the round arrow, and no keys.
-  final bool phone;
-  final TextEditingController controller;
-  final FocusNode focus;
-  final TextEditingController description;
-  final FocusNode descriptionFocus;
-
-  /// Whether the description, When and Add show under the words.
-  final bool open;
-  final TaskTime? time;
-
-  /// How the task will repeat, for the When chip: null for one date.
-  final TaskRepeat? repeat;
-  final DateTime today;
-  final String? shortcut;
-  final Note? target;
-  final String Function(Note note) labelOf;
-  final List<Note> choices;
-  final ValueChanged<String?> onChoose;
-  final ValueChanged<BuildContext> onWhen;
-  final ValueChanged<bool> onPicking;
-  final VoidCallback onSubmit;
-
-  /// Escape: hands the keys back to the page, so ←, → and esc reach the pair.
-  final VoidCallback onLeave;
-
-  InputDecoration _bare(String hint, TextStyle style, TaskInk ink) =>
-      InputDecoration(
-        isDense: true,
-        filled: false,
-        border: InputBorder.none,
-        enabledBorder: InputBorder.none,
-        focusedBorder: InputBorder.none,
-        hintText: hint,
-        hintStyle: style.copyWith(color: ink.quiet),
-        contentPadding: EdgeInsets.zero,
-      );
-
-  /// Return in the description adds, on a window; Shift-Return falls
-  /// through to the field as a new line.
-  KeyEventResult _descriptionKey(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    if (event.logicalKey == LogicalKeyboardKey.escape) {
-      onLeave();
-      return KeyEventResult.handled;
-    }
-    final enter =
-        event.logicalKey == LogicalKeyboardKey.enter ||
-        event.logicalKey == LogicalKeyboardKey.numpadEnter;
-    if (phone || !enter || HardwareKeyboard.instance.isShiftPressed) {
-      return KeyEventResult.ignored;
-    }
-    onSubmit();
-    return KeyEventResult.handled;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final ink = TaskInk.of(context);
-    final focused = focus.hasFocus || descriptionFocus.hasFocus;
-    final words = phone
-        ? TextRole.title.inColor(
-            ink.text,
-            weight: AppWeight.medium,
-            touch: true,
-          )
-        : TextRole.body.inColor(ink.text, touch: false);
-    final quiet = phone
-        ? TextRole.body.inColor(ink.secondary, touch: true)
-        : TextRole.body.inColor(ink.secondary, touch: false);
-    final title = CallbackShortcuts(
-      bindings: {const SingleActivator(LogicalKeyboardKey.escape): onLeave},
-      child: TextField(
-        key: const ValueKey('tasks-add-field'),
-        contextMenuBuilder: kapyTextFieldMenu,
-        controller: controller,
-        focusNode: focus,
-        onSubmitted: (_) => onSubmit(),
-        onEditingComplete: () {},
-        textInputAction: TextInputAction.done,
-        cursorColor: ink.sage,
-        style: words,
-        decoration: _bare(phone ? 'Add a task' : 'Add a task…', words, ink)
-            .copyWith(
-              contentPadding: EdgeInsets.symmetric(
-                vertical: phone || open ? 0 : 11,
-              ),
-            ),
-      ),
-    );
-    final details = Focus(
-      canRequestFocus: false,
-      skipTraversal: true,
-      onKeyEvent: _descriptionKey,
-      child: TextField(
-        key: const ValueKey('tasks-add-description'),
-        contextMenuBuilder: kapyTextFieldMenu,
-        controller: description,
-        focusNode: descriptionFocus,
-        minLines: 1,
-        maxLines: phone ? 4 : 6,
-        keyboardType: TextInputType.multiline,
-        textInputAction: TextInputAction.newline,
-        cursorColor: ink.sage,
-        style: quiet,
-        decoration: _bare('Description', quiet, ink),
-      ),
-    );
-    Widget picker(double maxWidth) => _NotePicker(
-      fields: [(focus, controller), (descriptionFocus, description)],
-      target: target,
-      labelOf: labelOf,
-      choices: choices,
-      onChoose: onChoose,
-      onPicking: onPicking,
-      chevron: true,
-      phone: phone,
-      maxWidth: maxWidth,
-    );
-    final time = this.time;
-    final when = Builder(
-      builder: (chip) => _WhenChip(
-        phone: phone,
-        label: time == null
-            ? null
-            : repeat != null
-            ? '${repeat!.short} ${minuteTime(time.minute)}'
-            : listWhen(time.day, time.minute, today: today),
-        repeats: time != null && repeat != null,
-        onPressed: () => onWhen(chip),
-      ),
-    );
-    return ListenableBuilder(
-      listenable: controller,
-      builder: (context, _) {
-        final add = _AddButton(
-          phone: phone,
-          ready: controller.text.trim().isNotEmpty,
-          onPressed: onSubmit,
-        );
-        if (phone) {
-          // The title keeps its place as the rest opens around it, so the
-          // field the + focused keeps its keyboard.
-          return Column(
-            key: const ValueKey('tasks-add-row'),
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: open
-                    ? const EdgeInsets.fromLTRB(4, 10, 4, 0)
-                    : const EdgeInsets.symmetric(horizontal: 4, vertical: 11),
-                child: title,
-              ),
-              if (open) ...[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 6, 4, 4),
-                  child: details,
-                ),
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    // At large text the chips stand one over the other, so
-                    // the note keeps its whole name (KAP-468).
-                    if (MediaQuery.textScalerOf(context).scale(13) > 13 * 1.5) {
-                      return Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                when,
-                                Padding(
-                                  padding: const EdgeInsets.only(bottom: 8),
-                                  child: picker(constraints.maxWidth - 52),
-                                ),
-                              ],
-                            ),
-                          ),
-                          add,
-                        ],
-                      );
-                    }
-                    return Row(
-                      children: [
-                        when,
-                        const SizedBox(width: 8),
-                        picker(
-                          math.min(180, constraints.maxWidth * taskMarkShare),
-                        ),
-                        const Spacer(),
-                        add,
-                      ],
-                    );
-                  },
-                ),
-              ],
-            ],
-          );
-        }
-        final indent = AppPlatform.hasPointer ? 26.0 : 28.0;
-        return Container(
-          key: const ValueKey('tasks-add-row'),
-          constraints: const BoxConstraints(minHeight: 40),
-          padding: EdgeInsets.fromLTRB(
-            AppPlatform.hasPointer ? 12 : 16,
-            open ? 11 : 0,
-            8,
-            open ? 8 : 0,
-          ),
-          decoration: BoxDecoration(
-            color: ink.card,
-            borderRadius: BorderRadius.circular(AppRadii.control),
-          ),
-          // Written in, it takes the focused field's edge (Desktop 3).
-          foregroundDecoration: focused
-              ? BoxDecoration(
-                  borderRadius: BorderRadius.circular(AppRadii.control),
-                  border: Border.all(
-                    color: context.palette.accent.withValues(alpha: 0.4),
-                  ),
-                )
-              // Always a decoration, so the fields keep their place in
-              // the tree as focus comes and goes.
-              : taskContrastEdge(context, AppRadii.control) ??
-                    const BoxDecoration(),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  KapyIcon(
-                    KapyIcons.addRounded,
-                    size: 16,
-                    color: focused ? ink.sage : ink.quiet,
-                  ),
-                  SizedBox(width: indent - 16),
-                  Expanded(child: title),
-                  if (!open) ...[
-                    const SizedBox(width: 8),
-                    picker(200),
-                    if (shortcut != null) ...[
-                      const SizedBox(width: 10),
-                      ExcludeSemantics(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 2),
-                          child: Text(
-                            shortcut!,
-                            style: TextRole.label.inColor(
-                              ink.quiet,
-                              touch: false,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ],
-              ),
-              if (open) ...[
-                Padding(
-                  padding: EdgeInsets.only(left: indent, top: 6, bottom: 8),
-                  child: details,
-                ),
-                Padding(
-                  padding: EdgeInsets.only(left: indent - 2),
-                  child: Row(
-                    children: [
-                      when,
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: picker(200),
-                        ),
-                      ),
-                      add,
-                    ],
-                  ),
-                ),
-              ],
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
-/// When, on the composer: an outlined chip until a time is chosen, then
-/// filled with it.
-class _WhenChip extends StatelessWidget {
-  const _WhenChip({
-    required this.phone,
-    required this.label,
-    required this.onPressed,
-    this.repeats = false,
-  });
-
-  final bool phone;
-
-  /// The time chosen, as the list writes it, or null for none yet.
-  final String? label;
-
-  /// Whether the time repeats: the chip leads with the repeat mark, and
-  /// [label] says the rule and the time.
-  final bool repeats;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final ink = TaskInk.of(context);
-    final label = this.label;
-    final on = label != null;
-    final radius = phone ? 7.0 : 6.0;
-    final ink2 = on ? ink.text : ink.secondary;
-    return Semantics(
-      button: true,
-      label: on ? 'When, $label' : 'When',
-      excludeSemantics: true,
-      onTap: onPressed,
-      child: InkWell(
-        key: const ValueKey('tasks-add-when'),
-        canRequestFocus: false,
-        borderRadius: BorderRadius.circular(radius),
-        onTap: onPressed,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: phone ? 44 : 28),
-          child: Center(
-            widthFactor: 1,
-            heightFactor: 1,
-            child: Container(
-              constraints: BoxConstraints(minHeight: phone ? 30 : 28),
-              padding: EdgeInsets.symmetric(horizontal: phone ? 10 : 9),
-              decoration: BoxDecoration(
-                color: on ? ink.fill : null,
-                borderRadius: BorderRadius.circular(radius),
-                border: on
-                    ? null
-                    : Border.all(
-                        color: ink.hairline,
-                        width: AppHairline.of(context),
-                      ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  KapyIcon(
-                    repeats ? ReminderIcons.repeat : KapyIcons.calendarOutlined,
-                    size: phone ? 15 : 13,
-                    color: ink2,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    label ?? 'When',
-                    style: phone
-                        ? TextRole.body.inColor(ink2, touch: false)
-                        : TextRole.secondary.inColor(ink2, touch: false),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Add: the round arrow on a phone, grey until there are words to add,
-/// then orange; on a window a quiet ↵ Add, as Return does it.
-class _AddButton extends StatelessWidget {
-  const _AddButton({
-    required this.phone,
-    required this.ready,
-    required this.onPressed,
-  });
-
-  final bool phone;
-  final bool ready;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final ink = TaskInk.of(context);
-    final size = phone ? 34.0 : 26.0;
-    return Semantics(
-      button: true,
-      enabled: ready,
-      label: 'Add task',
-      excludeSemantics: true,
-      onTap: ready ? onPressed : null,
-      child: GestureDetector(
-        key: const ValueKey('tasks-add-button'),
-        behavior: HitTestBehavior.opaque,
-        onTap: ready ? onPressed : null,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            minWidth: phone ? 44 : size,
-            minHeight: phone ? 44 : 28,
-          ),
-          child: Center(
-            widthFactor: 1,
-            heightFactor: 1,
-            child: Container(
-              height: size,
-              width: phone ? size : null,
-              padding: phone ? null : const EdgeInsets.symmetric(horizontal: 9),
-              decoration: BoxDecoration(
-                color: ready && phone ? palette.accentFill : ink.fill,
-                borderRadius: BorderRadius.circular(phone ? size / 2 : 6),
-              ),
-              alignment: Alignment.center,
-              child: phone
-                  ? KapyIcon(
-                      KapyIcons.arrowUpRounded,
-                      size: 18,
-                      color: ready ? palette.onAccent : ink.quiet,
-                    )
-                  : Text(
-                      '↵ Add',
-                      style: TextRole.secondary.inColor(
-                        ready ? ink.secondary : ink.quiet,
-                        weight: AppWeight.medium,
-                        touch: false,
-                      ),
-                    ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Move: the note picker under [anchor], offering the notes [tasks] keeps
-/// tasks in that this person can change, then the task goes to the note
-/// chosen, with Undo in the toast. Returns its id there.
-Future<String?> moveTaskToNote(
-  BuildContext anchor,
-  TasksController tasks,
-  TaskItem item, {
-  required String Function(Note note) labelOf,
-}) async {
-  final board = tasks.read();
-  final here = board.isHome(item) ? null : item.note.id;
-  final seen = <String>{?board.home?.id, item.note.id};
-  final choice = await pickTaskNote(
-    anchor,
-    choices: [
-      for (final task in [...board.open, ...board.done])
-        if (tasks.canEdit(task.note) && seen.add(task.note.id)) task.note,
-    ],
-    labelOf: labelOf,
-    leaveOut: here == null ? const {''} : const {},
-  );
-  if (choice == null || !anchor.mounted) return null;
-  final to = choice.isEmpty ? null : choice;
-  if (to == here) return null;
-  final overlay = Overlay.maybeOf(anchor, rootOverlay: true);
-  final moved = await tasks.moveTo(item, to);
-  if (moved == null || overlay == null) return null;
-  final target = to == null ? null : tasks.notes.byId(to);
-  Toast.showOn(
-    overlay,
-    target == null ? 'Moved to No note' : 'Moved to “${labelOf(target)}”',
-    action: 'Undo',
-    onAction: () => unawaited(moved.undo()),
-  );
-  return moved.id;
-}
-
-/// The notes a task can go into, as a menu under [anchor]: No note, then
-/// [choices]. Returns the note's id, '' for No note, or null when nothing
-/// was picked. [leaveOut] holds the choices not to offer.
-Future<String?> pickTaskNote(
-  BuildContext anchor, {
-  required List<Note> choices,
-  required String Function(Note note) labelOf,
-  Set<String> leaveOut = const {},
-}) {
-  final box = anchor.findRenderObject() as RenderBox?;
-  if (box == null) return Future.value();
-  Widget row(Note? note) => Row(
-    children: [
-      NoteSwatch(note: note),
-      const SizedBox(width: 10),
-      Expanded(
-        child: Text(
-          note == null ? 'No note' : labelOf(note),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ),
-    ],
-  );
-  return showKapyContextMenu<String>(
-    context: anchor,
-    useRootNavigator: true,
-    requestFocus: false,
-    globalPosition: box.localToGlobal(Offset(0, box.size.height + 4)),
-    items: [
-      if (!leaveOut.contains(''))
-        PopupMenuItem(
-          key: const ValueKey('task-note-choice-none'),
-          value: '',
-          height: AppControlMetrics.menuRow(),
-          child: row(null),
-        ),
-      for (final note in choices)
-        if (!leaveOut.contains(note.id))
-          PopupMenuItem(
-            key: ValueKey('task-note-choice-${note.id}'),
-            value: note.id,
-            height: AppControlMetrics.menuRow(),
-            child: row(note),
-          ),
-    ],
-  );
-}
-
-/// Which note a new task goes into. Opens in one click, and once the menu is
-/// closed, by a pick or not, the keys are back in whichever of [fields] had
-/// them, with the cursor where it was (a desktop field would select all it
-/// holds as it takes focus, and the next key would replace it), so Enter
-/// adds and typing goes on.
-class _NotePicker extends StatefulWidget {
-  const _NotePicker({
-    required this.fields,
-    required this.target,
-    required this.labelOf,
-    required this.choices,
-    required this.onChoose,
-    required this.chevron,
-    required this.phone,
-    required this.maxWidth,
-    this.onPicking,
-  });
-
-  /// Told when the menu opens and closes.
-  final ValueChanged<bool>? onPicking;
-
-  final Note? target;
-
-  /// The add row's fields, the title first and then the description.
-  final List<(FocusNode, TextEditingController)> fields;
-  final String Function(Note note) labelOf;
-  final List<Note> choices;
-  final ValueChanged<String?> onChoose;
-  final bool chevron;
-
-  /// Whether this sits in a phone's row, where a target is 44 pt tall.
-  final bool phone;
-
-  /// The widest the chip grows, so the field beside it keeps most of the row.
-  final double maxWidth;
-
-  @override
-  State<_NotePicker> createState() => _NotePickerState();
-}
-
-class _NotePickerState extends State<_NotePicker> {
-  /// The field that held focus as the pointer went down on the chip, which
-  /// on a desktop already took it away by the time the menu opens.
-  (FocusNode, TextEditingController)? _held;
-  bool _pressed = false;
-
-  (FocusNode, TextEditingController)? _focused() {
-    for (final field in widget.fields) {
-      if (field.$1.hasFocus) return field;
-    }
-    return null;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final ink = TaskInk.of(context);
-    final target = widget.target;
-    final radius = widget.phone ? 7.0 : 6.0;
-    return Tooltip(
-      message: 'Add to a note',
-      child: Listener(
-        onPointerDown: (_) {
-          _pressed = true;
-          _held = _focused();
-        },
-        child: InkWell(
-          key: const ValueKey('tasks-note-picker'),
-          canRequestFocus: false,
-          borderRadius: BorderRadius.circular(radius),
-          onTap: () => _open(context),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: widget.phone ? 44 : 28),
-            child: Center(
-              widthFactor: 1,
-              heightFactor: 1,
-              child: Container(
-                constraints: BoxConstraints(
-                  minHeight: widget.phone ? 30 : 28,
-                  maxWidth: widget.maxWidth,
-                ),
-                padding: EdgeInsets.only(
-                  left: widget.phone ? 10 : 9,
-                  right: widget.phone ? 10 : 8,
-                ),
-                decoration: BoxDecoration(
-                  color: ink.fill,
-                  borderRadius: BorderRadius.circular(radius),
-                ),
-                foregroundDecoration: taskContrastEdge(context, radius),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    NoteSwatch(
-                      note: target,
-                      size: widget.phone ? 16 : 8,
-                      round: widget.phone,
-                    ),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        target == null ? 'No note' : widget.labelOf(target),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: widget.phone
-                            ? TextRole.body.inColor(ink.secondary, touch: false)
-                            : TextRole.secondary.inColor(
-                                ink.secondary,
-                                touch: false,
-                              ),
-                      ),
-                    ),
-                    if (widget.chevron) ...[
-                      const SizedBox(width: 6),
-                      KapyIcon(
-                        KapyIcons.chevronDownRounded,
-                        size: 12,
-                        color: ink.quiet,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  void _open(BuildContext context) {
-    final held = _pressed ? _held : _focused();
-    _pressed = false;
-    _held = null;
-    final cursor = held == null
-        ? null
-        : held.$2.selection.isValid
-        ? held.$2.selection
-        : TextSelection.collapsed(offset: held.$2.text.length);
-    widget.onPicking?.call(true);
-    unawaited(
-      pickTaskNote(
-        context,
-        choices: widget.choices,
-        labelOf: widget.labelOf,
-      ).then((choice) {
-        widget.onPicking?.call(false);
-        if (choice != null) widget.onChoose(choice.isEmpty ? null : choice);
-        if (!mounted || held == null || cursor == null) return;
-        final (focus, controller) = held;
-        focus.requestFocus();
-        scheduleMicrotask(() {
-          if (cursor.end <= controller.text.length) {
-            controller.selection = cursor;
-          }
-        });
-      }),
-    );
-  }
-}
-
 /// One task in the list: its circle, which finishes it, and its words, with
 /// its time, repeat, ↺ and details mark after them and its note quietly at
 /// the end. A click anywhere else on the row opens the task, and a
@@ -3282,9 +2920,21 @@ class _TaskRow extends StatefulWidget {
     required this.onEdit,
     required this.onEdited,
     required this.onOpen,
+    this.onDoNow,
+    this.doNowShown = false,
+    this.day,
   });
 
   final TaskItem item;
+
+  /// Do now, out of turn: a quiet button on hover and while the keys are
+  /// on the row, or always with [doNowShown], as Just added has it. Null
+  /// for a task that can't start today.
+  final VoidCallback? onDoNow;
+  final bool doNowShown;
+
+  /// The day it waits for, where its note's day puts it in Later.
+  final String? day;
 
   /// Its words are a field: Return writes them, esc leaves them as they
   /// were (Desktop 3).
@@ -3434,7 +3084,13 @@ class _TaskRowState extends State<_TaskRow> {
     final hovered = _hovered && !done && !editing;
     final quiet = TextRole.secondary.inColor(ink.quiet, touch: false);
     final scaler = MediaQuery.textScalerOf(context);
-    final time = done ? null : _listTime(item, widget.now);
+    final time = done ? null : widget.day ?? _listTime(item, widget.now);
+    final onDoNow = widget.onDoNow;
+    final doNowShows =
+        onDoNow != null &&
+        !done &&
+        !editing &&
+        (widget.doNowShown || hovered || widget.chosen);
     final words = editing
         ? _field(
             TextRole.row.inColor(
@@ -3466,7 +3122,9 @@ class _TaskRowState extends State<_TaskRow> {
         Text(
           underNote ? '·  $time' : time,
           key: const ValueKey('task-time'),
-          style: quiet,
+          style: _overdue(item, widget.now)
+              ? quiet.copyWith(color: context.palette.desk.overdue)
+              : quiet,
         ),
         if (item.entry.repeating case final rule?) ...[
           const SizedBox(width: 4),
@@ -3527,19 +3185,13 @@ class _TaskRowState extends State<_TaskRow> {
             final under =
                 label != null &&
                 constraints.maxWidth < _noteBesideWidth * scaler.scale(14) / 14;
-            // A note with a coloured tag keeps its colour beside its name,
-            // as in the sidebar; any other note is its name alone.
-            final coloured =
-                TagMarks.of(context, item.note.id).firstOrNull?.colour != null;
             final note = label == null
                 ? null
                 : Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (coloured) ...[
-                        NoteSwatch(note: item.note, size: 8),
-                        const SizedBox(width: 6),
-                      ],
+                      NoteDot(note: item.note),
+                      const SizedBox(width: 6),
                       Flexible(
                         child: Text(
                           label,
@@ -3597,6 +3249,22 @@ class _TaskRowState extends State<_TaskRow> {
                       ),
                     ),
                     child: note,
+                  ),
+                ],
+                // On hover it gives way where the words would lose room;
+                // Just added's, always there, keeps its mark alone.
+                if (doNowShows &&
+                    (widget.doNowShown ||
+                        constraints.maxWidth >=
+                            _doNowBesideWidth * scaler.scale(14) / 14)) ...[
+                  const SizedBox(width: 8),
+                  _RowDoNow(
+                    item: item,
+                    phone: false,
+                    compact:
+                        constraints.maxWidth <
+                        _doNowBesideWidth * scaler.scale(14) / 14,
+                    onPressed: onDoNow,
                   ),
                 ],
                 if (!touch || hovered) ...[const SizedBox(width: 4), more],
@@ -3695,11 +3363,17 @@ class _RowBox extends StatelessWidget {
             width: size + (finger ? 0 : 8),
             height: size,
             child: Stack(
-              alignment: Alignment.center,
+              alignment: phone
+                  ? AlignmentDirectional.centerStart
+                  : Alignment.center,
               children: [
                 if (picked)
-                  Positioned(
-                    left: finger ? 5 : 0,
+                  PositionedDirectional(
+                    start: phone
+                        ? 29
+                        : finger
+                        ? 5
+                        : 0,
                     child: Tooltip(
                       message: 'Picked',
                       child: Container(
@@ -3717,7 +3391,7 @@ class _RowBox extends StatelessWidget {
                   padding: EdgeInsets.only(left: finger ? 0 : 8),
                   child: Opacity(
                     opacity: onPressed == null ? lockedBoxOpacity : 1,
-                    child: TaskTick(done: checked),
+                    child: TaskTick(done: checked, size: phone ? 20 : 16),
                   ),
                 ),
               ],
@@ -3753,7 +3427,14 @@ class _DoneRow extends StatelessWidget {
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 38),
       child: Padding(
-        padding: EdgeInsets.only(left: finger ? 2 : 10, right: 10),
+        padding: EdgeInsets.only(
+          left: phone
+              ? 0
+              : finger
+              ? 2
+              : 10,
+          right: 10,
+        ),
         child: Row(
           children: [
             _RowBox(
@@ -3967,11 +3648,20 @@ class _PhoneTaskRow extends StatelessWidget {
     required this.menu,
     required this.onTick,
     required this.onOpen,
+    this.onDoNow,
+    this.day,
   });
 
   final TaskItem item;
   final bool done;
   final DateTime now;
+
+  /// Do now, as a button that always shows: Just added's rows. Elsewhere a
+  /// phone has it in the long-press menu and the task's sheet.
+  final VoidCallback? onDoNow;
+
+  /// The day it waits for, where its note's day puts it in Later.
+  final String? day;
 
   /// Picked, waiting in Up next.
   final bool picked;
@@ -3994,7 +3684,8 @@ class _PhoneTaskRow extends StatelessWidget {
     final ink = TaskInk.of(context);
     final meta = TextRole.body.inColor(ink.quiet, touch: false);
     final notFinished = item.entry.enteredAt != 0 && !done;
-    final time = done ? null : _listTime(item, now);
+    final time = done ? null : day ?? _listTime(item, now);
+    final onDoNow = this.onDoNow;
     return Semantics(
       customSemanticsActions: taskMenuSemantics(menu),
       child: TweenAnimationBuilder<double>(
@@ -4060,7 +3751,10 @@ class _PhoneTaskRow extends StatelessWidget {
                             Row(
                               spacing: 6,
                               children: [
-                                if (!ownNote)
+                                if (!ownNote) ...[
+                                  NoteDot(
+                                    note: label == null ? null : item.note,
+                                  ),
                                   Flexible(
                                     child: Text(
                                       label ?? 'No note',
@@ -4072,11 +3766,16 @@ class _PhoneTaskRow extends StatelessWidget {
                                       style: meta,
                                     ),
                                   ),
+                                ],
                                 if (time != null) ...[
                                   Text(
                                     ownNote ? time : '·  $time',
                                     key: const ValueKey('task-time'),
-                                    style: meta,
+                                    style: _overdue(item, now)
+                                        ? meta.copyWith(
+                                            color: context.palette.desk.overdue,
+                                          )
+                                        : meta,
                                   ),
                                   if (item.entry.repeating case final rule?)
                                     RepeatMark(rule: rule, color: ink.quiet),
@@ -4097,11 +3796,166 @@ class _PhoneTaskRow extends StatelessWidget {
                     ),
                   ),
                   TaskDetailsIcon(item: item),
+                  if (onDoNow != null && !done) ...[
+                    const SizedBox(width: 6),
+                    _RowDoNow(item: item, phone: true, onPressed: onDoNow),
+                  ],
                 ],
               ),
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Do now on a row: quiet, as the row's other controls are.
+class _RowDoNow extends StatelessWidget {
+  const _RowDoNow({
+    required this.item,
+    required this.phone,
+    required this.onPressed,
+    this.compact = false,
+  });
+
+  final TaskItem item;
+  final bool phone;
+  final VoidCallback onPressed;
+
+  /// Its mark alone, named by its tooltip, on a narrow row.
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = TaskInk.of(context);
+    final mark = KapyIcon(
+      KapyIcons.playRounded,
+      size: 12,
+      color: ink.secondary,
+    );
+    if (compact) {
+      return Tooltip(
+        message: 'Do now',
+        child: TaskButton(
+          key: ValueKey('task-do-now-${item.id}'),
+          semantics: 'Do now, ${item.words}',
+          onPressed: onPressed,
+          height: 28,
+          innerHeight: 24,
+          padding: 6,
+          fill: ink.fill,
+          children: [mark],
+        ),
+      );
+    }
+    return TaskButton(
+      key: ValueKey('task-do-now-${item.id}'),
+      semantics: 'Do now, ${item.words}',
+      onPressed: onPressed,
+      height: phone ? 44 : 28,
+      innerHeight: phone ? 30 : 24,
+      padding: 8,
+      fill: ink.fill,
+      children: [
+        mark,
+        const SizedBox(width: 5),
+        Text(
+          'Do now',
+          style: TextRole.secondary.inColor(
+            ink.secondary,
+            weight: AppWeight.medium,
+            touch: false,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Find a task's field, where the add row was: what is typed narrows the
+/// page to the tasks it finds; esc or × puts it away.
+class _FindRow extends StatelessWidget {
+  const _FindRow({
+    required this.phone,
+    required this.controller,
+    required this.focus,
+    required this.onClose,
+  });
+
+  final bool phone;
+  final TextEditingController controller;
+  final FocusNode focus;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = TaskInk.of(context);
+    final words = phone
+        ? TextRole.body.inColor(ink.text, touch: true)
+        : TextRole.body.inColor(ink.text, touch: false);
+    return Container(
+      key: const ValueKey('tasks-find-row'),
+      constraints: BoxConstraints(minHeight: phone ? 44 : 42),
+      margin: EdgeInsets.only(bottom: phone ? 4 : 0),
+      padding: EdgeInsets.only(left: phone ? 12 : 12, right: 4),
+      decoration: BoxDecoration(
+        color: ink.card,
+        borderRadius: BorderRadius.circular(AppRadii.control),
+        border: Border.all(
+          color: context.palette.accent.withValues(alpha: 0.4),
+          width: AppHairline.of(context),
+        ),
+      ),
+      child: Row(
+        children: [
+          KapyIcon(KapyIcons.searchRounded, size: 16, color: ink.quiet),
+          const SizedBox(width: 10),
+          Expanded(
+            child: CallbackShortcuts(
+              bindings: {
+                const SingleActivator(LogicalKeyboardKey.escape): onClose,
+              },
+              child: TextField(
+                key: const ValueKey('tasks-find-field'),
+                contextMenuBuilder: kapyTextFieldMenu,
+                controller: controller,
+                focusNode: focus,
+                textInputAction: TextInputAction.search,
+                cursorColor: ink.sage,
+                style: words,
+                decoration: InputDecoration(
+                  isDense: true,
+                  filled: false,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  hintText: 'Find a task…',
+                  hintStyle: words.copyWith(color: ink.quiet),
+                  contentPadding: const EdgeInsets.symmetric(vertical: 11),
+                ),
+              ),
+            ),
+          ),
+          Tooltip(
+            message: 'Close',
+            child: TaskButton(
+              key: const ValueKey('tasks-find-close'),
+              semantics: 'Close Find a task',
+              onPressed: onClose,
+              height: phone ? 44 : 28,
+              innerHeight: 28,
+              padding: 6,
+              children: [
+                KapyIcon(
+                  KapyIcons.closeRounded,
+                  size: 14,
+                  color: ink.secondary,
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -4251,11 +4105,15 @@ class TasksBandActions extends StatelessWidget {
     required this.controller,
     required this.filter,
     required this.onChooseAgain,
+    this.onFind,
   });
 
   final TasksController controller;
   final TaskFilter filter;
   final VoidCallback onChooseAgain;
+
+  /// Find a task, beside the count, at every width. Null leaves it out.
+  final VoidCallback? onFind;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -4273,7 +4131,10 @@ class TasksBandActions extends StatelessWidget {
       final room = ToolbarActionsRoom.of(context);
       final least = room == ActionsRoom.least;
       final iconOnly = least || room == ActionsRoom.shorter;
-      String said(int done) => switch (room) {
+      // Under a pane lying over the page's right, the count steps down
+      // first, so it stands whole under the pane rather than across its edge.
+      final covered = SidePanelDock.coveredOf(context) > 0;
+      String said(int done) => switch (covered ? ActionsRoom.shorter : room) {
         ActionsRoom.whole => '$done of $total done today',
         ActionsRoom.short => '$done of $total done',
         _ => '$done of $total',
@@ -4285,16 +4146,20 @@ class TasksBandActions extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (total > 0 && !least) ...[
-            ChecklistPie(
-              done: done,
-              total: total,
-              fill: context.palette.accentFill,
-              check: context.palette.onAccent,
-              track: context.palette.brightness == Brightness.dark
-                  ? null
-                  : context.palette.textSecondary,
-            ),
-            const SizedBox(width: 6),
+            // Short of room, the pie gives way to Find a task before the
+            // count does.
+            if (onFind == null || !iconOnly) ...[
+              ChecklistPie(
+                done: done,
+                total: total,
+                fill: context.palette.accentFill,
+                check: context.palette.onAccent,
+                track: context.palette.brightness == Brightness.dark
+                    ? ink.quiet
+                    : context.palette.textSecondary,
+              ),
+              const SizedBox(width: 6),
+            ],
             ExcludeSemantics(
               // As wide as its widest count, so ticking a task never moves
               // what stands beside it or sets the page's name a size down.
@@ -4310,8 +4175,28 @@ class TasksBandActions extends StatelessWidget {
               ),
             ),
           ],
+          if (onFind case final onFind?) ...[
+            if (total > 0 && !least) SizedBox(width: iconOnly ? 4 : 10),
+            Tooltip(
+              message: 'Find a task',
+              child: TaskButton(
+                key: const ValueKey('tasks-find'),
+                semantics: 'Find a task',
+                onPressed: onFind,
+                height: 28,
+                padding: iconOnly ? 5 : 7,
+                children: [
+                  KapyIcon(
+                    KapyIcons.searchRounded,
+                    size: 14,
+                    color: ink.secondary,
+                  ),
+                ],
+              ),
+            ),
+          ],
           if (chosen) ...[
-            if (!least) const SizedBox(width: 14),
+            if (!least) SizedBox(width: iconOnly && onFind != null ? 4 : 14),
             Tooltip(
               message: iconOnly ? 'Choose again' : '',
               child: TaskButton(
@@ -4385,6 +4270,10 @@ const double _noteBesideWidth = 360;
 /// How wide a row must be at 1× to say when its task was added, on hover,
 /// without taking room from the words.
 const double _addedBesideWidth = 600;
+
+/// How wide a row must be at 1× for its Do now to say its name; a
+/// narrower one shows its mark alone.
+const double _doNowBesideWidth = 480;
 
 /// How many tasks Up next shows before the rest folds under its line.
 const int _upNextShown = 5;

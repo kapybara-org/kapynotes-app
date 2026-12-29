@@ -324,6 +324,7 @@ class MeetingNotification {
     required this.control,
     required this.notifications,
     required this.openNote,
+    required this.shareNote,
     this.activate,
   }) {
     _actions = notifications.actions.listen(_onAction);
@@ -340,6 +341,10 @@ class MeetingNotification {
 
   /// Brings the window forward with a note in it: Notes are ready's Open.
   final ValueChanged<String> openNote;
+
+  /// Brings the window forward with a note in it and its Share open: Notes
+  /// are ready's Share.
+  final ValueChanged<String> shareNote;
 
   /// Lets the window that comes forward next do so, by the desktop's token
   /// (Wayland's xdg-activation).
@@ -496,7 +501,7 @@ class MeetingNotification {
       (:final title, :final sub) => DesktopNotice(
         title: title,
         body: sub,
-        actions: const [('open', 'Open')],
+        actions: const [('share', 'Share'), ('open', 'Open')],
         urgency: NoticeUrgency.critical,
       ),
     },
@@ -601,11 +606,13 @@ class MeetingNotification {
       case 'stop':
         unawaited(control.stop());
       case 'open':
-        unawaited(_open(token));
+        unawaited(_open(token, openNote));
+      case 'share':
+        unawaited(_open(token, shareNote));
     }
   }
 
-  Future<void> _open(String? token) async {
+  Future<void> _open(String? token, ValueChanged<String> then) async {
     if (control.face case ControlReady(:final notes)) {
       if (token != null) {
         try {
@@ -613,7 +620,7 @@ class MeetingNotification {
         } catch (_) {}
       }
       control.closeReady();
-      openNote(notes.noteId);
+      then(notes.noteId);
     }
   }
 

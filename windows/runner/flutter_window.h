@@ -56,6 +56,8 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       system_region_channel_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      system_share_channel_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       startup_log_channel_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       window_placement_channel_;

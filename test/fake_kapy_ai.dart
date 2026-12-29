@@ -3,11 +3,17 @@ import 'dart:io' show File;
 
 import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/foundation.dart' show Uint8List;
+import 'package:kapy_notes/ai/answer_calc.dart';
+import 'package:kapy_notes/ai/answer_handles.dart' show AnswerMediaShown;
+import 'package:kapy_notes/ai/answer_markdown.dart' show AnswerCalc;
 import 'package:kapy_notes/ai/kapy_actions.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_memory.dart';
+import 'package:kapy_notes/ai/kapy_pages.dart';
 import 'package:kapy_notes/ai/meeting_brief.dart';
+import 'package:kapy_notes/ai/posts.dart';
 import 'package:kapy_notes/ai/talk/kapy_talk.dart';
+import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/mcp/mcp_library.dart' show McpRefusal;
 import 'package:kapy_notes/recaps/recap_period.dart';
@@ -31,6 +37,31 @@ class FakeKapyAi extends KapyAi {
   }) : _pro = pro,
        _model = deviceState.model ?? KapyModel.cloud,
        _default = deviceState.model ?? KapyModel.cloud;
+
+  /// What [linkedNote] answers: no note at all unless a test says.
+  String? Function(String noteId)? linkedNoteOf;
+
+  @override
+  String? linkedNote(String noteId) => linkedNoteOf?.call(noteId);
+
+  /// What [answerMedia] shows for a handle in an answer: nothing, so a
+  /// video, recording or file is its words, unless a test says.
+  AnswerMediaShown? Function(String handle)? mediaFor;
+
+  @override
+  AnswerMediaShown? answerMedia(String handle) => mediaFor?.call(handle);
+
+  /// The calculator a sum in an answer is worked out with: none, so a sum
+  /// is its lines, unless a test gives one.
+  CalcEngine? calculator;
+
+  @override
+  ({Map<int, LineResult> lines, LineResult? total})? answerCalc(
+    AnswerCalc calc,
+  ) => switch (calculator) {
+    final engine? => answerCalcResults(calc, engine),
+    null => null,
+  };
 
   static const appleIntelligence = KapyModel(
     kind: KapyModelKind.device,
@@ -170,6 +201,151 @@ class FakeKapyAi extends KapyAi {
   ) {
     calls.add('saveAsNote:${answer.id}');
     return saved;
+  }
+
+  /// Whether [saveDraftEdit] keeps an edit, as the engine does: a question
+  /// saying so and an answer holding the whole draft.
+  bool draftEdits = true;
+
+  @override
+  Future<void> askAboutDraft(
+    KapyChat chat,
+    String draftId,
+    String words, {
+    String? version,
+  }) async => calls.add(
+    'askAboutDraft:${chat.id}:$draftId:$words'
+    '${version == null ? '' : ':$version'}',
+  );
+
+  /// Posts (KAP-1079): the network the next is written for, whether one
+  /// was asked for before, the notes Make a post starts from, and the
+  /// words of the note each post draft came from.
+  PostNetwork network = PostNetwork.linkedin;
+  bool madePosts = false;
+  Set<String> postNotes = {};
+  Map<String, String> postNotesText = {};
+
+  @override
+  PostNetwork get postNetwork => network;
+
+  @override
+  bool get postsMade => madePosts;
+
+  @override
+  bool canMakePost(String noteId) => postNotes.contains(noteId);
+
+  @override
+  Future<void> makePost(String noteId, {PostNetwork? network}) async =>
+      calls.add('makePost:$noteId${network == null ? '' : ':${network.wire}'}');
+
+  @override
+  Future<void> writePostFor(
+    KapyChat chat,
+    String draftId,
+    PostNetwork network,
+  ) async {
+    calls.add('writePostFor:${chat.id}:$draftId:${network.wire}');
+    this.network = network;
+  }
+
+  @override
+  Future<void> makeAnotherPost(
+    KapyChat chat,
+    String draftId,
+    String label,
+  ) async => calls.add('makeAnotherPost:${chat.id}:$draftId:$label');
+
+  @override
+  List<String> postSources(KapyChat chat, String draftId) =>
+      postNotesText.containsKey(draftId) ? const ['day'] : const [];
+
+  /// Whether a post with [postNotesText] came from a day's My day.
+  bool postsFromDay = true;
+
+  @override
+  bool postFromDay(KapyChat chat, String draftId) =>
+      postsFromDay && postNotesText.containsKey(draftId);
+
+  @override
+  String? postNoteText(KapyChat chat, String draftId) => postNotesText[draftId];
+
+  @override
+  bool saveDraftEdit(KapyChat chat, String draftId, String text) {
+    calls.add('saveDraftEdit:${chat.id}:$draftId:$text');
+    final draft = latestDraft(chat.messages, draftId);
+    if (!draftEdits || draft == null) return false;
+    final at = DateTime(2026, 11, 17, 12, 30);
+    final count = chat.messages.length;
+    _current = KapyChat(
+      id: chat.id,
+      title: chat.title,
+      createdAt: chat.createdAt,
+      updatedAt: at,
+      model: chat.model,
+      messages: [
+        ...chat.messages,
+        KapyMessage(
+          id: 'edit-q$count',
+          role: KapyRole.user,
+          text: draftEditedQuestion(draft.title),
+          at: at,
+        ),
+        KapyMessage(
+          id: 'edit-a$count',
+          role: KapyRole.assistant,
+          text: editedDraft(draft, text),
+          at: at,
+        ),
+      ],
+    );
+    notifyListeners();
+    return true;
+  }
+
+  /// Whether a draft can be kept in a note, what keeping one gives, and
+  /// what its Undo says, with how many times it was asked.
+  bool keepsDrafts = true;
+  ({String? noteId, String? refused}) draftKept = (
+    noteId: 'kept',
+    refused: null,
+  );
+  bool draftUndoWorks = true;
+  int draftUndos = 0;
+
+  @override
+  bool get canKeepDrafts => keepsDrafts;
+
+  KapyDraftKept _kept() => (
+    noteId: draftKept.noteId,
+    refused: draftKept.refused,
+    undo: draftKept.noteId == null
+        ? null
+        : () {
+            draftUndos++;
+            return draftUndoWorks;
+          },
+  );
+
+  @override
+  KapyDraftKept saveDraftAsNote(
+    KapyChat chat,
+    String draftId,
+    String messageId,
+  ) {
+    calls.add('saveDraftAsNote:$draftId:$messageId');
+    return _kept();
+  }
+
+  @override
+  KapyDraftKept addDraftToNote(
+    KapyChat chat,
+    String draftId,
+    String messageId,
+    String noteId,
+  ) {
+    calls.add('addDraftToNote:$draftId:$messageId:$noteId');
+    return _kept();
   }
 
   /// Answers that offer Try again.

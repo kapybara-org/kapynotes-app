@@ -5,15 +5,18 @@ import 'dart:io' show File;
 import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/foundation.dart';
 
+import '../calc/engine.dart';
 import '../data/note_attachment.dart';
 import '../recaps/recap_period.dart';
 import 'answer_engine.dart';
+import 'answer_handles.dart';
 import 'meeting_brief.dart';
 import 'answer_markdown.dart';
 import 'kapy_attachment.dart';
 import 'kapy_actions.dart';
 import 'kapy_memory.dart';
 import 'period_scope.dart';
+import 'posts.dart';
 import 'talk/kapy_talk.dart';
 import 'talk/talk_audio.dart';
 import 'talk/talk_socket.dart';
@@ -1121,6 +1124,16 @@ class KapyMemoryNote {
         ].join(' · ');
 }
 
+/// A draft kept in a note ([KapyAi.saveDraftAsNote],
+/// [KapyAi.addDraftToNote]): the note it went into, or why it couldn't, and
+/// what takes it back, which says false once what it put there has changed:
+/// a new note changed at all, or the stretch added to a note.
+typedef KapyDraftKept = ({
+  String? noteId,
+  String? refused,
+  bool Function()? undo,
+});
+
 abstract class KapyAi extends ChangeNotifier {
   /// The talk with Kapy AI going on, or ended and still shown.
   KapyTalk? get talk => null;
@@ -1344,6 +1357,30 @@ abstract class KapyAi extends ChangeNotifier {
   /// live.
   String linkSources(KapyChat chat, KapyMessage answer) => '';
 
+  /// The title now of the note an answer links to (`kapy:note/<noteId>`),
+  /// while Kapy AI may still read it; null for a note this device doesn't
+  /// know, deleted or hidden, whose link is then its words.
+  String? linkedNote(String noteId) => null;
+
+  /// The picture an answer shows by the handle it kept (`AnswerKept`): a
+  /// note's picture or drawing, or a picture attached to a question, while
+  /// Kapy AI may still read it and its bytes are on this device. Null, or a
+  /// picture that comes to nothing, shows its words.
+  Future<Uint8List?>? answerPicture(String handle) => null;
+
+  /// The video, recording or file an answer shows by the handle it kept
+  /// (`AnswerKept`): a note's, while Kapy AI may still read the note and the
+  /// note still holds it, or one attached to a question in this app. Null
+  /// for anything else, which shows its words.
+  AnswerMediaShown? answerMedia(String handle) => null;
+
+  /// What the note's own calculator shows for a sum in an answer: each line's
+  /// result and the total ([answerCalcResults]). Null where there is no
+  /// calculator, and the sum shows its lines as they were written.
+  ({Map<int, LineResult> lines, LineResult? total})? answerCalc(
+    AnswerCalc calc,
+  ) => null;
+
   /// Where a question that asks to get ready for a meeting finds it, the
   /// last note with the same people and what's still open (F11). Set by the
   /// window that holds the calendar; null where there is none.
@@ -1460,6 +1497,113 @@ abstract class KapyAi extends ChangeNotifier {
     KapyChat chat,
     KapyMessage answer,
   ) => (noteId: null, refused: null);
+
+  /// Asks to change the draft [draftId] of [chat] in the person's [words],
+  /// such as "shorter" or "add a column": a question like any other on that
+  /// chat, counted as any is, that sends the draft's latest version with
+  /// it. The draft its answer writes is the next version of the same draft.
+  ///
+  /// With [version], the answer holding a version other than the latest,
+  /// that version is the one sent and changed.
+  Future<void> askAboutDraft(
+    KapyChat chat,
+    String draftId,
+    String words, {
+    String? version,
+  }) async {}
+
+  // Posts from a day (KAP-1079)
+
+  /// The network the next post is written for: the one written for last,
+  /// LinkedIn the first time.
+  PostNetwork get postNetwork => PostNetwork.linkedin;
+
+  /// Whether a post has been asked for on this device before: until then
+  /// Make a post says what one costs.
+  bool get postsMade => false;
+
+  /// Whether Make a post is offered on the note [noteId]: a day's My day
+  /// with something in it, or any other note of [postNoteWords] words or
+  /// more, never hidden, archived or deleted, while Kapy AI is on and there
+  /// are notes to read.
+  bool canMakePost(String noteId) => false;
+
+  /// Make a post: a new chat asks for a post from the note [noteId] for
+  /// [network], or [postNetwork], counted as any question is. Its answer is
+  /// a draft titled “Post from Fri 8 Jan” for a day's My day and “Post from
+  /// Lisbon trip”, its name's, for any other note, whose versions are networks, or on a
+  /// thin note one question. The window shows the chat at once
+  /// ([takePostAsked]) and the panel the draft once written
+  /// ([takePostWritten]). My day's chip, Share's More and Kapy AI's
+  /// suggestion come here; a post asked for in words in any chat is asked
+  /// the same way, from the notes it is about.
+  Future<void> makePost(String noteId, {PostNetwork? network}) async {}
+
+  /// The next version of the post draft [draftId] of [chat], written for
+  /// [network] from the same notes, counted as any question is. A network
+  /// already written shows its version again instead, which costs nothing
+  /// and needs no call.
+  Future<void> writePostFor(
+    KapyChat chat,
+    String draftId,
+    PostNetwork network,
+  ) async {}
+
+  /// "Another post": a new post on [chat] from the notes [draftId] came
+  /// from, about the story [label] names, when every word of it is theirs.
+  Future<void> makeAnotherPost(
+    KapyChat chat,
+    String draftId,
+    String label,
+  ) async {}
+
+  /// The notes the post draft [draftId] of [chat] came from, while Kapy AI
+  /// may read each; empty for any other draft, or when one is hidden or
+  /// gone since.
+  List<String> postSources(KapyChat chat, String draftId) => const [];
+
+  /// Whether the post draft [draftId] of [chat] came from a day's My day,
+  /// whose "Another post" is "from this day" rather than "from this note".
+  bool postFromDay(KapyChat chat, String draftId) => false;
+
+  /// Those notes' words, for the check that marks a sentence "Not in your
+  /// note" and traces "Another post"; null while one can't be read.
+  String? postNoteText(KapyChat chat, String draftId) => null;
+
+  /// The chat of a post just asked for, for the window to show: once.
+  ({String chatId})? takePostAsked() => null;
+
+  /// A post just written, for the panel to open its draft: once.
+  ({String chatId, String draftId})? takePostWritten() => null;
+
+  /// Keeps [text], the person's own version of the draft [draftId] of
+  /// [chat], as its next version: a question saying it was changed by hand
+  /// and an answer holding the whole draft, which sync as any others. No
+  /// model is asked and nothing is counted. False when [chat] holds no such
+  /// draft, while an answer is being written, or when [text] is empty or
+  /// the latest version as it is.
+  bool saveDraftEdit(KapyChat chat, String draftId, String text) => false;
+
+  /// Whether a draft can be kept in a note here: there are notes to keep it
+  /// in.
+  bool get canKeepDrafts => false;
+
+  /// Keeps the version of the draft [draftId] that the answer [messageId]
+  /// of [chat] holds as a note of its own, titled with the draft's title, as
+  /// New note keeps an answer.
+  KapyDraftKept saveDraftAsNote(
+    KapyChat chat,
+    String draftId,
+    String messageId,
+  ) => (noteId: null, refused: null, undo: null);
+
+  /// Adds that version to the end of the note [noteId], as one step.
+  KapyDraftKept addDraftToNote(
+    KapyChat chat,
+    String draftId,
+    String messageId,
+    String noteId,
+  ) => (noteId: null, refused: null, undo: null);
 
   /// Cancel / Not now: drops the pending state and keeps the question.
   void dismissPending();

@@ -142,6 +142,7 @@ import 'slash_commands.dart';
 import '../../sync/presence.dart';
 import 'live_text_card.dart';
 import '../tonal_button.dart';
+import '../shared_sign.dart';
 
 /// [edit] is where in the old body the change happened, as the editor saw
 /// it; null when it cannot say. See [NotesStore.updateDocument].
@@ -244,6 +245,8 @@ class NoteEditor extends StatefulWidget {
     this.readOnlyLabel = 'View only',
     this.readOnlyIcon = KapyIcons.visibilityOutlined,
     this.onReadOnlyPressed,
+    this.sharedSign,
+    this.onSharedSign,
     this.idlePeekHeld,
     this.cursorPeekDay,
     this.pagePeekDay,
@@ -252,6 +255,7 @@ class NoteEditor extends StatefulWidget {
     this.keepResultRoom = false,
     this.onAskKapy,
     this.askRoom = 0,
+    this.underWords,
     this.cramped = false,
     this.phone = false,
     required this.resultsVisible,
@@ -430,6 +434,11 @@ class NoteEditor extends StatefulWidget {
   final KapyIconData readOnlyIcon;
   final VoidCallback? onReadOnlyPressed;
 
+  /// What of the note is out, for the sign under its title; null when
+  /// nothing is. [onSharedSign] opens Share from it.
+  final SharedSign? sharedSign;
+  final VoidCallback? onSharedSign;
+
   /// Whether something besides input, such as Kapy AI answering, should keep
   /// Kapy from peeking in at the page's corner right now.
   final bool Function()? idlePeekHeld;
@@ -459,6 +468,13 @@ class NoteEditor extends StatefulWidget {
   /// the page's foot: a phone's Ask about this note pill. On a computer the
   /// bar at the page's foot says its own room through [KapyBarRoom].
   final double askRoom;
+
+  /// What stands under the note's last line, scrolling with it: My day's
+  /// Make a post (KAP-1079). The note leaves it [underWordsRoom].
+  final Widget? underWords;
+
+  /// The room under the last line for [underWords].
+  static const double underWordsRoom = 64;
 
   /// Whether the page around this editor is too short for its top and bottom
   /// padding, as on a phone on its side with the keyboard up. The lines take
@@ -10183,49 +10199,73 @@ class NoteEditorState extends State<NoteEditor>
         },
         child: ReportsHeight(
           onHeight: _onMetaHeight,
-          child: _withMeetingLine(
-            NoteMetaRow(
-              day: NoteDayScope.maybeOf(context)?.shownDayOf(widget.noteId),
-              when: noteTimeMark(
-                context,
-                noteId: widget.noteId,
-                noteName: () {
-                  final at = widget.lastUpdatedAt ?? now;
-                  return Note(
-                    id: widget.noteId,
-                    body: _controller.text,
-                    createdAt: at,
-                    updatedAt: at,
-                  ).name;
-                },
-                noteDay:
-                    NoteDayScope.maybeOf(context)?.shownDayOf(widget.noteId) ??
-                    dateOnly(displayTime(widget.lastUpdatedAt ?? now)),
+          child: _withSharedSign(
+            _withMeetingLine(
+              NoteMetaRow(
+                day: NoteDayScope.maybeOf(context)?.shownDayOf(widget.noteId),
+                when: noteTimeMark(
+                  context,
+                  noteId: widget.noteId,
+                  noteName: () {
+                    final at = widget.lastUpdatedAt ?? now;
+                    return Note(
+                      id: widget.noteId,
+                      body: _controller.text,
+                      createdAt: at,
+                      updatedAt: at,
+                    ).name;
+                  },
+                  noteDay:
+                      NoteDayScope.maybeOf(
+                        context,
+                      )?.shownDayOf(widget.noteId) ??
+                      dateOnly(displayTime(widget.lastUpdatedAt ?? now)),
+                  phone: widget.phone,
+                  now: widget.now ?? DateTime.now,
+                ),
+                edited: displayTime(widget.lastUpdatedAt ?? now),
+                today: displayTime(now),
+                done: checklist.done,
+                tasks: checklist.total,
+                total: widget.calculationsHidden ? null : _totalText,
+                describeTotal: _describeTotal,
+                totalLeavesOut: _totalLeavesOut,
+                typing: widget.typing,
+                readOnlyLabel: widget.readOnly ? widget.readOnlyLabel : null,
+                readOnlyIcon: widget.readOnlyIcon,
+                onReadOnlyPressed: widget.onReadOnlyPressed,
+                tags: shelved ? NoteTagChips(noteId: widget.noteId) : null,
+                addTag: shelved && !widget.phone
+                    ? NoteAddTag(noteId: widget.noteId)
+                    : null,
                 phone: widget.phone,
-                now: widget.now ?? DateTime.now,
+                width: column,
               ),
-              edited: displayTime(widget.lastUpdatedAt ?? now),
-              today: displayTime(now),
-              done: checklist.done,
-              tasks: checklist.total,
-              total: widget.calculationsHidden ? null : _totalText,
-              describeTotal: _describeTotal,
-              totalLeavesOut: _totalLeavesOut,
-              typing: widget.typing,
-              readOnlyLabel: widget.readOnly ? widget.readOnlyLabel : null,
-              readOnlyIcon: widget.readOnlyIcon,
-              onReadOnlyPressed: widget.onReadOnlyPressed,
-              tags: shelved ? NoteTagChips(noteId: widget.noteId) : null,
-              addTag: shelved && !widget.phone
-                  ? NoteAddTag(noteId: widget.noteId)
-                  : null,
-              phone: widget.phone,
-              width: column,
+              column,
             ),
             column,
           ),
         ),
       ),
+    );
+  }
+
+  /// [above] with the shared sign under it, when anything of the note is
+  /// out.
+  Widget _withSharedSign(Widget above, double column) {
+    final sign = widget.sharedSign;
+    if (sign == null) return above;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        above,
+        SizedBox(height: EditorMetrics.meetingGap),
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: column),
+          child: SharedSignPill(sign: sign, onPressed: widget.onSharedSign),
+        ),
+      ],
     );
   }
 
@@ -10290,7 +10330,9 @@ class NoteEditorState extends State<NoteEditor>
   double _titleRoom(TextScaler textScaler) {
     final scale = widget.editorTextScale;
     if (!widget.phone) {
-      final meeting = _hasMeetingLine ? EditorMetrics.meetingRoom : 0.0;
+      final meeting =
+          (_hasMeetingLine ? EditorMetrics.meetingRoom : 0.0) +
+          (widget.sharedSign == null ? 0.0 : EditorMetrics.sharedSignRoom);
       if (AppPlatform.isMobile) {
         return textScaler.scale(
               (EditorMetrics.metaGap + EditorMetrics.metaBottom) * scale,
@@ -10424,6 +10466,38 @@ class NoteEditorState extends State<NoteEditor>
           ],
         );
       },
+    );
+  }
+
+  /// [under] a little below the note's last line, scrolling with it.
+  Widget _underWords(Widget under, EdgeInsets padding) {
+    // The field places its lines as it lays them out, after this is built.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _fieldLaidOut.value++;
+    });
+    return ClipRect(
+      child: ListenableBuilder(
+        listenable: Listenable.merge([_scrollController, _fieldLaidOut]),
+        builder: (context, child) {
+          final bottom = _field?.textBottom;
+          return Stack(
+            children: [
+              if (bottom != null)
+                Positioned(
+                  key: const ValueKey('note-under-words'),
+                  left: padding.left,
+                  right: padding.right,
+                  top: padding.top + bottom + 14,
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: child,
+                  ),
+                ),
+            ],
+          );
+        },
+        child: under,
+      ),
     );
   }
 
@@ -10708,12 +10782,19 @@ class NoteEditorState extends State<NoteEditor>
               ? null
               : widget.uploadProgressFor?.call(ref.hash),
           onSelect: () => _selectImage(ref),
-          onOpen: () => NoteImageViewer.open(
-            context,
-            ref: ref,
-            store: store,
-            fetch: widget.imageFetch,
-          ),
+          onOpen: () {
+            // The tap that opens it selected it and asked for the keyboard,
+            // which a picture full screen has no use for.
+            if (AppPlatform.isMobile) _focusNode.unfocus();
+            unawaited(
+              NoteImageViewer.open(
+                context,
+                ref: ref,
+                store: store,
+                fetch: widget.imageFetch,
+              ),
+            );
+          },
           onCopy: () => _copyImageFromMenu(ref),
           onResize: widget.readOnly
               ? null
@@ -10790,6 +10871,11 @@ class NoteEditorState extends State<NoteEditor>
         : math.max(widget.askRoom, barRoom);
     if (askRoom > 0 && !widget.cramped) {
       basePadding = basePadding.copyWith(bottom: basePadding.bottom + askRoom);
+    }
+    if (widget.underWords != null) {
+      basePadding = basePadding.copyWith(
+        bottom: basePadding.bottom + NoteEditor.underWordsRoom,
+      );
     }
     // Under the window's toolbar row the headline stands its room below it
     // and the words slide under the row as the note scrolls; with the find
@@ -11420,6 +11506,8 @@ class NoteEditorState extends State<NoteEditor>
                             contentWidth,
                           ),
                         ),
+                      if (widget.underWords case final under?)
+                        Positioned.fill(child: _underWords(under, padding)),
                       if (widget.remoteCarets case final source?)
                         Positioned.fill(
                           child: RemoteCaretLayer(

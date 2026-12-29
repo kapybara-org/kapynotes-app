@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'ast.dart';
 import 'contribution.dart';
+import 'count_price.dart';
 import 'evaluator.dart';
 import 'format.dart';
 import 'lexer.dart';
@@ -157,6 +158,11 @@ class _EvaluatedLine {
   /// `pachpan thousand`: the line is marked and left out of the total.
   final String? unread;
 
+  /// Why the line shows no answer and the total leaves it out, marked, as
+  /// for `Tiles 60 x 60 cm × €25`, where a price is multiplied and the line
+  /// does not say by how many.
+  final String? leftOut;
+
   const _EvaluatedLine({
     required this.result,
     required this.isAggregateReadout,
@@ -164,7 +170,23 @@ class _EvaluatedLine {
     this.readsAggregate = false,
     this.counts = false,
     this.unread,
+    this.leftOut,
   });
+
+  /// Line [index], which shows no answer and which the total leaves out,
+  /// marked, saying [why].
+  _EvaluatedLine.leftOut(int index, String this.leftOut)
+    : result = LineResult(
+        line: index,
+        value: const PhraseValue(''),
+        text: '',
+        copyText: '',
+      ),
+      isAggregateReadout = false,
+      node = null,
+      readsAggregate = false,
+      counts = false,
+      unread = null;
 
   /// The same outcome, marked as worked out from the total.
   _EvaluatedLine readingAggregate() => _EvaluatedLine(
@@ -174,6 +196,7 @@ class _EvaluatedLine {
     readsAggregate: true,
     counts: counts,
     unread: unread,
+    leftOut: leftOut,
   );
 
   /// The same outcome, worked out as [amount].
@@ -184,6 +207,7 @@ class _EvaluatedLine {
     readsAggregate: readsAggregate,
     counts: counts,
     unread: unread,
+    leftOut: leftOut,
   );
 
   /// The same outcome, marked as a count of what the line names.
@@ -194,6 +218,7 @@ class _EvaluatedLine {
     readsAggregate: readsAggregate,
     counts: true,
     unread: unread,
+    leftOut: leftOut,
   );
 
   /// The same outcome on line [line].
@@ -213,6 +238,7 @@ class _EvaluatedLine {
     readsAggregate: readsAggregate,
     counts: counts,
     unread: unread,
+    leftOut: leftOut,
   );
 }
 
@@ -328,6 +354,7 @@ class CalcEngine {
     final results = <int, LineResult>{};
     final dates = <int>{};
     final unread = <int, String>{};
+    final unanswered = <int, String>{};
     final totalsAt = <int, bool>{};
     final pass = _memo.begin(body);
     final cover = _coverByTotal(pass.lines, titled: titled);
@@ -335,6 +362,10 @@ class CalcEngine {
     for (var i = 0; i < pass.lines.length; i++) {
       final evaluated = _evaluateLine(pass, i, evaluator, scope, cover[i]);
       if (evaluated == null || (titled && i == 0)) continue;
+      if (evaluated.leftOut case final why?) {
+        unanswered[i] = why;
+        continue;
+      }
       results[i] = evaluated.result;
       if (evaluated.unread case final words?) {
         unread[i] = words;
@@ -347,7 +378,8 @@ class CalcEngine {
       // A total line adds up what is above it, so it marks what it left out
       // when it was read, not what lines below it add later.
       if (evaluated.result.isTotal && scope.runningSum != null) {
-        totalsAt[i] = scope.leavesOut || unread.isNotEmpty;
+        totalsAt[i] =
+            scope.leavesOut || unread.isNotEmpty || unanswered.isNotEmpty;
       }
       // Aggregate readouts, including conversions such as `total to usd`,
       // report the total without becoming another entry in it.
@@ -449,6 +481,8 @@ class CalcEngine {
           "Not in the total: it can't read “$words” as a number",
           mark: true,
         ),
+      for (final MapEntry(key: line, value: why) in unanswered.entries)
+        line: CountNote('Not in the total: $why', mark: true),
     };
     final describe = switch (scope.runningSum) {
       null => null,
@@ -458,7 +492,8 @@ class CalcEngine {
       final result = results[line];
       if (result != null) results[line] = result.withCount(note);
     });
-    final leavesOut = scope.leavesOut || unread.isNotEmpty;
+    final leavesOut =
+        scope.leavesOut || unread.isNotEmpty || unanswered.isNotEmpty;
     totalsAt.forEach((line, leftOut) {
       final result = results[line]!;
       final total = result.value;
@@ -470,7 +505,9 @@ class CalcEngine {
         return _describeTotal(above.counted, total, {
           ...above.notes,
           for (final MapEntry(key: at, value: note) in notes.entries)
-            if (at < line && unread.containsKey(at)) at: note,
+            if (at < line &&
+                (unread.containsKey(at) || unanswered.containsKey(at)))
+              at: note,
         }, inHome);
       }
 
@@ -733,6 +770,7 @@ class CalcEngine {
     if (assigned != null) return assigned;
     final labelled =
         _explicitLabel(source, index, evaluator, scope) ??
+        _countTimesPrice(source, index, evaluator, scope) ??
         _labelledArithmetic(source, index, evaluator, scope) ??
         _labelledAmount(source, index, evaluator, scope, cover: cover);
     if (labelled == null) return _unreadAmount(prepared, index);
@@ -842,9 +880,10 @@ class CalcEngine {
     final before = scope[name.text];
     final wasLabel = before != null && scope.labels(name.text);
     final read =
+        _countTimesPrice(value, index, evaluator, scope, head: head) ??
         _labelledArithmetic(value, index, evaluator, scope, head: head) ??
         _labelledAmount(value, index, evaluator, scope, head: head);
-    if (read == null) {
+    if (read == null || read.leftOut != null) {
       if (before == null) {
         scope.remove(name.text);
       } else {
@@ -957,6 +996,7 @@ class CalcEngine {
       if (right.isEmpty) continue;
       final evaluated =
           _evaluateExpression(right, index, evaluator, scope) ??
+          _countTimesPrice(right, index, evaluator, scope) ??
           _labelledArithmetic(right, index, evaluator, scope) ??
           _labelledAmount(right, index, evaluator, scope);
       if (evaluated != null) return evaluated;
@@ -1017,7 +1057,7 @@ class CalcEngine {
       ).parseLine();
       final phrase = _phrases.read(source, (text) {
         try {
-          return evaluator.evaluate(parse(text));
+          return evaluator.evaluateLine(parse(text));
         } on CalcError {
           return null;
         }
@@ -1036,7 +1076,7 @@ class CalcEngine {
         );
       }
       final node = parse(source);
-      final value = evaluator.evaluate(node);
+      final value = evaluator.evaluateLine(node);
       // Shown in the device's zone, a date reads the zone as it is written.
       if (value is DateTimeValue && value.timeZoneId == null) {
         scope.markUnrepeatable();
@@ -1084,6 +1124,132 @@ class CalcEngine {
     AsPercentOfNode() ||
     SolvePercentNode() => true,
   };
+
+  /// Reads `Design 4 x €450`, `Hotel 9 nights × €128`, `40 photos at
+  /// $3.50`, `12h @ $80` or `3 tickets $20 each`: a count times a price,
+  /// after a label or none, as [CountPrice] finds it. The answer is money,
+  /// the price of that many, whatever the count counts.
+  ///
+  /// Tried before [_labelledArithmetic] and [_labelledAmount], which read
+  /// only the price of such a line, or nothing. A line with a count and a
+  /// price this cannot work out into money, or whose count is the side of
+  /// a size, `Tiles 60 x 60 cm × €25`, shows no answer and is left out of
+  /// the total, marked, rather than counted as its price alone. A number
+  /// that names something, `Room 4 at €90`, is no count, and the line is
+  /// read as it would be without this.
+  ///
+  /// [head] is as for [_labelledAmount].
+  _EvaluatedLine? _countTimesPrice(
+    String source,
+    int index,
+    Evaluator evaluator,
+    CalcScope scope, {
+    String head = '',
+  }) {
+    final tokens = Lexer(source)
+        .tokenize()
+        .where((t) => t.isSignificant && t.type != TokenType.eof)
+        .toList();
+    final found = countTimesPrice(
+      tokens,
+      registry,
+      isBound: (name) => scope.defines(name) && !scope.labels(name),
+    );
+    if (found == null) return null;
+    if (!found.sized) {
+      final text = found.text(source, tokens);
+      final evaluated =
+          _evaluateExpression('$head$text', index, evaluator, scope) ??
+          _labelledArithmetic(text, index, evaluator, scope, head: head);
+      if (evaluated != null &&
+          evaluated.result.value.kind == ResultKind.currency) {
+        return evaluated;
+      }
+    }
+    return _EvaluatedLine.leftOut(
+      index,
+      "it can't tell how many times to count the price",
+    );
+  }
+
+  /// The count and price in [tokens], the significant tokens of a line or
+  /// of what follows its colon, that the note reads as a count times a
+  /// price: [CountPrice.find]'s, after words that label them or none. A
+  /// number that names something, `Room 4 at €90` or `RS-232 x $5`, is no
+  /// count. [isBound] tells a name the note gave a value of its own. Shared
+  /// with the highlighter, so the word read as "times" is the word coloured.
+  static CountPrice? countTimesPrice(
+    List<Token> tokens,
+    UnitRegistry registry, {
+    required bool Function(String name) isBound,
+  }) {
+    final found = CountPrice.find(tokens, registry, isBound: isBound);
+    if (found == null ||
+        !_countLabel(
+          tokens.take(found.start),
+          isBound,
+          bare: found.bare,
+          spoken:
+              tokens[found.sign].type != TokenType.operator &&
+              tokens[found.sign].text.toLowerCase() != 'x',
+        ) ||
+        writesNumberedName(tokens, found.start - 1, registry, isBound) ||
+        writesNumberedName(tokens, found.start - 2, registry, isBound)) {
+      return null;
+    }
+    return found;
+  }
+
+  /// Whether [prefix], the words before a count and its price, label them:
+  /// words, numbers and the marks of a list, none of them the calculator's
+  /// own nor an amount. Before a number alone, the last word must not make
+  /// it a place in a sequence or a date, as `Room 4` and `Nov 27` do, and
+  /// where the price follows a word, [spoken], `at`, `@` or `each`, it must
+  /// name things in the plural, `Photos 40 @ $3.50`: after one thing,
+  /// `Apt 4 at €1,200`, the number is its name.
+  static bool _countLabel(
+    Iterable<Token> prefix,
+    bool Function(String name) isBound, {
+    required bool bare,
+    required bool spoken,
+  }) {
+    Token? last;
+    for (final token in prefix) {
+      switch (token.type) {
+        case TokenType.identifier:
+          final name = token.text.toLowerCase();
+          if (isBound(token.text) ||
+              aggregateNames.contains(name) ||
+              mathConstants.contains(name) ||
+              temporalNames.contains(name) ||
+              booleanLiterals.contains(name) ||
+              functionNames.contains(name) ||
+              calcKeywords.contains(name)) {
+            return false;
+          }
+          last = token;
+        case TokenType.operator:
+          if (!const ['-', '−', ':'].contains(token.text)) return false;
+          last = null;
+        case TokenType.currencySymbol:
+        case TokenType.percent:
+          return false;
+        default:
+          last = null;
+      }
+    }
+    if (!bare || last == null) return true;
+    final word = last.text.toLowerCase();
+    return !_notAmountLabel(word) && (!spoken || _plural(word));
+  }
+
+  /// Whether [word] names more than one thing: `photos`, `people`, not
+  /// `apt`, `bus` or `glass`.
+  static bool _plural(String word) =>
+      _plurals.contains(word) ||
+      (word.length > 3 && word.endsWith('s') && !word.endsWith('ss'));
+
+  static const _plurals = {'people', 'children', 'men', 'women'};
 
   /// Reads `Coffee $4.50`, `Run 5 km`, or `Model 7 inverter 850 usd`: a
   /// human label followed by an amount that says what it is.

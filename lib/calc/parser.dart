@@ -581,8 +581,10 @@ class Parser {
         final isDivide = _current.text == '/';
         final save = _index;
         _advance();
+        final sign = _current.type == TokenType.currencySymbol;
         final next = _parseUnitFactor();
-        if (next == null) {
+        // `3 h * $80`: a currency sign before a number starts an amount.
+        if (next == null || (sign && _current.type == TokenType.number)) {
           _index = save;
           break;
         }

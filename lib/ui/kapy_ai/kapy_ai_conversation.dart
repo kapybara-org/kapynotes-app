@@ -6,11 +6,14 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../ai/answer_handles.dart';
 import '../../ai/answer_markdown.dart';
 import '../../ai/follow_ups.dart';
 import '../../ai/kapy_ai.dart';
 import '../../ai/kapy_chat_records.dart' show chatLeftOutMax;
+import '../../ai/kapy_pages.dart' show KapyDraft, draftEditedIn, draftVersions;
 import '../../ai/period_scope.dart';
+import '../../ai/posts.dart' show withoutAnotherPost;
 import '../../core/mobile_data.dart';
 import '../../core/phone_keyboard.dart';
 import '../../core/platform.dart';
@@ -19,6 +22,7 @@ import '../../core/toast.dart';
 import '../../sync/device_name.dart';
 import '../billing/trial_offer.dart';
 import '../context_menu.dart';
+import '../floating_glass.dart';
 import '../editor/editor_context_menu.dart' show kapySelectionMenu;
 import '../large_text.dart';
 import '../kapy_cursor_peek.dart';
@@ -29,6 +33,7 @@ import '../store_rating_scope.dart';
 import 'kapy_ai_attach.dart' show KapyAttachedChip;
 import '../billing/talk_time_format.dart';
 import 'kapy_ai_change.dart';
+import 'kapy_ai_draft.dart';
 import 'kapy_ai_links.dart';
 import 'kapy_ai_markdown.dart';
 import 'kapy_ai_memory.dart';
@@ -38,6 +43,10 @@ import 'kapy_ai_web.dart';
 
 /// Kapy AI's conversation: what a new chat says, the questions and answers,
 /// and the notice that holds up a question until it is dealt with.
+
+/// The width a chat's words keep in the large view, centred in the room
+/// between the chats and a draft.
+const double kapyAiReadingWidth = 576;
 
 /// A chat with nothing in it yet: Kapy, one line, three questions to start
 /// from, or what stands in the way of an answer, and the promise about
@@ -508,9 +517,23 @@ class KapyAiConversation extends StatefulWidget {
     this.onFollowUp,
     this.note,
     this.compact = false,
+    this.large = false,
+    this.onOpenDraft,
+    this.shownDraft,
   });
 
   final bool compact;
+
+  /// In the large view: the words keep [kapyAiReadingWidth], centred, and
+  /// the notes an answer read are a row of chips.
+  final bool large;
+
+  /// Opens a draft an answer holds, from its card or the line a change by
+  /// hand leaves; null leaves the cards closed.
+  final KapyOpenDraft? onOpenDraft;
+
+  /// The draft open beside the chat, whose card says so.
+  final String? shownDraft;
 
   /// Asks a next step offered under the latest answer; null offers none.
   final ValueChanged<String>? onFollowUp;
@@ -570,7 +593,10 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
     if (latest == _heard) return;
     _heard = latest;
     if (old.chat.id != chat.id || latest == null) return;
-    final answer = chat.messages.lastWhere((message) => message.id == latest);
+    final at = chat.messages.indexWhere((message) => message.id == latest);
+    final answer = chat.messages[at];
+    // A draft changed by hand is the person's own, and nothing Kapy AI said.
+    if (at > 0 && draftEditedIn(chat.messages[at - 1], answer) != null) return;
     unawaited(
       SemanticsService.sendAnnouncement(
         View.of(context),
@@ -644,6 +670,9 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
           now: widget.now,
           compact: compact,
           actions: actions,
+          onOpenDraft: widget.onOpenDraft,
+          shownDraft: widget.shownDraft,
+          chips: widget.large,
           talked: switch (chat.talked) {
             final talked? when message.id == chat.messages.last.id =>
               'Talked · ${talkTimeLength(talked)}',
@@ -671,9 +700,30 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
     bool unanswered(int i) => i == messages.length - 1
         ? pending == null && !kapyAi.answering
         : messages[i + 1].role == KapyRole.user;
+    // A draft changed by hand: one line for its question and its answer.
+    final edits = <int, KapyDraft>{
+      for (final (i, message) in messages.indexed)
+        if (i + 1 < messages.length)
+          i: ?draftEditedIn(message, messages[i + 1]),
+    };
     final children = [
       for (final (i, message) in messages.indexed)
-        if (message.role == KapyRole.user)
+        if (edits[i] case final draft?)
+          KapyDraftEditedLine(
+            key: ValueKey('kapy-ai-draft-edited-${draft.messageId}'),
+            title: draft.title,
+            version:
+                draftVersions(
+                  messages,
+                  draft.id,
+                ).indexWhere((one) => one.messageId == draft.messageId) +
+                1,
+            onOpen: switch (widget.onOpenDraft) {
+              final open? => () => open(draft.id, version: draft.messageId),
+              null => null,
+            },
+          )
+        else if (message.role == KapyRole.user)
           switch (kapyAi.memoryNote(message.id)) {
             final memory? => Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -703,7 +753,8 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
           }
         // Answers written again follow the first, and show as one answer
         // with its versions.
-        else if (i == 0 || messages[i - 1].role == KapyRole.user)
+        else if (!edits.containsKey(i - 1) &&
+            (i == 0 || messages[i - 1].role == KapyRole.user))
           Semantics(
             container: true,
             label: 'Kapy AI answered',
@@ -732,6 +783,7 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
       if (written != null && written.isNotEmpty && pending == null)
         _Writing(
           written,
+          touch: compact ? true : null,
           style: compact
               ? TextRole.body.inColor(
                   context.palette.textPrimary,
@@ -780,11 +832,41 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
       ),
     );
     if (!compact) {
-      return SingleChildScrollView(
-        controller: _scroll,
-        reverse: true,
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-        child: column,
+      return Stack(
+        children: [
+          Positioned.fill(
+            child: SingleChildScrollView(
+              controller: _scroll,
+              reverse: true,
+              padding: widget.large
+                  ? const EdgeInsets.fromLTRB(24, 8, 24, 12)
+                  : const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: widget.large
+                  ? Align(
+                      alignment: Alignment.topCenter,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          maxWidth: kapyAiReadingWidth,
+                        ),
+                        child: column,
+                      ),
+                    )
+                  : column,
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 12,
+            child: ListenableBuilder(
+              listenable: _scroll,
+              builder: (context, _) =>
+                  _scroll.hasClients && _scroll.offset > _latestAfter
+                  ? Center(child: _Latest(onPressed: _toLatest))
+                  : const SizedBox.shrink(),
+            ),
+          ),
+        ],
       );
     }
     const padding = EdgeInsets.fromLTRB(20, 20, 20, 12);
@@ -805,6 +887,17 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
       ),
     );
   }
+
+  /// How far up a chat is scrolled before Latest offers the way down.
+  static const double _latestAfter = 120;
+
+  void _toLatest() => unawaited(
+    _scroll.animateTo(
+      0,
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeOutCubic,
+    ),
+  );
 
   /// The quiet line under an answer: whether it was stopped or cut off, what
   /// wrote it, and for Kapy AI Cloud what it cost: "Kapy AI Cloud · 1
@@ -1102,11 +1195,23 @@ class _Answer extends StatelessWidget {
     required this.compact,
     this.actions = const [],
     this.talked,
+    this.onOpenDraft,
+    this.shownDraft,
+    this.chips = false,
   });
 
   final KapyAi kapyAi;
   final KapyMessage message;
   final String sources;
+
+  /// The notes it read as a row of chips, as the large view shows them.
+  final bool chips;
+
+  /// Opens the draft the answer holds, from its card.
+  final KapyOpenDraft? onOpenDraft;
+
+  /// The draft open beside the chat.
+  final String? shownDraft;
 
   /// Under a talk's last answer, that it was a talk and how long it went.
   final String? talked;
@@ -1152,7 +1257,11 @@ class _Answer extends StatelessWidget {
       radius: AppRadii.control,
       color: palette.textTertiary,
       onPressed: () {
-        unawaited(Clipboard.setData(ClipboardData(text: message.shown)));
+        unawaited(
+          Clipboard.setData(
+            ClipboardData(text: AnswerHandles.words(message.shown)),
+          ),
+        );
         Toast.show(context, 'Copied', icon: KapyIcons.copyRounded);
       },
     );
@@ -1160,7 +1269,7 @@ class _Answer extends StatelessWidget {
     final title = addToNoteTitle;
     final saves = kapyAi.canSaveAsNote(message);
     void added() {
-      if (add!(message.shown)) {
+      if (add!(AnswerHandles.words(message.shown))) {
         Toast.show(
           context,
           'Added to the note',
@@ -1255,13 +1364,35 @@ class _Answer extends StatelessWidget {
       children: [
         if (said)
           KapyAiMarkdown(
-            message.shown,
+            // A post's "Another post" line is a row under its draft.
+            message.text.contains(' post=')
+                ? withoutAnotherPost(message.shown)
+                : message.shown,
             sources: sources,
             style: compact
                 ? TextRole.reading.inColor(palette.textPrimary, touch: true)
                 : null,
             links: links ?? const [],
             onLink: KapyLinkScope.maybeOf(context)?.open,
+            noteTitle: kapyAi.linkedNote,
+            onOpenNote: onOpenNote,
+            picture: kapyAi.answerPicture,
+            // A draft the app kept, with its id, is a card that opens it;
+            // one without is what it holds, as it was before drafts.
+            page: (page) => switch (page.id) {
+              final id? => KapyDraftCard(
+                page: page,
+                shown: id == shownDraft,
+                touch: compact ? true : null,
+                onOpen: switch (onOpenDraft) {
+                  final open? => () => open(id, version: message.id),
+                  null => null,
+                },
+              ),
+              null => null,
+            },
+            media: kapyAi.answerMedia,
+            calc: kapyAi.answerCalc,
           ),
         if (message.act == null && KapyWebFooter.shows(kapyAi, message)) ...[
           SizedBox(height: said ? 12 : 0),
@@ -1292,6 +1423,7 @@ class _Answer extends StatelessWidget {
           SelectionContainer.disabled(
             child: _NotesRead(
               message: message,
+              chips: chips,
               media: media,
               period: period,
               total: total,
@@ -1492,6 +1624,7 @@ class _VersionsState extends State<_Versions> {
 class _NotesRead extends StatefulWidget {
   const _NotesRead({
     required this.message,
+    required this.chips,
     required this.media,
     required this.period,
     required this.total,
@@ -1501,6 +1634,9 @@ class _NotesRead extends StatefulWidget {
   });
 
   final KapyMessage message;
+
+  /// "Read 3 notes" and a chip for each, in a row, in place of the card.
+  final bool chips;
   final Map<String, String> media;
   final RecapPeriod? period;
   final int? total;
@@ -1553,6 +1689,9 @@ class _NotesReadState extends State<_NotesRead> {
         : read == matching
         ? 'Read the ${matching == 1 ? 'one $kind' : '$matching ${kind}s'}$from'
         : 'Read $read of the $matching ${kind}s$from';
+    if (widget.chips) {
+      return _chips(heading, shown, read);
+    }
     return DecoratedBox(
       decoration: kapyCard(palette),
       child: Padding(
@@ -1641,6 +1780,217 @@ class _NotesReadState extends State<_NotesRead> {
                 ),
               ),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// The large view's row: the heading, then a chip for each note it read,
+  /// with Show all after them, and under the row what it looked at in each
+  /// note and what it left out.
+  Widget _chips(String heading, Iterable<KapyNoteRef> shown, int read) {
+    final palette = context.palette;
+    final message = widget.message;
+    final meta = TextRole.meta.inColor(palette.textTertiary, touch: false);
+    return Column(
+      key: const ValueKey('kapy-ai-read-chips'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: Text(
+                heading,
+                style: TextRole.secondary.inColor(
+                  palette.textTertiary,
+                  touch: false,
+                ),
+              ),
+            ),
+            for (final note in shown)
+              _NoteChip(
+                noteId: note.noteId,
+                note: widget.noteOf(note.noteId),
+                day: kapyDay(note.edited, widget.now),
+                onTap: () => widget.onOpenNote(note.noteId),
+              ),
+            if (shown.length < read)
+              Material(
+                type: MaterialType.transparency,
+                borderRadius: BorderRadius.circular(13),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: const ValueKey('kapy-ai-read-all'),
+                  hoverColor: palette.kapyMenu,
+                  onTap: () => setState(() => _all = true),
+                  child: SizedBox(
+                    height: 26,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: Center(
+                        widthFactor: 1,
+                        child: Text(
+                          'Show all $read',
+                          style: TextRole.secondary.inColor(
+                            palette.accent,
+                            touch: false,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        for (final note in shown)
+          if (widget.media[note.noteId] case final line?)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                [?widget.noteOf(note.noteId)?.title, line].join(' · '),
+                key: ValueKey('kapy-ai-media-${note.noteId}'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: meta,
+              ),
+            ),
+        if (message.leftOut.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              message.leftOut.take(chatLeftOutMax).join(' '),
+              key: const ValueKey('kapy-ai-left-out'),
+              style: meta,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// A note an answer read, as a chip in the large view's row: its title, and
+/// when it was edited in its tooltip. A note deleted or hidden since is
+/// named as gone rather than opened.
+class _NoteChip extends StatelessWidget {
+  const _NoteChip({
+    required this.noteId,
+    required this.note,
+    required this.day,
+    required this.onTap,
+  });
+
+  final String noteId;
+  final ({String title, bool archived})? note;
+  final String day;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final title = note?.title;
+    final style = TextRole.secondary.inColor(
+      title == null ? palette.textTertiary : palette.textSubheading,
+      touch: false,
+    );
+    final chip = Material(
+      color: palette.sidebarBackground,
+      borderRadius: BorderRadius.circular(13),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: ValueKey('kapy-ai-read-$noteId'),
+        hoverColor: palette.kapyMenu,
+        onTap: title == null ? null : onTap,
+        child: Container(
+          height: 26,
+          constraints: const BoxConstraints(maxWidth: 240),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              KapyIcon(
+                KapyIcons.noteOutlined,
+                size: 13,
+                color: palette.textSecondary,
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  title ?? 'Note not available',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: style,
+                ),
+              ),
+              if (note?.archived ?? false) ...[
+                const SizedBox(width: 6),
+                Text(
+                  'Archived',
+                  style: TextRole.secondary.inColor(
+                    palette.textTertiary,
+                    touch: false,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+    return title == null ? chip : Tooltip(message: day, child: chip);
+  }
+}
+
+/// Latest, over a chat scrolled up to read: back down to its newest words.
+/// Glass, as a control floating over the chat is.
+class _Latest extends StatelessWidget {
+  const _Latest({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return SelectionContainer.disabled(
+      child: FloatingGlass(
+        role: GlassRole.thick,
+        look: GlassLook.of(context),
+        child: Material(
+          type: MaterialType.transparency,
+          shape: const StadiumBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: const ValueKey('kapy-ai-latest'),
+            onTap: onPressed,
+            child: SizedBox(
+              height: 30,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 10, right: 12),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    KapyIcon(
+                      KapyIcons.arrowDownRounded,
+                      size: 14,
+                      color: palette.textPrimary,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Latest',
+                      style: TextRole.secondary.inColor(
+                        palette.textPrimary,
+                        touch: false,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -1797,10 +2147,13 @@ class _NoteRow extends StatelessWidget {
 /// frames, faster the more is waiting, so the words flow on rather than
 /// jump. Whatever has not closed yet waits ([KapyAiMarkdown.streaming]).
 class _Writing extends StatefulWidget {
-  const _Writing(this.text, {this.style});
+  const _Writing(this.text, {this.style, this.touch});
 
   final String text;
   final TextStyle? style;
+
+  /// The phone's sizes for a draft's card; null takes the device's.
+  final bool? touch;
 
   @override
   State<_Writing> createState() => _WritingState();
@@ -1862,6 +2215,10 @@ class _WritingState extends State<_Writing>
       sources: '',
       streaming: true,
       style: widget.style,
+      // A draft streams beside the chat, or once opened: here it is a card
+      // of one height, so the words before it stay where they are.
+      page: (page) =>
+          KapyDraftCard(page: page, writing: true, touch: widget.touch),
     ),
   );
 }
@@ -1959,6 +2316,12 @@ String kapySpokenAnswer(KapyMessage answer) {
           }
         case AnswerRule():
           break;
+        case AnswerPage() ||
+            AnswerChart() ||
+            AnswerCalc() ||
+            AnswerDiagram() ||
+            AnswerPicture():
+          say(answerBasicBlocks(block));
       }
     }
   }

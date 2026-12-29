@@ -542,6 +542,14 @@ final _orderedStart = RegExp(r'^(\d{1,9})([.)])(\s|$)');
 final _thematicBreak = RegExp(r'^([-*_])(\s*\1){2,}\s*$');
 final _setextUnderline = RegExp(r'^(=+|-+)\s*$');
 
+/// [line], plain words on one line, written so markdown reads exactly those
+/// words: nothing in it starts a heading, a list or a quote, or becomes a
+/// link, a box or emphasis.
+String markdownOfPlainLine(String line) => _escapeLineStart(
+  _escapeText(line, table: false, inLink: false),
+  afterWords: false,
+);
+
 /// Keeps a line's first words from being read as the start of a block.
 String _escapeLineStart(String line, {required bool afterWords}) {
   if (_headingStart.hasMatch(line) ||

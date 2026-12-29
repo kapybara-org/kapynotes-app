@@ -113,18 +113,18 @@ String writingLeft(Duration left) =>
 
 /// Who is in [meeting] besides the person, longest first: "Arjun, Priya
 /// and Li", or "Arjun, Priya and 3 more", then "5 people". Empty with
-/// nobody else there.
+/// nobody else there. One whose first name the title already says, as
+/// "Call with Arjun" does, isn't said again.
 List<String> meetingPeople(CalendarEvent? meeting) {
   if (meeting == null) return const [];
+  final title = _words(meeting.title);
   final others = [
     for (final person in meeting.attendees)
-      if (!person.self) person,
+      if (!person.self && !_says(title, _words(_firstName(person)))) person,
   ];
   final names = <String>[
     for (final person in others)
-      if ((person.name ?? '').trim().split(RegExp(r'\s+')).first
-          case final first when first.isNotEmpty)
-        first,
+      if (_firstName(person) case final first when first.isNotEmpty) first,
   ];
   final count = others.length;
   final named = switch (names.length) {
@@ -137,6 +137,32 @@ List<String> meetingPeople(CalendarEvent? meeting) {
     _ => '${names[0]}, ${names[1]} and ${count - 2} more',
   };
   return [?named, if (count > 1) '$count people'];
+}
+
+String _firstName(CalendarPerson person) =>
+    (person.name ?? '').trim().split(RegExp(r'\s+')).first;
+
+/// [text]'s words in lower case, whatever their script or accents.
+List<String> _words(String text) => [
+  for (final word in RegExp(
+    r'[\p{L}\p{M}\p{N}]+',
+    unicode: true,
+  ).allMatches(text.toLowerCase()))
+    word[0]!,
+];
+
+/// Whether [words] hold all of [name], word for word: "Ana" is in "Ana's
+/// review" but not in "Analytics review".
+bool _says(List<String> words, List<String> name) {
+  if (name.isEmpty) return false;
+  for (var at = 0; at + name.length <= words.length; at++) {
+    var all = true;
+    for (var i = 0; i < name.length && all; i++) {
+      all = words[at + i] == name[i];
+    }
+    if (all) return true;
+  }
+  return false;
 }
 
 /// What the control asks after a long quiet: about the call, or about a
@@ -173,7 +199,10 @@ String neverInBrowserTitle(String app) =>
 List<String> askingLines(CalendarEvent? meeting, {bool unwritten = false}) {
   final where = '${unwritten ? 'recorded' : 'written down'} on $kapyThisDevice';
   final people = meetingPeople(meeting);
-  return [for (final one in people) '$one · $where', if (people.isEmpty) where];
+  return [
+    for (final one in people) '$one · $where',
+    if (people.isEmpty) '${where[0].toUpperCase()}${where.substring(1)}',
+  ];
 }
 
 /// That this computer can't write down a meeting in [language],
@@ -218,6 +247,7 @@ class MeetingControlView extends StatelessWidget {
     required this.onOpenNote,
     required this.increaseContrast,
     required this.contrastChanges,
+    required this.onShareNote,
     this.onLanguageSettings,
   });
 
@@ -232,6 +262,9 @@ class MeetingControlView extends StatelessWidget {
 
   /// Brings the window forward with a note in it.
   final ValueChanged<String> onOpenNote;
+
+  /// Brings the window forward with a note in it and its Share open.
+  final ValueChanged<String> onShareNote;
 
   /// Opens Settings › Voice at the language meetings are written down in.
   final VoidCallback? onLanguageSettings;
@@ -283,6 +316,7 @@ class MeetingControlView extends StatelessWidget {
                         onMicrophoneSettings: onMicrophoneSettings,
                         onLanguageSettings: onLanguageSettings,
                         onOpenNote: onOpenNote,
+                        onShareNote: onShareNote,
                       ),
                     ),
                   ),
@@ -412,6 +446,7 @@ class MeetingControlFace extends StatelessWidget {
     required this.onMicrophoneSettings,
     this.onLanguageSettings,
     this.onOpenNote,
+    this.onShareNote,
   });
 
   final ControlFace face;
@@ -430,6 +465,10 @@ class MeetingControlFace extends StatelessWidget {
 
   /// Brings the window forward with a note in it: Notes are ready's Open.
   final ValueChanged<String>? onOpenNote;
+
+  /// Brings the window forward with a note in it and its Share open: Notes
+  /// are ready's Share.
+  final ValueChanged<String>? onShareNote;
 
   static const double width = 520;
 
@@ -625,6 +664,17 @@ class MeetingControlFace extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 12),
+        if (onShareNote case final share?) ...[
+          _Button(
+            'Share',
+            key: const ValueKey('meeting-ready-share'),
+            onPressed: () {
+              control.closeReady();
+              share(notes.noteId);
+            },
+          ),
+          const SizedBox(width: 6),
+        ],
         _Button(
           'Open',
           key: const ValueKey('meeting-ready-open'),

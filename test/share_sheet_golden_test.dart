@@ -66,7 +66,11 @@ void main() {
     await tester.pumpWidget(
       JoiningScope.value(
         joining: joiningOver(FakeSend()),
-        child: opener(device.notes.byId(note.id)!, device.sharing),
+        child: opener(
+          device.notes.byId(note.id)!,
+          device.sharing,
+          pages: device.pages,
+        ),
       ),
     );
     await tester.tap(find.text('open'));

@@ -2233,6 +2233,15 @@ class NoteFieldState extends State<NoteField>
     return heights.topOf(line) - (scroll.hasClients ? scroll.offset : 0.0);
   }
 
+  /// Where the note's last line ends, scrolled as the lines are; null
+  /// before the field has laid them out.
+  double? get textBottom {
+    final heights = _layout?.heights;
+    if (heights == null) return null;
+    final scroll = widget.scrollController;
+    return heights.total - (scroll.hasClients ? scroll.offset : 0.0);
+  }
+
   /// How far over and under its box the field draws its lines.
   EdgeInsets get bleed => widget.bleed;
 

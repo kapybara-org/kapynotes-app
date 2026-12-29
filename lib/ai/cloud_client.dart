@@ -90,11 +90,18 @@ class KapyCloudClient implements StreamingAnswerEngine {
   /// With [AnswerRequest.lookups], the server may end a round with lookups
   /// instead of words: they run here, and the question is asked again with
   /// every round so far and the round's token, until the answer comes.
+  ///
+  /// With [AnswerRequest.handles], it asks for a rich answer (`rich`), and
+  /// every note goes with its ref. The whole answer, [answer], never does.
+  /// With [AnswerRequest.post] too, it asks for a post for that network
+  /// (`post`), with no lookups and no search.
   @override
   Stream<String> stream(KapyModel model, AnswerRequest request) => answerStream(
     (add, stop) async {
       remembered = null;
-      final lookups = request.act == null ? request.lookups : null;
+      final lookups = request.act == null && request.post == null
+          ? request.lookups
+          : null;
       final rounds = <_Round>[];
       String? token;
       var sent = 0;
@@ -379,7 +386,11 @@ class KapyCloudClient implements StreamingAnswerEngine {
     List<_Round> rounds = const [],
     String? token,
   }) {
-    final lookups = stream && request.act == null && !pictures
+    final rich = stream && request.act == null ? request.handles : null;
+    // A post goes with `rich`, and never with lookups or a search: only
+    // that day's note goes in.
+    final post = rich == null ? null : request.post;
+    final lookups = stream && request.act == null && !pictures && post == null
         ? request.lookups
         : null;
     return http.AbortableRequest(
@@ -402,8 +413,8 @@ class KapyCloudClient implements StreamingAnswerEngine {
         'notes': [
           for (final note in request.notes)
             {
-              if (lookups != null && note.id.isNotEmpty)
-                'ref': lookups.refOf(note.id),
+              if ((rich ?? lookups) != null && note.id.isNotEmpty)
+                'ref': rich?.refOf(note.id) ?? lookups!.refOf(note.id),
               'title': note.title,
               'text': note.text,
               'edited': note.edited.toUtc().toIso8601String(),
@@ -442,8 +453,9 @@ class KapyCloudClient implements StreamingAnswerEngine {
               },
           ],
         if (request.leftOut.isNotEmpty) 'leftOut': request.leftOut,
-        'webSearch': ?request.webSearch?.name,
-        if (request.webSearch == KapyWebSearch.on &&
+        if (post == null) 'webSearch': ?request.webSearch?.name,
+        if (post == null &&
+            request.webSearch == KapyWebSearch.on &&
             request.searchFor.isNotEmpty) ...{
           'searchFor': request.searchFor.take(KapyWeb.wordsMax).toList(),
           'searchAgreed': ?request.searchAgreed,
@@ -477,6 +489,8 @@ class KapyCloudClient implements StreamingAnswerEngine {
             request.rememberCheck &&
             remembered == null)
           'rememberCheck': 1,
+        if (rich != null) 'rich': 1,
+        'post': ?post?.wire,
       });
   }
 

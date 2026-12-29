@@ -1,4 +1,5 @@
 import 'kapy_ai.dart';
+import 'posts.dart' show postSuggestion;
 import '../recaps/recap_period.dart';
 
 /// Which tab a phone's ask bar is opened from, for what it suggests.
@@ -167,8 +168,13 @@ List<KapyPageSuggestion> kapyPageSuggestions(
 }
 
 /// What the bar suggests inside a note, asked about that note: its tasks,
-/// a summary, and for a meeting's note with someone in it, the follow-up.
-List<KapyPageSuggestion> kapyNoteSuggestions({String? person}) => [
+/// a summary, for a meeting's note with someone in it the follow-up, and
+/// with [post], a note Make a post is offered on, a post; never more than
+/// [kapyMostSuggestions].
+List<KapyPageSuggestion> kapyNoteSuggestions({
+  String? person,
+  bool post = false,
+}) => [
   const KapyPageSuggestion('Make tasks from this', KapySuggestionMark.tasks),
   const KapyPageSuggestion('Sum it up', KapySuggestionMark.note),
   if (person != null && person.trim().isNotEmpty)
@@ -176,7 +182,8 @@ List<KapyPageSuggestion> kapyNoteSuggestions({String? person}) => [
       'Write the follow-up to ${person.trim()}',
       KapySuggestionMark.write,
     ),
-];
+  if (post) const KapyPageSuggestion(postSuggestion, KapySuggestionMark.write),
+].take(kapyMostSuggestions).toList();
 
 /// What a meeting's note suggests once what was said is written down,
 /// asked about that note only: the follow-up, what was agreed, and what was

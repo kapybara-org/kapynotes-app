@@ -124,6 +124,7 @@ class AppleSummarizer implements Summarizer {
     required String lang,
     required String instruction,
     String? jobId,
+    String? post,
   }) async {
     final answer = await _invoke('rewrite', {
       'text': text,

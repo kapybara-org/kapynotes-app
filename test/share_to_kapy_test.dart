@@ -10,6 +10,7 @@ import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/quick_capture.dart';
 import 'package:kapy_notes/core/share_inbox.dart';
+import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/notes_store.dart';
@@ -60,6 +61,7 @@ void _share(
   List<String> tooBig = const [],
   String? words,
   String? into,
+  Map<String, Object?> text = const {},
 }) {
   final dir = Directory('${root.path}/$id')..createSync(recursive: true);
   for (final (name, _) in files) {
@@ -76,6 +78,7 @@ void _share(
       'tooBig': tooBig,
       'words': ?words,
       'into': ?into,
+      ...text,
     }),
   );
 }
@@ -84,6 +87,18 @@ bool get _waiting => root.listSync().any(
   (entry) =>
       !entry.uri.pathSegments.lastWhere((s) => s.isNotEmpty).startsWith('.'),
 );
+
+/// Lets the inbox's reads and deletes, which are real files, finish, and
+/// with [until], goes on, for as long as a few seconds, until it holds.
+Future<void> _settleUntil(WidgetTester tester, bool Function() until) async {
+  for (var i = 0; i < 100 && !until(); i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  await _settle(tester);
+}
 
 /// Lets the inbox's reads and deletes, which are real files, finish.
 Future<void> _settle(WidgetTester tester, {int rounds = 40}) async {
@@ -182,6 +197,37 @@ class _SlowAi extends FakeKapyAi {
     attaching = true;
     await done.future;
     return super.attachFiles(files, room: room);
+  }
+}
+
+/// Kapy AI that reads the words of each file of text it is handed, as
+/// attaching one keeps its bytes, and hands back an attachment for each.
+class _ReadingAi extends FakeKapyAi {
+  /// The words of each text file handed over, by name.
+  final Map<String, String> read = {};
+
+  @override
+  Future<KapyAttachBatch> attachFiles(
+    List<XFile> files, {
+    int room = KapyAttachment.perQuestion,
+  }) async {
+    await super.attachFiles(files, room: room);
+    final attached = <KapyAttachment>[];
+    for (final file in files) {
+      final bytes = await file.readAsBytes();
+      final text = file.mimeType == 'text/plain';
+      if (text) read[file.name] = utf8.decode(bytes);
+      attached.add(
+        KapyAttachment(
+          kind: text ? KapyAttachmentKind.file : KapyAttachmentKind.picture,
+          hash: BlobStore.hashOf(bytes),
+          name: file.name,
+          mime: file.mimeType ?? 'image/jpeg',
+          bytes: bytes.length,
+        ),
+      );
+    }
+    return KapyAttachBatch(attached: attached);
   }
 }
 
@@ -1068,5 +1114,204 @@ void main() {
     await _settle(tester);
     expect(_attached, isEmpty);
     expect(root.listSync(), isEmpty);
+  });
+
+  group('text and links', () {
+    late _ReadingAi reading;
+    setUp(() {
+      ai.dispose();
+      ai = reading = _ReadingAi();
+    });
+
+    testWidgets('a text shared opens a new question with its words as a '
+        'file named by them, and nothing is asked', (tester) async {
+      notes.create(body: 'Groceries');
+      _share('a', const [], text: {'text': 'Call the plumber\nTuesday at 9'});
+      await _pump(tester);
+      await _settleUntil(tester, () => root.listSync().isEmpty);
+
+      expect(_panel, findsOneWidget);
+      expect(_attached, ['attachFiles:Call the plumber.txt:8']);
+      expect(reading.read, {
+        'Call the plumber.txt': 'Call the plumber\nTuesday at 9',
+      });
+      expect(ai.calls.where((call) => call.startsWith('ask')), isEmpty);
+      expect(root.listSync(), isEmpty);
+    });
+
+    testWidgets('Add to a note in Kapy AI puts shared words into the note '
+        'as words, not as a file', (tester) async {
+      final weekend = notes.create(body: 'Weekend');
+      notes.create(body: 'Groceries');
+      _share(
+        'a',
+        const [],
+        text: {'text': 'https://example.com/bread', 'subject': 'Best bread'},
+      );
+      await _pump(tester);
+      await _settleUntil(tester, () => root.listSync().isEmpty);
+      expect(_attached, ['attachFiles:Best bread.txt:8']);
+
+      await tester.tap(find.text('Add to a note'));
+      await _settle(tester);
+      await tester.tap(find.text('Weekend').hitTestable().last);
+      await _settle(tester);
+
+      final note = notes.byId(weekend.id)!;
+      expect(
+        note.body.split('\n').last,
+        '[Best bread](https://example.com/bread)',
+      );
+      expect(note.attachments, isEmpty);
+      expect(ai.calls.where((call) => call.startsWith('noteMedia')), isEmpty);
+    });
+
+    testWidgets('with Kapy AI switched off, a link goes into the note picked '
+        'as one line named by its title, with Undo', (tester) async {
+      ai.enabled = false;
+      final weekend = notes.create(body: 'Weekend');
+      notes.create(body: 'Groceries');
+      _share(
+        'a',
+        const [],
+        text: {'text': 'https://example.com/bread', 'subject': 'Best bread'},
+      );
+      await _pump(tester);
+      await _settleUntil(tester, () => root.listSync().isEmpty);
+      expect(_attached, isEmpty);
+      expect(_panel, findsNothing);
+      expect(find.text('New note'), findsOneWidget);
+
+      final before = notes.byId(weekend.id)!.body;
+      await tester.tap(find.text('Weekend').hitTestable().last);
+      await _settle(tester);
+      final after = notes.byId(weekend.id)!.body;
+      expect(after, startsWith('Weekend'));
+      expect(after.split('\n').last, '[Best bread](https://example.com/bread)');
+      expect(find.text('Added to “Weekend”'), findsOneWidget);
+      expect(root.listSync(), isEmpty);
+
+      await tester.tap(find.text('Undo'));
+      await _settle(tester);
+      expect(notes.byId(weekend.id)!.body, before);
+    });
+
+    testWidgets('with Kapy AI switched off, a link in a note without '
+        'markdown is its title, then its address', (tester) async {
+      ai.enabled = false;
+      prefs.load();
+      prefs.markdownEnabled = false;
+      final weekend = notes.create(body: 'Weekend');
+      _share(
+        'a',
+        const [],
+        text: {'text': 'https://example.com/bread', 'subject': 'Best bread'},
+      );
+      await _pump(tester);
+      await _settleUntil(tester, () => root.listSync().isEmpty);
+      await tester.tap(find.text('Weekend').hitTestable().last);
+      await _settle(tester);
+      expect(
+        notes.byId(weekend.id)!.body.split('\n').last,
+        'Best bread – https://example.com/bread',
+      );
+    });
+
+    testWidgets('Add to Notes puts rich text with a photo into the note '
+        'picked: the words, kept as a paste keeps them, then the photo', (
+      tester,
+    ) async {
+      final weekend = notes.create(body: 'Weekend');
+      notes.create(body: 'Groceries');
+      _share(
+        'a',
+        [('IMG_1.jpg', 'image/jpeg')],
+        into: 'note',
+        text: {
+          'text': 'Packing\nTowels\nSun cream',
+          'html': '<h3>Packing</h3><ul><li>Towels</li><li>Sun cream</li></ul>',
+        },
+      );
+      await _pump(tester);
+      await _settleUntil(tester, () => root.listSync().isEmpty);
+      expect(_panel, findsNothing);
+      expect(_attached, ['attachFiles:IMG_1.jpg:1']);
+      await tester.tap(find.text('Weekend').hitTestable().last);
+      await _settle(tester);
+
+      final note = notes.byId(weekend.id)!;
+      final words = note.body.indexOf('### Packing\n');
+      expect(words, greaterThan(0));
+      expect(note.body.indexOf('- Towels\n- Sun cream'), greaterThan(words));
+      expect(note.attachments, hasLength(1));
+      expect(note.attachments.single.offset, greaterThan(words));
+      expect(root.listSync(), isEmpty);
+    });
+
+    testWidgets('New note from shared text is named by its first line', (
+      tester,
+    ) async {
+      ai.enabled = false;
+      notes.create(body: 'Groceries');
+      _share('a', const [], text: {'text': 'Call the plumber\nTuesday'});
+      await _pump(tester);
+      await _settleUntil(tester, () => root.listSync().isEmpty);
+      final before = notes.notes.map((note) => note.id).toSet();
+      await tester.tap(find.text('New note'));
+      await _settle(tester);
+      final made = notes.notes.singleWhere((note) => !before.contains(note.id));
+      expect(made.body, 'Call the plumber\nTuesday');
+      expect(made.name, 'Call the plumber');
+      expect(find.text('Added to a new note'), findsOneWidget);
+    });
+
+    testWidgets('a hidden note is never offered for a share', (tester) async {
+      ai.enabled = false;
+      notes.create(body: 'Secret plans', hidden: true);
+      notes.create(body: 'Groceries');
+      _share('a', const [], text: {'text': 'Words'});
+      await _pump(tester);
+      await _settleUntil(tester, () => root.listSync().isEmpty);
+      expect(find.text('New note'), findsOneWidget);
+      expect(find.text('Secret plans'), findsNothing);
+    });
+
+    testWidgets('a share whose words couldn’t be read says so, and opens '
+        'nothing', (tester) async {
+      notes.create(body: 'Groceries');
+      _share('a', const [], text: {'textUnread': true});
+      await _pump(tester);
+      await _settleUntil(tester, () => root.listSync().isEmpty);
+      expect(find.text('Couldn’t add what you shared'), findsOneWidget);
+      expect(_panel, findsNothing);
+      expect(ai.calls, isNot(contains('newChat')));
+      expect(_waiting, isFalse);
+    });
+
+    testWidgets('words that couldn’t be read beside a photo are named', (
+      tester,
+    ) async {
+      notes.create(body: 'Groceries');
+      _share('a', [('IMG_1.jpg', 'image/jpeg')], text: {'textUnread': true});
+      await _pump(tester);
+      await _settleUntil(tester, () => root.listSync().isEmpty);
+      expect(_attached, ['attachFiles:IMG_1.jpg:8']);
+      expect(find.text('The text couldn’t be read.'), findsOneWidget);
+    });
+
+    testWidgets('a text too long for a share says only its start was kept', (
+      tester,
+    ) async {
+      ai.enabled = false;
+      notes.create(body: 'Groceries');
+      _share('a', const [], text: {'text': 'The start', 'cut': true});
+      await _pump(tester);
+      await _settleUntil(tester, () => root.listSync().isEmpty);
+      expect(
+        find.text('The text was too long, so only its start was kept.'),
+        findsOneWidget,
+      );
+      expect(find.text('New note'), findsOneWidget);
+    });
   });
 }

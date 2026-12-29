@@ -193,15 +193,26 @@ void main() {
       findsOneWidget,
     );
     expect(find.text(xPostText), findsOneWidget);
+    // A post's way out: Open X, Copy and Try again, with Insert into note
+    // and Remove behind More (KAP-1079).
     for (final key in [
-      'voice-ask-insert',
+      'post-open',
       'voice-ask-copy',
       'voice-ask-again',
-      'voice-ask-remove',
+      'voice-ask-post-more',
     ]) {
       expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
     }
+    expect(find.byKey(const ValueKey('voice-ask-insert')), findsNothing);
     await screenshot('voice-window-x-post-dark');
+    await tester.tap(find.byKey(const ValueKey('voice-ask-post-more')));
+    await tester.pumpAndSettle();
+    final postInsert = find.byKey(const ValueKey('voice-ask-post-insert'));
+    expect(postInsert, findsOneWidget);
+    expect(find.byKey(const ValueKey('voice-ask-post-remove')), findsOneWidget);
+    Navigator.of(tester.element(postInsert)).pop();
+    await tester.pumpAndSettle();
+    expect(find.text(xPostText), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('voice-ask-fold')));
     await tester.pumpAndSettle();
 

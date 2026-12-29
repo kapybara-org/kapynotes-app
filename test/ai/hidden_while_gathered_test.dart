@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:kapy_notes/ai/answer_handles.dart';
 import 'package:kapy_notes/ai/answer_engine.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_ai_controller.dart';
@@ -36,6 +37,7 @@ class _HiddenWhileGathered implements NoteMediaReader {
     Set<String> wordsOnly = const {},
     List<KapyAttachment> attached = const [],
     DateTime? attachedAt,
+    AnswerHandles? handles,
   }) async {
     store.hide('open');
     return GatheredMedia(

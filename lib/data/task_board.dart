@@ -302,6 +302,24 @@ class TaskBoard {
             if (item.note.id == noteId) item,
         ];
 
+  /// Whether [terms], as [noteSearchTerms] reads what was typed, are all in
+  /// [item]'s words, its description or its note's name: how Find a task
+  /// and Search find a task. Nothing typed finds nothing.
+  bool finds(TaskItem item, List<String> terms) {
+    if (terms.isEmpty) return false;
+    final body = item.note.body;
+    final details = item.details;
+    final text = [
+      item.words,
+      if (details != null &&
+          details.start <= details.end &&
+          details.end <= body.length)
+        body.substring(details.start, details.end),
+      if (item.note.id != home?.id) item.note.name,
+    ].join('\n').toLowerCase();
+    return terms.every(text.contains);
+  }
+
   /// How many tasks under [noteId] were finished since [since].
   int doneSince(DateTime since, {String? noteId}) => done
       .where(

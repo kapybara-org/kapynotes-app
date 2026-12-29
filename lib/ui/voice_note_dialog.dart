@@ -5,15 +5,18 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../ai/posts.dart' show takeNetwork;
 import '../audio/noise_removals.dart';
 import '../audio/voice_export.dart';
 import '../audio/voice_player.dart';
 import '../core/platform.dart';
 import '../core/region_time.dart';
+import '../core/text_file_export.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
 import '../data/note_attachment.dart';
 import '../data/voice_prefs.dart' show speechLanguages;
+import '../export/note_export.dart' show noteExportName;
 import '../speech/moments.dart';
 import '../speech/summary_instructions.dart';
 import 'context_menu.dart';
@@ -22,6 +25,7 @@ import 'editor/voice_chip.dart';
 import 'busy_pie.dart';
 import 'compact_icon_button.dart';
 import 'settings_rows.dart' show SettingsPie, SettingsSegmented;
+import 'share_dialog.dart' show ShareOut, showShareTextSheet;
 import 'side_panel.dart';
 import 'tag_colours.dart';
 import 'tonal_button.dart';
@@ -74,7 +78,11 @@ class VoiceNoteActions {
   /// Throws on failure, and the message is shown as written: the summariser
   /// layer already says whether the fix is signing in, downloading a model,
   /// or turning on a system setting.
-  final Future<String> Function(String instruction)? onRewrite;
+  ///
+  /// With [post], the network of a post (KAP-1079), the server writes it by
+  /// its own post rules; a recording too thin for one throws
+  /// [RewriteQuestion].
+  final Future<String> Function(String instruction, {String? post})? onRewrite;
 
   /// Saves how summaries should be written from now on. Null clears it back
   /// to the app's own wording.
@@ -738,12 +746,35 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
     _say('Copied');
   }
 
+  /// Share for this recording alone: its summary or what was said, whichever
+  /// is open, never the note around it. The sound stays in Save audio….
+  Future<void> _share() async {
+    final summary = _onSummary;
+    final text = _textOf(summary: summary);
+    if (text == null) return;
+    final subtitle = '${summary ? 'Summary' : 'What was said'} · $_title';
+    await showShareTextSheet(
+      context,
+      subtitle: subtitle,
+      out: ShareOut(
+        text: () async => text,
+        saveAsFile: () async {
+          await TextFileExport.save(
+            contents: text,
+            suggestedName: '${noteExportName(subtitle, DateTime.now())}.txt',
+          );
+        },
+      ),
+    );
+  }
+
   /// Writes a post from the transcript the way takes always have been, and
   /// keeps it on the recording.
   Future<VoiceTake> _write(VoiceTakeKind kind, String? instruction) async {
     final transcript = _ref.transcript!;
     final text = await widget.actions.onRewrite!(
       instructionFor(kind, custom: instruction),
+      post: takeNetwork(kind)?.wire,
     );
     final take = VoiceTake(
       kind: kind,
@@ -1017,17 +1048,11 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
               label: 'Rename',
               icon: KapyIcons.pencilEditRounded,
             ),
-          if (summary != null)
+          if (_textOf(summary: _onSummary) != null)
             const KapyMenuAction(
-              value: 'copy-summary',
-              label: 'Copy summary',
-              icon: KapyIcons.copyRounded,
-            ),
-          if (_textOf(summary: false) != null)
-            const KapyMenuAction(
-              value: 'copy-transcript',
-              label: 'Copy transcript',
-              icon: KapyIcons.copyRounded,
+              value: 'share',
+              label: 'Share',
+              icon: KapyIcons.shareRounded,
             ),
           if (player != null)
             const KapyMenuAction(
@@ -1092,10 +1117,8 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
     switch (choice) {
       case 'rename':
         await _rename();
-      case 'copy-summary':
-        await _copy(_textOf(summary: true)!);
-      case 'copy-transcript':
-        await _copy(_textOf(summary: false)!);
+      case 'share':
+        await _share();
       case 'audio':
         await _exportAudio();
       case 'skip':

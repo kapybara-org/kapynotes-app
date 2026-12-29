@@ -9,6 +9,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.provider.OpenableColumns
+import android.text.Html
+import android.text.Spanned
 import android.util.Log
 import android.webkit.MimeTypeMap
 import androidx.core.content.IntentCompat
@@ -22,8 +24,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Photos, videos and audio shared from another app, copied into the app's
- * own storage for Dart to take (lib/core/share_inbox.dart).
+ * Photos, videos, audio, text and links shared from another app, copied into
+ * the app's own storage for Dart to take (lib/core/share_inbox.dart).
+ *
+ * Text comes as the share's words (EXTRA_TEXT, with EXTRA_HTML_TEXT where the
+ * app gave rich text, or spans Android turns into HTML here, and its
+ * EXTRA_SUBJECT as a title), or as a plain text file, read as words. It goes
+ * into the share's share.json; nothing is fetched from an address in it.
  *
  * A share's read grant lasts only as long as the activity it was given to,
  * so the files are copied as soon as [MainActivity] has it, on a thread of
@@ -47,6 +54,15 @@ object ShareInbox {
     private const val EXTRA_URIS = "com.kapybara.kapynotes.SHARE_URIS"
     private const val EXTRA_TYPE = "com.kapybara.kapynotes.SHARE_TYPE"
     private const val EXTRA_UNREAD = "com.kapybara.kapynotes.SHARE_UNREAD"
+    private const val EXTRA_WORDS = "com.kapybara.kapynotes.SHARE_TEXT"
+    private const val EXTRA_HTML = "com.kapybara.kapynotes.SHARE_HTML"
+    private const val EXTRA_SUBJECT = "com.kapybara.kapynotes.SHARE_SUBJECT"
+
+    /** SharedText.maxChars: the most characters of words a share keeps. */
+    private const val MAX_CHARS = 1_000_000
+
+    /** The most bytes of a text file read as words, a little over [MAX_CHARS]. */
+    private const val MAX_TEXT_BYTES = 4L * MAX_CHARS
 
     /** The kinds of file taken from other apps, by the first half of their type. */
     private val KINDS = setOf("image", "video", "audio")
@@ -97,6 +113,7 @@ object ShareInbox {
      */
     fun forward(context: Context, shared: Intent?): Intent? {
         if (shared == null) return null
+        val words = words(shared)
         val all =
             when (shared.action) {
                 Intent.ACTION_SEND ->
@@ -110,7 +127,10 @@ object ShareInbox {
                         Uri::class.java,
                     ) ?: emptyList()
                 else -> return null
-            }.ifEmpty { clipUris(shared) }.distinct()
+                // In a share of text, the clip's picture is only the share
+                // sheet's preview of it, as Chrome's of a page, not something
+                // shared; a picture with a caption keeps its picture.
+            }.ifEmpty { if (words == null || !isText(shared)) clipUris(shared) else emptyList() }.distinct()
         // A share with nothing in it still opens an empty share, so the app
         // can say it couldn't add it rather than open as if nothing came.
         val (readable, unreadable) = all.partition { isOthers(context, it) && mayRead(context, it) }
@@ -122,6 +142,9 @@ object ShareInbox {
             putParcelableArrayListExtra(EXTRA_URIS, ArrayList(readable))
             putExtra(EXTRA_UNREAD, unreadable.size)
             putExtra(EXTRA_TYPE, shared.type)
+            words?.let { putExtra(EXTRA_WORDS, it) }
+            shared.getStringExtra(Intent.EXTRA_HTML_TEXT)?.let { putExtra(EXTRA_HTML, it) }
+            subject(shared)?.let { putExtra(EXTRA_SUBJECT, it) }
             clip?.let { clipData = it }
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -143,6 +166,44 @@ object ShareInbox {
             Process.myUid(),
             Intent.FLAG_GRANT_READ_URI_PERMISSION,
         ) == PackageManager.PERMISSION_GRANTED
+
+    /**
+     * The words [shared] carries, spans and all: its text, one or several,
+     * else the text of its clip's items, as an app that only fills the clip
+     * shares them. Null when it carries none. They go on as they came, so
+     * the intent passing them on is no bigger than the one that brought them.
+     */
+    private fun words(shared: Intent): CharSequence? {
+        shared.getCharSequenceExtra(Intent.EXTRA_TEXT)?.let { if (it.isNotBlank()) return it }
+        val several =
+            try {
+                shared.getCharSequenceArrayListExtra(Intent.EXTRA_TEXT)
+            } catch (error: ClassCastException) {
+                null
+            }
+        val listed = several?.filter { it.isNotBlank() }.orEmpty()
+        if (listed.isNotEmpty()) return listed.joinToString("\n\n")
+        val clip = shared.clipData ?: return null
+        val texts =
+            (0 until clip.itemCount).mapNotNull { index ->
+                clip.getItemAt(index).takeIf { it.uri == null }?.text?.takeIf { it.isNotBlank() }
+            }
+        return when (texts.size) {
+            0 -> null
+            1 -> texts.single()
+            else -> texts.joinToString("\n\n")
+        }
+    }
+
+    /**
+     * What the app called what it shared, as a page's title. EXTRA_TITLE is
+     * the share sheet's own heading ("Including link:" from Chrome), not
+     * a name for what's shared, so it's left out.
+     */
+    private fun subject(shared: Intent): String? =
+        shared.getStringExtra(Intent.EXTRA_SUBJECT)?.trim()?.takeIf { it.isNotEmpty() }
+
+    private fun isText(shared: Intent): Boolean = shared.type?.startsWith("text/") ?: true
 
     private fun clipUris(intent: Intent): List<Uri> {
         val clip = intent.clipData ?: return emptyList()
@@ -175,11 +236,17 @@ object ShareInbox {
         val type = intent.getStringExtra(EXTRA_TYPE)
         val unread =
             intent.getIntExtra(EXTRA_UNREAD, 0).coerceAtLeast(0) + (listed.size - uris.size)
+        val words =
+            Words(
+                text = intent.getCharSequenceExtra(EXTRA_WORDS),
+                html = intent.getStringExtra(EXTRA_HTML),
+                subject = intent.getStringExtra(EXTRA_SUBJECT),
+            )
         val app = context.applicationContext
         copier.execute {
             val copied =
                 try {
-                    copy(app, id, uris, type, unread)
+                    copy(app, id, uris, type, unread, words)
                 } catch (error: Exception) {
                     Log.w(TAG, "A share could not be copied: ${error.javaClass.simpleName}")
                     false
@@ -188,12 +255,16 @@ object ShareInbox {
         }
     }
 
+    /** The words a share carried, as [forward] passed them on. */
+    private class Words(val text: CharSequence?, val html: String?, val subject: String?)
+
     private fun copy(
         context: Context,
         id: String,
         uris: List<Uri>,
         type: String?,
         unreadBefore: Int,
+        words: Words,
     ): Boolean {
         val inbox = folder(context)
         val seen = File(inbox, SEEN)
@@ -206,8 +277,15 @@ object ShareInbox {
         val tooBig = JSONArray()
         var over = 0
         var unread = unreadBefore
+        val texts = mutableListOf<String>()
+        var textUnread = false
         for (uri in uris) {
             val mime = typeOf(context, uri, type)
+            if (mime == "text/plain") {
+                val read = readText(context, uri)
+                if (read == null) textUnread = true else if (read.isNotBlank()) texts.add(read)
+                continue
+            }
             if (mime == null || mime.substringBefore('/') !in KINDS) {
                 unread++
                 continue
@@ -241,6 +319,7 @@ object ShareInbox {
                 .put("over", over)
                 .put("unread", unread)
                 .put("tooBig", tooBig)
+        putWords(share, words, texts, textUnread)
         File(tmp, MANIFEST).writeText(share.toString())
         if (!tmp.renameTo(File(inbox, id))) {
             tmp.deleteRecursively()
@@ -248,6 +327,62 @@ object ShareInbox {
         }
         return true
     }
+
+    /**
+     * The share's words into [share]: its text, cut to [MAX_CHARS], then the
+     * words of any text file, as `text`; rich text as `html`, from the app's
+     * own HTML or else the text's spans; the title as `subject`. `cut` says
+     * the text was cut, and `textUnread` that a text file couldn't be read.
+     */
+    private fun putWords(share: JSONObject, words: Words, files: List<String>, textUnread: Boolean) {
+        val shared = words.text
+        val plain = listOfNotNull(shared?.toString()?.takeIf { it.isNotBlank() }) + files
+        if (plain.isNotEmpty()) {
+            val text = plain.joinToString("\n\n")
+            val cut = text.length > MAX_CHARS
+            share.put("text", if (cut) clip(text) else text)
+            if (cut) share.put("cut", true)
+        }
+        val html =
+            words.html?.takeIf { it.isNotBlank() }
+                ?: (shared as? Spanned)
+                    ?.takeIf { it.getSpans(0, it.length, Any::class.java).isNotEmpty() }
+                    ?.let { Html.toHtml(it, Html.TO_HTML_PARAGRAPH_LINES_CONSECUTIVE) }
+        // Rich text only for the share's own words, never past what Dart reads.
+        if (html != null && files.isEmpty() && html.length <= 4 * MAX_CHARS) share.put("html", html)
+        words.subject?.takeIf { it.length <= 300 }?.let { share.put("subject", it) }
+        if (textUnread) share.put("textUnread", true)
+    }
+
+    /** [text] cut to [MAX_CHARS], never between the two halves of a character. */
+    private fun clip(text: String): String {
+        var end = MAX_CHARS
+        if (Character.isHighSurrogate(text[end - 1])) end--
+        return text.substring(0, end)
+    }
+
+    /** A plain text file's words, as UTF-8, or null when it can't be read. */
+    private fun readText(context: Context, uri: Uri): String? =
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                val bytes = ByteArray(64 * 1024)
+                val out = java.io.ByteArrayOutputStream()
+                var total = 0L
+                while (total < MAX_TEXT_BYTES) {
+                    val read = input.read(bytes)
+                    if (read < 0) break
+                    out.write(bytes, 0, read)
+                    total += read
+                }
+                out.toString(Charsets.UTF_8.name())
+            }
+        } catch (error: IOException) {
+            Log.w(TAG, "A shared text could not be read: ${error.javaClass.simpleName}")
+            null
+        } catch (error: SecurityException) {
+            Log.w(TAG, "A shared text could not be read: ${error.javaClass.simpleName}")
+            null
+        }
 
     private enum class Copied { WHOLE, TOO_BIG, FAILED }
 

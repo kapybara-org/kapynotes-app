@@ -282,6 +282,28 @@ class Arith {
     return NumberValue(scalar(a) * scalar(b), _both(a, b), _bothPlaces(a, b));
   }
 
+  /// [value] as money where it is a price times an amount of something, as
+  /// `3 h * $80`, `5 days * €450` and `1.5 kg * ₹60` are: the price of that
+  /// much, at the price for each unit written. A price per something,
+  /// `$80/h * 3 h`, has already come out as money, and anything else is
+  /// [value] as it is.
+  static CalcValue priced(CalcValue value) {
+    if (value is! QuantityValue) return value;
+    final money = value.unit.terms.where((term) => term.def.isCurrency);
+    if (money.length != 1 ||
+        money.single.exponent != 1 ||
+        value.unit.terms.length < 2 ||
+        value.unit.terms.any((term) => term.exponent < 0)) {
+      return value;
+    }
+    return QuantityValue(
+      value.value,
+      Unit.single(money.single.def),
+      value.decimals,
+      value.places,
+    );
+  }
+
   static CalcValue divide(CalcValue a, CalcValue b) {
     if (b is PercentValue) return scale(a, 1 / b.fraction);
     if (a is PercentValue && b is! QuantityValue) {

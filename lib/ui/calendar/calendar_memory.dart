@@ -3,6 +3,17 @@ import 'package:flutter/foundation.dart';
 import '../../calendar/calendar_model.dart';
 
 /// The Calendar page's three ways to look at time.
+/// Which of the tasks the Calendar's sidebar lists: Tasks' own Today,
+/// the ones to plan, or Tasks' Done.
+enum CalendarTaskList {
+  today('Today'),
+  toPlan('To plan'),
+  done('Done');
+
+  const CalendarTaskList(this.label);
+  final String label;
+}
+
 enum CalendarView {
   day('Day'),
   week('Week'),
@@ -77,8 +88,19 @@ class CalendarMemory extends ChangeNotifier {
   DateTime? _pickDay;
   double _divider = defaultDivider;
   bool _threeDays = false;
+  CalendarTaskList _taskList = CalendarTaskList.today;
 
   bool get panelOpen => _panelOpen;
+
+  /// The tasks the sidebar lists.
+  CalendarTaskList get taskList => _taskList;
+
+  void showTaskList(CalendarTaskList list) {
+    if (_taskList == list) return;
+    _taskList = list;
+    notifyListeners();
+  }
+
   CalendarPick? get panelPick => _panelPick;
   CalendarView get view => _view;
 
@@ -87,6 +109,27 @@ class CalendarMemory extends ChangeNotifier {
   /// way.
   CalendarView? get dayFrom => _dayFrom;
   CalendarPick? get pagePick => _pagePick;
+
+  /// Where something new made by a click will land while When is open for
+  /// it: its day, and its hour or null for none.
+  ({DateTime day, int? minute})? get landing => _landing;
+  ({DateTime day, int? minute})? _landing;
+
+  void land(({DateTime day, int? minute})? at) {
+    if (at == _landing) return;
+    _landing = at;
+    landingTitle.value = '';
+    notifyListeners();
+  }
+
+  /// What's typed so far for the new task or note that will land there.
+  final ValueNotifier<String> landingTitle = ValueNotifier('');
+
+  @override
+  void dispose() {
+    landingTitle.dispose();
+    super.dispose();
+  }
 
   /// The day the page's pick was opened from, for its way back in Week and
   /// Month; the page's day by default.

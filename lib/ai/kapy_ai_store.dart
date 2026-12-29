@@ -1,6 +1,7 @@
 import '../data/local_store.dart';
 import '../recaps/recap_period.dart';
 import 'kapy_ai.dart';
+import 'posts.dart';
 import 'talk/talk_protocol.dart';
 
 /// Kapy AI's settings and chats, in the app's [LocalStore].
@@ -87,6 +88,11 @@ class KapyAiStore {
   /// The notice before the first search, agreed to on this device.
   bool get webSearchAgreed => _settings['webSearchAgreed'] == true;
   set webSearchAgreed(bool value) => _set('webSearchAgreed', value);
+
+  /// The network a post was written for last (KAP-1079), which the next
+  /// is written for; null until the first, which is LinkedIn's.
+  PostNetwork? get postNetwork => PostNetwork.parse(_settings['postNetwork']);
+  set postNetwork(PostNetwork? value) => _set('postNetwork', value?.wire);
 
   /// "Goes to OpenAI", once per account. The person's own key is asked once
   /// more since its notice says pictures and files go too.

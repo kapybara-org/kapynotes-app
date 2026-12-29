@@ -11,7 +11,9 @@ import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/editor_workspace.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note_days.dart';
+import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/pages/page_document.dart' show PageKind;
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
@@ -25,6 +27,7 @@ import 'package:kapy_notes/sync/spaces.dart';
 import 'package:kapy_notes/sync/sync_api.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
+import 'package:kapy_notes/ui/hidden_notes_gate.dart';
 import 'package:kapy_notes/ui/member_avatars.dart' show AvatarStack;
 import 'package:kapy_notes/ui/chrome_capsule.dart' show ChromeCapsule;
 import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
@@ -36,11 +39,12 @@ import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/spaces_rail.dart';
 import 'package:kapy_notes/core/theme.dart'
-    show AppFonts, CalcPaletteAccess, waitingMarker;
+    show AppFonts, CalcPaletteAccess, KapyIcons, waitingMarker;
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_kapy_ai.dart';
-import 'support/sharing_devices.dart' show Device;
+import 'kapy_icon_finder.dart';
+import 'support/sharing_devices.dart' show Device, sharePageOf;
 import 'sync/fake_server.dart';
 import 'sync/sharing_section_test.dart' show namePeople;
 import 'test_fonts.dart';
@@ -142,6 +146,7 @@ void main() {
     required bool phone,
     NoteDayStore? days,
     KapyAi? kapyAi,
+    HiddenNotesGate? hiddenNotesGate,
   }) async {
     AppPlatform.debugTargetPlatformOverride = phone
         ? TargetPlatform.iOS
@@ -165,6 +170,7 @@ void main() {
         account: account,
         days: days,
         kapyAi: kapyAi,
+        hiddenNotesGate: hiddenNotesGate,
       ),
     );
     await tester.pumpAndSettle();
@@ -819,7 +825,7 @@ void main() {
           .last,
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Sharing'));
+    await tester.tap(find.text('Share'));
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 100)),
     );
@@ -1100,7 +1106,7 @@ void main() {
     await tester.pumpAndSettle();
     Finder item(String value) => find.byKey(ValueKey('page-more-$value'));
     expect(
-      find.descendant(of: item('share'), matching: find.text('Sharing')),
+      find.descendant(of: item('share'), matching: find.text('Share')),
       findsOneWidget,
     );
     expect(
@@ -1122,15 +1128,15 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   });
 
-  testWidgets('beside a window, More leads with Manage sharing on a note you '
-      'share, and with Share note on one you keep to yourself', (tester) async {
+  testWidgets('beside a window, More leads with one Share, on a note you '
+      'share and on one you keep to yourself', (tester) async {
     await signIn(tester);
     await shareWithPriya(tester);
     await pumpApp(tester, phone: false);
     await openTab(tester, SidebarTab.mine, phone: false);
     for (final (title, label) in [
-      ('Trip budget', 'Manage sharing'),
-      ('Bank details', 'Share note'),
+      ('Trip budget', 'Share'),
+      ('Bank details', 'Share'),
     ]) {
       await tester.tap(
         find
@@ -1284,6 +1290,261 @@ void main() {
       );
     });
   }
+
+  testWidgets('beside a window, a note out as a page carries the shared '
+      'sign under its title and in the list; pressing it opens Share, and it '
+      'goes with the page', (tester) async {
+    await signIn(tester);
+    late Note trip;
+    await tester.runAsync(() async {
+      trip = notes.create(body: 'Lisbon trip\nPack light.');
+      notes.create(body: 'Bank details');
+      await account.sync!.syncNow();
+      await account.pages!.make(
+        trip,
+        kind: PageKind.note,
+        draft: sharePageOf(trip).draft(null),
+      );
+    });
+    await pumpApp(tester, phone: false);
+    await tester.tap(
+      find
+          .descendant(
+            of: find.byType(Sidebar),
+            matching: find.text('Lisbon trip'),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+
+    final sign = find.byKey(const ValueKey('note-shared-sign'));
+    expect(
+      find.descendant(of: sign, matching: find.text('Shared · a page')),
+      findsOneWidget,
+    );
+    final row = find.ancestor(
+      of: find.byKey(const ValueKey('note-row-shared')),
+      matching: find.byType(NoteListRowFace),
+    );
+    expect(row, findsOneWidget);
+    expect(tester.widget<NoteListRowFace>(row).note.id, trip.id);
+    expect(
+      find.descendant(of: row, matching: findKapyIcon(KapyIcons.shareRounded)),
+      findsOneWidget,
+    );
+
+    await tester.tap(sign);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('share-copy-text')), findsOneWidget);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+
+    await tester.runAsync(() => account.pages!.switchOff(trip.id));
+    await tester.pumpAndSettle();
+    expect(sign, findsNothing);
+    expect(find.byKey(const ValueKey('note-row-shared')), findsNothing);
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('beside a window, a note shared with one person and out as a '
+      'page says both', (tester) async {
+    await signIn(tester);
+    final mine = await shareWithPriya(tester);
+    await tester.runAsync(
+      () => account.pages!.make(
+        notes.byId(mine)!,
+        kind: PageKind.note,
+        draft: sharePageOf(notes.byId(mine)!).draft(null),
+      ),
+    );
+    await pumpApp(tester, phone: false);
+    await openTab(tester, SidebarTab.mine, phone: false);
+    await tester.tap(
+      find
+          .descendant(
+            of: find.byType(Sidebar),
+            matching: find.text('Trip budget'),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Shared · a page and 1 person'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  group('a page switched off by a change from elsewhere', () {
+    Future<Note> aPage(
+      WidgetTester tester, {
+      HiddenNotesGate? hiddenNotesGate,
+    }) async {
+      late Note trip;
+      await signIn(tester);
+      await tester.runAsync(() async {
+        trip = notes.create(body: 'Lisbon trip\nPack light.');
+        notes.create(body: 'Bank details');
+        await account.sync!.syncNow();
+        await account.pages!.make(
+          trip,
+          kind: PageKind.note,
+          draft: sharePageOf(trip).draft(null),
+        );
+      });
+      await pumpApp(tester, phone: false, hiddenNotesGate: hiddenNotesGate);
+      return trip;
+    }
+
+    for (final (how, because) in [
+      ('hidden', 'is hidden'),
+      ('trashed', 'is in the trash'),
+    ]) {
+      testWidgets('says which page went off, because the note $because', (
+        tester,
+      ) async {
+        final trip = await aPage(tester);
+        await tester.runAsync(() async {
+          how == 'hidden'
+              ? notes.hideAll([trip.id])
+              : notes.trashAll([trip.id]);
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+        });
+        await tester.pump();
+        expect(
+          find.text(
+            'The page of “Lisbon trip” is off, because the note '
+            '$because.',
+          ),
+          findsOneWidget,
+        );
+        expect(account.pages!.pageOf(trip.id), isNull);
+        await tester.pump(const Duration(seconds: 6));
+      });
+    }
+
+    Future<void> fromMenu(
+      WidgetTester tester,
+      String title,
+      String action,
+    ) async {
+      await tester.tap(
+        find
+            .descendant(of: find.byType(Sidebar), matching: find.text(title))
+            .first,
+        buttons: kSecondaryButton,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(action));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
+      await tester.pump();
+    }
+
+    testWidgets('hiding a note with a page says its page is off, at once', (
+      tester,
+    ) async {
+      final trip = await aPage(tester, hiddenNotesGate: _ReadyGate());
+      await fromMenu(tester, 'Lisbon trip', 'Move to Hidden Notes');
+      expect(
+        find.text('Moved to Hidden Notes. Its page is off now.'),
+        findsOneWidget,
+      );
+      expect(account.pages!.pageOf(trip.id), isNull);
+      expect(find.textContaining('The page of'), findsNothing);
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('a note without a page keeps the toast it had', (tester) async {
+      await aPage(tester, hiddenNotesGate: _ReadyGate());
+      await fromMenu(tester, 'Bank details', 'Move to Hidden Notes');
+      expect(
+        find.textContaining(
+          RegExp(r'^Moved to Hidden Notes\. Press .+ to find it\.$'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Its page'), findsNothing);
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('Undo of a delete brings the note back, and not its page', (
+      tester,
+    ) async {
+      final trip = await aPage(tester);
+      await fromMenu(tester, 'Lisbon trip', 'Delete note');
+      expect(
+        find.text('Moved to Recently deleted. Its page is off now.'),
+        findsOneWidget,
+      );
+      expect(account.pages!.pageOf(trip.id), isNull);
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(notes.byId(trip.id)!.isTrashed, isFalse);
+      expect(account.pages!.pageOf(trip.id), isNull);
+      expect(find.textContaining('The page of'), findsNothing);
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('a note archived here and trashed elsewhere still says so', (
+      tester,
+    ) async {
+      final trip = await aPage(tester);
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byType(Sidebar),
+              matching: find.text('Lisbon trip'),
+            )
+            .first,
+        buttons: kSecondaryButton,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Archive note'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 6));
+      expect(account.pages!.pageOf(trip.id), isNotNull);
+      await tester.runAsync(() async {
+        notes.trashAll([trip.id]);
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      });
+      await tester.pump();
+      expect(
+        find.text(
+          'The page of “Lisbon trip” is off, because the note is in the '
+          'trash.',
+        ),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('a note this window put in the trash says only that', (
+      tester,
+    ) async {
+      final trip = await aPage(tester);
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byType(Sidebar),
+              matching: find.text('Lisbon trip'),
+            )
+            .first,
+        buttons: kSecondaryButton,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete note'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
+      await tester.pump();
+      expect(account.pages!.pageOf(trip.id), isNull);
+      expect(find.textContaining('The page of'), findsNothing);
+      await tester.pump(const Duration(seconds: 6));
+    });
+  });
 
   group("a phone row's swipe in Shared", () {
     /// Priya shares Packing list with Sam, who joins, and Sam shares Trip
@@ -1450,4 +1711,21 @@ void main() {
       expect(notes.byId(id), isNull);
     });
   });
+}
+
+class _ReadyGate implements HiddenNotesGate {
+  @override
+  Future<bool> ensureConfigured(BuildContext context) async => true;
+
+  @override
+  Future<bool> unlock(BuildContext context) async => true;
+
+  @override
+  Future<bool> isConfigured() async => true;
+
+  @override
+  Future<bool> usesPin() async => false;
+
+  @override
+  Future<bool> changePin(BuildContext context) async => false;
 }

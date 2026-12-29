@@ -11,6 +11,7 @@
 #include "startup_log.h"
 #include "synthetic_keys.h"
 #include "system_region.h"
+#include "system_share.h"
 #include "window_placement.h"
 
 namespace {
@@ -114,6 +115,8 @@ bool FlutterWindow::OnCreate() {
       RegisterAiMediaChannel(flutter_controller_->engine()->messenger());
   system_region_channel_ =
       RegisterSystemRegionChannel(flutter_controller_->engine()->messenger());
+  system_share_channel_ = RegisterSystemShareChannel(
+      flutter_controller_->engine()->messenger(), GetHandle());
   startup_log_channel_ = startup_log::RegisterChannel(
       flutter_controller_->engine()->messenger());
   window_placement_channel_ = RegisterWindowPlacementChannel(
@@ -172,6 +175,7 @@ void FlutterWindow::OnDestroy() {
   window_placement_channel_ = nullptr;
   caption_buttons_ = nullptr;
   screen_capture_channel_ = nullptr;
+  system_share_channel_ = nullptr;
   meeting_audio_ = nullptr;
   meeting_control_panel_ = nullptr;
   if (flutter_controller_) {

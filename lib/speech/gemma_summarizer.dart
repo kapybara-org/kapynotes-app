@@ -134,6 +134,7 @@ class GemmaSummarizer implements Summarizer {
     required String lang,
     required String instruction,
     String? jobId,
+    String? post,
   }) async {
     // A little more room than a summary: a LinkedIn post is longer than five
     // points, and a post cut off mid-sentence is worse than a slow one.

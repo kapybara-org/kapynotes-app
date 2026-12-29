@@ -29,6 +29,26 @@ Map<String, Object?> _timed(
 
 void main() {
   group('parsing', () {
+    test('a room booked for the meeting is marked as one', () {
+      final event = googleEvent(
+        _timed(
+          'e1',
+          extra: {
+            'attendees': [
+              {'email': 'lee@rivera.studio', 'displayName': 'Lee'},
+              {
+                'email': 'c_188@resource.calendar.google.com',
+                'displayName': 'Room 4',
+                'resource': true,
+              },
+            ],
+          },
+        ),
+        _work,
+      )!;
+      expect([for (final p in event.attendees) p.room], [false, true]);
+    });
+
     test('a timed event, with its people and the person\'s answer', () {
       final event = googleEvent(
         _timed(

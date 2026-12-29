@@ -57,6 +57,7 @@ void main() {
           onOpenNotes: (_) {},
           onMicrophoneSettings: () {},
           onOpenNote: (_) {},
+          onShareNote: (_) {},
         ),
       );
     }

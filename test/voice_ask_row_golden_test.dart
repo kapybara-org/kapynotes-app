@@ -11,6 +11,7 @@ import 'package:kapy_notes/ui/window_pane.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_kapy_ai.dart';
+import 'post_marks.dart';
 import 'test_fonts.dart';
 
 /// The voice note's Ask row on a desktop, at the start of its pills, among
@@ -93,7 +94,7 @@ void main() {
                         onSignIn: () {},
                         onUpgrade: () async {},
                       ),
-                      onRewrite: (_) async => '',
+                      onRewrite: (_, {post}) async => '',
                     ),
                   ),
                 ),
@@ -117,5 +118,61 @@ void main() {
         );
       });
     }
+
+    testWidgets("a recording's post and its way out, $name", (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.view
+        ..physicalSize = const Size(560, 640)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme(),
+          debugShowCheckedModeBanner: false,
+          home: Scaffold(
+            resizeToAvoidBottomInset: false,
+            body: Align(
+              alignment: Alignment.centerRight,
+              child: SizedBox(
+                width: kapyAiPanelWidth - WindowPane.inset,
+                child: VoiceNoteView(
+                  ref: ref,
+                  state: VoiceChipState.done,
+                  asSheet: false,
+                  actions: VoiceNoteActions(
+                    ask: VoiceAskActions(
+                      kapyAi: FakeKapyAi(pro: true),
+                      noteId: 'note-1',
+                      hidden: false,
+                      onManageAccounts: () {},
+                      onSignIn: () {},
+                      onUpgrade: () async {},
+                    ),
+                    onInsert: (_) {},
+                    onChanged: (_) {},
+                    onRewrite: (_, {post}) async =>
+                        'The annual plan goes first, with the monthly price '
+                        'underneath. Our biggest launch of the year.',
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final make = find.byKey(const ValueKey('voice-ask-make-post'));
+      await tester.ensureVisible(make);
+      await tester.pumpAndSettle();
+      await tester.tap(make);
+      await tester.pumpAndSettle();
+      expect(find.text('Open LinkedIn'), findsOneWidget);
+      await loadPostMarks(tester, find.byType(VoiceNoteView));
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/voice_ask_post_$name.png'),
+      );
+    });
   }
 }

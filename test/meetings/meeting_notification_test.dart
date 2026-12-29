@@ -195,6 +195,7 @@ void main() {
       control: control,
       notifications: notifications,
       openNote: (id) => opened.add('open $id'),
+      shareNote: (id) => opened.add('share $id'),
       activate: (token) async => opened.add('token $token'),
     );
     time.flushMicrotasks();
@@ -258,12 +259,12 @@ void main() {
           const asking = ControlAsking(_zoom, null, unwritten: 'fr');
           expect(
             notification.noticeFor(asking)!.body,
-            'recorded on this computer\nThis computer can\u2019t write down '
+            'Recorded on this computer\nThis computer can\u2019t write down '
             'French',
           );
           expect(
             notification.noticeFor(const ControlAsking(_zoom, null))!.body,
-            'written down on this computer',
+            'Written down on this computer',
           );
           expect(
             notification
@@ -271,7 +272,7 @@ void main() {
                   const ControlAsking(_zoom, null, recordedOnly: true),
                 )!
                 .body,
-            'recorded on this computer',
+            'Recorded on this computer',
             reason: 'nothing written down at all: no language to blame',
           );
           const started = ControlStarted(
@@ -350,7 +351,7 @@ void main() {
         time.flushMicrotasks();
         final notice = notifications.current!;
         expect(notice.title, 'A call in Zoom');
-        expect(notice.body, 'written down on this computer');
+        expect(notice.body, 'Written down on this computer');
         expect(notice.actions, [('not-now', 'Not now'), ('record', 'Record')]);
         expect(notice.urgency, NoticeUrgency.critical);
         expect(notice.resident, isFalse);
@@ -679,7 +680,7 @@ void main() {
         expect(notifications.currentId, id, reason: 'replaces Writing');
         expect(notice.title, 'Notes are ready');
         expect(notice.body, 'Weekly design sync · 31 min · 2 to-dos');
-        expect(notice.actions, [('open', 'Open')]);
+        expect(notice.actions, [('share', 'Share'), ('open', 'Open')]);
         expect(notice.urgency, NoticeUrgency.critical);
         dispose(time);
       });
@@ -696,6 +697,20 @@ void main() {
         expect(opened, ['token gnome-token-1', 'open n1']);
         expect(control.face, isA<ControlHidden>());
         expect(notifications.onScreen, isEmpty);
+        dispose(time);
+      });
+    });
+
+    test('Share hands the window the token, then opens the note with its '
+        'Share', () {
+      fakeAsync((time) {
+        make(time);
+        control.ready(ready);
+        time.flushMicrotasks();
+        notifications.pressWithToken('share', 'gnome-token-2');
+        time.flushMicrotasks();
+        expect(opened, ['token gnome-token-2', 'share n1']);
+        expect(control.face, isA<ControlHidden>());
         dispose(time);
       });
     });

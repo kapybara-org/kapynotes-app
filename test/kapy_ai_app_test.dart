@@ -1,4 +1,5 @@
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -31,6 +32,7 @@ import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
 import 'package:kapy_notes/ui/billing/pro_sheet.dart';
+import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/editor/results_gutter.dart' show ResultChip;
 import 'package:kapy_notes/ui/floating_glass.dart';
@@ -44,6 +46,8 @@ import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_parts.dart'
     show kapyAiHintBesideNote;
 import 'package:kapy_notes/ui/window_pane.dart';
+
+import 'app_test.dart' show pressShortcut;
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_settings.dart';
 import 'package:kapy_notes/ui/page_pane.dart';
 import 'package:kapy_notes/ui/split_view.dart' show PageStart;
@@ -1225,6 +1229,106 @@ void main() {
     });
   });
 
+  group('the large view (KAP-1068)', () {
+    Finder large() => find.byKey(const ValueKey('kapy-ai-large'));
+    Finder sheet() => find.byKey(const ValueKey('kapy-ai-large-sheet'));
+
+    /// ⌥⌘J on a Mac, Alt+J elsewhere.
+    Future<void> optionJ(WidgetTester tester) async {
+      final mac = AppPlatform.isMacOS;
+      if (mac) await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyJ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyJ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      if (mac) await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+    }
+
+    bool typing(WidgetTester tester) =>
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('kapy-ai-field')))
+            .focusNode
+            ?.hasFocus ??
+        false;
+
+    for (final platform in [TargetPlatform.macOS, TargetPlatform.windows]) {
+      testWidgets(
+        '${platform == TargetPlatform.macOS ? '⌥⌘J' : 'Alt+J'} opens it over '
+        'the window, ready to type, and again goes back to the panel',
+        (tester) async {
+          notes.create(body: 'Trip budget');
+          await _pump(tester, platform: platform);
+
+          await optionJ(tester);
+          expect(large(), findsOneWidget);
+          expect(tester.getRect(sheet()), const Rect.fromLTWH(0, 0, 1500, 800));
+          expect(
+            tester.getRect(large()),
+            const Rect.fromLTWH(24, 24, 1452, 752),
+          );
+          expect(typing(tester), isTrue);
+
+          await optionJ(tester);
+          expect(large(), findsNothing);
+          expect(_panel, findsOneWidget);
+
+          // From the panel it is made large in place, the same chat.
+          await optionJ(tester);
+          expect(large(), findsOneWidget);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(large(), findsNothing);
+          expect(_panel, findsOneWidget);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(_panel, findsNothing);
+        },
+      );
+    }
+
+    testWidgets("the panel's Large view makes it large, and × closes Kapy AI", (
+      tester,
+    ) async {
+      notes.create(body: 'Trip budget');
+      await _pump(tester);
+      await tester.tap(_button);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-large-view')));
+      await tester.pumpAndSettle();
+      expect(large(), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-close')));
+      await tester.pumpAndSettle();
+      expect(_panel, findsNothing);
+      expect(large(), findsNothing);
+      // ⌘J opens the panel again, not the large view.
+      await _toggleWithKeys(tester);
+      expect(_panel, findsOneWidget);
+      expect(large(), findsNothing);
+    });
+
+    testWidgets('a key set in Settings opens it in place of ⌥⌘J', (
+      tester,
+    ) async {
+      notes.create(body: 'Trip budget');
+      await _pump(tester);
+      shortcuts.update(
+        ShortcutAction.kapyAiLargeView,
+        const ShortcutBinding(
+          logicalKey: LogicalKeyboardKey.keyL,
+          physicalKey: PhysicalKeyboardKey.keyL,
+          meta: true,
+          shift: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await optionJ(tester);
+      expect(large(), findsNothing);
+      await _chord(tester, LogicalKeyboardKey.keyL, shift: true);
+      expect(large(), findsOneWidget);
+    });
+  });
+
   group('the panel’s header follows where it sits', () {
     final chats = find.byKey(const ValueKey('kapy-ai-chats'));
     final sheet = find.byKey(const ValueKey('kapy-ai-sheet'));
@@ -1397,6 +1501,83 @@ void main() {
           of: row(gone),
           matching: find.text('Note not available'),
         ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a hidden note an answer links to opens only while Hidden '
+        'Notes is open', (tester) async {
+      final diary = notes.create(body: 'Diary\nThe private plan').id;
+      notes.hide(diary);
+      notes.hide(notes.create(body: 'Another secret').id);
+      notes.create(body: 'Groceries\nMilk');
+      await _pump(tester, hiddenNotesGate: _OpenHiddenGate());
+      final diaryOnPage = find.byWidgetPredicate(
+        (widget) =>
+            widget is NoteField &&
+            widget.controller.text.contains('The private plan'),
+      );
+
+      ai.host!.openNote(diary);
+      await tester.pumpAndSettle();
+      expect(diaryOnPage, findsNothing);
+
+      final hidden = shortcuts.bindingFor(ShortcutAction.toggleHiddenFolder)!;
+      await pressShortcut(tester, hidden);
+      expect(diaryOnPage, findsNothing);
+      ai.host!.openNote(diary);
+      await tester.pumpAndSettle();
+      expect(diaryOnPage, findsOneWidget);
+
+      await pressShortcut(tester, hidden);
+      ai.host!.openNote(diary);
+      await tester.pumpAndSettle();
+      expect(diaryOnPage, findsNothing);
+    });
+
+    testWidgets('an open chat follows Hidden Notes as it locks: a link to a '
+        "hidden note is the answer's own words, and opens nothing", (
+      tester,
+    ) async {
+      final diary = notes.create(body: 'Diary\nThe private plan').id;
+      notes.hide(diary);
+      notes.create(body: 'Groceries\nMilk');
+      ai.linkedNoteOf = (id) =>
+          id == diary && (ai.host?.hiddenOpen ?? false) ? 'Diary' : null;
+      final at = DateTime(2026, 11, 17, 16, 41);
+      ai.set(
+        current: KapyChat(
+          id: 'c',
+          title: 'Plans',
+          createdAt: at,
+          updatedAt: at,
+          model: KapyModel.cloud,
+          messages: [
+            KapyMessage(id: 'q', role: KapyRole.user, text: 'Plans?', at: at),
+            KapyMessage(
+              id: 'a',
+              role: KapyRole.assistant,
+              text: 'It is in [the notebook](kapy:note/$diary).',
+              at: at,
+              model: KapyModel.cloud,
+            ),
+          ],
+        ),
+      );
+      await _pump(tester, hiddenNotesGate: _OpenHiddenGate());
+      final hidden = shortcuts.bindingFor(ShortcutAction.toggleHiddenFolder)!;
+      await pressShortcut(tester, hidden);
+      await tester.tap(_button);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('It is in Diary.', findRichText: true),
+        findsOneWidget,
+      );
+
+      await pressShortcut(tester, hidden);
+      expect(find.textContaining('Diary', findRichText: true), findsNothing);
+      expect(
+        find.textContaining('It is in the notebook.', findRichText: true),
         findsOneWidget,
       );
     });
@@ -2382,6 +2563,92 @@ void main() {
       expect(shortcutLabel('Search'), findsOneWidget);
       expect(shortcutLabel('Search or ask Kapy'), findsNothing);
     });
+    testWidgets('Kapy AI Cloud keeps its name, and every line naming it '
+        'fits, at 400 wide and the largest text, as does the on-device row '
+        'with its size under its button', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 3.1;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      const ready = DeviceModelState(status: DeviceModelStatus.builtIn);
+      const downloaded = DeviceModelState(
+        status: DeviceModelStatus.ready,
+        model: FakeKapyAi.gemma,
+        totalBytes: 2600000000,
+        receivedBytes: 2600000000,
+      );
+      const notDownloaded = DeviceModelState(
+        status: DeviceModelStatus.notDownloaded,
+        model: FakeKapyAi.gemma,
+        totalBytes: 2600000000,
+      );
+      for (final (pro, device, lines) in [
+        (
+          true,
+          ready,
+          [
+            'Kapy AI Cloud',
+            'Kapy AI Cloud is quickest, and Kapy keeps nothing of what it '
+                'sends to answer you.',
+          ],
+        ),
+        (
+          false,
+          ready,
+          [
+            'Kapy AI Cloud comes with Pro',
+            'This Mac answers offline. Kapy AI Cloud is quicker for bigger '
+                'questions.',
+          ],
+        ),
+        (
+          false,
+          const DeviceModelState(status: DeviceModelStatus.unavailable),
+          [
+            'No model on this Mac. Kapy AI Cloud on Pro still answers, and '
+                'so does an account you add.',
+          ],
+        ),
+        (false, downloaded, ['2.6 GB', 'Remove']),
+        (false, notDownloaded, ['2.6 GB', 'Download']),
+      ]) {
+        final kapy = FakeKapyAi(pro: pro, deviceState: device);
+        if (pro) kapy.set(model: KapyModel.cloud);
+        prefs.appTextSize = AppTextSize.large;
+        await _openSettings(tester, kapyAi: kapy);
+        tester.view.physicalSize = const Size(400, 800);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        for (final line in lines) {
+          final text = find.text(line);
+          await tester.scrollUntilVisible(
+            text,
+            120,
+            scrollable: find.byType(Scrollable).last,
+          );
+          final paragraph = tester.renderObject<RenderParagraph>(
+            find.descendant(of: text, matching: find.byType(RichText)),
+          );
+          expect(paragraph.didExceedMaxLines, isFalse, reason: line);
+          expect(
+            tester.getRect(text).right,
+            lessThanOrEqualTo(400),
+            reason: line,
+          );
+        }
+        if (device.model != null) {
+          final button = tester.getRect(
+            find.ancestor(
+              of: find.text(lines.last),
+              matching: find.byType(SettingsRowButton),
+            ),
+          );
+          final size = tester.getRect(find.text('2.6 GB'));
+          expect(size.top, greaterThanOrEqualTo(button.bottom));
+        }
+        expect(tester.takeException(), isNull);
+        expect(find.textContaining('Kapy AI online'), findsNothing);
+      }
+    });
+
     testWidgets('Pro: both groups, and their rows', (tester) async {
       ai = FakeKapyAi(
         pro: true,
@@ -2418,10 +2685,10 @@ void main() {
       expect(find.text('Answer with an app you already use'), findsOneWidget);
       expect(find.text('Answers come from'), findsOneWidget);
       expect(find.text(kapyDefaultModelLabel(ai.defaultModel)), findsOneWidget);
-      expect(find.text('Kapy AI online comes with Pro'), findsNothing);
+      expect(find.text('Kapy AI Cloud comes with Pro'), findsNothing);
       expect(
         find.text(
-          'Kapy AI online is quickest, and Kapy keeps nothing of what it sends to answer you.',
+          'Kapy AI Cloud is quickest, and Kapy keeps nothing of what it sends to answer you.',
         ),
         findsOneWidget,
       );
@@ -2513,13 +2780,13 @@ void main() {
         reveal: 'kapy-account-openRouter',
       );
 
-      expect(find.text('Kapy AI online comes with Pro'), findsOneWidget);
+      expect(find.text('Kapy AI Cloud comes with Pro'), findsOneWidget);
       expect(find.byKey(const ValueKey('kapy-ai-see-plans')), findsOneWidget);
       expect(find.text('See plans'), findsOneWidget);
-      expect(find.text('Kapy AI online'), findsNothing);
+      expect(find.text('Kapy AI Cloud'), findsNothing);
       expect(
         find.text(
-          'This Mac answers offline. Kapy AI online is quicker for bigger '
+          'This Mac answers offline. Kapy AI Cloud is quicker for bigger '
           'questions.',
         ),
         findsOneWidget,
@@ -3003,6 +3270,11 @@ void main() {
         section: SettingsSection.shortcuts,
       );
       expect(find.text('Open or close Kapy AI'), findsOneWidget);
+      expect(find.text('Kapy AI large view'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('shortcut-kapyAiLargeView')),
+        findsOneWidget,
+      );
 
       await _openSettings(tester, kapyAi: ai);
       await tester.enterText(
@@ -3033,6 +3305,7 @@ void main() {
         section: SettingsSection.shortcuts,
       );
       expect(find.text('Open or close Kapy AI'), findsNothing);
+      expect(find.text('Kapy AI large view'), findsNothing);
 
       await _openSettings(tester, kapyAi: ai);
       await tester.enterText(
@@ -3869,6 +4142,170 @@ void main() {
       );
       await _pump(tester);
       expect(chips, findsNothing);
+    });
+  });
+
+  group('Make a post under My day (KAP-1079)', () {
+    final chip = find.byKey(const ValueKey('make-post'));
+    const day = 'My day\nRan 5k after work, first run in a while.';
+
+    Note myDay({bool readable = true}) {
+      final note = notes.create(body: day);
+      if (readable) ai.postNotes = {...ai.postNotes, note.id};
+      return note;
+    }
+
+    /// The notes the page's editors show.
+    Iterable<String> open(WidgetTester tester) => tester
+        .widgetList<NoteEditor>(find.byType(NoteEditor))
+        .map((editor) => editor.noteId);
+
+    testWidgets('sits under the words of a day\'s My day, says its cost the '
+        'first time on Kapy AI Cloud, and makes the post', (tester) async {
+      final note = myDay();
+      ai.defaultModel = KapyModel.cloud;
+      await _pump(tester);
+      expect(open(tester), contains(note.id));
+      expect(chip, findsOneWidget);
+      expect(find.text('Make a post · 1 credit'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('note-under-words')),
+          matching: chip,
+        ),
+        findsOneWidget,
+        reason: 'under the note\'s last line',
+      );
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
+      expect(ai.calls, contains('makePost:${note.id}'));
+    });
+
+    testWidgets("My day's Share makes the same post, and closes for its "
+        'draft', (tester) async {
+      final note = myDay();
+      ai.defaultModel = KapyModel.cloud;
+      await _pump(tester);
+      expect(open(tester), contains(note.id));
+      await tester.tap(find.byKey(const ValueKey('page-more')).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('page-more-share')));
+      await tester.pumpAndSettle();
+      final row = find.byKey(const ValueKey('share-post'));
+      expect(row, findsOneWidget);
+      expect(
+        find.descendant(of: row, matching: find.textContaining('1 credit')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('share-post-button')));
+      await tester.pumpAndSettle();
+      expect(ai.calls, contains('makePost:${note.id}'));
+      expect(row, findsNothing);
+    });
+
+    testWidgets('says no cost once a post was made', (tester) async {
+      myDay();
+      ai
+        ..defaultModel = KapyModel.cloud
+        ..madePosts = true;
+      await _pump(tester);
+      expect(find.text('Make a post'), findsOneWidget);
+      expect(find.textContaining('credit'), findsNothing);
+    });
+
+    testWidgets("nor on a model of the person's own", (tester) async {
+      myDay();
+      await _pump(tester);
+      expect(ai.defaultModel.kind, isNot(KapyModelKind.cloud));
+      expect(find.text('Make a post'), findsOneWidget);
+    });
+
+    testWidgets('on a phone too', (tester) async {
+      final note = myDay();
+      await _pump(
+        tester,
+        size: const Size(390, 844),
+        platform: TargetPlatform.iOS,
+      );
+      if (chip.evaluate().isEmpty) {
+        await tester.tap(find.text('My day').first);
+        await tester.pumpAndSettle();
+      }
+      expect(chip, findsOneWidget);
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
+      expect(ai.calls, contains('makePost:${note.id}'));
+    });
+
+    testWidgets('never on another note', (tester) async {
+      final note = notes.create(body: 'Trip budget\nflights 420');
+      ai.postNotes = {note.id};
+      await _pump(tester);
+      expect(open(tester), contains(note.id));
+      expect(chip, findsNothing);
+    });
+
+    testWidgets("another note offers it in Share's More instead, and makes "
+        'the post from that note', (tester) async {
+      final note = notes.create(body: 'Trip budget\nflights 420');
+      ai.postNotes = {note.id};
+      await _pump(tester);
+      expect(open(tester), contains(note.id));
+      await tester.tap(find.byKey(const ValueKey('page-more')).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('page-more-share')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('share-post-button')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('share-out-more')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('share-post')));
+      await tester.pumpAndSettle();
+      expect(ai.calls, contains('makePost:${note.id}'));
+    });
+
+    testWidgets("never on a My day it can't start from", (tester) async {
+      final note = myDay(readable: false);
+      await _pump(tester);
+      expect(open(tester), contains(note.id));
+      expect(chip, findsNothing);
+    });
+
+    testWidgets('never while Kapy AI is off', (tester) async {
+      final note = myDay();
+      ai.enabled = false;
+      await _pump(tester);
+      expect(open(tester), contains(note.id));
+      expect(chip, findsNothing);
+    });
+
+    testWidgets('never on a hidden My day, even with Hidden Notes open', (
+      tester,
+    ) async {
+      final note = myDay();
+      notes.hide(note.id);
+      notes.create(body: 'Trip budget');
+      await _pump(tester, hiddenNotesGate: _OpenHiddenGate());
+      final toggle = shortcuts.bindingFor(ShortcutAction.toggleHiddenFolder)!;
+      final keys = [
+        if (toggle.meta) LogicalKeyboardKey.metaLeft,
+        if (toggle.control) LogicalKeyboardKey.controlLeft,
+        if (toggle.alt) LogicalKeyboardKey.altLeft,
+        if (toggle.shift) LogicalKeyboardKey.shiftLeft,
+      ];
+      for (final key in keys) {
+        await tester.sendKeyDownEvent(key);
+      }
+      await tester.sendKeyEvent(toggle.logicalKey);
+      for (final key in keys.reversed) {
+        await tester.sendKeyUpEvent(key);
+      }
+      await tester.pumpAndSettle();
+      if (!open(tester).contains(note.id)) {
+        await tester.tap(find.text('My day').first);
+        await tester.pumpAndSettle();
+      }
+      expect(open(tester), contains(note.id));
+      expect(chip, findsNothing);
     });
   });
 }

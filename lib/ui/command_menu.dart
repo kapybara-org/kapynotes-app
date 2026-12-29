@@ -88,6 +88,12 @@ class OpenTaskChoice extends CommandChoice {
   final TaskItem task;
 }
 
+/// Open Tasks with Find a task holding [text]: every task the words find.
+class FindTasksChoice extends CommandChoice {
+  const FindTasksChoice(this.text);
+  final String text;
+}
+
 /// Start a note, holding [text] when it came from the field.
 class NewNoteChoice extends CommandChoice {
   const NewNoteChoice([this.text = '']);
@@ -955,10 +961,31 @@ class _CommandMenuState extends State<CommandMenu> {
     final written = byName(found.where((note) => !note.isDrawing));
     final listed = _listsAsNote;
     final drawings = byName(found.where((note) => note.isDrawing));
-    final tasks = [
-      for (final task in widget.tasks?.open ?? const <TaskItem>[])
+    // Those added today first, newest first, so a task just added is never
+    // the one cut; "Show all N in Tasks" opens the rest in Find a task.
+    final board = widget.tasks;
+    final at = widget.notes.now();
+    final dayStart = DateTime(at.year, at.month, at.day).millisecondsSinceEpoch;
+    final foundTasks = [
+      for (final task in board?.open ?? const <TaskItem>[])
         if (terms.every(task.words.toLowerCase().contains)) task,
-    ].take(CommandMenu.perKind);
+    ];
+    final tasks = [
+      ...[
+        for (final task in foundTasks)
+          if (task.entry.addedAt >= dayStart) task,
+      ]..sort((a, b) => b.entry.addedAt.compareTo(a.entry.addedAt)),
+      for (final task in foundTasks)
+        if (task.entry.addedAt < dayStart) task,
+    ].take(CommandMenu.perKind).toList();
+    // As many as Find a task then shows: by its own filter, done and later
+    // tasks too.
+    final allFound = board == null
+        ? 0
+        : [
+            ...board.open,
+            ...board.done,
+          ].where((task) => board.finds(task, terms)).length;
     final now = widget.notes.now();
     final meetings =
         [
@@ -1132,6 +1159,12 @@ class _CommandMenuState extends State<CommandMenu> {
       if (_shows(_Scope.tasks) && tasks.isNotEmpty) ...[
         const _Line.heading('Tasks'),
         for (final task in tasks) _taskRow(task),
+        if (allFound > tasks.length)
+          _Line.row(
+            icon: KapyIcons.searchRounded,
+            title: 'Show all $allFound in Tasks',
+            choice: FindTasksChoice(text),
+          ),
       ],
       if (_shows(_Scope.drawings) && drawings.isNotEmpty) ...[
         const _Line.heading('Drawings'),

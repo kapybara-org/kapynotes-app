@@ -87,7 +87,7 @@ start() {
   app=$!
   sleep 15
   paplay /tmp/tone.wav & tone=$!
-  /tmp/bin/zoom --record --raw --client-name='Zoom Meeting' /dev/null & zoom=$!
+  /tmp/bin/zoom --record --raw --client-name='ZOOM VoiceEngine' /dev/null & zoom=$!
   sleep 5
 }
 end() { kill $zoom $tone 2>/dev/null; sleep 2; kill $app; wait $app 2>/dev/null; }
@@ -95,9 +95,9 @@ end() { kill $zoom $tone 2>/dev/null; sleep 2; kill $app; wait $app 2>/dev/null;
 echo "=================== GNOME"
 start "" gnome
 n=$(notes); echo "$n"
-check "the call is asked about, with Not now and Record" '[[ $n == *"Kapy Notes: A call in Zoom Meeting"*"[Not now,Record]"* ]]'
+check "the call is asked about, with Not now and Record" '[[ $n == *"Kapy Notes: A call in Zoom"*"[Not now,Record]"* ]]'
 check "nothing records while asking" '! recording'
-check "the question is critical: its buttons show without hovering" '[[ $(urgent) == *"A call in Zoom Meeting"* ]]'
+check "the question is critical: its buttons show without hovering" '[[ $(urgent) == *"A call in Zoom"* ]]'
 shot 1-asked
 press Record >/dev/null; sleep 6
 n=$(notes); echo "$n"; shot 3-recording
@@ -132,22 +132,22 @@ front=$(ev "(() => { const w = global.display.focus_window; return (w ? w.get_pi
 echo "focused after Open: $front"
 check "Open brings the app's window forward and the notification goes" '[[ $before != *"$app"* && $front == *"\"$app false"* && $front == *"overview false"* && $n != *"[Open]"* ]]'
 kill $zoom; sleep 4
-/tmp/bin/zoom --record --raw --client-name='Zoom Meeting' /dev/null & zoom=$!
+/tmp/bin/zoom --record --raw --client-name='ZOOM VoiceEngine' /dev/null & zoom=$!
 sleep 5
 n=$(notes); echo "$n"
-check "the next call is asked about" '[[ $n == *"A call in Zoom Meeting"*"[Not now,Record]"* ]]'
+check "the next call is asked about" '[[ $n == *"A call in Zoom"*"[Not now,Record]"* ]]'
 # A call that drops the microphone for a moment is still the call: the
 # recorder waits 5 s (callEndGrace) before it counts as ended.
 kill $zoom; sleep 8
 n=$(notes); echo "$n"
-check "a question whose call ends is taken back" '[[ $n != *"A call in Zoom Meeting"* ]] && ! recording'
+check "a question whose call ends is taken back" '[[ $n != *"A call in Zoom"* ]] && ! recording'
 
 # GNOME's Settings › Notifications › Kapy Notes switched off mid-recording:
 # GNOME stops drawing the notification and says nothing, so the recording
 # stops and is kept.
 apps_key=org.gnome.desktop.notifications.application:/org/gnome/desktop/notifications/application/com-kapybara-kapynotes/
 rm -rf $HOME/.local/share/com.kapybara.kapynotes/meetings
-/tmp/bin/zoom --record --raw --client-name='Zoom Meeting' /dev/null & zoom=$!
+/tmp/bin/zoom --record --raw --client-name='ZOOM VoiceEngine' /dev/null & zoom=$!
 sleep 5
 press Record >/dev/null; sleep 4
 check "recording again, from the next call's question" 'recording'
