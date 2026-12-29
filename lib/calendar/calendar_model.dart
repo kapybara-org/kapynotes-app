@@ -150,6 +150,7 @@ class CalendarPerson {
     this.email,
     this.response = CalendarResponse.none,
     this.self = false,
+    this.room = false,
   });
 
   final String? name;
@@ -158,6 +159,10 @@ class CalendarPerson {
 
   /// The person this device belongs to.
   final bool self;
+
+  /// A room or another thing booked, which the calendar lists among the
+  /// people: never a guest.
+  final bool room;
 }
 
 /// One meeting, or one occurrence of a repeating one.

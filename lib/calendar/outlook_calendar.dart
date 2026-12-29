@@ -206,6 +206,7 @@ CalendarEvent? outlookEvent(Map<String, Object?> json, CalendarInfo calendar) {
           response: _graphResponse(
             (person['status'] as Map<String, Object?>?)?['response'],
           ),
+          room: person['type'] == 'resource',
         ),
   ];
   final organizerEmail = _email(json['organizer']);

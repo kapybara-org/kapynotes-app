@@ -47,7 +47,7 @@ String _oneLine(String text) => text.replaceAll(_space, ' ').trim();
 NoteMeeting? meetingCopyOf(CalendarEvent event) {
   final others = [
     for (final person in event.attendees)
-      if (!person.self) person,
+      if (!person.self && !person.room) person,
   ];
   final organizer = event.organizer;
   if (others.isEmpty && organizer != null && !organizer.self) {
