@@ -128,9 +128,11 @@
                 <data android:scheme="https" android:host="kapynotes.com" android:pathPrefix="/space/" />
             </intent-filter>
         </activity>
-        <!-- Kapy Notes in another app's Share list, for photos, videos and
-             audio only. It passes the share on to MainActivity and closes
-             at once (ShareActivity.kt), so it is never seen, kept in
+        <!-- Kapy Notes in another app's Share list, for photos, videos,
+             audio, text and links (text/plain, and text/html for rich
+             text). A share of several kinds at once comes as */*, which
+             these match too. It passes the share on to MainActivity and
+             closes at once (ShareActivity.kt), so it is never seen, kept in
              Recents or come back to with Back. -->
         <activity
             android:name=".ShareActivity"
@@ -145,6 +147,8 @@
                 <data android:mimeType="image/*" />
                 <data android:mimeType="video/*" />
                 <data android:mimeType="audio/*" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="text/html" />
             </intent-filter>
         </activity>
         <!-- A recording in progress while the app is out of sight. Stops

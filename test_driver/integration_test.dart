@@ -496,6 +496,17 @@ Future<String?> _act(String device, String action) async {
         device,
         action.substring(6).split(','),
       ),
+      _ when action.startsWith('share-text:') => _shareInGroup(
+        device,
+        action.substring(11).split('+').skip(1).toList(),
+        text: _sharedTexts[action.substring(11).split('+').first],
+      ),
+      _ when action.startsWith('share-sheet-safari:') => _shareFromSafari(
+        device,
+        action.substring(19),
+        answer,
+        touch,
+      ),
       _ when action.startsWith('share-sheet:') => _shareFromPhotos(
         device,
         action.substring(12),
@@ -530,6 +541,14 @@ Future<String?> _act(String device, String action) async {
   }
   if (action.startsWith('share:')) {
     return _share(device, action.substring(6).split(','));
+  }
+  if (action.startsWith('share-text:')) {
+    final [name, ...files] = action.substring(11).split('+');
+    final text = _sharedTexts[name];
+    if (text == null) return 'no shared text "$name"';
+    return files.isEmpty
+        ? _shareText(device, text)
+        : _share(device, files, text: text);
   }
   return switch (action) {
     'keyboard-shown' => _keyboardShown(device),
@@ -595,6 +614,52 @@ Future<String?> _notified(String device, String text) async {
       : 'no notification says "$text"';
 }
 
+/// Words another app shares in the phone share test, by name, as
+/// `share-text:NAME` shares them, or `share-text:NAME+FILE` with a file of
+/// integration_test/share_fixtures: the text, and the title the app gives.
+const _sharedTexts = <String, ({String text, String? subject})>{
+  'link': (text: 'https://example.com/bread', subject: 'Best bread'),
+  'note': (
+    text:
+        'Trip to Lisbon 🇵🇹\n\n- Book the tram tour\n- [ ] Pack sun cream ☀️'
+        '\n\nرحلة سعيدة إلى لشبونة',
+    subject: null,
+  ),
+};
+
+/// [text] as an argument of a command `adb shell` runs.
+String _quoted(String text) => "'${text.replaceAll("'", "'\\''")}'";
+
+/// Another app sharing [text] with Kapy Notes on [device], as Chrome shares
+/// a page or a selection: `android.intent.action.SEND` of text/plain, with
+/// the words as its text and the title as its subject.
+Future<String?> _shareText(
+  String device,
+  ({String text, String? subject}) text,
+) async {
+  final sent = await _adbShell(device, [
+    'am',
+    'start',
+    '-a',
+    'android.intent.action.SEND',
+    '-t',
+    'text/plain',
+    '--es',
+    'android.intent.extra.TEXT',
+    _quoted(text.text),
+    if (text.subject case final subject?) ...[
+      '--es',
+      'android.intent.extra.SUBJECT',
+      _quoted(subject),
+    ],
+    '-n',
+    '$_app/.ShareActivity',
+  ]);
+  return sent.exitCode == 0 && !'${sent.stderr}'.contains('Error')
+      ? null
+      : 'am start SEND text: ${sent.stderr}'.trim();
+}
+
 /// Another app sharing [names], files of integration_test/share_fixtures,
 /// with Kapy Notes on [device], as Android's share sheet hands them over:
 /// each is put in the emulator's Downloads, where the media store gives it
@@ -602,7 +667,11 @@ Future<String?> _notified(String device, String text) async {
 /// goes as `android.intent.action.SEND` straight from `am start`; several go
 /// as `SEND_MULTIPLE` through the debug build's ShareTestSender, since
 /// `am start` can't put a list of files on an intent.
-Future<String?> _share(String device, List<String> names) async {
+Future<String?> _share(
+  String device,
+  List<String> names, {
+  ({String text, String? subject})? text,
+}) async {
   const types = {'jpg': 'image/jpeg', 'mp4': 'video/mp4', 'm4a': 'audio/mp4'};
   final uris = <String>[];
   for (final name in names) {
@@ -646,7 +715,7 @@ Future<String?> _share(String device, List<String> names) async {
   }
   final kinds = {for (final name in names) types[name.split('.').last]};
   final type = kinds.length == 1 ? kinds.single ?? '*/*' : '*/*';
-  if (uris.length == 1) {
+  if (uris.length == 1 && text == null) {
     final sent = await _adbShell(device, [
       'am',
       'start',
@@ -691,6 +760,16 @@ Future<String?> _share(String device, List<String> names) async {
     '--es',
     'type',
     '"$type"',
+    if (text != null) ...[
+      '--es',
+      'text',
+      _quoted(text.text),
+      if (text.subject case final subject?) ...[
+        '--es',
+        'subject',
+        _quoted(subject),
+      ],
+    ],
   ]);
   return sent.exitCode == 0 ? null : 'ShareTestSender: ${sent.stderr}'.trim();
 }
@@ -850,7 +929,14 @@ Future<String?> _tapLabel(
 /// (ios/ShareExtension/ShareViewController.swift): copied into
 /// `.tmp-<id>`, with its share.json, renamed to `<id>`, and then word of it
 /// posted for a running Kapy Notes.
-Future<String?> _shareInGroup(String device, List<String> names) async {
+///
+/// With [text], its words and title go in the share.json too, as the Share
+/// extension writes what it reads of shared text.
+Future<String?> _shareInGroup(
+  String device,
+  List<String> names, {
+  ({String text, String? subject})? text,
+}) async {
   const types = {'jpg': 'image/jpeg', 'mp4': 'video/mp4', 'm4a': 'audio/mp4'};
   final group = await Process.run('xcrun', [
     'simctl',
@@ -890,6 +976,7 @@ Future<String?> _shareInGroup(String device, List<String> names) async {
       'over': 0,
       'unread': 0,
       'tooBig': <String>[],
+      if (text != null) ...{'text': text.text, 'subject': ?text.subject},
     }),
   );
   tmp.renameSync('${inbox.path}/$uuid');
@@ -1039,6 +1126,86 @@ Future<String?> _shareFromPhotos(
   if (error == null) return null;
   await _shareExtensionLog(device);
   // Kapy Notes is opened again, for the test in it to hear what went wrong.
+  return await xcrun(['simctl', 'launch', device, _app]) ?? error;
+}
+
+/// Shares a web page with Kapy Notes as a person does on simulator
+/// [device]: `share-sheet-safari:BUTTON|MODE` opens https://example.com in
+/// Safari, presses Share and Kapy Notes in the share sheet, saves the screen
+/// as share-sheet-link-iphone (share-sheet-link-dark-iphone with `|dark`),
+/// and presses BUTTON in Kapy Notes' own sheet, `ask` or `note`, as
+/// `share-sheet:` does for a photo, then waits for Kapy Notes to open.
+Future<String?> _shareFromSafari(
+  String device,
+  String request,
+  Future<String?> Function(String label) answer,
+  Future<String?> Function(int x, int y) touch,
+) async {
+  final [button, mode, ...] = [...request.split('|'), '', ''];
+  final ({String what, int x, int y})? press = switch (button) {
+    'ask' => (what: 'pressing Ask Kapy', x: 201, y: 754),
+    'note' => (what: 'pressing Add to Notes', x: 201, y: 816),
+    _ => null,
+  };
+  if (press == null) return 'no button "$button"';
+  final shot = mode == 'dark'
+      ? 'share-sheet-link-dark-iphone'
+      : 'share-sheet-link-iphone';
+  Future<String?> xcrun(List<String> arguments) async {
+    final result = await Process.run('xcrun', arguments);
+    return result.exitCode == 0
+        ? null
+        : 'xcrun ${arguments.join(' ')}: ${result.stderr}'.trim();
+  }
+
+  Future<String> screen() async =>
+      '${(await Process.run('axe', ['describe-ui', '--udid', device])).stdout}';
+
+  Future<String?> step(String what, Future<String?> Function() act) async {
+    for (var attempt = 0; attempt < 5; attempt++) {
+      if (await act() == null) {
+        await Future<void>.delayed(const Duration(seconds: 2));
+        return null;
+      }
+      await Future<void>.delayed(const Duration(seconds: 2));
+    }
+    final labels = RegExp(
+      r'"AXLabel" : "([^"]*)"',
+    ).allMatches(await screen()).map((label) => label[1]).toSet();
+    stderr.writeln('The screen when $what failed: ${labels.join(' | ')}');
+    return 'could not $what';
+  }
+
+  final opened = await xcrun([
+    'simctl',
+    'openurl',
+    device,
+    'https://example.com',
+  ]);
+  if (opened != null) return opened;
+  await Future<void>.delayed(const Duration(seconds: 8));
+  final sent =
+      await step('press Share in Safari', () async {
+        if (await answer('Share') == null) return null;
+        // Safari's compact bar keeps Share under More.
+        if (await answer('More') != null) return 'no More';
+        await Future<void>.delayed(const Duration(seconds: 1));
+        return answer('Share');
+      }) ??
+      await step('choose Kapy Notes', () async {
+        if (await answer('Kapy Notes') == null) return null;
+        // Past the apps in the row, under More at its end.
+        await answer('More');
+        await Future<void>.delayed(const Duration(seconds: 2));
+        return answer('Kapy Notes');
+      }) ??
+      await Future<void>.delayed(
+        const Duration(seconds: 4),
+      ).then((_) => _readScreen(device, shot)) ??
+      await touch(press.x, press.y);
+  final error = sent ?? await _waitForKapyNotes(device);
+  if (error == null) return null;
+  await _shareExtensionLog(device);
   return await xcrun(['simctl', 'launch', device, _app]) ?? error;
 }
 

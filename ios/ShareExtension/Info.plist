@@ -38,6 +38,11 @@
 					ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.image"
 					|| ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.movie"
 					|| ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.audio"
+					|| ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.plain-text"
+					|| ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.html"
+					|| ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.rtf"
+					|| ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "com.apple.flat-rtfd"
+					|| ANY $attachment.registeredTypeIdentifiers UTI-EQUALS "public.url"
 				).@count == $extensionItem.attachments.@count
 				AND $extensionItem.attachments.@count > 0
 			).@count == extensionItems.@count</string>

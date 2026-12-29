@@ -19,6 +19,8 @@ class SharedItems {
     this.unread = 0,
     this.tooBig = const [],
     this.words,
+    this.texts = const [],
+    this.unreadText = false,
     this.toNote = false,
   });
 
@@ -41,6 +43,13 @@ class SharedItems {
   /// asks.
   final String? words;
 
+  /// The words shared, as text, a link or both, in the order they were
+  /// shared: one for each share taken.
+  final List<SharedText> texts;
+
+  /// Whether words were shared that couldn't be read.
+  final bool unreadText;
+
   /// Whether the person chose Add to Notes in the Share extension on an
   /// iPhone or iPad: what was shared goes into the note they pick, as with
   /// Kapy AI switched off, rather than to Kapy AI.
@@ -51,7 +60,48 @@ class SharedItems {
       over == 0 &&
       unread == 0 &&
       tooBig.isEmpty &&
-      words == null;
+      words == null &&
+      texts.isEmpty;
+}
+
+/// Words another app shared: text, as plain words and, where the app gave
+/// it, the same words as rich text, a page's address, and a title for them.
+/// Read only from what the share itself carried: nothing is ever fetched
+/// from an address.
+@immutable
+class SharedText {
+  const SharedText({
+    this.text,
+    this.html,
+    this.subject,
+    this.links = const [],
+    this.cut = false,
+  });
+
+  /// The words, as plain text.
+  final String? text;
+
+  /// The same words as HTML, where the other app shared them as rich text.
+  final String? html;
+
+  /// What the other app called what it shared, as a page's title.
+  final String? subject;
+
+  /// Web addresses shared as links rather than as words.
+  final List<String> links;
+
+  /// Whether the words were longer than [maxChars], and only their start
+  /// was kept.
+  final bool cut;
+
+  /// The most characters of words a share keeps: a long article whole,
+  /// several times over.
+  static const int maxChars = 1000000;
+
+  bool get isEmpty =>
+      (text ?? '').trim().isEmpty &&
+      (html ?? '').trim().isEmpty &&
+      links.isEmpty;
 }
 
 /// A share taken from the inbox, until [done] lets its copies go.
@@ -78,7 +128,8 @@ class SharedBatch {
 }
 
 /// The kinds of file another app may share to Kapy Notes today. The inbox
-/// reads any kind; these are the ones a share is taken with.
+/// reads any kind; these are the ones a share is taken with. Words come
+/// apart from files, in a share's record (see [SharedText]).
 const Set<String> sharedKinds = {'image', 'video', 'audio'};
 
 /// Shares from other apps, waiting for the app to take them.
@@ -219,9 +270,11 @@ class ShareInbox {
     final files = <XFile>[];
     final tooBig = <String>[];
     final words = <String>[];
+    final texts = <SharedText>[];
     final dirs = <Directory>[];
     var over = 0;
     var unread = 0;
+    var unreadText = false;
     bool? toNote;
     for (final dir in waiting) {
       final note = await _goesToNote(dir);
@@ -251,6 +304,8 @@ class ShareInbox {
       over += share.over;
       unread += share.unread;
       if (share.words case final said?) words.add(said);
+      texts.addAll(share.texts);
+      unreadText = unreadText || share.unreadText;
     }
     if (dirs.isEmpty) return null;
     return SharedBatch._(
@@ -260,6 +315,8 @@ class ShareInbox {
         unread: unread,
         tooBig: tooBig,
         words: words.isEmpty ? null : words.join('\n'),
+        texts: texts,
+        unreadText: unreadText,
         toNote: toNote ?? false,
       ),
       dirs,
@@ -382,13 +439,58 @@ class ShareInbox {
         if (name is String && name.isNotEmpty) name,
     ];
     final words = raw['words'];
+    final text = _text(raw);
     return SharedItems(
       files: files,
       over: _int(raw['over']),
       unread: unread,
       tooBig: tooBig,
       words: words is String && words.trim().isNotEmpty ? words.trim() : null,
+      texts: [?text],
+      unreadText: raw['textUnread'] == true,
     );
+  }
+
+  /// The words in a share's record, or null when it carries none: its
+  /// `text`, `html` and `subject`, and the web addresses in `links`.
+  /// Words past [SharedText.maxChars] are cut, and rich text that long is
+  /// left out for the plain words.
+  static SharedText? _text(Map<Object?, Object?> raw) {
+    String? string(String key) {
+      final value = raw[key];
+      return value is String && value.trim().isNotEmpty ? value : null;
+    }
+
+    var text = string('text');
+    var html = string('html');
+    var cut = raw['cut'] == true;
+    if (text != null && text.length > SharedText.maxChars) {
+      text = text.substring(0, SharedText.maxChars);
+      cut = true;
+    }
+    if (html != null && html.length > SharedText.maxChars * 4) html = null;
+    final listed = raw['links'];
+    final links = [
+      for (final link in listed is List ? listed : const [])
+        if (link is String && _isWebAddress(link.trim())) link.trim(),
+    ];
+    final subject = string('subject')?.trim();
+    final shared = SharedText(
+      text: text,
+      html: html,
+      subject: subject == null || subject.length > 300 ? null : subject,
+      links: links,
+      cut: cut,
+    );
+    return shared.isEmpty ? null : shared;
+  }
+
+  static bool _isWebAddress(String address) {
+    final uri = Uri.tryParse(address);
+    return uri != null &&
+        (uri.scheme == 'https' || uri.scheme == 'http') &&
+        uri.host.isNotEmpty &&
+        !address.contains(RegExp(r'\s'));
   }
 
   static int _int(Object? value) => value is int && value > 0 ? value : 0;

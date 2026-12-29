@@ -1,24 +1,31 @@
 import AVFoundation
 import ImageIO
+import NaturalLanguage
 import UIKit
 import UniformTypeIdentifiers
 import UserNotifications
 
-/// Kapy Notes in the share sheet, for photos, videos and audio: a small sheet
-/// that shows what is being shared, with two ways on. Ask Kapy opens Kapy
-/// Notes on Kapy AI, on a new question with the files, for the person to say
-/// there what to do with them; Add to Notes opens it on the note picker.
-/// With Kapy AI switched off, only Add to Notes is offered. Either leaves
-/// the files in the App Group first, where Kapy Notes takes them
+/// Kapy Notes in the share sheet, for photos, videos, audio, text and links: a
+/// small sheet that shows what is being shared, with two ways on. Ask Kapy
+/// opens Kapy Notes on Kapy AI, on a new question with the files, for the
+/// person to say there what to do with them; Add to Notes opens it on the note
+/// picker. With Kapy AI switched off, only Add to Notes is offered. Either
+/// leaves the files in the App Group first, where Kapy Notes takes them
 /// (ios/Runner/ShareInbox.swift, lib/core/share_inbox.dart), so a Kapy Notes
-/// that doesn't open from here still has them the next time it is open.
-/// Nothing leaves the device here, and nothing is sent to Kapy AI until the
-/// person asks.
+/// that doesn't open from here still has them the next time it is open. Nothing
+/// leaves the device here, and nothing is sent to Kapy AI until the person
+/// asks.
 ///
-/// Files are copied as they are, never decoded, into `share_inbox/.tmp-<id>`
-/// as soon as the sheet opens, and renamed to `<id>` with their share.json
-/// once a button is pressed. Cancel, or the sheet going away, throws the
-/// copies out; any left behind by an extension the system stopped are
+/// Files are copied as they are, never decoded, into `share_inbox/.tmp-<id>` as
+/// soon as the sheet opens, and renamed to `<id>` with their share.json once a
+/// button is pressed. Text goes into share.json: its plain words, its rich text
+/// as HTML (an app's own, or the system's HTML for RTF, as a paste reads it in
+/// ios/Runner/RichClipboard.swift), and the web addresses shared as links, with
+/// the title the app gave. The sheet shows the first lines of the words, or a
+/// link's title and address. Nothing is fetched from an address: no page, no
+/// picture and no title. Pictures inside rich text, as Apple Notes shares them,
+/// are copied as files of their own. Cancel, or the sheet going away, throws
+/// the copies out; any left behind by an extension the system stopped are
 /// cleared by the app after a day.
 final class ShareViewController: UIViewController {
   /// KapyAttachment.perQuestion: the most files one question takes.
@@ -38,6 +45,14 @@ final class ShareViewController: UIViewController {
   private var over = 0
   private var unread = 0
   private var tooBig: [String] = []
+  /// The words shared, one piece for each provider of them, in order.
+  private var pieces: [Piece?] = []
+  private var textUnread = false
+  /// The title the app gave what it shared, as Safari gives a page's.
+  private var subject: String?
+  /// Where the words are shown, once they are read.
+  private var textTile: UIView?
+  private let wordsLoading = DispatchGroup()
   private let loading = DispatchGroup()
   private var saved = false
 
@@ -65,6 +80,31 @@ final class ShareViewController: UIViewController {
     let mime: String
     let kind: String
   }
+
+  /// Words one provider held: plain text, rich text as HTML, or a web
+  /// address shared as a link.
+  private struct Piece {
+    var text: String?
+    var html: String?
+    var link: String?
+  }
+
+  /// How a provider's words are read: as a link, as HTML, as rich text of
+  /// one of the system's kinds, or as plain text.
+  private enum Words {
+    case link
+    case html
+    case rich(UTType, NSAttributedString.DocumentType)
+    case plain
+  }
+
+  /// A picture from rich text: its name there, if any, its bytes, type and
+  /// extension.
+  private typealias Picture = (name: String?, bytes: Data, mime: String, ext: String)
+
+  /// SharedText.maxChars (lib/core/share_inbox.dart): the most characters
+  /// of words a share keeps.
+  static let maxChars = 1_000_000
 
   // MARK: Look
 
@@ -94,7 +134,9 @@ final class ShareViewController: UIViewController {
     // buttons where they are, at the bottom edge.
     sheetPresentationController?.detents = [.medium(), .large()]
     sheetPresentationController?.prefersGrabberVisible = true
-    single = providers().compactMap(Self.kind(of:)).count == 1
+    let all = providers()
+    let words = all.contains { Self.kind(of: $0) == nil && Self.words(of: $0) != nil }
+    single = all.compactMap(Self.kind(of:)).count + (words ? 1 : 0) == 1
     build()
     start()
   }
@@ -264,6 +306,7 @@ final class ShareViewController: UIViewController {
     for tile in tiles {
       tile.backgroundColor = chip
       (tile.viewWithTag(3) as? UILabel)?.textColor = secondary
+      (tile.viewWithTag(4) as? UILabel)?.textColor = ink
     }
   }
 
@@ -292,9 +335,14 @@ final class ShareViewController: UIViewController {
       return
     }
     self.tmp = tmp
+    subject = Self.subject(of: extensionContext?.inputItems as? [NSExtensionItem] ?? [])
     for provider in all {
       guard let found = Self.kind(of: provider) else {
-        unread += 1
+        if let words = Self.words(of: provider) {
+          read(provider, as: words, into: tmp)
+        } else {
+          unread += 1
+        }
         continue
       }
       if copies.count >= Self.perShare {
@@ -329,6 +377,9 @@ final class ShareViewController: UIViewController {
           self.loading.leave()
         }
       }
+    }
+    if textTile != nil {
+      wordsLoading.notify(queue: .main) { [weak self] in self?.fillWords() }
     }
   }
 
@@ -430,6 +481,301 @@ final class ShareViewController: UIViewController {
   static func kapyAiIsOff() -> Bool {
     guard let inbox = inbox() else { return false }
     return FileManager.default.fileExists(atPath: inbox.appendingPathComponent(".kapy-ai-off").path)
+  }
+
+  // MARK: Words
+
+  /// How [provider]'s words are read, the richest way it offers, as a paste
+  /// reads the clipboard: a web address first, then HTML, RTFD, RTF and
+  /// plain text. Nil when it holds no words.
+  private static func words(of provider: NSItemProvider) -> Words? {
+    let types = provider.registeredTypeIdentifiers.compactMap { UTType($0) }
+    if types.contains(.url) { return .link }
+    if types.contains(where: { $0.conforms(to: .html) }) { return .html }
+    if types.contains(where: { $0.conforms(to: .flatRTFD) }) { return .rich(.flatRTFD, .rtfd) }
+    if types.contains(where: { $0.conforms(to: .rtf) }) { return .rich(.rtf, .rtf) }
+    if types.contains(where: { $0.conforms(to: .plainText) }) { return .plain }
+    return nil
+  }
+
+  /// The title an app gave what it shared, where it gave one apart from the
+  /// words: Safari's page title, beside the page's address.
+  private static func subject(of items: [NSExtensionItem]) -> String? {
+    for item in items {
+      for text in [item.attributedTitle?.string, item.attributedContentText?.string] {
+        let title = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !title.isEmpty, title.count <= 300, !isWebAddress(title) {
+          return title
+        }
+      }
+    }
+    return nil
+  }
+
+  /// Reads [provider]'s words into the next piece, off the main thread,
+  /// and copies the pictures rich text holds into [tmp].
+  private func read(_ provider: NSItemProvider, as words: Words, into tmp: URL) {
+    let index = pieces.count
+    pieces.append(nil)
+    if textTile == nil { textTile = addTile() }
+    loading.enter()
+    wordsLoading.enter()
+    let finish = { [weak self] (piece: Piece?) in
+      DispatchQueue.main.async {
+        guard let self else { return }
+        if let piece { self.pieces[index] = piece } else { self.textUnread = true }
+        self.wordsLoading.leave()
+        self.loading.leave()
+      }
+    }
+    switch words {
+    case .link:
+      _ = provider.loadObject(ofClass: URL.self) { url, _ in
+        guard let url, !url.isFileURL else { return finish(nil) }
+        let scheme = url.scheme?.lowercased()
+        let web = scheme == "https" || scheme == "http"
+        finish(web ? Piece(link: url.absoluteString) : Piece(text: url.absoluteString))
+      }
+    case .html:
+      provider.loadDataRepresentation(forTypeIdentifier: UTType.html.identifier) { data, _ in
+        let html = data.flatMap { String(data: $0, encoding: .utf8) }
+        guard provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) else {
+          return finish(html.map { Piece(html: $0) })
+        }
+        _ = provider.loadObject(ofClass: String.self) { text, _ in
+          finish(html == nil && text == nil ? nil : Piece(text: text, html: html))
+        }
+      }
+    case .rich(let type, let document):
+      provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { [weak self] data, _ in
+        guard
+          let data,
+          let rich = try? NSAttributedString(
+            data: data, options: [.documentType: document], documentAttributes: nil
+          )
+        else { return finish(nil) }
+        let pictures = Self.pictures(in: rich)
+        DispatchQueue.main.async {
+          for picture in pictures { self?.keep(picture, in: tmp) }
+        }
+        finish(Piece(text: rich.string, html: Self.html(of: rich)))
+      }
+    case .plain:
+      _ = provider.loadObject(ofClass: String.self) { text, _ in
+        finish(text.map { Piece(text: $0) })
+      }
+    }
+  }
+
+  /// [rich] as HTML, as the system writes it for a paste of rich text.
+  private static func html(of rich: NSAttributedString) -> String? {
+    guard
+      let data = try? rich.data(
+        from: NSRange(location: 0, length: rich.length),
+        documentAttributes: [.documentType: NSAttributedString.DocumentType.html]
+      )
+    else { return nil }
+    return String(data: data, encoding: .utf8)
+  }
+
+  /// The pictures attached in [rich], as bytes Kapy Notes takes, each with
+  /// its name and type: TIFF becomes PNG, and anything not a picture is left
+  /// out.
+  private static func pictures(in rich: NSAttributedString) -> [Picture] {
+    var found: [Picture] = []
+    rich.enumerateAttribute(.attachment, in: NSRange(location: 0, length: rich.length)) { value, _, _ in
+      guard let attachment = value as? NSTextAttachment else { return }
+      let wrapper = attachment.fileWrapper
+      guard let bytes = wrapper?.regularFileContents ?? attachment.contents, !bytes.isEmpty else { return }
+      let name = wrapper?.preferredFilename ?? wrapper?.filename
+      guard
+        let type = attachment.fileType.flatMap({ UTType($0) })
+          ?? name.flatMap({ UTType(filenameExtension: ($0 as NSString).pathExtension) }),
+        type.conforms(to: .image)
+      else { return }
+      if type.conforms(to: .tiff) {
+        if let png = UIImage(data: bytes)?.pngData() { found.append((name, png, "image/png", "png")) }
+      } else if let mime = type.preferredMIMEType, mime.hasPrefix("image/") {
+        found.append((name, bytes, mime, type.preferredFilenameExtension ?? ""))
+      }
+    }
+    return found
+  }
+
+  /// Copies a picture from rich text into [tmp] as one more file shared,
+  /// within what a share takes. On the main thread.
+  private func keep(_ picture: Picture, in tmp: URL) {
+    if copies.count >= Self.perShare {
+      over += 1
+      return
+    }
+    if Int64(picture.bytes.count) > Self.maxBytes {
+      tooBig.append(picture.name ?? "Photo")
+      return
+    }
+    let base = (picture.name as NSString?)?.deletingPathExtension ?? ""
+    let suggested = base.isEmpty ? "Photo \(copies.count + 1)" : base
+    let named = Self.name(
+      for: URL(fileURLWithPath: picture.ext.isEmpty ? suggested : "\(suggested).\(picture.ext)"),
+      suggested: nil, type: .image, kind: "image", index: copies.count
+    )
+    let unique = Self.unique(named, in: names)
+    names.insert(unique)
+    let file = tmp.appendingPathComponent(unique)
+    guard (try? picture.bytes.write(to: file)) != nil else {
+      unread += 1
+      return
+    }
+    let copy = Copy(file: file, mime: picture.mime, kind: "image")
+    copies.append(copy)
+    // Shown beside the words where they share the row; words shown alone
+    // keep the stage, and the picture goes with them unseen.
+    if !single { fill(addTile(), with: copy) }
+  }
+
+  /// The words shared, as share.json carries them: the plain words of every
+  /// piece, cut to [maxChars], the rich text where only one piece had it,
+  /// the web addresses, and the title.
+  private func wordsRecord() -> [String: Any] {
+    let read = pieces.compactMap { $0 }
+    var record: [String: Any] = [:]
+    let texts = read.compactMap { $0.text?.trimmingCharacters(in: .whitespacesAndNewlines) }
+      .filter { !$0.isEmpty }
+    if !texts.isEmpty {
+      var text = texts.joined(separator: "\n\n")
+      let utf16 = text.utf16
+      if utf16.count > Self.maxChars {
+        let end = String.Index(utf16.index(utf16.startIndex, offsetBy: Self.maxChars), within: text)
+          ?? text.index(text.startIndex, offsetBy: min(text.count, Self.maxChars / 2))
+        text = String(text[..<end])
+        record["cut"] = true
+      }
+      record["text"] = text
+    }
+    let htmls = read.compactMap(\.html)
+    if htmls.count == 1, read.filter({ $0.text != nil }).count <= 1,
+       htmls[0].utf16.count <= 4 * Self.maxChars {
+      record["html"] = htmls[0]
+    }
+    let links = read.compactMap(\.link)
+    if !links.isEmpty { record["links"] = links }
+    if let subject { record["subject"] = subject }
+    if textUnread { record["textUnread"] = true }
+    return record
+  }
+
+  /// Whether any words were shared and read.
+  private var hasWords: Bool { pieces.contains { $0 != nil } }
+
+  /// The words on the sheet, once read: a link alone as its title and its
+  /// address, anything else as its first lines.
+  private func fillWords() {
+    guard let tile = textTile else { return }
+    let read = pieces.compactMap { $0 }
+    let texts = read.compactMap { $0.text?.trimmingCharacters(in: .whitespacesAndNewlines) }
+      .filter { !$0.isEmpty }
+    let links = read.compactMap(\.link)
+    guard !texts.isEmpty || !links.isEmpty else {
+      tile.alpha = 0.4
+      return
+    }
+    let link: String? = {
+      if links.count == 1, texts.allSatisfy({ !$0.contains("\n") && $0.count <= 200 }), texts.count <= 1 {
+        return links[0]
+      }
+      if links.isEmpty, texts.count == 1, Self.isWebAddress(texts[0]) { return texts[0] }
+      return nil
+    }()
+    let title: String? = {
+      guard let link else { return nil }
+      if let subject, subject != link { return subject }
+      if let text = texts.first, text != link, !Self.isWebAddress(text) { return text }
+      return nil
+    }()
+    let lines = UIStackView()
+    lines.axis = .vertical
+    lines.spacing = 4
+    lines.alignment = .fill
+    var spoken: [String] = []
+    if let link {
+      if let title {
+        let named = label(title, font: geist(17, .semibold, most: 28), color: ink, lines: 3)
+        named.tag = 4
+        lines.addArrangedSubview(named)
+        spoken.append(title)
+      }
+      let address = Self.shortAddress(link)
+      let shown = label(address, font: geist(13, most: 20), color: secondary, lines: 1)
+      shown.lineBreakMode = .byTruncatingMiddle
+      shown.tag = 3
+      lines.addArrangedSubview(shown)
+      spoken.append(address)
+    } else {
+      let start = String(texts.joined(separator: "\n").prefix(1200))
+        .replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression)
+      let first = label(start, font: geist(single ? 15 : 13), color: ink, lines: 0)
+      first.tag = 4
+      lines.addArrangedSubview(first)
+      spoken.append(String(start.prefix(300)))
+    }
+    lines.translatesAutoresizingMaskIntoConstraints = false
+    lines.setContentHuggingPriority(.defaultHigh, for: .vertical)
+    tile.addSubview(lines)
+    let inset: CGFloat = single ? 16 : 10
+    NSLayoutConstraint.activate([
+      lines.leadingAnchor.constraint(equalTo: tile.leadingAnchor, constant: inset),
+      lines.trailingAnchor.constraint(equalTo: tile.trailingAnchor, constant: -inset),
+      lines.topAnchor.constraint(equalTo: tile.topAnchor, constant: inset),
+      lines.bottomAnchor.constraint(lessThanOrEqualTo: tile.bottomAnchor, constant: -inset),
+    ])
+    if single {
+      // As tall as its words, up to the stage's height, and as wide as it.
+      let snug = tile.heightAnchor.constraint(equalTo: lines.heightAnchor, constant: 2 * inset)
+      snug.priority = UILayoutPriority(301)
+      snug.isActive = true
+    }
+    tile.accessibilityLabel = spoken.joined(separator: ", ")
+    tile.isAccessibilityElement = true
+    tile.accessibilityIdentifier = "share-words"
+  }
+
+  /// A label of the words on the sheet, set the way their language runs.
+  private func label(_ text: String, font: UIFont, color: UIColor, lines: Int) -> UILabel {
+    let label = UILabel()
+    label.text = text
+    label.font = font
+    label.textColor = color
+    label.numberOfLines = lines
+    label.lineBreakMode = .byTruncatingTail
+    label.adjustsFontForContentSizeCategory = true
+    label.textAlignment = Self.runsRightToLeft(text) ? .right : .left
+    label.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+    return label
+  }
+
+  private static func runsRightToLeft(_ text: String) -> Bool {
+    guard let language = NLLanguageRecognizer.dominantLanguage(for: String(text.prefix(400))) else {
+      return false
+    }
+    if #available(iOS 16, *) {
+      return Locale.Language(identifier: language.rawValue).characterDirection == .rightToLeft
+    } else {
+      return Locale.characterDirection(forLanguage: language.rawValue) == .rightToLeft
+    }
+  }
+
+  private static func isWebAddress(_ text: String) -> Bool {
+    guard !text.contains(where: \.isWhitespace), let url = URL(string: text) else { return false }
+    let scheme = url.scheme?.lowercased()
+    return (scheme == "https" || scheme == "http") && url.host != nil
+  }
+
+  /// [link] as the sheet shows it: its host and path, without its scheme.
+  private static func shortAddress(_ link: String) -> String {
+    guard let url = URL(string: link), let host = url.host else { return link }
+    let bare = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    let path = url.path == "/" ? "" : url.path
+    return bare + path
   }
 
   // MARK: Tiles
@@ -560,7 +906,7 @@ final class ShareViewController: UIViewController {
         return
       }
       Self.tellApp()
-      let files = self.copies.compactMap { $0 }.count
+      let files = self.copies.compactMap { $0 }.count + (self.hasWords ? 1 : 0)
       self.openKapyNotes { opened in
         guard opened else {
           self.sayWhereItIs(files: files, into: into)
@@ -643,7 +989,8 @@ final class ShareViewController: UIViewController {
     guard let tmp else { return false }
     let inbox = tmp.deletingLastPathComponent()
     let files = copies.compactMap { $0 }
-    if files.isEmpty && over == 0 && unread == 0 && tooBig.isEmpty { return false }
+    let words = wordsRecord()
+    if files.isEmpty && over == 0 && unread == 0 && tooBig.isEmpty && words.isEmpty { return false }
     var manifest: [String: Any] = [
       "version": 1,
       "files": files.map { copy in
@@ -658,6 +1005,7 @@ final class ShareViewController: UIViewController {
       "tooBig": tooBig,
     ]
     manifest["into"] = into.rawValue
+    manifest.merge(words) { _, new in new }
     do {
       let data = try JSONSerialization.data(withJSONObject: manifest)
       try data.write(to: tmp.appendingPathComponent("share.json"), options: .atomic)
