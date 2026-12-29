@@ -814,13 +814,12 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
     final rename = widget.actions.onChanged == null
         ? null
         : (int speaker) => unawaited(_renameSpeaker(speaker));
-    // The times' column, which grows with the text in the panel so a time
-    // stays on one line.
-    final times = widget.asSheet
-        ? 46.0
-        : MediaQuery.textScalerOf(context).scale(AppTypeScale.caption) *
-              46 /
-              AppTypeScale.caption;
+    // The times' column, which grows with the text so a time stays on one
+    // line.
+    final times =
+        MediaQuery.textScalerOf(context).scale(AppTypeScale.caption) *
+        46 /
+        AppTypeScale.caption;
     return ListView.builder(
       controller: _transcriptScroll,
       padding: EdgeInsets.fromLTRB(_side - 8, 6, _side - 8, 20),
@@ -2054,27 +2053,33 @@ class _SwitchRow extends StatelessWidget {
         ),
       ],
     );
+    // In the panel beside the note, and on a phone with larger text, search
+    // and Insert go under the switch when there is no room beside it,
+    // rather than being drawn smaller than the person chose.
+    final larger = MediaQuery.textScalerOf(context).scale(1) > 1;
     return Padding(
       padding: EdgeInsets.fromLTRB(side, 6, side - 6, 2),
-      child: pointer
-          // In the panel beside the note, search and Insert go under the
-          // switch when larger text leaves no room beside it, rather than
-          // being drawn smaller.
+      child: pointer || larger
           ? Wrap(
               alignment: WrapAlignment.spaceBetween,
               crossAxisAlignment: WrapCrossAlignment.center,
               runSpacing: 4,
               children: [
-                UnconstrainedBox(child: segmented),
-                trailing,
+                // Only what is wider than the whole row is drawn smaller,
+                // rather than cut.
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: segmented,
+                ),
+                FittedBox(fit: BoxFit.scaleDown, child: trailing),
               ],
             )
           : LayoutBuilder(
               builder: (context, constraints) => Row(
                 children: [
                   // The switch takes the width its two words need, up to
-                  // two thirds of the row, and past that, at a large text
-                  // size, is drawn smaller rather than cut.
+                  // two thirds of the row.
                   ConstrainedBox(
                     constraints: BoxConstraints(
                       maxWidth: constraints.maxWidth * 2 / 3,
