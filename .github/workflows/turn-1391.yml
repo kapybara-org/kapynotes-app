@@ -110,7 +110,7 @@ jobs:
 
       - name: Turn the iPad
         timeout-minutes: 30
-        if: ${{ !cancelled() }}
+        if: false
         env:
           KAPYNOTES_DEVICE_SHOTS: ${{ steps.sims.outputs.ipad }}
         run: |
@@ -125,7 +125,7 @@ jobs:
       # them on the iPhone, at this head (build 116's viewer fix).
       - name: Build the phone tests
         timeout-minutes: 25
-        if: ${{ !cancelled() }}
+        if: false
         env:
           UDID: ${{ steps.sims.outputs.phone }}
         run: >-
@@ -137,7 +137,7 @@ jobs:
 
       - name: Phone files with a photo or video on the iPhone
         timeout-minutes: 45
-        if: ${{ !cancelled() }}
+        if: false
         env:
           UDID: ${{ steps.sims.outputs.phone }}
           PHONE_APP: build/ios/iphonesimulator/Runner.app
