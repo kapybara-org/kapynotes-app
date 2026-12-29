@@ -2871,7 +2871,13 @@ void main() {
       await openFoot(tester, TargetPlatform.macOS);
       expect(find.byKey(const ValueKey('share-role')), findsNothing);
       expect(find.byKey(const ValueKey('share-submit-Invite')), findsNothing);
-      final or = tester.getRect(find.byKey(const ValueKey('share-or')));
+      final orWord = find.byKey(const ValueKey('share-or'));
+      expect(
+        tester.widget<Text>(orWord).style!.color,
+        tester.element(orWord).palette.textSecondary,
+        reason: 'two thin letters need the stronger grey (rc-log844 L1)',
+      );
+      final or = tester.getRect(orWord);
       expect(
         or.top,
         greaterThan(
