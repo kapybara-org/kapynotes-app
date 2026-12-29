@@ -309,18 +309,22 @@ def browser(parts):
                 side.quit()
             side = SIDES["ours"] = browser_call.Side(
                 kind, MIROTALK_PORT, ROOM, "Kapy", binary=os.environ.get("OUR_BINARY"))
-        if kind == "safari":
+        if browser_call.MAC:
+            # macOS's own microphone question, should a grant not hold,
+            # and Safari's for the page.
             import threading
             def allow():
-                for _ in range(20):
-                    if "clicked" in click(["Allow", "Allow While Visiting"], processes=("Safari",))[1]:
-                        return
+                for _ in range(25):
+                    out = click(["Allow", "Allow While Visiting", "OK"],
+                                processes=PROMPTS + (("Safari",) if kind == "safari" else ()))[1]
+                    if "clicked" in out:
+                        log(f"allowed: {out}")
                     time.sleep(1)
             threading.Thread(target=allow, daemon=True).start()
         side.join()
         if browser_call.MAC:
             osa(f'tell application "{BROWSER_APPS[kind]}" to activate')
-        return json.dumps({"ours": side.wait_connected(60), "far": SIDES["far"].heard()})
+        return json.dumps({"ours": side.wait_connected(40), "far": SIDES["far"].heard()})
     if action == "heard":
         return json.dumps({name: side.heard() for name, side in SIDES.items()})
     side = SIDES.get("ours")

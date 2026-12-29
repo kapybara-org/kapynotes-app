@@ -150,12 +150,12 @@ void main() {
       await rig('/browser/join/$kind');
       if (!await until(
         () => recorder.value is Asked,
-        const Duration(seconds: 60),
+        const Duration(seconds: 45),
       )) {
         await rig('/shot/$name-not-asked');
         await rig('/browser/heard');
         debugPrint(
-          '${at()} FINDING $name: not asked within 60 s of joining; the Mac '
+          '${at()} FINDING $name: not asked within 45 s of joining; the Mac '
           'said ${heard.where((h) => h.$1.isAfter(joined)).map((h) => h.$2).toSet()}',
         );
         await rig('/browser/quit');
@@ -190,7 +190,7 @@ void main() {
       );
       findings++;
       await recorder.record(call: call);
-      await Future<void>.delayed(const Duration(seconds: 50));
+      await Future<void>.delayed(const Duration(seconds: 40));
       await rig('/browser/heard');
       await rig('/shot/$name-in');
 
@@ -239,7 +239,7 @@ void main() {
     // meeting's note uses on this Mac.
     final words = AppleTranscriber(language: () => 'en');
     var readiness = await words.readiness();
-    final readyBy = DateTime.now().add(const Duration(minutes: 4));
+    final readyBy = DateTime.now().add(const Duration(minutes: 2));
     while (readiness == TranscriberReadiness.preparing &&
         DateTime.now().isBefore(readyBy)) {
       await Future<void>.delayed(const Duration(seconds: 5));

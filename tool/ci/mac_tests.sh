@@ -68,10 +68,10 @@ within_limit() {
   local job=$!
   set +m
   (
-    sleep 600
+    sleep "${MAC_TEST_SECONDS:-600}"
     kill -0 "$job" 2>/dev/null || exit
     touch "$stopped"
-    echo "::error::$test ran for 10 minutes and was stopped"
+    echo "::error::$test ran for $(( ${MAC_TEST_SECONDS:-600} / 60 )) minutes and was stopped"
     kill -TERM -- "-$job" 2>/dev/null
     pkill -TERM -x 'Kapy Notes'
     sleep 15
@@ -118,6 +118,6 @@ for test in "${tests[@]}"; do
     --target "$test" \
     --dart-define=KAPYNOTES_SYNC=false \
     --dart-define=KAPYNOTES_APPLE_IMPORT_SEEDED="${APPLE_IMPORT_SEEDED:-false}" \
-    --timeout=600 || status=1
+    --timeout="${MAC_TEST_SECONDS:-600}" || status=1
 done
 exit "$status"

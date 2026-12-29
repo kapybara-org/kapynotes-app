@@ -102,6 +102,7 @@ jobs:
         shell: bash
         env:
           OUT: ${{ github.workspace }}/out
+          MAC_TEST_SECONDS: '1200'
         run: bash tool/ci/mac_tests.sh integration_test/zz_kapy292_browser_test.dart 2>&1 | tee out/test.log
 
       - name: The call tracks

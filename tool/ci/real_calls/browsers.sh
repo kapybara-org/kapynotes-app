@@ -65,9 +65,9 @@ system_db="/Library/Application Support/com.apple.TCC/TCC.db"
 grant() { # $1 database, $2 service, $3 client, $4 client type, $5 csreq or NULL, $6 indirect type, $7 indirect id
   sudo sqlite3 "$1" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, indirect_object_identifier_type, indirect_object_identifier, flags, last_modified) VALUES ('$2', '$3', $4, 2, 3, 1, $5, ${6:-0}, '${7:-UNUSED}', 0, $(date +%s));"
 }
-csreq() { # app $1's designated requirement, as TCC stores it
+designated() { # app $1's designated requirement, as TCC stores it
   local req; req="$(mktemp)"
-  if codesign -d -r- "$1" 2>/dev/null | sed -n 's/^.*designated => //p' | csreq -r- -b "$req" 2>/dev/null; then
+  if codesign -d -r- "$1" 2>/dev/null | sed -n 's/^.*designated => //p' | /usr/bin/csreq -r- -b "$req" 2>/dev/null; then
     echo "X'$(xxd -p "$req" | tr -d '\n')'"
   else
     echo NULL
@@ -79,12 +79,13 @@ apps=(
   'com.microsoft.edgemac:/Applications/Microsoft Edge.app'
   'org.mozilla.firefox:/Applications/Firefox.app'
   'com.apple.Safari:/Applications/Safari.app'
+  "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "${far_chrome%/MacOS/*}/Info.plist"):${far_chrome%/Contents/MacOS/*}"
 )
 for db in "$system_db" "$user_db"; do
   [[ -f $db ]] || continue
   for entry in "${apps[@]}"; do
     id="${entry%%:*}"; path="${entry#*:}"
-    [[ -d $path ]] && grant "$db" kTCCServiceMicrophone "$id" 0 "$(csreq "$path")"
+    [[ -d $path ]] && grant "$db" kTCCServiceMicrophone "$id" 0 "$(designated "$path")"
   done
   grant "$db" kTCCServiceMicrophone com.kapybara.kapynotes 0 NULL
   grant "$db" kTCCServiceAudioCapture com.kapybara.kapynotes 0 NULL
