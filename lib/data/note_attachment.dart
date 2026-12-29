@@ -1020,14 +1020,23 @@ class VoiceSummary {
 
 /// Which rewrite produced a take.
 ///
-/// The two presets carry their wording in the app rather than on the note,
-/// so the instruction behind "Post for X" can be improved without migrating
+/// The presets carry their wording in the app rather than on the note, so
+/// the instruction behind "Post for X" can be improved without migrating
 /// everything anybody ever generated.
+///
+/// [instagram] and [threads] are never written as kinds of their own: apps
+/// out before them drop a take whose kind they don't know, and the next
+/// save would lose it. They go to JSON as a [custom] take whose instruction
+/// is exactly [instagramTakeMarker] or [threadsTakeMarker], which those
+/// apps keep and show by its words (KAP-1079, KAPY-75).
 enum VoiceTakeKind {
   x,
   linkedin,
+  instagram,
+  threads,
   custom;
 
+  /// A kind as JSON names it: only the three that have ever been written.
   static VoiceTakeKind? parse(Object? raw) => switch (raw) {
     'x' => VoiceTakeKind.x,
     'linkedin' => VoiceTakeKind.linkedin,
@@ -1039,9 +1048,18 @@ enum VoiceTakeKind {
   String get label => switch (this) {
     VoiceTakeKind.x => 'Post for X',
     VoiceTakeKind.linkedin => 'Post for LinkedIn',
+    VoiceTakeKind.instagram => instagramTakeMarker,
+    VoiceTakeKind.threads => threadsTakeMarker,
     VoiceTakeKind.custom => 'Your instruction',
   };
 }
+
+/// The instruction a [VoiceTakeKind.instagram] take is stored under, as a
+/// custom take. Fixed: what the app shows may be renamed, this never is.
+const String instagramTakeMarker = 'Instagram caption';
+
+/// The instruction a [VoiceTakeKind.threads] take is stored under.
+const String threadsTakeMarker = 'Post for Threads';
 
 /// One thing written from the transcript because the user asked for it.
 ///
@@ -1082,6 +1100,17 @@ class VoiceTake {
     }
     if (text.trim().isEmpty) return null;
     final instruction = raw['instruction'];
+    // A custom take under one of the two markers, exactly, is that network's.
+    if (kind == VoiceTakeKind.custom) {
+      final network = switch (instruction) {
+        instagramTakeMarker => VoiceTakeKind.instagram,
+        threadsTakeMarker => VoiceTakeKind.threads,
+        _ => null,
+      };
+      if (network != null) {
+        return VoiceTake(kind: network, text: text, engine: engine, at: at);
+      }
+    }
     return VoiceTake(
       kind: kind,
       text: text,
@@ -1094,11 +1123,18 @@ class VoiceTake {
   }
 
   Map<String, Object?> toJson() => {
-    'kind': kind.name,
+    'kind': switch (kind) {
+      VoiceTakeKind.instagram || VoiceTakeKind.threads => 'custom',
+      _ => kind.name,
+    },
     'text': text,
     'engine': engine,
     'at': at,
-    if (instruction != null) 'instruction': instruction,
+    ...switch (kind) {
+      VoiceTakeKind.instagram => {'instruction': instagramTakeMarker},
+      VoiceTakeKind.threads => {'instruction': threadsTakeMarker},
+      _ => {'instruction': ?instruction},
+    },
   };
 
   @override

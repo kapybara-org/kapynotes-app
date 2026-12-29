@@ -1,3 +1,4 @@
+import '../ai/post_text.dart' show asTheirs;
 import 'note_summary_text.dart';
 
 /// Where a summary gets written.
@@ -96,12 +97,29 @@ abstract class Summarizer {
   ///
   /// Free text rather than a title and points because the answer is meant to
   /// be copied out whole.
+  ///
+  /// [post] asks a summariser that knows the networks (the server's) for a
+  /// post for that network instead (KAP-1079); one that doesn't writes from
+  /// [instruction]. A recording too thin to post throws [RewriteQuestion].
   Future<String> rewrite({
     required String text,
     required String lang,
     required String instruction,
     String? jobId,
+    String? post,
   });
+}
+
+/// A post asked of a recording that holds too little to post: [question]
+/// is the one question that would make it worth one. Shown as a question,
+/// never kept as a take.
+class RewriteQuestion implements Exception {
+  const RewriteQuestion(this.question);
+
+  final String question;
+
+  @override
+  String toString() => 'RewriteQuestion';
 }
 
 /// Raised when a summariser was asked to work and cannot.
@@ -202,14 +220,19 @@ class DeviceSummarizer implements Summarizer {
     required String lang,
     required String instruction,
     String? jobId,
+    String? post,
   }) async {
     final chosen = await _ready(lang);
-    return chosen.rewrite(
+    final written = await chosen.rewrite(
       text: text,
       lang: lang,
       instruction: instruction,
       jobId: jobId,
+      post: post,
     );
+    // A post goes out as the person's: no dash as a pause and capitals as
+    // the recording has them, as the server writes Kapy AI Cloud's.
+    return post == null ? written : asTheirs(written, text);
   }
 
   @override
@@ -293,11 +316,13 @@ class RoutingSummarizer implements Summarizer {
     required String lang,
     required String instruction,
     String? jobId,
+    String? post,
   }) => _chosen.rewrite(
     text: text,
     lang: lang,
     instruction: instruction,
     jobId: jobId,
+    post: post,
   );
 }
 

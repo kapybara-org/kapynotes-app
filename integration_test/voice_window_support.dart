@@ -42,23 +42,22 @@ class _MemoryStore extends LocalStore {
 /// The starters, in the order they sit under the page.
 const voiceStarters = [
   'What did we decide?',
-  'Create X post',
+  'Make a post',
   'What are the next steps?',
-  'Create LinkedIn post',
   'What did Arjun ask for?',
   'Translate to…',
   'Your own words…',
 ];
 
-/// What an X post is called above its text and in Earlier, the same words
-/// as its starter.
-const xPostHeading = 'Create X post';
+/// What an X post is called above its text and in Earlier.
+const xPostHeading = 'Post for X';
 
 const voiceTitle = 'Pricing page plan with Arjun';
 
+/// Every word of it said in the recording, so nothing in it is marked.
 const xPostText =
-    'Reworking our pricing page: annual plan first, monthly price under it, '
-    'and a price per seat for bigger teams. Live on Friday.';
+    'The pricing page shows the annual plan first, with the monthly price '
+    'underneath, and the 40-seat tier as a price per seat. Due Friday.';
 
 const ownWordsInstruction = 'Write a short message for my team';
 

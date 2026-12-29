@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../ai/kapy_ai.dart';
 import '../../ai/period_scope.dart';
+import '../../ai/posts.dart' show PostNetwork, postSuggestion;
 import '../../ai/talk/kapy_talk.dart';
 import '../../audio/dictation.dart';
 import '../../audio/microphone_settings.dart';
@@ -26,6 +27,7 @@ import '../editor/change_wash.dart';
 import '../editor/editor_context_menu.dart';
 import '../editor_panes.dart' show NoteDragData, NoteDraggable;
 import '../regular_width.dart';
+import '../share_dialog.dart' show PostOpenButton;
 import '../side_panel.dart';
 import '../window_pane.dart';
 import '../touch_reach.dart';
@@ -336,6 +338,7 @@ class KapyAiPanel extends StatefulWidget {
     this.onTalkEnded,
     this.addTalkTime,
     this.talkTimeChanges,
+    this.offersPost,
   });
 
   final bool compact;
@@ -356,6 +359,10 @@ class KapyAiPanel extends StatefulWidget {
 
   /// Fires when what [addTalkTime] answers may have changed.
   final Listenable? talkTimeChanges;
+
+  /// Whether the note [noteId] offers Make a post among the suggestions:
+  /// enough words, and no meeting's or hidden note.
+  final bool Function(String noteId)? offersPost;
 
   /// The composer's mic; none without one.
   final DictationController? dictation;
@@ -491,11 +498,19 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
         draftId: draftId,
         version: version,
         noteBeside: _draftNote,
+        share: _postOut,
         now: widget.now,
         onOpenNote: widget.onOpenNote,
       ),
     );
   }
+
+  /// The version the draft beside the field has on screen.
+  final _draftShown = KapyDraftShown();
+
+  /// A post's way out, from the one Share: its main button, beside Copy.
+  Widget _postOut(BuildContext context, String text, PostNetwork network) =>
+      PostOpenButton(network: network, text: text, phone: AppPlatform.isMobile);
 
   /// The chat on screen when last looked, so the chip follows another.
   String? _chatId;
@@ -636,6 +651,17 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   /// Another chat on screen, from the chats or a question that started one,
   /// carries its own chip.
   void _followChat() {
+    // A post just written opens its draft (KAP-1079).
+    if (!_ai.answering) {
+      if (_ai.takePostWritten() case final written?
+          when written.chatId == _ai.current?.id) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _ai.current?.id == written.chatId) {
+            _openDraft(written.draftId);
+          }
+        });
+      }
+    }
     if (_askedFromDraft) {
       // A notice that holds up a change asked for shows in the chat.
       if (_ai.pending != null) {
@@ -702,7 +728,14 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
         (period != null || widget.controller.mentions.isEmpty)) {
       _askedFromDraft = true;
       _draftAnswerStarted = false;
-      unawaited(_ai.askAboutDraft(chat, drafting, question));
+      unawaited(
+        _ai.askAboutDraft(
+          chat,
+          drafting,
+          question,
+          version: _draftShown.version,
+        ),
+      );
       return;
     }
     unawaited(
@@ -1954,6 +1987,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                 'Summarise this note',
                 'What’s still open here?',
                 ?_ai.suggestionFor(noteId),
+                if (widget.offersPost?.call(noteId) ?? false) postSuggestion,
               ],
         onAsk: _ask,
       );
@@ -1996,6 +2030,8 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       layout: _large ? KapyDraftLayout.beside : KapyDraftLayout.panel,
       changing: _askedFromDraft && _ai.answering,
       noteBeside: _draftNote,
+      share: _postOut,
+      shown: _draftShown,
       now: widget.now,
       onClose: widget.controller.closeDraft,
       onOpenNote: _openNote,

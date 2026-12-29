@@ -16,6 +16,7 @@ import 'kapy_attachment.dart';
 import 'kapy_actions.dart';
 import 'kapy_memory.dart';
 import 'period_scope.dart';
+import 'posts.dart';
 import 'talk/kapy_talk.dart';
 import 'talk/talk_audio.dart';
 import 'talk/talk_socket.dart';
@@ -1501,11 +1502,79 @@ abstract class KapyAi extends ChangeNotifier {
   /// such as "shorter" or "add a column": a question like any other on that
   /// chat, counted as any is, that sends the draft's latest version with
   /// it. The draft its answer writes is the next version of the same draft.
+  ///
+  /// With [version], the answer holding a version other than the latest,
+  /// that version is the one sent and changed.
   Future<void> askAboutDraft(
     KapyChat chat,
     String draftId,
-    String words,
+    String words, {
+    String? version,
+  }) async {}
+
+  // Posts from a day (KAP-1079)
+
+  /// The network the next post is written for: the one written for last,
+  /// LinkedIn the first time.
+  PostNetwork get postNetwork => PostNetwork.linkedin;
+
+  /// Whether a post has been asked for on this device before: until then
+  /// Make a post says what one costs.
+  bool get postsMade => false;
+
+  /// Whether Make a post is offered on the note [noteId]: a day's My day
+  /// with something in it, or any other note of [postNoteWords] words or
+  /// more, never hidden, archived or deleted, while Kapy AI is on and there
+  /// are notes to read.
+  bool canMakePost(String noteId) => false;
+
+  /// Make a post: a new chat asks for a post from the note [noteId] for
+  /// [network], or [postNetwork], counted as any question is. Its answer is
+  /// a draft titled “Post from Fri 8 Jan” for a day's My day and “Post from
+  /// Lisbon trip”, its name's, for any other note, whose versions are networks, or on a
+  /// thin note one question. The window shows the chat at once
+  /// ([takePostAsked]) and the panel the draft once written
+  /// ([takePostWritten]). My day's chip, Share's More and Kapy AI's
+  /// suggestion come here; a post asked for in words in any chat is asked
+  /// the same way, from the notes it is about.
+  Future<void> makePost(String noteId, {PostNetwork? network}) async {}
+
+  /// The next version of the post draft [draftId] of [chat], written for
+  /// [network] from the same notes, counted as any question is. A network
+  /// already written shows its version again instead, which costs nothing
+  /// and needs no call.
+  Future<void> writePostFor(
+    KapyChat chat,
+    String draftId,
+    PostNetwork network,
   ) async {}
+
+  /// "Another post": a new post on [chat] from the notes [draftId] came
+  /// from, about the story [label] names, when every word of it is theirs.
+  Future<void> makeAnotherPost(
+    KapyChat chat,
+    String draftId,
+    String label,
+  ) async {}
+
+  /// The notes the post draft [draftId] of [chat] came from, while Kapy AI
+  /// may read each; empty for any other draft, or when one is hidden or
+  /// gone since.
+  List<String> postSources(KapyChat chat, String draftId) => const [];
+
+  /// Whether the post draft [draftId] of [chat] came from a day's My day,
+  /// whose "Another post" is "from this day" rather than "from this note".
+  bool postFromDay(KapyChat chat, String draftId) => false;
+
+  /// Those notes' words, for the check that marks a sentence "Not in your
+  /// note" and traces "Another post"; null while one can't be read.
+  String? postNoteText(KapyChat chat, String draftId) => null;
+
+  /// The chat of a post just asked for, for the window to show: once.
+  ({String chatId})? takePostAsked() => null;
+
+  /// A post just written, for the panel to open its draft: once.
+  ({String chatId, String draftId})? takePostWritten() => null;
 
   /// Keeps [text], the person's own version of the draft [draftId] of
   /// [chat], as its next version: a question saying it was changed by hand

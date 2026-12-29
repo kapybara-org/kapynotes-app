@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../ai/posts.dart' show PostNetwork, postOpenUri;
 import '../billing/billing.dart';
 import '../core/haptics.dart';
 import '../core/platform.dart';
@@ -64,8 +65,8 @@ class ShareOut {
   /// a phone its Save or Share. Null where there is no file to make.
   final Future<void> Function()? saveAsFile;
 
-  /// Make a post, which opens Kapy AI's draft. Null leaves the row out, and
-  /// it stays out everywhere until [makeAPostReady].
+  /// Make a post, which opens Kapy AI's draft of a post. Null leaves the
+  /// row out.
   final VoidCallback? makePost;
 
   /// Whether Kapy AI Cloud writes the post, so a credit would be spent.
@@ -118,16 +119,6 @@ class ShareGuest {
   final String email;
   final String? name;
 }
-
-/// Whether Make a post stands in Share. Off until Kapy AI's post draft is in
-/// (KAP-1079).
-const bool makeAPostReady = false;
-
-/// Shows Make a post in tests while [makeAPostReady] is off.
-@visibleForTesting
-bool debugMakeAPost = false;
-
-bool get _postShown => makeAPostReady || debugMakeAPost;
 
 /// Opens an email in the person's own mail app, and says whether one
 /// opened. Tests stand in for the mail app here.
@@ -4336,7 +4327,7 @@ class _SendLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final phone = _OnPhone.of(context);
-    final post = postInMore && _postShown ? out.makePost : null;
+    final post = postInMore ? out.makePost : null;
     final save = out.saveAsFile;
     final credit = out.postSpendsCredit ? ' · 1 credit' : '';
     final _OutButton? other = SystemShare.isOffered
@@ -4373,7 +4364,7 @@ class _SendLine extends StatelessWidget {
           key: const ValueKey('share-post'),
           icon: KapyIcons.quillWriteOutlined,
           label: 'Make a post$credit',
-          onPressed: (_) => post(),
+          onPressed: (_) => _makePost(context, post),
         ),
     ];
     if (more.length == 1) standing.add(more.removeLast());
@@ -4459,6 +4450,12 @@ class _MoreOut extends StatelessWidget {
   );
 }
 
+/// Share closes for the post's draft, which opens in Kapy AI.
+void _makePost(BuildContext context, VoidCallback post) {
+  Navigator.of(context).pop();
+  post();
+}
+
 /// My day's own row, under the link: Make a post, the one orange button
 /// there.
 class _PostRow extends StatelessWidget {
@@ -4471,8 +4468,9 @@ class _PostRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final post = _postShown ? out.makePost : null;
-    if (post == null) return const SizedBox.shrink();
+    final makePost = out.makePost;
+    if (makePost == null) return const SizedBox.shrink();
+    void post() => _makePost(context, makePost);
     final phone = _OnPhone.of(context);
     final credit = out.postSpendsCredit ? ' · 1 credit' : '';
     return _IconRow(
@@ -4498,6 +4496,78 @@ class _PostRow extends StatelessWidget {
               child: const Text('Make a post'),
             ),
     );
+  }
+}
+
+/// Opens a post's network, the post copied first. Tests stand in for the
+/// browser here.
+@visibleForTesting
+Future<bool> Function(Uri link) debugOpenPostLink = (link) =>
+    launchUrl(link, mode: LaunchMode.externalApplication);
+
+/// A post's one main button (one-share.md, What stands first): Open
+/// LinkedIn, Open X or Open Threads, which copies the post and opens the
+/// network to paste it into; an Instagram caption's Copy; on a phone the
+/// system's sheet. Copy stands beside it, quiet, and the line that says so
+/// under them. Kapy Notes never posts.
+class PostOpenButton extends StatelessWidget {
+  const PostOpenButton({
+    super.key,
+    required this.network,
+    required this.text,
+    this.phone = false,
+  });
+
+  final PostNetwork network;
+
+  /// The post, as Copy copies it.
+  final String text;
+
+  /// On a phone, where the system's sheet takes the post.
+  final bool phone;
+
+  @override
+  Widget build(BuildContext context) {
+    final open = phone ? null : postOpenUri(network, text);
+    final label = phone
+        ? 'Share'
+        : open == null
+        ? 'Copy'
+        : 'Open ${network.label}';
+    return Builder(
+      builder: (button) => FilledButton(
+        key: const ValueKey('post-open'),
+        onPressed: () => unawaited(_go(button, open)),
+        style: FilledButton.styleFrom(
+          minimumSize: Size(0, phone ? 36 : 30),
+          padding: EdgeInsets.symmetric(horizontal: phone ? 16 : 12),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        child: Text(label, maxLines: 1),
+      ),
+    );
+  }
+
+  Future<void> _go(BuildContext button, Uri? open) async {
+    if (phone) {
+      final outcome = await SystemShare.shareText(
+        text,
+        subject: network.title,
+        from: _rectOf(button),
+      );
+      if (outcome != SystemShareOutcome.failed &&
+          outcome != SystemShareOutcome.unsupported) {
+        return;
+      }
+      await Clipboard.setData(ClipboardData(text: text));
+      if (button.mounted) Toast.show(button, 'Copied as text');
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: text));
+    final opened = open != null && await debugOpenPostLink(open);
+    if (!opened && button.mounted) {
+      Toast.show(button, 'Copied', icon: KapyIcons.copyRounded);
+    }
   }
 }
 

@@ -6,6 +6,7 @@ import 'answer_handles.dart';
 import 'answer_markdown.dart';
 import 'kapy_ai.dart';
 import 'lookups.dart' show chatMatches;
+import 'posts.dart';
 import 'retrieval.dart' show questionTerms;
 
 /// One version of a draft in a chat: a `:::page` in an answer, with the id
@@ -18,6 +19,7 @@ class KapyDraft {
     required this.text,
     required this.messageId,
     this.edited = false,
+    this.network,
   });
 
   final String id;
@@ -31,6 +33,10 @@ class KapyDraft {
 
   /// Whether the person wrote this version by hand ([editedDraft]).
   final bool edited;
+
+  /// For a post (KAP-1079), the network this version is written for: the
+  /// version's label.
+  final PostNetwork? network;
 }
 
 /// The most a draft holds, the contract's `AI_ACT_TEXT_MAX_CHARS`: a
@@ -74,6 +80,7 @@ List<KapyDraft> draftsIn(List<KapyMessage> messages) => [
             text: page.body.join('\n'),
             messageId: message.id,
             edited: page.edited,
+            network: page.network,
           ),
 ];
 
@@ -94,6 +101,52 @@ List<KapyDraft> draftVersions(List<KapyMessage> messages, String id) => [
 
 KapyDraft? latestDraft(List<KapyMessage> messages, String id) =>
     draftVersions(messages, id).lastOrNull;
+
+/// The latest version of the post draft [id] written for [network]; null
+/// when none is yet.
+KapyDraft? postVersion(
+  List<KapyMessage> messages,
+  String id,
+  PostNetwork network,
+) => [
+  for (final draft in draftVersions(messages, id))
+    if (draft.network == network) draft,
+].lastOrNull;
+
+/// The person's question that [answerId] answers: the last of theirs
+/// before it.
+KapyMessage? _askedBefore(List<KapyMessage> messages, String answerId) {
+  final at = messages.indexWhere((message) => message.id == answerId);
+  return messages
+      .take(at < 0 ? 0 : at)
+      .where((message) => message.role == KapyRole.user)
+      .lastOrNull;
+}
+
+/// The notes the post [id], a draft, was made from: those the question
+/// that wrote its first version named. Empty for a draft that isn't a post.
+List<String> postSourceOf(List<KapyMessage> messages, String id) {
+  final first = draftVersions(messages, id).firstOrNull;
+  if (first == null || first.network == null) return const [];
+  final asked = _askedBefore(messages, first.messageId);
+  return [
+    for (final mention in asked?.mentions ?? const <KapyMention>[])
+      if (mention.kind == KapyMentionKind.note) mention.id,
+  ];
+}
+
+/// What the person asked for the post [id] in each question that wrote a
+/// version of it, a line each: a name they asked to keep, or to thank, is
+/// theirs to have in the post as much as the note's words are.
+String postAskedOf(List<KapyMessage> messages, String id) {
+  final versions = draftVersions(messages, id);
+  if (versions.firstOrNull?.network == null) return '';
+  return {
+    for (final version in versions)
+      if (_askedBefore(messages, version.messageId) case final asked?)
+        asked.text,
+  }.join('\n');
+}
 
 /// The draft [answer] holds as [question], a draft changed by hand, says
 /// it does: what a chat shows as one line rather than as a question and an
@@ -267,11 +320,15 @@ String _blocksText(List<AnswerBlock> blocks) => [
 ///   ordinary answer;
 /// - a draft holds at most [draftMaxChars];
 /// - each sum's `Total` line holds the total [calculator] works out, so
-///   apps that don't work it out read it too.
+///   apps that don't work it out read it too;
+/// - with [post], the answer to a post's question (KAP-1079), its first
+///   page is that post, however short: titled [KeptPost.title], marked
+///   with its network, and a version of [KeptPost.draftId] or a new draft.
 String keptDrafts(
   String answer, {
   List<KapyMessage> earlier = const [],
   String? changing,
+  KeptPost? post,
   CalcEngine? calculator,
   Random? random,
 }) {
@@ -284,8 +341,20 @@ String keptDrafts(
   for (final page in _pages(lines)) {
     out.addAll(lines.sublist(at, page.start));
     at = page.end + 1;
-    final same = (first ? changing : null) ?? _sameTitle(known, page.title);
+    final asPost = first ? post : null;
+    final same = asPost != null
+        ? asPost.draftId
+        : (first ? changing : null) ?? _sameTitle(known, page.title);
     first = false;
+    if (asPost != null) {
+      final id = same ?? _newId(taken, random ?? _random);
+      taken.add(id);
+      out
+        ..add(_marker(asPost.title, id, network: asPost.network))
+        ..addAll(_capped(page.body))
+        ..add(':::');
+      continue;
+    }
     if (same == null && _short(page.body)) {
       if (page.title.isNotEmpty) out.add('### ${page.title}');
       out.addAll(page.body);
@@ -306,7 +375,7 @@ String keptDrafts(
 /// written by hand: the whole draft under its title and id, marked edited,
 /// at most [draftMaxChars], its sums' totals worked out by [calculator].
 String editedDraft(KapyDraft draft, String text, {CalcEngine? calculator}) => [
-  _marker(draft.title, draft.id, edited: true),
+  _marker(draft.title, draft.id, edited: true, network: draft.network),
   ..._capped(_withTotals(_lines(text.trim()), calculator)),
   ':::',
 ].join('\n');
@@ -390,8 +459,19 @@ String _newId(Set<String> taken, Random random) {
   }
 }
 
-String _marker(String title, String id, {bool edited = false}) =>
-    ':::page${title.isEmpty ? '' : ' $title'} {#$id${edited ? ' edited' : ''}}';
+String _marker(
+  String title,
+  String id, {
+  bool edited = false,
+  PostNetwork? network,
+}) =>
+    ':::page${title.isEmpty ? '' : ' $title'} '
+    '{#$id${edited ? ' edited' : ''}${network == null ? '' : ' post=${network.wire}'}}';
+
+/// How a post's answer is kept ([keptDrafts]): the network it is written
+/// for, the draft's title, and the draft it is the next version of, or
+/// null for a new one.
+typedef KeptPost = ({PostNetwork network, String title, String? draftId});
 
 String? _sameTitle(List<KapyDraft> known, String title) {
   final key = _titleKey(title);
@@ -430,6 +510,7 @@ typedef _Page = ({
   String title,
   String? id,
   bool edited,
+  PostNetwork? network,
   List<String> body,
 });
 
@@ -462,6 +543,7 @@ _Page _pageAt(
     title: page.title,
     id: mark?[1],
     edited: mark?[2] != null,
+    network: PostNetwork.parse(mark?[3]),
     body: body,
   );
 }

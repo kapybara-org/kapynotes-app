@@ -13,6 +13,7 @@ import '../../ai/kapy_ai.dart';
 import '../../ai/kapy_chat_records.dart' show chatLeftOutMax;
 import '../../ai/kapy_pages.dart' show KapyDraft, draftEditedIn, draftVersions;
 import '../../ai/period_scope.dart';
+import '../../ai/posts.dart' show withoutAnotherPost;
 import '../../core/mobile_data.dart';
 import '../../core/phone_keyboard.dart';
 import '../../core/platform.dart';
@@ -1363,7 +1364,10 @@ class _Answer extends StatelessWidget {
       children: [
         if (said)
           KapyAiMarkdown(
-            message.shown,
+            // A post's "Another post" line is a row under its draft.
+            message.text.contains(' post=')
+                ? withoutAnotherPost(message.shown)
+                : message.shown,
             sources: sources,
             style: compact
                 ? TextRole.reading.inColor(palette.textPrimary, touch: true)

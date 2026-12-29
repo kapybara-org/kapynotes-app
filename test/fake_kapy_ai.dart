@@ -11,6 +11,7 @@ import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_memory.dart';
 import 'package:kapy_notes/ai/kapy_pages.dart';
 import 'package:kapy_notes/ai/meeting_brief.dart';
+import 'package:kapy_notes/ai/posts.dart';
 import 'package:kapy_notes/ai/talk/kapy_talk.dart';
 import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
@@ -210,8 +211,64 @@ class FakeKapyAi extends KapyAi {
   Future<void> askAboutDraft(
     KapyChat chat,
     String draftId,
-    String words,
-  ) async => calls.add('askAboutDraft:${chat.id}:$draftId:$words');
+    String words, {
+    String? version,
+  }) async => calls.add(
+    'askAboutDraft:${chat.id}:$draftId:$words'
+    '${version == null ? '' : ':$version'}',
+  );
+
+  /// Posts (KAP-1079): the network the next is written for, whether one
+  /// was asked for before, the notes Make a post starts from, and the
+  /// words of the note each post draft came from.
+  PostNetwork network = PostNetwork.linkedin;
+  bool madePosts = false;
+  Set<String> postNotes = {};
+  Map<String, String> postNotesText = {};
+
+  @override
+  PostNetwork get postNetwork => network;
+
+  @override
+  bool get postsMade => madePosts;
+
+  @override
+  bool canMakePost(String noteId) => postNotes.contains(noteId);
+
+  @override
+  Future<void> makePost(String noteId, {PostNetwork? network}) async =>
+      calls.add('makePost:$noteId${network == null ? '' : ':${network.wire}'}');
+
+  @override
+  Future<void> writePostFor(
+    KapyChat chat,
+    String draftId,
+    PostNetwork network,
+  ) async {
+    calls.add('writePostFor:${chat.id}:$draftId:${network.wire}');
+    this.network = network;
+  }
+
+  @override
+  Future<void> makeAnotherPost(
+    KapyChat chat,
+    String draftId,
+    String label,
+  ) async => calls.add('makeAnotherPost:${chat.id}:$draftId:$label');
+
+  @override
+  List<String> postSources(KapyChat chat, String draftId) =>
+      postNotesText.containsKey(draftId) ? const ['day'] : const [];
+
+  /// Whether a post with [postNotesText] came from a day's My day.
+  bool postsFromDay = true;
+
+  @override
+  bool postFromDay(KapyChat chat, String draftId) =>
+      postsFromDay && postNotesText.containsKey(draftId);
+
+  @override
+  String? postNoteText(KapyChat chat, String draftId) => postNotesText[draftId];
 
   @override
   bool saveDraftEdit(KapyChat chat, String draftId, String text) {

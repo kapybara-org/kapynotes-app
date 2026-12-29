@@ -93,11 +93,15 @@ class KapyCloudClient implements StreamingAnswerEngine {
   ///
   /// With [AnswerRequest.handles], it asks for a rich answer (`rich`), and
   /// every note goes with its ref. The whole answer, [answer], never does.
+  /// With [AnswerRequest.post] too, it asks for a post for that network
+  /// (`post`), with no lookups and no search.
   @override
   Stream<String> stream(KapyModel model, AnswerRequest request) => answerStream(
     (add, stop) async {
       remembered = null;
-      final lookups = request.act == null ? request.lookups : null;
+      final lookups = request.act == null && request.post == null
+          ? request.lookups
+          : null;
       final rounds = <_Round>[];
       String? token;
       var sent = 0;
@@ -382,10 +386,13 @@ class KapyCloudClient implements StreamingAnswerEngine {
     List<_Round> rounds = const [],
     String? token,
   }) {
-    final lookups = stream && request.act == null && !pictures
+    final rich = stream && request.act == null ? request.handles : null;
+    // A post goes with `rich`, and never with lookups or a search: only
+    // that day's note goes in.
+    final post = rich == null ? null : request.post;
+    final lookups = stream && request.act == null && !pictures && post == null
         ? request.lookups
         : null;
-    final rich = stream && request.act == null ? request.handles : null;
     return http.AbortableRequest(
         'POST',
         _baseUrl.resolve(request.act == null ? 'ai/answer' : 'ai/act'),
@@ -446,8 +453,9 @@ class KapyCloudClient implements StreamingAnswerEngine {
               },
           ],
         if (request.leftOut.isNotEmpty) 'leftOut': request.leftOut,
-        'webSearch': ?request.webSearch?.name,
-        if (request.webSearch == KapyWebSearch.on &&
+        if (post == null) 'webSearch': ?request.webSearch?.name,
+        if (post == null &&
+            request.webSearch == KapyWebSearch.on &&
             request.searchFor.isNotEmpty) ...{
           'searchFor': request.searchFor.take(KapyWeb.wordsMax).toList(),
           'searchAgreed': ?request.searchAgreed,
@@ -482,6 +490,7 @@ class KapyCloudClient implements StreamingAnswerEngine {
             remembered == null)
           'rememberCheck': 1,
         if (rich != null) 'rich': 1,
+        'post': ?post?.wire,
       });
   }
 

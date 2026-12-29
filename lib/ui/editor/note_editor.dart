@@ -255,6 +255,7 @@ class NoteEditor extends StatefulWidget {
     this.keepResultRoom = false,
     this.onAskKapy,
     this.askRoom = 0,
+    this.underWords,
     this.cramped = false,
     this.phone = false,
     required this.resultsVisible,
@@ -467,6 +468,13 @@ class NoteEditor extends StatefulWidget {
   /// the page's foot: a phone's Ask about this note pill. On a computer the
   /// bar at the page's foot says its own room through [KapyBarRoom].
   final double askRoom;
+
+  /// What stands under the note's last line, scrolling with it: My day's
+  /// Make a post (KAP-1079). The note leaves it [underWordsRoom].
+  final Widget? underWords;
+
+  /// The room under the last line for [underWords].
+  static const double underWordsRoom = 64;
 
   /// Whether the page around this editor is too short for its top and bottom
   /// padding, as on a phone on its side with the keyboard up. The lines take
@@ -10461,6 +10469,38 @@ class NoteEditorState extends State<NoteEditor>
     );
   }
 
+  /// [under] a little below the note's last line, scrolling with it.
+  Widget _underWords(Widget under, EdgeInsets padding) {
+    // The field places its lines as it lays them out, after this is built.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _fieldLaidOut.value++;
+    });
+    return ClipRect(
+      child: ListenableBuilder(
+        listenable: Listenable.merge([_scrollController, _fieldLaidOut]),
+        builder: (context, child) {
+          final bottom = _field?.textBottom;
+          return Stack(
+            children: [
+              if (bottom != null)
+                Positioned(
+                  key: const ValueKey('note-under-words'),
+                  left: padding.left,
+                  right: padding.right,
+                  top: padding.top + bottom + 14,
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: child,
+                  ),
+                ),
+            ],
+          );
+        },
+        child: under,
+      ),
+    );
+  }
+
   Future<void> _copyCode(MarkdownBlock block, MarkdownCodeFences fences) async {
     final text = _controller.text;
     final start = math.min(fences.open.end + 1, text.length);
@@ -10824,6 +10864,11 @@ class NoteEditorState extends State<NoteEditor>
         : math.max(widget.askRoom, barRoom);
     if (askRoom > 0 && !widget.cramped) {
       basePadding = basePadding.copyWith(bottom: basePadding.bottom + askRoom);
+    }
+    if (widget.underWords != null) {
+      basePadding = basePadding.copyWith(
+        bottom: basePadding.bottom + NoteEditor.underWordsRoom,
+      );
     }
     // Under the window's toolbar row the headline stands its room below it
     // and the words slide under the row as the note scrolls; with the find
@@ -11454,6 +11499,8 @@ class NoteEditorState extends State<NoteEditor>
                             contentWidth,
                           ),
                         ),
+                      if (widget.underWords case final under?)
+                        Positioned.fill(child: _underWords(under, padding)),
                       if (widget.remoteCarets case final source?)
                         Positioned.fill(
                           child: RemoteCaretLayer(

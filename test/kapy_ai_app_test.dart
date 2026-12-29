@@ -32,6 +32,7 @@ import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
 import 'package:kapy_notes/ui/billing/pro_sheet.dart';
+import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/editor/results_gutter.dart' show ResultChip;
 import 'package:kapy_notes/ui/floating_glass.dart';
@@ -4141,6 +4142,170 @@ void main() {
       );
       await _pump(tester);
       expect(chips, findsNothing);
+    });
+  });
+
+  group('Make a post under My day (KAP-1079)', () {
+    final chip = find.byKey(const ValueKey('make-post'));
+    const day = 'My day\nRan 5k after work, first run in a while.';
+
+    Note myDay({bool readable = true}) {
+      final note = notes.create(body: day);
+      if (readable) ai.postNotes = {...ai.postNotes, note.id};
+      return note;
+    }
+
+    /// The notes the page's editors show.
+    Iterable<String> open(WidgetTester tester) => tester
+        .widgetList<NoteEditor>(find.byType(NoteEditor))
+        .map((editor) => editor.noteId);
+
+    testWidgets('sits under the words of a day\'s My day, says its cost the '
+        'first time on Kapy AI Cloud, and makes the post', (tester) async {
+      final note = myDay();
+      ai.defaultModel = KapyModel.cloud;
+      await _pump(tester);
+      expect(open(tester), contains(note.id));
+      expect(chip, findsOneWidget);
+      expect(find.text('Make a post · 1 credit'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('note-under-words')),
+          matching: chip,
+        ),
+        findsOneWidget,
+        reason: 'under the note\'s last line',
+      );
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
+      expect(ai.calls, contains('makePost:${note.id}'));
+    });
+
+    testWidgets("My day's Share makes the same post, and closes for its "
+        'draft', (tester) async {
+      final note = myDay();
+      ai.defaultModel = KapyModel.cloud;
+      await _pump(tester);
+      expect(open(tester), contains(note.id));
+      await tester.tap(find.byKey(const ValueKey('page-more')).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('page-more-share')));
+      await tester.pumpAndSettle();
+      final row = find.byKey(const ValueKey('share-post'));
+      expect(row, findsOneWidget);
+      expect(
+        find.descendant(of: row, matching: find.textContaining('1 credit')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('share-post-button')));
+      await tester.pumpAndSettle();
+      expect(ai.calls, contains('makePost:${note.id}'));
+      expect(row, findsNothing);
+    });
+
+    testWidgets('says no cost once a post was made', (tester) async {
+      myDay();
+      ai
+        ..defaultModel = KapyModel.cloud
+        ..madePosts = true;
+      await _pump(tester);
+      expect(find.text('Make a post'), findsOneWidget);
+      expect(find.textContaining('credit'), findsNothing);
+    });
+
+    testWidgets("nor on a model of the person's own", (tester) async {
+      myDay();
+      await _pump(tester);
+      expect(ai.defaultModel.kind, isNot(KapyModelKind.cloud));
+      expect(find.text('Make a post'), findsOneWidget);
+    });
+
+    testWidgets('on a phone too', (tester) async {
+      final note = myDay();
+      await _pump(
+        tester,
+        size: const Size(390, 844),
+        platform: TargetPlatform.iOS,
+      );
+      if (chip.evaluate().isEmpty) {
+        await tester.tap(find.text('My day').first);
+        await tester.pumpAndSettle();
+      }
+      expect(chip, findsOneWidget);
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
+      expect(ai.calls, contains('makePost:${note.id}'));
+    });
+
+    testWidgets('never on another note', (tester) async {
+      final note = notes.create(body: 'Trip budget\nflights 420');
+      ai.postNotes = {note.id};
+      await _pump(tester);
+      expect(open(tester), contains(note.id));
+      expect(chip, findsNothing);
+    });
+
+    testWidgets("another note offers it in Share's More instead, and makes "
+        'the post from that note', (tester) async {
+      final note = notes.create(body: 'Trip budget\nflights 420');
+      ai.postNotes = {note.id};
+      await _pump(tester);
+      expect(open(tester), contains(note.id));
+      await tester.tap(find.byKey(const ValueKey('page-more')).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('page-more-share')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('share-post-button')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('share-out-more')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('share-post')));
+      await tester.pumpAndSettle();
+      expect(ai.calls, contains('makePost:${note.id}'));
+    });
+
+    testWidgets("never on a My day it can't start from", (tester) async {
+      final note = myDay(readable: false);
+      await _pump(tester);
+      expect(open(tester), contains(note.id));
+      expect(chip, findsNothing);
+    });
+
+    testWidgets('never while Kapy AI is off', (tester) async {
+      final note = myDay();
+      ai.enabled = false;
+      await _pump(tester);
+      expect(open(tester), contains(note.id));
+      expect(chip, findsNothing);
+    });
+
+    testWidgets('never on a hidden My day, even with Hidden Notes open', (
+      tester,
+    ) async {
+      final note = myDay();
+      notes.hide(note.id);
+      notes.create(body: 'Trip budget');
+      await _pump(tester, hiddenNotesGate: _OpenHiddenGate());
+      final toggle = shortcuts.bindingFor(ShortcutAction.toggleHiddenFolder)!;
+      final keys = [
+        if (toggle.meta) LogicalKeyboardKey.metaLeft,
+        if (toggle.control) LogicalKeyboardKey.controlLeft,
+        if (toggle.alt) LogicalKeyboardKey.altLeft,
+        if (toggle.shift) LogicalKeyboardKey.shiftLeft,
+      ];
+      for (final key in keys) {
+        await tester.sendKeyDownEvent(key);
+      }
+      await tester.sendKeyEvent(toggle.logicalKey);
+      for (final key in keys.reversed) {
+        await tester.sendKeyUpEvent(key);
+      }
+      await tester.pumpAndSettle();
+      if (!open(tester).contains(note.id)) {
+        await tester.tap(find.text('My day').first);
+        await tester.pumpAndSettle();
+      }
+      expect(open(tester), contains(note.id));
+      expect(chip, findsNothing);
     });
   });
 }

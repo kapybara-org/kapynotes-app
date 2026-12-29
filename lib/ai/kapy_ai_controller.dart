@@ -26,6 +26,7 @@ import '../data/notes_store.dart';
 import '../files/file_opener.dart'
     show FileHandoffOutcome, canOpenAttachmentFiles, openAttachmentFile;
 import '../mcp/mcp_library.dart';
+import '../notify/day_check_in.dart';
 import '../recaps/recap_lines.dart' show recapTitle;
 import '../recaps/recap_period.dart';
 import '../recaps/recap_record.dart' show recapChatOf;
@@ -61,6 +62,8 @@ import 'note_actions.dart';
 import 'note_media.dart';
 import 'open_router.dart';
 import 'period_scope.dart';
+import 'post_text.dart';
+import 'posts.dart';
 import 'recording_context.dart';
 import 'recording_translation.dart';
 import 'retrieval.dart';
@@ -270,6 +273,19 @@ class KapyAiController extends KapyAi {
   /// This session's questions that ask to change a draft, by question id:
   /// the draft's id, so Try again sends it again too.
   final _draftAsks = <String, String>{};
+
+  /// Of those, the ones that change a version other than the latest, by
+  /// question id: the answer holding that version.
+  final _draftVersionAsks = <String, String>{};
+
+  /// This session's questions that ask for a post (KAP-1079), by question
+  /// id, so Try again writes it again as one.
+  final _postAsks = <String, _PostAsk>{};
+
+  /// A post asked for, for the window to show its chat, and one written,
+  /// for the panel to open its draft: each taken once.
+  ({String chatId})? _postAsked;
+  ({String chatId, String draftId})? _postWritten;
 
   /// This session's Undo for each answer that changed the notes, and the
   /// suggestions held for the person's Apply, by answer id.
@@ -874,14 +890,31 @@ class KapyAiController extends KapyAi {
     RecapPeriod? period,
     List<KapyMention> mentions = const [],
     List<KapyAttachment> attached = const [],
-  }) => _ask(
-    question,
-    onScreen: onScreen,
-    recording: recording,
-    period: period,
-    mentions: mentions,
-    attached: attached,
-  );
+  }) {
+    // A post asked for in words is Make a post, from the notes it is about.
+    if (recording == null && period == null && attached.isEmpty) {
+      if (askedForPost(question) case final asked?) {
+        if (_postNotesFor(question, onScreen: onScreen, mentions: mentions)
+            case final from?) {
+          return _askPost(
+            from.notes,
+            asked.network ?? postNetwork,
+            question: question,
+            title: from.title,
+            announce: false,
+          );
+        }
+      }
+    }
+    return _ask(
+      question,
+      onScreen: onScreen,
+      recording: recording,
+      period: period,
+      mentions: mentions,
+      attached: attached,
+    );
+  }
 
   Future<void> _ask(
     String question, {
@@ -891,6 +924,9 @@ class KapyAiController extends KapyAi {
     List<KapyMention> mentions = const [],
     List<KapyAttachment> attached = const [],
     String? draft,
+    String? draftVersion,
+    _PostAsk? post,
+    bool announcePost = false,
   }) async {
     final text = question.trim();
     final files = attached.take(KapyAttachment.perQuestion).toList();
@@ -912,6 +948,8 @@ class KapyAiController extends KapyAi {
       attached: files,
     );
     if (draft != null) _draftAsks[asked.id] = draft;
+    if (draftVersion != null) _draftVersionAsks[asked.id] = draftVersion;
+    if (post != null) _postAsks[asked.id] = post;
     final chat = recording != null
         ? (current?.recording == recording ? current : null)
         : (current?.scope == period ? current : null);
@@ -943,10 +981,12 @@ class KapyAiController extends KapyAi {
     _heldOnScreen = onScreen;
     _pending = null;
     _again = null;
+    if (post != null && announcePost) _postAsked = (chatId: current!.id);
     final said =
         (recording != null && parseTranslationRequest(asked.text) != null) ||
             files.isNotEmpty ||
-            draft != null
+            draft != null ||
+            post != null
         ? null
         : _rememberFrom(asked);
     if (said != null) {
@@ -1293,22 +1333,344 @@ class KapyAiController extends KapyAi {
   Future<void> askAboutDraft(
     KapyChat chat,
     String draftId,
-    String words,
-  ) async {
+    String words, {
+    String? version,
+  }) async {
     final open = _chat(chat.id);
-    if (open == null ||
-        _answering ||
-        words.trim().isEmpty ||
-        latestDraft(open.messages, draftId) == null) {
+    final versions = open == null
+        ? const <KapyDraft>[]
+        : draftVersions(open.messages, draftId);
+    final base =
+        versions.where((draft) => draft.messageId == version).lastOrNull ??
+        versions.lastOrNull;
+    if (open == null || _answering || words.trim().isEmpty || base == null) {
       return;
     }
     if (_currentId != open.id) openChat(open.id);
+    // A post changed by asking stays a post for the network of the version
+    // it changes, from the same day.
+    final source = postSourceOf(open.messages, draftId);
+    final post = base.network == null || source.isEmpty
+        ? null
+        : (
+            network: base.network!,
+            noteIds: source,
+            title: base.title,
+            draftId: draftId,
+          );
     await _ask(
       words,
       recording: open.recording,
       period: open.scope,
+      mentions: post == null ? const [] : source.map(_postMention).toList(),
       draft: draftId,
+      draftVersion: base.messageId == versions.last.messageId
+          ? null
+          : base.messageId,
+      post: post,
     );
+  }
+
+  // -------------------------------------------------------------------------
+  // Posts from a day (KAP-1079)
+
+  @override
+  PostNetwork get postNetwork => _store.postNetwork ?? PostNetwork.linkedin;
+
+  @override
+  bool get postsMade => _store.postNetwork != null;
+
+  @override
+  bool canMakePost(String noteId) {
+    final note = _notes.byId(noteId);
+    return enabled &&
+        _library != null &&
+        note != null &&
+        _postable(note) &&
+        !note.isArchived &&
+        (isDayEntry(note)
+            ? hasDayWords(note)
+            : _wordCount(note.body) >= postNoteWords);
+  }
+
+  /// Whether a post may be made from [note]: never a hidden or deleted one,
+  /// Hidden Notes open or not.
+  static bool _postable(Note note) => !note.isHidden && !note.isTrashed;
+
+  static int _wordCount(String text) =>
+      RegExp(r'[\p{L}\p{N}]+', unicode: true).allMatches(text).length;
+
+  @override
+  Future<void> makePost(String noteId, {PostNetwork? network}) async {
+    final note = _notes.byId(noteId);
+    if (note == null || !canMakePost(noteId) || _answering) return;
+    newChat();
+    final day = isDayEntry(note);
+    await _askPost(
+      [note],
+      network ?? postNetwork,
+      question: day ? postQuestion : postNoteQuestion,
+      title: day ? null : postNoteTitle(note.name),
+    );
+  }
+
+  /// The notes a post asked for in [question] is made from, and its draft's
+  /// title: the notes tagged, else the day's My day when it asks for a post
+  /// from the day, else the notes Kapy AI finds for it, the open note when
+  /// it points there, or the days it names. Null when none may be posted
+  /// from, so the question is answered as any other.
+  ({List<Note> notes, String title})? _postNotesFor(
+    String question, {
+    String? onScreen,
+    List<KapyMention> mentions = const [],
+  }) {
+    final library = _library;
+    if (!enabled || library == null) return null;
+    final picked = [
+      for (final mention in mentions)
+        ...switch (mention.kind) {
+          KapyMentionKind.note => [mention.id],
+          _ => mention.noteIds,
+        },
+    ];
+    if (picked.isEmpty && asksForPostFromDay(question)) {
+      final day = dayEntryOf(_notes.allNotes, _now(), library.dayOf);
+      if (day != null && canMakePost(day.id)) {
+        return (notes: [day], title: postDraftTitle(library.dayOf(day)));
+      }
+    }
+    final span = picked.isEmpty
+        ? askedSpan(question, _now(), firstWeekday: _firstWeekday())
+        : null;
+    final found = retrieve(
+      store: _notes,
+      question: question,
+      budget: _budgetFor(model),
+      onScreen: onScreen,
+      span: span,
+      dayOf: library.dayOf,
+      mentioned: picked,
+    );
+    final ids = found.about != null && picked.isEmpty
+        ? [found.about!]
+        : [
+            for (final note in found.notes)
+              if (note.id.isNotEmpty &&
+                  note.parts.isEmpty &&
+                  note.listed.isEmpty)
+                note.id,
+          ];
+    final notes = [
+      for (final id in ids.toSet())
+        if (_notes.byId(id) case final note?
+            when _postable(note) && note.body.trim().isNotEmpty)
+          note,
+    ].take(KapyMention.perQuestion).toList();
+    if (notes.isEmpty) return null;
+    final only = notes.length == 1 ? notes.single : null;
+    return (
+      notes: notes,
+      title: only != null && isDayEntry(only)
+          ? postDraftTitle(library.dayOf(only))
+          : postNoteTitle(only?.name ?? span?.label ?? notes.first.name),
+    );
+  }
+
+  /// The notes [ids], a post's, while a post may still be made from each.
+  List<Note>? _postNotes(List<String> ids) {
+    final notes = [
+      for (final id in ids)
+        if (_readable(id) case final note? when _postable(note)) note,
+    ];
+    return ids.isEmpty || notes.length != ids.length ? null : notes;
+  }
+
+  /// What [notes], a post's, say together, for the check of its sentences.
+  static String _postText(List<Note> notes) =>
+      notes.map((note) => note.body).join('\n\n');
+
+  @override
+  Future<void> writePostFor(
+    KapyChat chat,
+    String draftId,
+    PostNetwork network,
+  ) async {
+    final open = _chat(chat.id);
+    final notes = open == null
+        ? null
+        : _postNotes(postSourceOf(open.messages, draftId));
+    final latest = open == null ? null : latestDraft(open.messages, draftId);
+    if (open == null ||
+        notes == null ||
+        latest == null ||
+        !enabled ||
+        _answering ||
+        postVersion(open.messages, draftId, network) != null) {
+      return;
+    }
+    if (_currentId != open.id) openChat(open.id);
+    await _askPost(
+      notes,
+      network,
+      question: postNetworkQuestion(network),
+      title: latest.title,
+      draftId: draftId,
+      announce: false,
+    );
+  }
+
+  @override
+  Future<void> makeAnotherPost(
+    KapyChat chat,
+    String draftId,
+    String label,
+  ) async {
+    final open = _chat(chat.id);
+    final notes = open == null
+        ? null
+        : _postNotes(postSourceOf(open.messages, draftId));
+    final latest = open == null ? null : latestDraft(open.messages, draftId);
+    if (open == null ||
+        notes == null ||
+        latest == null ||
+        !enabled ||
+        _answering ||
+        !tracesTo(label, _postText(notes))) {
+      return;
+    }
+    if (_currentId != open.id) openChat(open.id);
+    final day = notes.length == 1 && isDayEntry(notes.single);
+    await _askPost(
+      notes,
+      latest.network ?? postNetwork,
+      question: postStoryQuestion(label, day: day),
+      title: day ? null : latest.title,
+      announce: false,
+    );
+  }
+
+  @override
+  List<String> postSources(KapyChat chat, String draftId) {
+    final ids = postSourceOf(chat.messages, draftId);
+    return _postNotes(ids) == null ? const [] : ids;
+  }
+
+  @override
+  bool postFromDay(KapyChat chat, String draftId) =>
+      switch (_postNotes(postSourceOf(chat.messages, draftId))) {
+        [final note] => isDayEntry(note),
+        _ => false,
+      };
+
+  @override
+  String? postNoteText(KapyChat chat, String draftId) {
+    final notes = _postNotes(postSourceOf(chat.messages, draftId));
+    return notes == null ? null : _postText(notes);
+  }
+
+  @override
+  ({String chatId})? takePostAsked() {
+    final asked = _postAsked;
+    _postAsked = null;
+    return asked;
+  }
+
+  @override
+  ({String chatId, String draftId})? takePostWritten() {
+    final written = _postWritten;
+    _postWritten = null;
+    return written;
+  }
+
+  KapyMention _postMention(String noteId) => KapyMention(
+    kind: KapyMentionKind.note,
+    id: noteId,
+    label: _notes.byId(noteId)?.title ?? Note.dayEntryTitle,
+    noteIds: [noteId],
+  );
+
+  /// Asks for a post for [network] from [notes] on the current chat: the
+  /// next version of [draftId], or a new draft titled [title], or by the
+  /// day of a day's My day. [announce] has the window show the chat.
+  Future<void> _askPost(
+    List<Note> notes,
+    PostNetwork network, {
+    required String question,
+    String? title,
+    String? draftId,
+    bool announce = true,
+  }) {
+    _store.postNetwork = network;
+    final first = notes.first;
+    return _ask(
+      question,
+      mentions: [for (final note in notes) _postMention(note.id)],
+      post: (
+        network: network,
+        noteIds: [for (final note in notes) note.id],
+        title:
+            title ?? postDraftTitle(_library?.dayOf(first) ?? first.createdAt),
+        draftId: draftId,
+      ),
+      announcePost: announce,
+    );
+  }
+
+  /// [said], a post's answer, with each sentence its note doesn't hold
+  /// ([claimsNotInNote], against the note and what the person [asked])
+  /// written again once by [using] ([reaskQuestion]), where that holds.
+  /// Kapy AI Cloud is asked again only once its server lets the re-ask of a
+  /// post through without a credit ([postReaskOnCloud]); otherwise, and
+  /// whatever fails, the sentence stays for the draft to mark.
+  Future<String> _checkedPost(
+    String said,
+    _PostAsk post,
+    KapyModel using,
+    String asked,
+  ) async {
+    final notes = _postNotes(post.noteIds);
+    final page = draftBeingWritten(said);
+    if (notes == null || page == null) return said;
+    final text = '${_postText(notes)}\n\n$asked';
+    final flagged = claimsNotInNote(page.text, text);
+    if (flagged.isEmpty) return said;
+    if (using.kind == KapyModelKind.cloud && !postReaskOnCloud) return said;
+    try {
+      final rewritten = await _engineFor(using).answer(
+        using,
+        AnswerRequest(
+          question: reaskQuestion(
+            notes.length == 1 ? notes.single.title : post.title,
+            [
+              for (final sentence in flagged)
+                page.text.substring(sentence.start, sentence.end),
+            ],
+          ),
+          notes: [
+            for (final note in notes)
+              ReadNote(
+                id: '',
+                title: note.title,
+                text: note.body,
+                edited: note.updatedAt,
+              ),
+          ],
+          today: _now(),
+          ownInstructions: reaskInstructions,
+        ),
+      );
+      final fixed = inTheirCase(
+        withRewrites(page.text, flagged, rewritten, text),
+        noteCase(_postText(notes)),
+      );
+      return fixed == page.text ? said : said.replaceFirst(page.text, fixed);
+    } catch (error) {
+      debugPrint(
+        'KapyNotes: a post\'s sentence could not be asked again: '
+        '${error.runtimeType}',
+      );
+      return said;
+    }
   }
 
   @override
@@ -1809,7 +2171,10 @@ class KapyAiController extends KapyAi {
     ({Note note, NoteVoiceRef ref})? voice,
     KapyModel using,
   ) async {
-    final memories = _memoriesFor(question.text);
+    final post = _postAsks[question.id];
+    final memories = post != null
+        ? const <String>[]
+        : _memoriesFor(question.text);
     final hidden = {
       for (final note in _notes.allNotes)
         if ((note.isHidden && !_hiddenOpen) || note.isTrashed) note.id,
@@ -1833,31 +2198,44 @@ class KapyAiController extends KapyAi {
         message.id,
     };
     final draftId = _draftAsks[question.id];
-    final draft = draftId == null ? null : latestDraft(readable, draftId);
+    final draftVersion = _draftVersionAsks[question.id];
+    final draft = draftId == null
+        ? null
+        : draftVersions(
+                readable,
+                draftId,
+              ).where((one) => one.messageId == draftVersion).lastOrNull ??
+              latestDraft(readable, draftId);
     if (draftId != null && draft == null) {
       throw const AnswerFailed(_draftUnread, retry: false);
+    }
+    // A post reads its own notes alone, and only while Kapy AI may.
+    if (post != null && _postNotes(post.noteIds) == null) {
+      throw const AnswerFailed(_postUnread, retry: false);
     }
     if (draft != null &&
         onDevice &&
         draft.text.length > _budgetFor(using).chars ~/ 2) {
       throw const AnswerFailed(_draftTooLong, retry: false);
     }
-    final picks = onDevice
+    final picks = onDevice || post != null
         ? const <KapyMessage>[]
         : earlierPicks(earlier, history, question.text);
     final everything = _readsEverything(using);
     final lately = everything && asksAboutLately(question.text);
-    final span = voice == null && chat.scope == null
+    final span = voice == null && chat.scope == null && post == null
         ? askedSpan(question.text, _now(), firstWeekday: _firstWeekday())
         : null;
-    var facts = await _factsFor(
-      question,
-      voice: voice,
-      chat: chat,
-      lately: lately,
-      span: span,
-    );
-    final meeting = voice == null && chat.scope == null
+    var facts = post != null
+        ? null
+        : await _factsFor(
+            question,
+            voice: voice,
+            chat: chat,
+            lately: lately,
+            span: span,
+          );
+    final meeting = voice == null && chat.scope == null && post == null
         ? meetings?.call(question.text)
         : null;
     RetrievalBudget budgetBeside(String? facts) {
@@ -1907,6 +2285,7 @@ class KapyAiController extends KapyAi {
     // written, without the results beside them.
     final changes =
         draftId == null &&
+        post == null &&
         _library != null &&
         voice == null &&
         period == null &&
@@ -1915,6 +2294,7 @@ class KapyAiController extends KapyAi {
     // own: not about a recording, a period, a meeting or files, nor a change.
     final looks =
         using.kind == KapyModelKind.cloud &&
+        post == null &&
         _library != null &&
         voice == null &&
         period == null &&
@@ -1969,7 +2349,7 @@ class KapyAiController extends KapyAi {
     var retrieval = search();
     // Matches that were weak or none read the recent notes, and with them
     // the last week's days and the open tasks.
-    if (retrieval.recent && !lately) {
+    if (retrieval.recent && !lately && post == null) {
       final more = await _factsFor(
         question,
         voice: voice,
@@ -2112,7 +2492,7 @@ class KapyAiController extends KapyAi {
     if (!kapyAiResearch && act != null && asksForResearch(question.text)) {
       notLookedUp(_knownOnly);
     }
-    final webSearch = _webSearchFor(question, using);
+    final webSearch = post != null ? null : _webSearchFor(question, using);
     final agreed =
         webSearch == KapyWebSearch.on && _searchFor?.id == question.id
         ? _searchFor
@@ -2213,7 +2593,9 @@ class KapyAiController extends KapyAi {
       lookups: lookups,
       handles: given,
       changesDraft: draft != null,
+      post: post?.network,
       rememberCheck:
+          post == null &&
           using.kind == KapyModelKind.cloud &&
           act == null &&
           media.images.isEmpty &&
@@ -2225,19 +2607,38 @@ class KapyAiController extends KapyAi {
     KapyEnd? end;
     Object? failure;
     final engine = _engineFor(using);
+    // Kapy AI Cloud's server writes a post as theirs itself: no dash as a
+    // pause, capitals as their notes have them.
+    final theirs =
+        post != null && act == null && using.kind != KapyModelKind.cloud
+        ? _postNotes(post.noteIds)?.map((note) => note.body).join('\n')
+        : null;
     if (act == null && engine is StreamingAnswerEngine) {
+      final pieces = engine.stream(using, request());
       (text, end, failure) = await _written(
         chat.id,
-        engine.stream(using, request()),
+        theirs == null ? pieces : streamAsTheirs(pieces, theirs),
       );
     } else {
       text = await engine.answer(using, request());
+      if (theirs != null) text = asTheirs(text, theirs);
       Haptics.answerStarted();
     }
     final cloud = using.kind == KapyModelKind.cloud;
     final searched = cloud && kapyAiResearch ? _cloud.web : null;
     final id = NotesStore.newId();
     var said = given?.kept(text) ?? text;
+    if (post != null && act == null) {
+      said = await _checkedPost(
+        said,
+        post,
+        using,
+        [
+          if (post.draftId case final draft?) postAskedOf(chat.messages, draft),
+          question.text,
+        ].join('\n'),
+      );
+    }
     KapyAct? changed;
     if (act != null) {
       final reply = parseActReply(text);
@@ -2343,6 +2744,13 @@ class KapyAiController extends KapyAi {
                       said,
                       earlier: now.messages,
                       changing: draft?.id,
+                      post: post == null
+                          ? null
+                          : (
+                              network: post.network,
+                              title: post.title,
+                              draftId: post.draftId,
+                            ),
                       calculator: _calculator?.call(),
                     )
                   : said,
@@ -2364,6 +2772,25 @@ class KapyAiController extends KapyAi {
           ],
         ),
       );
+    }
+    // A post written opens its draft, and Try again writes the next
+    // version of the same draft.
+    if (post != null) {
+      final kept = _chat(chat.id)?.messages.lastOrNull;
+      final written = kept?.id == id
+          ? draftsIn([kept!]).where((one) => one.network != null).firstOrNull
+          : null;
+      if (written != null) {
+        _postAsks[question.id] = (
+          network: post.network,
+          noteIds: post.noteIds,
+          title: post.title,
+          draftId: written.id,
+        );
+        if (post.draftId == null) {
+          _postWritten = (chatId: chat.id, draftId: written.id);
+        }
+      }
     }
     final noticed = cloud ? _cloud.remembered?.fact : null;
     if (noticed != null) _keepNoticed(question, noticed);
@@ -2626,8 +3053,11 @@ class KapyAiController extends KapyAi {
   /// Said when a draft is too long to keep as a note.
   static const _draftTooLongForNote = 'This draft is too long for a note.';
 
-  /// Said for a question to change a draft that came from a note Kapy AI
-  /// may not read now.
+  /// Said for a question to change a post that came from a note Kapy AI
+  /// may no longer read.
+  static const _postUnread =
+      'Kapy AI can no longer read the note this post came from.';
+
   static const _draftUnread =
       'Kapy AI can’t read this draft now, since it came from a note in '
       'Hidden Notes or Recently deleted.';
@@ -3625,6 +4055,16 @@ typedef _Suggestion = ({
 });
 
 /// The person stopped an answer before it said anything.
+/// A question that asks for a post: the network, the day's note, the
+/// draft's title, and the draft it writes the next version of, or null for
+/// a new one.
+typedef _PostAsk = ({
+  PostNetwork network,
+  List<String> noteIds,
+  String title,
+  String? draftId,
+});
+
 class _Stopped implements Exception {
   const _Stopped();
 }

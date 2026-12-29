@@ -8,6 +8,7 @@ import '../../ai/answer_handles.dart';
 import '../../ai/answer_markdown.dart';
 import '../../ai/kapy_ai.dart';
 import '../../ai/kapy_pages.dart';
+import '../../ai/posts.dart';
 import '../../core/platform.dart';
 import '../../core/region_time.dart';
 import '../../core/theme.dart';
@@ -19,6 +20,7 @@ import '../floating_glass.dart';
 import 'kapy_ai_links.dart';
 import 'kapy_ai_markdown.dart';
 import 'kapy_ai_parts.dart';
+import 'kapy_ai_post.dart';
 
 /// Drafts: what Kapy AI writes for the person to keep, a ":::page" in an
 /// answer. In the chat it is a card of one fixed height; opened, it is the
@@ -305,6 +307,7 @@ class KapyDraftView extends StatefulWidget {
     this.version,
     this.changing = false,
     this.share,
+    this.shown,
     this.now = DateTime.now,
   });
 
@@ -327,11 +330,16 @@ class KapyDraftView extends StatefulWidget {
   /// it streams in here.
   final bool changing;
 
-  /// The slot for the app's one Share sheet (KAPY-355's `ShareOut`, in
-  /// lib/ui/share_dialog.dart): a button that shares [text], what Copy
-  /// copies, under the same rules. Null draws none: a draft has no Share of
-  /// its own.
-  final Widget Function(BuildContext context, String text)? share;
+  /// The slot for the one Share's way out of a post (one-share.md, in
+  /// lib/ui/share_dialog.dart): its main button for the network, handed
+  /// [text], what Copy copies. Only a post fills it; null draws none, and
+  /// any other draft has no Share of its own.
+  final Widget Function(BuildContext context, String text, PostNetwork network)?
+  share;
+
+  /// Where the version on screen is kept for the field beside the draft,
+  /// so a question asked there changes the version being looked at.
+  final KapyDraftShown? shown;
 
   final DateTime Function() now;
 
@@ -339,9 +347,21 @@ class KapyDraftView extends StatefulWidget {
   State<KapyDraftView> createState() => _KapyDraftViewState();
 }
 
+/// The version a [KapyDraftView] has on screen, as the answer holding it;
+/// null for the latest.
+class KapyDraftShown {
+  String? version;
+}
+
 class _KapyDraftViewState extends State<KapyDraftView> {
-  /// The answer holding the version on screen; null for the latest.
-  late String? _shown = widget.version;
+  /// The answer holding the version on screen; null for the latest. It is
+  /// what [KapyDraftView.shown] holds, for a question asked beside it.
+  late String? _shownVersion = widget.version;
+  String? get _shown => _shownVersion;
+  set _shown(String? version) {
+    _shownVersion = version;
+    widget.shown?.version = version;
+  }
 
   /// How many versions there were when last drawn: a new one shows itself.
   int? _count;
@@ -369,6 +389,7 @@ class _KapyDraftViewState extends State<KapyDraftView> {
     _ask.addListener(_typed);
     _edit.addListener(_typed);
     _ai.addListener(_followAsked);
+    widget.shown?.version = _shown;
   }
 
   @override
@@ -406,6 +427,7 @@ class _KapyDraftViewState extends State<KapyDraftView> {
       _askedStarted = true;
     } else if (_askedStarted) {
       _asked = _askedStarted = false;
+      _writingFor = null;
     }
   }
 
@@ -572,22 +594,32 @@ class _KapyDraftViewState extends State<KapyDraftView> {
     }
     final idle = !writing && draft != null;
     final text = draft == null ? '' : AnswerHandles.words(draft.text);
+    final network = draft?.network;
+    final share = network == null ? null : widget.share;
+    final copyIsMain =
+        share != null &&
+        network == PostNetwork.instagram &&
+        !AppPlatform.isMobile;
     final actions = <Widget>[
-      if (widget.share case final share? when idle) share(context, text),
-      KapyAiIconButton(
-        key: const ValueKey('kapy-ai-draft-copy'),
-        icon: KapyIcons.copyRounded,
-        tooltip: 'Copy',
-        extent: _iconExtent,
-        iconSize: _iconSize,
-        radius: _iconExtent / 2,
-        onPressed: idle
-            ? () {
-                unawaited(Clipboard.setData(ClipboardData(text: text)));
-                Toast.show(context, 'Copied', icon: KapyIcons.copyRounded);
-              }
-            : null,
-      ),
+      if (share != null && idle) ...[
+        share(context, text, network!),
+        const SizedBox(width: 4),
+      ],
+      if (!copyIsMain)
+        KapyAiIconButton(
+          key: const ValueKey('kapy-ai-draft-copy'),
+          icon: KapyIcons.copyRounded,
+          tooltip: 'Copy',
+          extent: _iconExtent,
+          iconSize: _iconSize,
+          radius: _iconExtent / 2,
+          onPressed: idle
+              ? () {
+                  unawaited(Clipboard.setData(ClipboardData(text: text)));
+                  Toast.show(context, 'Copied', icon: KapyIcons.copyRounded);
+                }
+              : null,
+        ),
       KapyAiIconButton(
         key: const ValueKey('kapy-ai-draft-edit'),
         icon: KapyIcons.editOutlined,
@@ -597,13 +629,29 @@ class _KapyDraftViewState extends State<KapyDraftView> {
         radius: _iconExtent / 2,
         onPressed: idle && !_ai.answering ? () => _startEditing(draft) : null,
       ),
-      const SizedBox(width: 4),
-      _SaveButton(
-        big: _phone,
-        onPressed: idle && _ai.canKeepDrafts
-            ? (button) => unawaited(_save(button, chat, draft))
-            : null,
-      ),
+      if (share != null)
+        Builder(
+          builder: (button) => KapyAiIconButton(
+            key: const ValueKey('kapy-ai-draft-more'),
+            icon: KapyIcons.moreHorizontalRounded,
+            tooltip: 'More',
+            extent: _iconExtent,
+            iconSize: _iconSize,
+            radius: _iconExtent / 2,
+            onPressed: idle && _ai.canKeepDrafts
+                ? () => unawaited(_save(button, chat, draft, post: true))
+                : null,
+          ),
+        )
+      else ...[
+        const SizedBox(width: 4),
+        _SaveButton(
+          big: _phone,
+          onPressed: idle && _ai.canKeepDrafts
+              ? (button) => unawaited(_save(button, chat, draft))
+              : null,
+        ),
+      ],
     ];
     if (_beside) {
       return SizedBox(
@@ -825,9 +873,19 @@ class _KapyDraftViewState extends State<KapyDraftView> {
         streaming: true,
         style: reading,
       );
+    } else if (draft!.network != null) {
+      // A post is words that go out as the person's: plain, with what its
+      // note doesn't hold marked.
+      content = KapyPostText(
+        draft.text,
+        key: ValueKey('kapy-ai-draft-text-${draft.messageId}'),
+        style: reading,
+        note: draft.edited ? null : _ai.postNoteText(chat, widget.draftId),
+        asked: postAskedOf(chat.messages, widget.draftId),
+      );
     } else {
       content = KapyAiMarkdown(
-        draft!.text,
+        draft.text,
         key: ValueKey('kapy-ai-draft-text-${draft.messageId}'),
         sources: _ai.linkSources(chat, message!),
         style: reading,
@@ -869,7 +927,22 @@ class _KapyDraftViewState extends State<KapyDraftView> {
                   ],
                 ),
         ),
+        if (_postOf(versions) case final network?) ...[
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: PostNetworkChoice(
+              chosen: writing != null ? _writingFor ?? network : network,
+              written: {for (final version in versions) ?version.network},
+              touch: _phone,
+              onPick: writing != null || _editing || _ai.answering
+                  ? null
+                  : (picked) => _pickNetwork(chat, versions, picked),
+            ),
+          ),
+        ],
         content,
+        if (!_editing && writing == null && draft?.network != null)
+          ..._postFoot(chat, draft!, message!),
       ],
     );
     // Changed by hand on a phone there is no field under it, so its words
@@ -889,6 +962,94 @@ class _KapyDraftViewState extends State<KapyDraftView> {
     );
   }
 
+  /// The network the version on screen is written for, while the draft is
+  /// a post.
+  PostNetwork? _postOf(List<KapyDraft> versions) {
+    if (versions.isEmpty || versions.first.network == null) return null;
+    final at = versions.indexWhere((draft) => draft.messageId == _shown);
+    return versions[at < 0 ? versions.length - 1 : at].network ??
+        versions.lastWhere((draft) => draft.network != null).network;
+  }
+
+  /// The network a version being written is for, picked here.
+  PostNetwork? _writingFor;
+
+  /// A network already written shows its version again, free; another
+  /// writes the next version for it, counted as any question is.
+  void _pickNetwork(
+    KapyChat chat,
+    List<KapyDraft> versions,
+    PostNetwork network,
+  ) {
+    final written = versions
+        .where((draft) => draft.network == network)
+        .lastOrNull;
+    if (written != null) {
+      setState(() => _shown = written.messageId);
+      return;
+    }
+    setState(() {
+      _asked = true;
+      _askedStarted = false;
+      _writingFor = network;
+    });
+    unawaited(_ai.writePostFor(chat, widget.draftId, network));
+  }
+
+  /// Under a post: how long it is, and the quiet row that offers another
+  /// post from the same day when the answer named one and every word of it
+  /// is the note's.
+  List<Widget> _postFoot(KapyChat chat, KapyDraft draft, KapyMessage message) {
+    final palette = context.palette;
+    final network = draft.network!;
+    final words = postWordsOf(AnswerHandles.words(draft.text));
+    final count = words.runes.length;
+    final size = network == PostNetwork.x || network == PostNetwork.threads
+        ? '$count of ${network.limit} characters'
+        : draftSize(answerBlocks(draft.text));
+    final note = _ai.postNoteText(chat, widget.draftId);
+    final label = anotherPostIn(message.text);
+    final another = label != null && note != null && tracesTo(label, note)
+        ? label
+        : null;
+    final line = widget.share != null && !AppPlatform.isMobile
+        ? postOpenLine(network)
+        : null;
+    return [
+      const SizedBox(height: 14),
+      Text(
+        size,
+        key: const ValueKey('post-size'),
+        style: kapyText(12, 16, palette.textTertiary),
+      ),
+      if (line != null) ...[
+        const SizedBox(height: 6),
+        Text(
+          line,
+          key: const ValueKey('post-open-line'),
+          style: kapyText(12, 16, palette.textTertiary),
+        ),
+      ],
+      if (another != null) ...[
+        const SizedBox(height: 10),
+        AnotherPostRow(
+          label: another,
+          from: _ai.postFromDay(chat, widget.draftId)
+              ? 'this day'
+              : _ai.postSources(chat, widget.draftId).length > 1
+              ? 'these notes'
+              : 'this note',
+          credit: chat.model.kind == KapyModelKind.cloud,
+          onTap: _ai.answering
+              ? null
+              : () => unawaited(
+                  _ai.makeAnotherPost(chat, widget.draftId, another),
+                ),
+        ),
+      ],
+    ];
+  }
+
   void _saveEdit(KapyChat chat) {
     if (!_ai.saveDraftEdit(chat, widget.draftId, _edit.text)) return;
     setState(() {
@@ -900,8 +1061,9 @@ class _KapyDraftViewState extends State<KapyDraftView> {
   Future<void> _save(
     BuildContext button,
     KapyChat chat,
-    KapyDraft draft,
-  ) async {
+    KapyDraft draft, {
+    bool post = false,
+  }) async {
     final beside = widget.noteBeside;
     final box = button.findRenderObject()! as RenderBox;
     final choice = await showKapyContextMenu<String>(
@@ -912,9 +1074,9 @@ class _KapyDraftViewState extends State<KapyDraftView> {
           heading: null,
           groups: [
             [
-              const KapyMenuAction(
+              KapyMenuAction(
                 value: 'new',
-                label: 'New note',
+                label: post ? 'Save as a note' : 'New note',
                 icon: KapyIcons.noteOutlined,
               ),
               if (beside != null)
@@ -1059,7 +1221,7 @@ class _KapyDraftViewState extends State<KapyDraftView> {
       _asked = true;
       _askedStarted = false;
     });
-    unawaited(_ai.askAboutDraft(chat, widget.draftId, words));
+    unawaited(_ai.askAboutDraft(chat, widget.draftId, words, version: _shown));
   }
 }
 
@@ -1134,6 +1296,8 @@ Future<void> showKapyDraftScreen(
   required ValueChanged<String> onOpenNote,
   String? version,
   KapyDraftNoteBeside? noteBeside,
+  Widget Function(BuildContext context, String text, PostNetwork network)?
+  share,
   DateTime Function() now = DateTime.now,
 }) {
   final navigator = Navigator.of(context, rootNavigator: true);
@@ -1167,6 +1331,7 @@ Future<void> showKapyDraftScreen(
             version: version,
             layout: KapyDraftLayout.screen,
             noteBeside: noteBeside,
+            share: share,
             now: now,
             onClose: close,
             onOpenNote: (id) {

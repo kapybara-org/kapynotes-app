@@ -189,6 +189,7 @@ import 'kapy_ai/kapy_ai_mentions.dart' show KapyMentionPlace;
 import 'kapy_ai/kapy_ai_attach.dart' show kapyAttachFiles;
 import 'kapy_ai/kapy_ai_media.dart';
 import 'kapy_ai/kapy_ai_panel.dart';
+import 'kapy_ai/kapy_ai_post.dart' show MakePostChip;
 import 'kapy_ai/kapy_ai_talk.dart';
 import 'kapy_ai/kapy_ask_bar.dart';
 import 'kapy_ai/kapy_ai_quick.dart';
@@ -2722,11 +2723,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             ),
       onRewrite: widget.summarizer == null || ref.transcript == null
           ? null
-          : (instruction) => widget.summarizer!.rewrite(
+          : (instruction, {post}) => widget.summarizer!.rewrite(
               text: ref.transcript!.text,
               lang: ref.transcript!.lang,
               instruction: instruction,
               jobId: ref.transcript!.jobId,
+              post: post,
             ),
       summaryInstruction: widget.voicePrefs?.effectiveSummaryInstruction,
       onSaveSummaryInstruction: widget.voicePrefs == null
@@ -6562,11 +6564,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// Every way [note] leaves the app from Share besides people and the link.
-  ShareOut _shareOut(Note note) => ShareOut(
-    text: () async => renderNoteShareText(_exportRequest(note).read()),
-    saveAsFile: () => _exportNote(note),
-    page: _sharePage(note),
-  );
+  ShareOut _shareOut(Note note) {
+    final ai = _kapyAi;
+    final post = ai != null && _canMakePost(note);
+    return ShareOut(
+      text: () async => renderNoteShareText(_exportRequest(note).read()),
+      saveAsFile: () => _exportNote(note),
+      makePost: post ? () => unawaited(ai.makePost(note.id)) : null,
+      postSpendsCredit: post && _postSpendsCredit(ai),
+      page: _sharePage(note),
+    );
+  }
 
   /// [note] as a page: a meeting's chosen parts when it has its notes, or
   /// the note itself; with a meeting's guests to fill in.
@@ -6888,6 +6896,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// The search fields' words follow the Settings switch, so they are drawn
   /// again when it changes.
   void _onKapyAi() {
+    // Make a post asked from anywhere, My day's chip or the Share sheet's
+    // More, shows its chat, where the draft opens once written.
+    if (_kapyAi?.takePostAsked() != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (_kapySheet != null || (_kapyPanel.isOpen && !_onPhone)) {
+          _kapyPanel.closeDraft();
+          return;
+        }
+        _openKapyAi(aboutNote: false);
+      });
+    }
     if (_kapyAiOn == _kapyAiWasOn) return;
     unawaited(_shares.tellKapyAi(on: _kapyAiOn));
     setState(() => _kapyAiWasOn = _kapyAiOn);
@@ -7044,6 +7064,40 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _showKapySheet(ai, rest: fromNote && noteId != null, typing: typing);
   }
 
+  /// Make a post, under the words of a day's My day note (KAP-1079): never
+  /// on a meeting's note or a hidden one, nor while Kapy AI is off. Until
+  /// the first post it says what one costs on Kapy AI Cloud. Any other note
+  /// offers it in Share's More and among Kapy AI's suggestions.
+  Widget? _makePostChip(Note note, {required bool touch}) {
+    final ai = _kapyAi;
+    if (ai == null || !isDayEntry(note) || !_canMakePost(note)) return null;
+    return ListenableBuilder(
+      listenable: ai,
+      builder: (context, _) => MakePostChip(
+        touch: touch,
+        credit: _postSpendsCredit(ai),
+        onPressed: ai.answering ? null : () => unawaited(ai.makePost(note.id)),
+      ),
+    );
+  }
+
+  /// Whether [note] offers Make a post, from My day's chip, Share or Kapy
+  /// AI's suggestions: a day's My day with words, or a note with enough of
+  /// them, never a meeting's or a hidden one, nor while Kapy AI is off.
+  bool _canMakePost(Note note) {
+    final ai = _kapyAi;
+    return ai != null &&
+        ai.enabled &&
+        !note.isHidden &&
+        !_meetingWritten(note) &&
+        widget.days?.meetingOf(note.id) == null &&
+        ai.canMakePost(note.id);
+  }
+
+  /// Until the first post, what one costs on Kapy AI Cloud is said.
+  static bool _postSpendsCredit(KapyAi ai) =>
+      !ai.postsMade && ai.defaultModel.kind == KapyModelKind.cloud;
+
   /// Keeps what is typed as Kapy AI opens for its field, which takes the
   /// keyboard a frame or more later: before then it would land in the note,
   /// and a question typed at once be split between the two (KAP-764).
@@ -7163,6 +7217,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               : null,
           addTalkTime: () => addTalkTimeFrom(context, widget.account?.billing),
           talkTimeChanges: widget.account?.billing,
+          offersPost: (noteId) => switch (widget.notes.byId(noteId)) {
+            final note? => _canMakePost(note),
+            null => false,
+          },
         ),
       ),
     );
@@ -12836,7 +12894,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             : note != null && _meetingWritten(note)
             ? kapyMeetingSuggestions(person: person)
             : note != null
-            ? kapyNoteSuggestions(person: person)
+            ? kapyNoteSuggestions(person: person, post: _canMakePost(note))
             : kapyPageSuggestions(page, _pageFacts(ai)),
         viewLabel: note == null && period == null ? _askViewLabel : null,
         dictation: _dictation,
@@ -14418,6 +14476,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               ? () => unawaited(_openAskBox(note: note))
               : null,
           askRoom: _asksAboutNote(note) ? _notePillRoom : 0,
+          underWords: _makePostChip(note, touch: true),
           resultsVisible: true,
           calculationsHidden: widget.notes.calculationsHidden(note.id),
           onCalculations: (calculates) => _sayCalculates(note.id, calculates),
@@ -14540,6 +14599,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               _publishPreparedImage(note.id, staged, prepared),
           engine: widget.engines.engine,
           highlighter: widget.engines.highlighter,
+          underWords: _makePostChip(note, touch: !AppPlatform.hasPointer),
           resultsVisible: widget.prefs.resultsVisible,
           calculationsHidden: widget.notes.calculationsHidden(note.id),
           onCalculations: (calculates) => _sayCalculates(note.id, calculates),

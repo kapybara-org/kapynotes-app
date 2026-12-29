@@ -767,8 +767,11 @@ final _directiveEnd = RegExp(r'^\s{0,3}:::\s*$');
 /// waits for its line to end.
 final _directiveMark = RegExp(r'^\s{0,3}:{1,3}([ \t]*[a-z]*([ \t].*)?)?$');
 
-/// The id the app gives a page, after its title: `{#k7f2}`, `{#k7f2 edited}`.
-final answerPageId = RegExp(r'\s*\{#([a-z0-9]{1,16})( edited)?\}\s*$');
+/// The id the app gives a page, after its title: `{#k7f2}`, `{#k7f2 edited}`,
+/// and for a post the network it is written for (3), `{#k7f2 post=x}`.
+final answerPageId = RegExp(
+  r'\s*\{#([a-z0-9]{1,16})( edited)?(?: post=(linkedin|x|instagram|threads))?\}\s*$',
+);
 
 /// A picture alone on its line, and any picture at all.
 final _pictureLine = RegExp(r'^\s*!\[([^\]]*)\]\(\s*kapy:([^)\s]+)\s*\)\s*$');
