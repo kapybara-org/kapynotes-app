@@ -1,7 +1,8 @@
 # The Snap Store's package of Kapy Notes: a strictly confined snap packed
 # from the Linux release tarball (packaging/linux/snap), installed on
-# GitHub's Ubuntu 24.04 runner and checked there (packaging/linux/snap/check.sh),
-# and kept as this run's artifact, for amd64 and arm64.
+# GitHub's Ubuntu 24.04 runner and checked there (check.sh, then
+# meeting_check.sh for meeting notes, both in packaging/linux/snap), and
+# kept as this run's artifact, for amd64 and arm64.
 #
 # Run it from Actions with a release's tag, such as v1.39.2, to pack that
 # release's own tarballs. An empty tag, as on a pull request, builds the
@@ -24,6 +25,8 @@ on:
       - packaging/linux/snap/**
       - linux/runner/main.cc
       - lib/core/platform.dart
+      - packaging/linux/bundled_sources.txt
+      - lib/meetings/linux_*.dart
 
 permissions:
   contents: read
@@ -150,7 +153,8 @@ jobs:
         run: |
           sudo sh .github/apt-mirrors.sh
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb x11-utils x11-apps dbus-user-session python3
+          sudo apt-get install -y --no-install-recommends xvfb x11-utils x11-apps dbus-user-session python3 \
+            pipewire pipewire-pulse wireplumber pulseaudio-utils xdotool imagemagick tesseract-ocr python3-gi
           sudo snap install snapcraft --classic
 
       # On the host rather than in LXD: the runner is already a clean
@@ -171,6 +175,9 @@ jobs:
           mkdir -p ~/.local/share
           packaging/linux/snap/check.sh dist/kapy-notes_*_${{ matrix.snaparch }}.snap check-out
 
+      - name: Meeting notes in the snap
+        run: packaging/linux/snap/meeting_check.sh meeting-out
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -178,4 +185,5 @@ jobs:
           path: |
             dist/kapy-notes_*.snap
             check-out
+            meeting-out
           if-no-files-found: warn

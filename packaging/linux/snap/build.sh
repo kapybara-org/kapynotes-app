@@ -9,9 +9,9 @@
 # The tarball's arch picks the snap's, and only that arch's machine can pack
 # it. Its version, the store description in description.txt and the icon from
 # the tarball fill in snapcraft.yaml, in a project folder of its own under
-# build/snap/<arch>/ with shared-notes beside it, then `snapcraft pack`
-# builds it, in an LXD container unless SNAPCRAFT_BUILD_ENVIRONMENT says
-# otherwise.
+# build/snap/<arch>/ with shared-notes, source_notice.py and
+# ../bundled_sources.txt beside it, then `snapcraft pack` builds it, in an
+# LXD container unless SNAPCRAFT_BUILD_ENVIRONMENT says otherwise.
 
 set -euo pipefail
 
@@ -44,6 +44,7 @@ cp "$TARBALL" "$PROJECT/kapynotes-linux.tar.gz"
 tar -xzOf "$TARBALL" kapynotes/share/icons/hicolor/256x256/apps/com.kapybara.kapynotes.png >"$PROJECT/icon.png"
 mkdir -p "$PROJECT/launcher/bin"
 cp "$HERE/shared-notes" "$PROJECT/launcher/bin/shared-notes"
+cp "$HERE/source_notice.py" "$HERE/../bundled_sources.txt" "$PROJECT/"
 
 # The description, indented under the block scalar it fills.
 description="$(sed 's/^/  /; s/^  $//' "$HERE/description.txt")"
