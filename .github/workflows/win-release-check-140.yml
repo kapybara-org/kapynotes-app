@@ -1,4 +1,4 @@
-# One-off (KAPY-116): the Windows half of 1.40.0's release check, on the
+# One-off (KAPY-116): the Windows half of 1.41.0's release check, on the
 # release's own setup.exe. Started only by a push to its own branch; it ships
 # nothing and uses no secrets. Delete with the branch.
 #
@@ -6,6 +6,7 @@
 #           new version while it records. REAL_UPDATE=1 (release day, after
 #           publishing) clicks 1.39.2's own "Update to … and restart";
 #           empty starts the new setup.exe the way that click does.
+#  features: 1.41.0's new parts, once each (features.ps1).
 #  meeting: the new version installed fresh; the speech model through
 #           Settings › Voice; a stand-in call noticed, asked, recorded,
 #           stopped by itself, written with both sides' words, played.
@@ -24,19 +25,19 @@ permissions:
   contents: read
 
 env:
-  OLD_URL: https://dl.kapynotes.com/downloads/KapyNotes-1.39.2-setup.exe
-  RUN_ID: '52564425664'
+  OLD_URL: https://dl.kapynotes.com/downloads/KapyNotes-1.40.1-setup.exe
+  RUN_ID: '52632887854'
   ARTIFACT: windows
-  TOOLS_REF: 6baa77f4131c6ea237f2bd6214f3f45e1e4a183c
-  NEW_VERSION: 1.40.1.118
-  REAL_UPDATE: '1'
+  TOOLS_REF: 9097023ce0cf07cf5c0fb3930bfcf5e230bfb0e4
+  NEW_VERSION: 1.41.0.119
+  REAL_UPDATE: ''
 
 jobs:
   check:
     strategy:
       fail-fast: false
       matrix:
-        part: [update, meeting]
+        part: [update, meeting, features]
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -83,7 +84,7 @@ jobs:
           $real = @{}; if ($env:REAL_UPDATE) { $real.Real = $true }
           .\ci\kapy116\win\update.ps1 -Old "$env:RUNNER_TEMP\old-setup.exe" -New $env:NEW_SETUP -Audio "$env:RUNNER_TEMP\mcheck\Release\kapyaudio.exe" -Out "$env:GITHUB_WORKSPACE\out" -NewVersion $env:NEW_VERSION @real
       - name: Install the new version
-        if: matrix.part == 'meeting'
+        if: matrix.part == 'meeting' || matrix.part == 'features'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
@@ -102,6 +103,11 @@ jobs:
         shell: powershell
         timeout-minutes: 45
         run: .\ci\kapy116\win\meeting.ps1 -Bin "$env:RUNNER_TEMP\mcheck\Release" -Out "$env:GITHUB_WORKSPACE\out"
+      - name: 1.41.0's new parts
+        if: matrix.part == 'features'
+        shell: powershell
+        timeout-minutes: 20
+        run: .\ci\kapy116\win\features.ps1 -Out "$env:GITHUB_WORKSPACE\out"
       - name: Results
         if: always()
         shell: pwsh
