@@ -329,11 +329,12 @@ class KapyDraftView extends StatefulWidget {
   /// it streams in here.
   final bool changing;
 
-  /// The slot for the app's one Share sheet (KAPY-355's `ShareOut`, in
-  /// lib/ui/share_dialog.dart): a button that shares [text], what Copy
-  /// copies, under the same rules. Null draws none: a draft has no Share of
-  /// its own.
-  final Widget Function(BuildContext context, String text)? share;
+  /// The slot for the one Share's way out of a post (one-share.md, in
+  /// lib/ui/share_dialog.dart): its main button for the network, handed
+  /// [text], what Copy copies. Only a post fills it; null draws none, and
+  /// any other draft has no Share of its own.
+  final Widget Function(BuildContext context, String text, PostNetwork network)?
+  share;
 
   final DateTime Function() now;
 
@@ -575,22 +576,32 @@ class _KapyDraftViewState extends State<KapyDraftView> {
     }
     final idle = !writing && draft != null;
     final text = draft == null ? '' : AnswerHandles.words(draft.text);
+    final network = draft?.network;
+    final share = network == null ? null : widget.share;
+    final copyIsMain =
+        share != null &&
+        network == PostNetwork.instagram &&
+        !AppPlatform.isMobile;
     final actions = <Widget>[
-      if (widget.share case final share? when idle) share(context, text),
-      KapyAiIconButton(
-        key: const ValueKey('kapy-ai-draft-copy'),
-        icon: KapyIcons.copyRounded,
-        tooltip: 'Copy',
-        extent: _iconExtent,
-        iconSize: _iconSize,
-        radius: _iconExtent / 2,
-        onPressed: idle
-            ? () {
-                unawaited(Clipboard.setData(ClipboardData(text: text)));
-                Toast.show(context, 'Copied', icon: KapyIcons.copyRounded);
-              }
-            : null,
-      ),
+      if (share != null && idle) ...[
+        share(context, text, network!),
+        const SizedBox(width: 4),
+      ],
+      if (!copyIsMain)
+        KapyAiIconButton(
+          key: const ValueKey('kapy-ai-draft-copy'),
+          icon: KapyIcons.copyRounded,
+          tooltip: 'Copy',
+          extent: _iconExtent,
+          iconSize: _iconSize,
+          radius: _iconExtent / 2,
+          onPressed: idle
+              ? () {
+                  unawaited(Clipboard.setData(ClipboardData(text: text)));
+                  Toast.show(context, 'Copied', icon: KapyIcons.copyRounded);
+                }
+              : null,
+        ),
       KapyAiIconButton(
         key: const ValueKey('kapy-ai-draft-edit'),
         icon: KapyIcons.editOutlined,
@@ -600,13 +611,29 @@ class _KapyDraftViewState extends State<KapyDraftView> {
         radius: _iconExtent / 2,
         onPressed: idle && !_ai.answering ? () => _startEditing(draft) : null,
       ),
-      const SizedBox(width: 4),
-      _SaveButton(
-        big: _phone,
-        onPressed: idle && _ai.canKeepDrafts
-            ? (button) => unawaited(_save(button, chat, draft))
-            : null,
-      ),
+      if (share != null)
+        Builder(
+          builder: (button) => KapyAiIconButton(
+            key: const ValueKey('kapy-ai-draft-more'),
+            icon: KapyIcons.moreHorizontalRounded,
+            tooltip: 'More',
+            extent: _iconExtent,
+            iconSize: _iconSize,
+            radius: _iconExtent / 2,
+            onPressed: idle && _ai.canKeepDrafts
+                ? () => unawaited(_save(button, chat, draft, post: true))
+                : null,
+          ),
+        )
+      else ...[
+        const SizedBox(width: 4),
+        _SaveButton(
+          big: _phone,
+          onPressed: idle && _ai.canKeepDrafts
+              ? (button) => unawaited(_save(button, chat, draft))
+              : null,
+        ),
+      ],
     ];
     if (_beside) {
       return SizedBox(
@@ -966,6 +993,9 @@ class _KapyDraftViewState extends State<KapyDraftView> {
     final another = label != null && note != null && tracesTo(label, note)
         ? label
         : null;
+    final line = widget.share != null && !AppPlatform.isMobile
+        ? postOpenLine(network)
+        : null;
     return [
       const SizedBox(height: 14),
       Text(
@@ -973,6 +1003,14 @@ class _KapyDraftViewState extends State<KapyDraftView> {
         key: const ValueKey('post-size'),
         style: kapyText(12, 16, palette.textTertiary),
       ),
+      if (line != null) ...[
+        const SizedBox(height: 6),
+        Text(
+          line,
+          key: const ValueKey('post-open-line'),
+          style: kapyText(12, 16, palette.textTertiary),
+        ),
+      ],
       if (another != null) ...[
         const SizedBox(height: 10),
         AnotherPostRow(
@@ -999,8 +1037,9 @@ class _KapyDraftViewState extends State<KapyDraftView> {
   Future<void> _save(
     BuildContext button,
     KapyChat chat,
-    KapyDraft draft,
-  ) async {
+    KapyDraft draft, {
+    bool post = false,
+  }) async {
     final beside = widget.noteBeside;
     final box = button.findRenderObject()! as RenderBox;
     final choice = await showKapyContextMenu<String>(
@@ -1011,9 +1050,9 @@ class _KapyDraftViewState extends State<KapyDraftView> {
           heading: null,
           groups: [
             [
-              const KapyMenuAction(
+              KapyMenuAction(
                 value: 'new',
-                label: 'New note',
+                label: post ? 'Save as a note' : 'New note',
                 icon: KapyIcons.noteOutlined,
               ),
               if (beside != null)
@@ -1233,6 +1272,8 @@ Future<void> showKapyDraftScreen(
   required ValueChanged<String> onOpenNote,
   String? version,
   KapyDraftNoteBeside? noteBeside,
+  Widget Function(BuildContext context, String text, PostNetwork network)?
+  share,
   DateTime Function() now = DateTime.now,
 }) {
   final navigator = Navigator.of(context, rootNavigator: true);
@@ -1266,6 +1307,7 @@ Future<void> showKapyDraftScreen(
             version: version,
             layout: KapyDraftLayout.screen,
             noteBeside: noteBeside,
+            share: share,
             now: now,
             onClose: close,
             onOpenNote: (id) {

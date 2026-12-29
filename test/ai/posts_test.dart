@@ -330,26 +330,42 @@ void main() {
     test('LinkedIn and Instagram have no address that writes a post', () {
       expect(postIntentUri(PostNetwork.linkedin, 'Hi'), isNull);
       expect(postIntentUri(PostNetwork.instagram, 'Hi'), isNull);
-      expect(linkedInFeed.toString(), 'https://www.linkedin.com/feed/');
-      expect(
-        postShareFirst(PostNetwork.linkedin, 'Hi'),
-        PostShareFirst.copyThenOpen,
-      );
-      expect(postShareFirst(PostNetwork.instagram, 'Hi'), PostShareFirst.copy);
     });
 
-    test('a post past the network\'s length is copied, not opened', () {
-      expect(postShareFirst(PostNetwork.x, 'a' * 280), PostShareFirst.open);
+    test('the main button opens the composer with the post in, or where '
+        'it is pasted; Instagram has none, so Copy is its main', () {
+      expect(
+        postOpenUri(PostNetwork.linkedin, 'Hi').toString(),
+        'https://www.linkedin.com/feed/',
+      );
+      expect(postOpenUri(PostNetwork.instagram, 'Hi'), isNull);
+      expect(postOpenUri(PostNetwork.x, 'a' * 280)!.path, '/intent/post');
       expect(postIntentUri(PostNetwork.x, 'a' * 281), isNull);
-      expect(postShareFirst(PostNetwork.x, 'a' * 281), PostShareFirst.copy);
       expect(
-        postShareFirst(PostNetwork.threads, 'a' * 500),
-        PostShareFirst.open,
+        postOpenUri(PostNetwork.x, 'a' * 281).toString(),
+        'https://x.com/compose/post',
+      );
+      expect(postOpenUri(PostNetwork.threads, 'a' * 500)!.path, '/intent/post');
+      expect(
+        postOpenUri(PostNetwork.threads, 'a' * 501).toString(),
+        'https://www.threads.com/',
+      );
+    });
+
+    test('the line under the buttons says Open also copies, and that '
+        'nothing is posted for you', () {
+      expect(
+        postOpenLine(PostNetwork.linkedin),
+        'Open LinkedIn also copies the post, so you only paste it there. '
+        'Kapy Notes never posts for you.',
       );
       expect(
-        postShareFirst(PostNetwork.threads, 'a' * 501),
-        PostShareFirst.copy,
+        postOpenLine(PostNetwork.x),
+        'Open X also copies the post, in case X asks you to sign in first. '
+        'Kapy Notes never posts for you.',
       );
+      expect(postOpenLine(PostNetwork.threads), startsWith('Open Threads '));
+      expect(postOpenLine(PostNetwork.instagram), isNull);
     });
   });
 

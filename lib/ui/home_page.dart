@@ -6509,11 +6509,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// Every way [note] leaves the app from Share besides people and the link.
-  ShareOut _shareOut(Note note) => ShareOut(
-    text: () async => renderNoteShareText(_exportRequest(note).read()),
-    saveAsFile: () => _exportNote(note),
-    page: _sharePage(note),
-  );
+  ShareOut _shareOut(Note note) {
+    final ai = _kapyAi;
+    final post = ai != null && _canMakePost(note);
+    return ShareOut(
+      text: () async => renderNoteShareText(_exportRequest(note).read()),
+      saveAsFile: () => _exportNote(note),
+      makePost: post ? () => unawaited(ai.makePost(note.id)) : null,
+      postSpendsCredit: post && _postSpendsCredit(ai),
+      page: _sharePage(note),
+    );
+  }
 
   /// [note] as a page: a meeting's chosen parts when it has its notes, or
   /// the note itself; with a meeting's guests to fill in.
@@ -6998,23 +7004,32 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// the first post it says what one costs on Kapy AI Cloud.
   Widget? _makePostChip(Note note, {required bool touch}) {
     final ai = _kapyAi;
-    if (ai == null ||
-        !ai.enabled ||
-        !isDayEntry(note) ||
-        note.isHidden ||
-        widget.days?.meetingOf(note.id) != null ||
-        !ai.canMakePost(note.id)) {
-      return null;
-    }
+    if (ai == null || !_canMakePost(note)) return null;
     return ListenableBuilder(
       listenable: ai,
       builder: (context, _) => MakePostChip(
         touch: touch,
-        credit: !ai.postsMade && ai.defaultModel.kind == KapyModelKind.cloud,
+        credit: _postSpendsCredit(ai),
         onPressed: ai.answering ? null : () => unawaited(ai.makePost(note.id)),
       ),
     );
   }
+
+  /// Whether [note] makes a post, from its chip or its Share: a day's My
+  /// day note, never a meeting's or a hidden one, nor while Kapy AI is off.
+  bool _canMakePost(Note note) {
+    final ai = _kapyAi;
+    return ai != null &&
+        ai.enabled &&
+        isDayEntry(note) &&
+        !note.isHidden &&
+        widget.days?.meetingOf(note.id) == null &&
+        ai.canMakePost(note.id);
+  }
+
+  /// Until the first post, what one costs on Kapy AI Cloud is said.
+  static bool _postSpendsCredit(KapyAi ai) =>
+      !ai.postsMade && ai.defaultModel.kind == KapyModelKind.cloud;
 
   /// Keeps what is typed as Kapy AI opens for its field, which takes the
   /// keyboard a frame or more later: before then it would land in the note,

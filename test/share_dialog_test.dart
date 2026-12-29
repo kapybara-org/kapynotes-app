@@ -3482,8 +3482,6 @@ void main() {
     }) async {
       AppPlatform.debugTargetPlatformOverride = platform;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
-      debugMakeAPost = posts;
-      addTearDown(() => debugMakeAPost = false);
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -3509,7 +3507,7 @@ void main() {
                   out: ShareOut(
                     text: () async => note.title,
                     saveAsFile: () async => pressed.add('save'),
-                    makePost: () => pressed.add('post'),
+                    makePost: posts ? () => pressed.add('post') : null,
                     page: sharePageOf(note),
                   ),
                 ),
@@ -3585,7 +3583,7 @@ void main() {
       expect(find.byKey(const ValueKey('share-other-apps')), findsNothing);
     });
 
-    testWidgets('Make a post stays out of sight while its constant is off', (
+    testWidgets('Make a post stays out where the note makes none', (
       tester,
     ) async {
       await openFoot(tester, TargetPlatform.macOS, posts: false);
@@ -3627,7 +3625,13 @@ void main() {
         reason: 'the button beside the field takes the orange',
       );
       await tester.tap(button);
+      await tester.pumpAndSettle();
       expect(pressed, ['post']);
+      expect(
+        find.byKey(const ValueKey('share-post')),
+        findsNothing,
+        reason: 'Share closes for the draft, which opens in Kapy AI',
+      );
     });
 
     testWidgets('with nobody in the field there is no choice and no button, '

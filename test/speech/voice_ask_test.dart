@@ -976,23 +976,36 @@ void main() {
         expect(saved!.takes.single.kind, VoiceTakeKind.threads);
         expect(networks, findsOneWidget);
         for (final key in [
-          'voice-ask-insert',
+          'post-open',
           'voice-ask-copy',
           'voice-ask-again',
-          'voice-ask-remove',
+          'voice-ask-post-more',
         ]) {
           expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
         }
+        expect(find.text('Open Threads'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('post-open-line')),
+          findsOneWidget,
+          reason: 'the line under the buttons says what Open does',
+        );
+        expect(find.byKey(const ValueKey('voice-ask-insert')), findsNothing);
+        expect(find.byKey(const ValueKey('voice-ask-remove')), findsNothing);
         Rect at(String key) => tester.getRect(find.byKey(ValueKey(key)));
+        expect(
+          at('voice-ask-copy').left - at('post-open').right,
+          lessThan(16),
+          reason: 'Copy stands beside the main button, quiet',
+        );
         expect(
           at('voice-ask-again').left - at('voice-ask-copy').right,
           lessThan(16),
-          reason: 'Try again sits with Insert and Copy',
+          reason: 'Try again sits with Copy',
         );
         expect(
-          at('voice-ask-remove').left - at('voice-ask-again').right,
+          at('voice-ask-post-more').left - at('voice-ask-again').right,
           greaterThan(100),
-          reason: 'the bin stands apart, on the right',
+          reason: 'More, with Insert into note and Remove, stands apart',
         );
         expect(_hint(tester), 'Ask about this recording');
 
@@ -1003,7 +1016,13 @@ void main() {
         expect(find.text('Post number 2.'), findsOneWidget);
         expect(saved!.takes, hasLength(2));
 
-        await tester.tap(find.byKey(const ValueKey('voice-ask-remove')));
+        await tester.tap(find.byKey(const ValueKey('voice-ask-post-more')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('voice-ask-post-insert')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const ValueKey('voice-ask-post-remove')));
         await tester.pumpAndSettle();
         expect(saved!.takes.single.text, 'Post number 1.');
         expect(_drawer, findsNothing);
@@ -1096,8 +1115,7 @@ void main() {
       expect(find.text('Not in your note'), findsOneWidget);
       final shown = tester
           .widget<Text>(find.byKey(const ValueKey('post-text')))
-          .textSpan!
-          .toPlainText();
+          .semanticsLabel!;
       expect(shown, contains(said));
       expect(shown, contains(added));
     });
@@ -1218,7 +1236,13 @@ void main() {
         await tester.tap(find.text('Post for X'));
         await tester.pumpAndSettle();
         expect(
-          find.textContaining('Reworking our pricing page.'),
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is Text &&
+                (widget.semanticsLabel ?? '').contains(
+                  'Reworking our pricing page.',
+                ),
+          ),
           findsOneWidget,
         );
         expect(

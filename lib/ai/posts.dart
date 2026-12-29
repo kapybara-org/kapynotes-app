@@ -6,11 +6,6 @@ library;
 
 import '../data/note_attachment.dart' show VoiceTakeKind;
 
-/// Whether "Make a post" stands in More on the one Share sheet (KAPY-355's
-/// `ShareOut`). Off until that sheet lands; My day's own chip doesn't wait
-/// for it.
-const bool kapyAiPosts = false;
-
 /// Whether Kapy AI Cloud is asked again for a sentence a post's note
 /// doesn't hold. Off while its server counts that re-ask as a question of
 /// its own: the request id that would let one through free isn't in the
@@ -422,14 +417,19 @@ String withRewrites(
 // ---------------------------------------------------------------------------
 // Share
 
-/// Where LinkedIn opens to be pasted into: it has no documented address
-/// that writes a post, so Copy comes first.
-final Uri linkedInFeed = Uri.parse('https://www.linkedin.com/feed/');
+/// Where a post opens to be pasted into when its network has no address
+/// that writes one, or the post is longer than the network holds.
+Uri? _postHome(PostNetwork network) => switch (network) {
+  PostNetwork.linkedin => Uri.parse('https://www.linkedin.com/feed/'),
+  PostNetwork.x => Uri.parse('https://x.com/compose/post'),
+  PostNetwork.threads => Uri.parse('https://www.threads.com/'),
+  PostNetwork.instagram => null,
+};
 
 /// The address that opens [network]'s composer with [text] in it: X's and
 /// Threads' web intents, the text encoded with [Uri.encodeQueryComponent]
 /// so a line break is %0A. Null for LinkedIn and Instagram, which have
-/// none, and for a post longer than the network holds, which Copy takes.
+/// none, and for a post longer than the network holds.
 Uri? postIntentUri(PostNetwork network, String text) {
   final base = switch (network) {
     PostNetwork.x => 'https://x.com/intent/post',
@@ -443,19 +443,27 @@ Uri? postIntentUri(PostNetwork network, String text) {
   );
 }
 
-/// What a post's Share does first for [network] with [text]: open the
-/// network with it in, open LinkedIn to paste into, or copy it.
-enum PostShareFirst { open, copyThenOpen, copy }
+/// Where a post's main button opens [network], after copying [text]: its
+/// composer with the post in, or where it is pasted. Null for Instagram,
+/// which has no address on a computer, so Copy is its main button.
+Uri? postOpenUri(PostNetwork network, String text) =>
+    postIntentUri(network, text) ?? _postHome(network);
 
-PostShareFirst postShareFirst(PostNetwork network, String text) =>
-    switch (network) {
-      PostNetwork.linkedin => PostShareFirst.copyThenOpen,
-      PostNetwork.instagram => PostShareFirst.copy,
-      PostNetwork.x || PostNetwork.threads =>
-        postIntentUri(network, text) == null
-            ? PostShareFirst.copy
-            : PostShareFirst.open,
-    };
+/// The line under a post's main button and Copy, for [network]'s
+/// [postOpenUri]: what the button does, and that nothing is posted. Null
+/// for Instagram, whose main button is Copy itself.
+String? postOpenLine(PostNetwork network) => switch (network) {
+  PostNetwork.linkedin =>
+    'Open LinkedIn also copies the post, so you only paste it there. '
+        'Kapy Notes never posts for you.',
+  PostNetwork.x =>
+    'Open X also copies the post, in case X asks you to sign in first. '
+        'Kapy Notes never posts for you.',
+  PostNetwork.threads =>
+    'Open Threads also copies the post, in case Threads asks you to sign '
+        'in first. Kapy Notes never posts for you.',
+  PostNetwork.instagram => null,
+};
 
 // ---------------------------------------------------------------------------
 // A recording's posts

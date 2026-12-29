@@ -9,6 +9,7 @@ import '../ai/recording_context.dart';
 import '../ai/recording_translation.dart';
 import '../audio/dictation.dart';
 import '../core/phone_keyboard.dart';
+import '../core/platform.dart';
 import '../core/region_time.dart';
 import '../core/theme.dart';
 import '../data/note_attachment.dart';
@@ -18,6 +19,7 @@ import '../speech/speech_errors.dart';
 import '../speech/summarizer.dart';
 import '../speech/summary_instructions.dart';
 import '../sync/sync_api.dart';
+import 'context_menu.dart';
 import 'dictation_button.dart';
 import 'editor/editor_context_menu.dart';
 import 'kapy_ai/kapy_ai_conversation.dart' show KapyAiNotice;
@@ -27,6 +29,7 @@ import 'kapy_ai/kapy_ai_picker.dart';
 import 'kapy_ai/kapy_ai_post.dart'
     show KapyPostText, PostMark, PostNetworkChoice, postWordsOf;
 import 'pill_scroller.dart';
+import 'share_dialog.dart' show PostOpenButton;
 import 'voice_translate_picker.dart';
 
 /// Kapy AI, for asking about one recording, and what its cards open.
@@ -1185,47 +1188,51 @@ class _VoiceAskState extends State<VoiceAsk> {
             ],
           ],
           const SizedBox(height: 10),
-          Row(
-            children: [
-              if (insert != null) _insertButton(palette, take.text),
-              if (copy != null)
+          if (network != null)
+            ..._postWayOut(palette, take, network)
+          else
+            Row(
+              children: [
+                if (insert != null) _insertButton(palette, take.text),
+                if (copy != null)
+                  KapyAiIconButton(
+                    key: const ValueKey('voice-ask-copy'),
+                    icon: KapyIcons.copyRounded,
+                    tooltip: 'Copy',
+                    extent: 28,
+                    iconSize: 15,
+                    radius: AppRadii.control,
+                    color: palette.textTertiary,
+                    onPressed: () => copy(take.text),
+                  ),
                 KapyAiIconButton(
-                  key: const ValueKey('voice-ask-copy'),
-                  icon: KapyIcons.copyRounded,
-                  tooltip: 'Copy',
+                  key: const ValueKey('voice-ask-again'),
+                  icon: KapyIcons.refreshRounded,
+                  tooltip: 'Try again',
                   extent: 28,
                   iconSize: 15,
                   radius: AppRadii.control,
                   color: palette.textTertiary,
-                  onPressed: () => copy(take.text),
+                  onPressed: () =>
+                      unawaited(_write(take.kind, take.instruction)),
                 ),
-              KapyAiIconButton(
-                key: const ValueKey('voice-ask-again'),
-                icon: KapyIcons.refreshRounded,
-                tooltip: 'Try again',
-                extent: 28,
-                iconSize: 15,
-                radius: AppRadii.control,
-                color: palette.textTertiary,
-                onPressed: () => unawaited(_write(take.kind, take.instruction)),
-              ),
-              const Spacer(),
-              if (remove != null)
-                KapyAiIconButton(
-                  key: const ValueKey('voice-ask-remove'),
-                  icon: KapyIcons.deleteOutlined,
-                  tooltip: 'Remove',
-                  extent: 28,
-                  iconSize: 15,
-                  radius: AppRadii.control,
-                  color: palette.textTertiary,
-                  onPressed: () {
-                    remove(take);
-                    _close();
-                  },
-                ),
-            ],
-          ),
+                const Spacer(),
+                if (remove != null)
+                  KapyAiIconButton(
+                    key: const ValueKey('voice-ask-remove'),
+                    icon: KapyIcons.deleteOutlined,
+                    tooltip: 'Remove',
+                    extent: 28,
+                    iconSize: 15,
+                    radius: AppRadii.control,
+                    color: palette.textTertiary,
+                    onPressed: () {
+                      remove(take);
+                      _close();
+                    },
+                  ),
+              ],
+            ),
         ],
       );
     } else if (_writing) {
@@ -1318,6 +1325,122 @@ class _VoiceAskState extends State<VoiceAsk> {
         ),
       ],
     );
+  }
+
+  /// Under a recording's post, as under a draft of one: its one main
+  /// button, which copies it and opens the network; Copy beside it, quiet,
+  /// unless Copy is the main one; Try again; and Insert into note and
+  /// Remove behind More. The line under them says what Open does.
+  List<Widget> _postWayOut(
+    CalcPalette palette,
+    VoiceTake take,
+    PostNetwork network,
+  ) {
+    final insert = widget.onInsert;
+    final copy = widget.onCopy;
+    final remove = widget.onRemove;
+    final mobile = AppPlatform.isMobile;
+    final copyIsMain = network == PostNetwork.instagram && !mobile;
+    final line = mobile ? null : postOpenLine(network);
+    return [
+      Row(
+        children: [
+          PostOpenButton(network: network, text: take.text, phone: mobile),
+          const SizedBox(width: 6),
+          if (copy != null && !copyIsMain)
+            KapyAiIconButton(
+              key: const ValueKey('voice-ask-copy'),
+              icon: KapyIcons.copyRounded,
+              tooltip: 'Copy',
+              extent: 28,
+              iconSize: 15,
+              radius: AppRadii.control,
+              color: palette.textTertiary,
+              onPressed: () => copy(take.text),
+            ),
+          KapyAiIconButton(
+            key: const ValueKey('voice-ask-again'),
+            icon: KapyIcons.refreshRounded,
+            tooltip: 'Try again',
+            extent: 28,
+            iconSize: 15,
+            radius: AppRadii.control,
+            color: palette.textTertiary,
+            onPressed: () => unawaited(_write(take.kind, take.instruction)),
+          ),
+          const Spacer(),
+          if (insert != null || remove != null)
+            Builder(
+              builder: (button) => KapyAiIconButton(
+                key: const ValueKey('voice-ask-post-more'),
+                icon: KapyIcons.moreHorizontalRounded,
+                tooltip: 'More',
+                extent: 28,
+                iconSize: 15,
+                radius: AppRadii.control,
+                color: palette.textTertiary,
+                onPressed: () => unawaited(_postMore(button, take)),
+              ),
+            ),
+        ],
+      ),
+      if (line != null) ...[
+        const SizedBox(height: 6),
+        Text(
+          line,
+          key: const ValueKey('post-open-line'),
+          style: TextRole.body.inColor(
+            palette.textTertiary,
+            line: 16,
+            touch: false,
+          ),
+        ),
+      ],
+    ];
+  }
+
+  Future<void> _postMore(BuildContext button, VoiceTake take) async {
+    final insert = widget.onInsert;
+    final remove = widget.onRemove;
+    final box = button.findRenderObject()! as RenderBox;
+    final choice = await showKapyContextMenu<String>(
+      context: button,
+      globalPosition: box.localToGlobal(box.size.bottomLeft(Offset.zero)),
+      items: kapyMenuItems(
+        (
+          heading: null,
+          groups: [
+            [
+              if (insert != null)
+                const KapyMenuAction(
+                  value: 'insert',
+                  label: 'Insert into note',
+                  icon: KapyIcons.noteAddRounded,
+                ),
+            ],
+            [
+              if (remove != null)
+                const KapyMenuAction(
+                  value: 'remove',
+                  label: 'Remove',
+                  icon: KapyIcons.deleteOutlined,
+                  destructive: true,
+                ),
+            ],
+          ],
+        ),
+        key: (value) => 'voice-ask-post-$value',
+        height: AppPlatform.hasPointer ? 32 : 44,
+      ),
+    );
+    if (!mounted) return;
+    switch (choice) {
+      case 'insert':
+        insert?.call(take.text);
+      case 'remove':
+        remove?.call(take);
+        _close();
+    }
   }
 
   Widget _insertButton(CalcPalette palette, String text) => TextButton.icon(

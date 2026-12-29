@@ -207,7 +207,8 @@ class PostNetworkChoice extends StatelessWidget {
 /// ([notInNote]) is underlined and followed by [notInNoteWords], so it is
 /// seen before the post goes anywhere; nothing is dropped or changed. The
 /// sentence's last word and the label are one piece, so the label never
-/// starts a line where it would read as the next sentence's.
+/// starts a line where it would read as the next sentence's; the post is
+/// read out whole, each label after its sentence.
 class KapyPostText extends StatelessWidget {
   const KapyPostText(this.text, {super.key, required this.style, this.note});
 
@@ -227,6 +228,7 @@ class KapyPostText extends StatelessWidget {
         : notInNote(words, note!);
     final mark = notInNoteColor(palette);
     final spans = <InlineSpan>[];
+    final read = StringBuffer();
     var at = 0;
     for (final sentence in flagged) {
       final said = words.substring(sentence.start, sentence.end);
@@ -239,6 +241,9 @@ class KapyPostText extends StatelessWidget {
         backgroundColor: mark.withValues(alpha: 0.10),
       );
       spans.add(TextSpan(text: words.substring(at, sentence.start)));
+      read
+        ..write(words.substring(at, sentence.end))
+        ..write(' ($notInNoteWords)');
       spans.add(TextSpan(text: said.substring(0, last), style: flaggedStyle));
       spans.add(
         WidgetSpan(
@@ -266,9 +271,11 @@ class KapyPostText extends StatelessWidget {
       at = sentence.end;
     }
     spans.add(TextSpan(text: words.substring(at)));
+    read.write(words.substring(at));
     return Text.rich(
       TextSpan(style: style, children: spans),
       key: const ValueKey('post-text'),
+      semanticsLabel: read.toString(),
     );
   }
 }

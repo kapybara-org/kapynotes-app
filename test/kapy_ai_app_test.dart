@@ -4094,6 +4094,28 @@ void main() {
       expect(ai.calls, contains('makePost:${note.id}'));
     });
 
+    testWidgets("My day's Share makes the same post, and closes for its "
+        'draft', (tester) async {
+      final note = myDay();
+      ai.defaultModel = KapyModel.cloud;
+      await _pump(tester);
+      expect(open(tester), contains(note.id));
+      await tester.tap(find.byKey(const ValueKey('page-more')).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('page-more-share')));
+      await tester.pumpAndSettle();
+      final row = find.byKey(const ValueKey('share-post'));
+      expect(row, findsOneWidget);
+      expect(
+        find.descendant(of: row, matching: find.textContaining('1 credit')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('share-post-button')));
+      await tester.pumpAndSettle();
+      expect(ai.calls, contains('makePost:${note.id}'));
+      expect(row, findsNothing);
+    });
+
     testWidgets('says no cost once a post was made', (tester) async {
       myDay();
       ai

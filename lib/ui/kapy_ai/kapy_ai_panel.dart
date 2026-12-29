@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../ai/kapy_ai.dart';
 import '../../ai/period_scope.dart';
+import '../../ai/posts.dart' show PostNetwork;
 import '../../ai/talk/kapy_talk.dart';
 import '../../audio/dictation.dart';
 import '../../audio/microphone_settings.dart';
@@ -26,6 +27,7 @@ import '../editor/change_wash.dart';
 import '../editor/editor_context_menu.dart';
 import '../editor_panes.dart' show NoteDragData, NoteDraggable;
 import '../regular_width.dart';
+import '../share_dialog.dart' show PostOpenButton;
 import '../side_panel.dart';
 import '../window_pane.dart';
 import '../touch_reach.dart';
@@ -475,11 +477,16 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
         draftId: draftId,
         version: version,
         noteBeside: _draftNote,
+        share: _postOut,
         now: widget.now,
         onOpenNote: widget.onOpenNote,
       ),
     );
   }
+
+  /// A post's way out, from the one Share: its main button, beside Copy.
+  Widget _postOut(BuildContext context, String text, PostNetwork network) =>
+      PostOpenButton(network: network, text: text, phone: AppPlatform.isMobile);
 
   /// The chat on screen when last looked, so the chip follows another.
   String? _chatId;
@@ -1991,6 +1998,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       layout: _large ? KapyDraftLayout.beside : KapyDraftLayout.panel,
       changing: _askedFromDraft && _ai.answering,
       noteBeside: _draftNote,
+      share: _postOut,
       now: widget.now,
       onClose: widget.controller.closeDraft,
       onOpenNote: _openNote,

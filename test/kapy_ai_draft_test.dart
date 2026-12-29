@@ -5,11 +5,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/answer_markdown.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/posts.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/region_time.dart';
+import 'package:kapy_notes/core/system_share.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_draft.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_parts.dart';
+import 'package:kapy_notes/ui/share_dialog.dart' show debugOpenPostLink;
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_kapy_ai.dart';
@@ -747,10 +750,7 @@ void main() {
       );
       expect(_key('post-not-in-note'), findsOneWidget);
       expect(find.text('Not in your note'), findsOneWidget);
-      final shown = tester
-          .widget<Text>(_key('post-text'))
-          .textSpan!
-          .toPlainText();
+      final shown = tester.widget<Text>(_key('post-text')).semanticsLabel!;
       expect(shown, contains(said));
       expect(shown, contains(added), reason: 'nothing is dropped');
       expect(shown, isNot(contains('Another post')));
@@ -784,6 +784,139 @@ void main() {
       );
       expect(_key('post-not-in-note'), findsOneWidget);
       expect(find.textContaining('of 280 characters'), findsNothing);
+    });
+
+    /// The links a post's main button opened, each opening as [opens].
+    List<Uri> openedLinks({bool opens = true}) {
+      final opened = <Uri>[];
+      final before = debugOpenPostLink;
+      debugOpenPostLink = (link) async {
+        opened.add(link);
+        return opens;
+      };
+      addTearDown(() => debugOpenPostLink = before);
+      return opened;
+    }
+
+    testWidgets('its way out: Open LinkedIn copies the post and opens '
+        'LinkedIn to paste it into, Copy stands beside it, quiet, and Save as '
+        'a note waits behind More', (tester) async {
+      final copied = _clipboard(tester);
+      final opened = openedLinks();
+      final ai = postAi(posts());
+      await openPost(tester, ai);
+      final open = _key('post-open');
+      expect(tester.widget(open), isA<FilledButton>());
+      expect(find.text('Open LinkedIn'), findsOneWidget);
+      expect(_key('kapy-ai-draft-copy'), findsOneWidget);
+      expect(
+        tester.getRect(_key('kapy-ai-draft-copy')).left,
+        greaterThan(tester.getRect(open).right),
+      );
+      expect(_key('kapy-ai-draft-save'), findsNothing);
+      expect(find.text('Save as a note'), findsNothing);
+      expect(
+        tester.widget<Text>(_key('post-open-line')).data,
+        postOpenLine(PostNetwork.linkedin),
+      );
+
+      await tester.tap(open);
+      await tester.pumpAndSettle();
+      expect(copied(), contains(said));
+      expect(copied(), contains(added));
+      expect(opened, [Uri.parse('https://www.linkedin.com/feed/')]);
+      expect(find.text('Copied'), findsNothing, reason: 'LinkedIn opened');
+
+      await tester.tap(_key('kapy-ai-draft-more'));
+      await tester.pumpAndSettle();
+      expect(find.text('Save as a note'), findsOneWidget);
+      await tester.tap(_key('kapy-ai-draft-save-new'));
+      await tester.pumpAndSettle();
+      expect(ai.calls.last, startsWith('saveDraftAsNote:p1:'));
+      await tester.pump(const Duration(seconds: 9));
+    });
+
+    testWidgets('Open X opens its composer with the post in, and one that '
+        "doesn't open leaves it copied and says so", (tester) async {
+      final copied = _clipboard(tester);
+      final opened = openedLinks(opens: false);
+      await openPost(tester, postAi(posts(withX: true)));
+      expect(find.text('Open X'), findsOneWidget);
+      await tester.tap(_key('post-open'));
+      await tester.pumpAndSettle();
+      expect(copied(), said);
+      expect(opened.single.path, '/intent/post');
+      expect(opened.single.queryParameters['text'], said);
+      expect(find.text('Copied'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 9));
+    });
+
+    testWidgets("an Instagram caption's main button is Copy, alone, and "
+        'nothing opens', (tester) async {
+      final copied = _clipboard(tester);
+      final opened = openedLinks();
+      await openPost(
+        tester,
+        postAi([
+          _question('q1', 'Make a post from my day.'),
+          _answer('a1', post(PostNetwork.instagram, said, another: null)),
+        ]),
+      );
+      expect(
+        find.descendant(of: _key('post-open'), matching: find.text('Copy')),
+        findsOneWidget,
+      );
+      expect(_key('kapy-ai-draft-copy'), findsNothing);
+      expect(_key('post-open-line'), findsNothing);
+      await tester.tap(_key('post-open'));
+      await tester.pumpAndSettle();
+      expect(copied(), said);
+      expect(opened, isEmpty);
+      expect(find.text('Copied'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 9));
+    });
+
+    testWidgets("on a phone the main button is the system's sheet, with Copy "
+        'beside it; where the sheet fails, the post is copied', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final copied = _clipboard(tester);
+      final opened = openedLinks();
+      final offered = <String>[];
+      var fails = false;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemShare.channel,
+        (call) async {
+          offered.add((call.arguments as Map)['text'] as String);
+          if (fails) throw PlatformException(code: 'failed');
+          return true;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemShare.channel,
+          null,
+        ),
+      );
+      await openPost(tester, postAi(posts(withX: true)));
+      expect(
+        find.descendant(of: _key('post-open'), matching: find.text('Share')),
+        findsOneWidget,
+      );
+      expect(_key('kapy-ai-draft-copy'), findsOneWidget);
+      expect(_key('post-open-line'), findsNothing);
+      await tester.tap(_key('post-open'));
+      await tester.pumpAndSettle();
+      expect(offered, [said]);
+      expect(copied(), isNull);
+      expect(opened, isEmpty);
+
+      fails = true;
+      await tester.tap(_key('post-open'));
+      await tester.pumpAndSettle();
+      expect(copied(), said);
+      expect(find.text('Copied as text'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 9));
     });
 
     testWidgets('a story label the note never said is no row', (tester) async {
