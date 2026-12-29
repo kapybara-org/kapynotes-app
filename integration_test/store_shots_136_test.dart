@@ -958,7 +958,7 @@ void main() {
                   story: story,
                   actions: RecapStoryActions(
                     saveAsNote: (_) {},
-                    shareImage: (_, _) async {},
+                    shareImage: (_, _, _) async {},
                     onRemake: () {},
                     remakeCredits: 0,
                   ),

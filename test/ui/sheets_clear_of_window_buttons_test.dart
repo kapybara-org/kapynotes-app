@@ -405,7 +405,7 @@ void main() {
                   hooks: RecapDrawerHooks(
                     onAsk: (_) {},
                     saveAsNote: (_) {},
-                    shareImage: (_, _) async {},
+                    shareImage: (_, _, _) async {},
                     onManageAccounts: () {},
                     onSignIn: () {},
                     onUpgrade: () {},
@@ -447,7 +447,7 @@ void main() {
                 story: sampleMonth(),
                 actions: RecapStoryActions(
                   saveAsNote: (_) {},
-                  shareImage: (_, _) async {},
+                  shareImage: (_, _, _) async {},
                   onRemake: () {},
                   remakeCredits: 0,
                   onPruned: (_) {},

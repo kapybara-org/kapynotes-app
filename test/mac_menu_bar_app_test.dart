@@ -125,7 +125,7 @@ void main() {
       ['newNote', 'newDrawing'],
       ['closeTab', 'reopenTab'],
       ['importNotes'],
-      ['exportNote', 'printNote'],
+      ['share', 'exportNote', 'printNote'],
     ]);
     expect(idsOf(MacMenuName.view), [
       ['toggleSidebar', 'calendarPanel'],
@@ -152,7 +152,8 @@ void main() {
         'Close Tab',
         'Reopen Closed Tab',
         'Import…',
-        'Export…',
+        'Share…',
+        'Save as a File…',
         'Print…',
         'Hide Notes List',
         'Show Calendar',

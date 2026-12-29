@@ -341,12 +341,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(send.sawPath('POST', 'links/$token/request'), isTrue);
       expect(find.text('You are in “Family”.'), findsOneWidget);
-      expect(
-        find.text(
-          notesArriveLine,
-        ),
-        findsOneWidget,
-      );
+      expect(find.text(notesArriveLine), findsOneWidget);
       expect(find.byKey(const ValueKey('join-link-join')), findsNothing);
     });
 
@@ -668,6 +663,7 @@ void main() {
                 context,
                 note: second,
                 sharing: alice.sharing,
+                out: ShareOut(text: () async => ''),
               ),
             ),
             joining: joiningOver(FakeSend()),
@@ -680,8 +676,9 @@ void main() {
           find.byKey(const ValueKey('share-email')),
           '${bob.email} carol@example.com',
         );
+        await tester.pumpAndSettle();
         await tester.runAsync(() async {
-          await tester.tap(find.byKey(const ValueKey('share-submit-Share')));
+          await tester.tap(find.byKey(const ValueKey('share-submit-Invite')));
           await Future<void>.delayed(const Duration(milliseconds: 300));
         });
         await tester.pumpAndSettle();
@@ -728,8 +725,12 @@ void main() {
         app(
           button(
             'open',
-            (context) =>
-                showShareDialog(context, note: note, sharing: alice.sharing),
+            (context) => showShareDialog(
+              context,
+              note: note,
+              sharing: alice.sharing,
+              out: ShareOut(text: () async => ''),
+            ),
           ),
           joining: joiningOver(send, refresh: alice.sharing.refresh),
         ),
@@ -738,9 +739,9 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    Future<void> turnOn(WidgetTester tester) async {
+    Future<void> copyLink(WidgetTester tester) async {
       await tester.runAsync(() async {
-        await tester.tap(find.byKey(const ValueKey('share-link-switch')));
+        await tester.tap(find.byKey(const ValueKey('share-link-copy')));
         await Future<void>.delayed(const Duration(milliseconds: 400));
       });
       await tester.pumpAndSettle();
@@ -759,7 +760,7 @@ void main() {
         final send = FakeSend()..fallback = linkMade;
         await openFor(tester, note, send);
 
-        await turnOn(tester);
+        await copyLink(tester);
 
         final made = send.calls.singleWhere(
           (c) => c.$1 == 'PUT' && c.$2.endsWith('/link'),
@@ -800,7 +801,7 @@ void main() {
               : null;
         await openFor(tester, note, send);
 
-        await turnOn(tester);
+        await copyLink(tester);
 
         expect(send.calls.where((c) => c.$1 == 'PUT'), hasLength(1));
         expect(alice.notes.byId(note.id)!.spaceId, isNull);
@@ -841,7 +842,7 @@ void main() {
 
         final send = FakeSend()..fallback = linkMade;
         await openFor(tester, first, send);
-        await turnOn(tester);
+        await copyLink(tester);
 
         expect(
           find.textContaining('The link opens both notes here'),
@@ -862,8 +863,12 @@ void main() {
         app(
           button(
             'open',
-            (context) =>
-                showShareDialog(context, note: note, sharing: alice.sharing),
+            (context) => showShareDialog(
+              context,
+              note: note,
+              sharing: alice.sharing,
+              out: ShareOut(text: () async => ''),
+            ),
           ),
           joining: joiningOver(send),
         ),
@@ -873,10 +878,14 @@ void main() {
       return note;
     }
 
+    /// Return in the field, which is all there is to press until somebody
+    /// is in it.
     Future<void> submit(WidgetTester tester, String typed) async {
       await tester.enterText(find.byKey(const ValueKey('share-email')), typed);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('share-submit-Invite')), findsNothing);
       await tester.runAsync(() async {
-        await tester.tap(find.byKey(const ValueKey('share-submit-Share')));
+        await tester.testTextInput.receiveAction(TextInputAction.done);
         await Future<void>.delayed(const Duration(milliseconds: 300));
       });
       await tester.pumpAndSettle();
@@ -889,7 +898,10 @@ void main() {
       final note = await openFor(tester, send);
       final before = server.calls.where((c) => c == 'createSpace').length;
       await submit(tester, 'arun, not-an-address');
-      expect(find.text('“arun” isn’t an email address.'), findsOneWidget);
+      expect(
+        find.text('That doesn’t look like an email address.'),
+        findsOneWidget,
+      );
       expect(server.calls.where((c) => c == 'createSpace').length, before);
       expect(send.calls, isEmpty);
       expect(alice.notes.byId(note.id)!.spaceId, isNull);
