@@ -127,6 +127,37 @@ void main() {
     if (ai.pending is KapyCloudConsent) await ai.proceed();
   }
 
+  group('a rich answer', () {
+    test('Kapy AI Cloud is asked for one, each note by its ref, and the '
+        'answer keeps the note its link names', () async {
+      answered = 'See [your Kyoto list](kapy:n1) and [another](kapy:n5).';
+      final ai = await build();
+      await ask(ai, 'What do I need for Kyoto?');
+      final body = sentBody('/ai/answer');
+      expect(body['rich'], 1);
+      expect(((body['notes']! as List).first as Map)['ref'], 'n1');
+      expect(jsonEncode(body), isNot(contains('"kyoto"')));
+      expect(
+        answerOf(ai).text,
+        'See [your Kyoto list](kapy:note/kyoto) and another.',
+      );
+      final made = ai.saveAsNote(ai.current!, answerOf(ai));
+      final saved = notes.byId(made.noteId)!.body;
+      expect(saved, contains('See your Kyoto list and another.'));
+      expect(saved, isNot(contains('kapy:')));
+    });
+
+    test('a change is never rich, and its note is read unmarked', () async {
+      final ai = await build();
+      await ask(ai, 'Add an umbrella to this list', onScreen: 'kyoto');
+      final body = sentBody('/ai/act');
+      expect(body.containsKey('rich'), isFalse);
+      expect([
+        for (final note in body['notes']! as List) (note as Map)['ref'],
+      ], everyElement(isNull));
+    });
+  });
+
   group('a calculation line is read with the result the note shows', () {
     String readText(String path) =>
         ((sentBody(path)['notes']! as List).single as Map)['text']! as String;

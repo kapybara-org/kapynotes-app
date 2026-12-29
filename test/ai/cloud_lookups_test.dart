@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kapy_notes/ai/answer_engine.dart';
+import 'package:kapy_notes/ai/answer_handles.dart';
 import 'package:kapy_notes/ai/cloud_client.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/lookups.dart';
@@ -60,22 +61,26 @@ void main() {
     engine: () => CalcEngine(),
   );
 
-  AnswerRequest asking({KapyLookups? lookups, bool rememberCheck = false}) =>
-      AnswerRequest(
-        question: 'When does my lease end?',
-        notes: [
-          ReadNote(
-            id: lisbon,
-            title: 'Lisbon trip',
-            text: 'flights = 420',
-            edited: DateTime.utc(2026, 11, 2),
-          ),
-        ],
-        memories: const ['I live in Pune'],
-        today: DateTime(2026, 11, 30),
-        lookups: lookups,
-        rememberCheck: rememberCheck,
-      );
+  AnswerRequest asking({
+    KapyLookups? lookups,
+    bool rememberCheck = false,
+    AnswerHandles? handles,
+  }) => AnswerRequest(
+    question: 'When does my lease end?',
+    notes: [
+      ReadNote(
+        id: lisbon,
+        title: 'Lisbon trip',
+        text: 'flights = 420',
+        edited: DateTime.utc(2026, 11, 2),
+      ),
+    ],
+    memories: const ['I live in Pune'],
+    today: DateTime(2026, 11, 30),
+    lookups: lookups,
+    rememberCheck: rememberCheck,
+    handles: handles,
+  );
 
   KapyCloudClient cloud(
     List<http.StreamedResponse Function(Map<String, Object?> body)> replies,
@@ -162,6 +167,41 @@ void main() {
     final found = jsonDecode(result['content'] as String) as Map;
     expect((found['notes'] as List).single['ref'], 'n2');
     expect(looking.refOf(lease), 'n2');
+  });
+
+  test("a rich answer's refs are the lookups' own, the same in every "
+      'round, and its links keep the note they name', () async {
+    final sent = <Map<String, Object?>>[];
+    final client = cloud([
+      (_) => streamed(
+        sse([
+          (
+            'lookup',
+            {
+              'calls': [find],
+              'roundToken': 't1',
+            },
+          ),
+        ]),
+      ),
+      (_) => streamed(
+        sse([
+          ('delta', {'text': 'See [the lease](kapy:n2).'}),
+          ('done', {'answer': 'x', 'credits': 1, 'usage': usage}),
+        ]),
+      ),
+    ], sent);
+    final looking = lookups();
+    final handles = AnswerHandles()..lookups = looking;
+    final said = await client
+        .stream(KapyModel.cloud, asking(lookups: looking, handles: handles))
+        .join();
+    final [first, second] = sent;
+    expect(first['rich'], 1);
+    expect(second['rich'], 1);
+    expect((first['notes']! as List).first, containsPair('ref', 'n1'));
+    expect(second['notes'], first['notes']);
+    expect(handles.kept(said), 'See [the lease](kapy:note/$lease).');
   });
 
   test('without lookups the request is as before', () async {

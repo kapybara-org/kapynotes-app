@@ -5,9 +5,11 @@ import 'dart:io' show File;
 import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/foundation.dart';
 
+import '../calc/engine.dart';
 import '../data/note_attachment.dart';
 import '../recaps/recap_period.dart';
 import 'answer_engine.dart';
+import 'answer_handles.dart';
 import 'meeting_brief.dart';
 import 'answer_markdown.dart';
 import 'kapy_attachment.dart';
@@ -1121,6 +1123,16 @@ class KapyMemoryNote {
         ].join(' · ');
 }
 
+/// A draft kept in a note ([KapyAi.saveDraftAsNote],
+/// [KapyAi.addDraftToNote]): the note it went into, or why it couldn't, and
+/// what takes it back, which says false once what it put there has changed:
+/// a new note changed at all, or the stretch added to a note.
+typedef KapyDraftKept = ({
+  String? noteId,
+  String? refused,
+  bool Function()? undo,
+});
+
 abstract class KapyAi extends ChangeNotifier {
   /// The talk with Kapy AI going on, or ended and still shown.
   KapyTalk? get talk => null;
@@ -1344,6 +1356,30 @@ abstract class KapyAi extends ChangeNotifier {
   /// live.
   String linkSources(KapyChat chat, KapyMessage answer) => '';
 
+  /// The title now of the note an answer links to (`kapy:note/<noteId>`),
+  /// while Kapy AI may still read it; null for a note this device doesn't
+  /// know, deleted or hidden, whose link is then its words.
+  String? linkedNote(String noteId) => null;
+
+  /// The picture an answer shows by the handle it kept (`AnswerKept`): a
+  /// note's picture or drawing, or a picture attached to a question, while
+  /// Kapy AI may still read it and its bytes are on this device. Null, or a
+  /// picture that comes to nothing, shows its words.
+  Future<Uint8List?>? answerPicture(String handle) => null;
+
+  /// The video, recording or file an answer shows by the handle it kept
+  /// (`AnswerKept`): a note's, while Kapy AI may still read the note and the
+  /// note still holds it, or one attached to a question in this app. Null
+  /// for anything else, which shows its words.
+  AnswerMediaShown? answerMedia(String handle) => null;
+
+  /// What the note's own calculator shows for a sum in an answer: each line's
+  /// result and the total ([answerCalcResults]). Null where there is no
+  /// calculator, and the sum shows its lines as they were written.
+  ({Map<int, LineResult> lines, LineResult? total})? answerCalc(
+    AnswerCalc calc,
+  ) => null;
+
   /// Where a question that asks to get ready for a meeting finds it, the
   /// last note with the same people and what's still open (F11). Set by the
   /// window that holds the calendar; null where there is none.
@@ -1460,6 +1496,45 @@ abstract class KapyAi extends ChangeNotifier {
     KapyChat chat,
     KapyMessage answer,
   ) => (noteId: null, refused: null);
+
+  /// Asks to change the draft [draftId] of [chat] in the person's [words],
+  /// such as "shorter" or "add a column": a question like any other on that
+  /// chat, counted as any is, that sends the draft's latest version with
+  /// it. The draft its answer writes is the next version of the same draft.
+  Future<void> askAboutDraft(
+    KapyChat chat,
+    String draftId,
+    String words,
+  ) async {}
+
+  /// Keeps [text], the person's own version of the draft [draftId] of
+  /// [chat], as its next version: a question saying it was changed by hand
+  /// and an answer holding the whole draft, which sync as any others. No
+  /// model is asked and nothing is counted. False when [chat] holds no such
+  /// draft, while an answer is being written, or when [text] is empty or
+  /// the latest version as it is.
+  bool saveDraftEdit(KapyChat chat, String draftId, String text) => false;
+
+  /// Whether a draft can be kept in a note here: there are notes to keep it
+  /// in.
+  bool get canKeepDrafts => false;
+
+  /// Keeps the version of the draft [draftId] that the answer [messageId]
+  /// of [chat] holds as a note of its own, titled with the draft's title, as
+  /// New note keeps an answer.
+  KapyDraftKept saveDraftAsNote(
+    KapyChat chat,
+    String draftId,
+    String messageId,
+  ) => (noteId: null, refused: null, undo: null);
+
+  /// Adds that version to the end of the note [noteId], as one step.
+  KapyDraftKept addDraftToNote(
+    KapyChat chat,
+    String draftId,
+    String messageId,
+    String noteId,
+  ) => (noteId: null, refused: null, undo: null);
 
   /// Cancel / Not now: drops the pending state and keeps the question.
   void dismissPending();

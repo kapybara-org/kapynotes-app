@@ -5,10 +5,15 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:image/image.dart' as img;
 import 'package:file_selector/file_selector.dart' show XFile;
+import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/core/talk_in_build.dart';
+import 'package:kapy_notes/ai/answer_handles.dart';
+import 'package:kapy_notes/ai/answer_markdown.dart';
 import 'package:kapy_notes/ai/answer_engine.dart';
 import 'package:kapy_notes/ai/device_model.dart';
+import 'package:kapy_notes/ai/kapy_actions.dart' show KapyHost;
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_ai_controller.dart';
 import 'package:kapy_notes/ai/kapy_chat_book.dart';
@@ -138,6 +143,7 @@ void main() {
     NoteMediaReader? media,
     KapyAttachmentStore? attachments,
     DateTime Function()? now,
+    CalcEngine? calculator,
   }) async {
     final controller = KapyAiController(
       store: local ?? store,
@@ -165,6 +171,7 @@ void main() {
       toolHelper: toolHelper ?? FakeToolHelper(answers: false),
       media: media,
       attachments: attachments,
+      calculator: calculator == null ? null : () => calculator,
     );
     addTearDown(controller.dispose);
     return controller;
@@ -322,6 +329,314 @@ void main() {
       await settle();
       expect(ai.talkOffered, isFalse);
       expect(sent.where((r) => r.url.path.endsWith('/voice/usage')), isEmpty);
+    });
+  });
+
+  group('a rich answer', () {
+    test("the person's own account gets the rules, refs and marks, the "
+        'answer keeps what its handles stand for, and the chat so far goes '
+        "back with this question's handles and never a note's id; this "
+        "device's model gets none of it", () async {
+      final temp = await Directory.systemTemp.createTemp('kapy-rich-');
+      addTearDown(() => temp.delete(recursive: true));
+      final trip = Note(
+        id: 'note-7f3a',
+        body: 'Lisbon trip\n${NoteAttachmentRef.placeholder}\nflights booked',
+        attachments: [
+          NoteFileRef(
+            offset: 12,
+            hash: 'bb22',
+            key: Uint8List(32),
+            mime: 'application/pdf',
+            bytes: 1,
+            name: 'tickets.pdf',
+          ),
+        ],
+        createdAt: testNow,
+        updatedAt: testNow,
+      );
+      final ai = await build(
+        billing: await billingOn(pro: false),
+        notes: [trip.toJson()],
+        media: NoteMediaReader(
+          blobs: BlobStore(directory: Directory('${temp.path}/blobs')),
+          native: const _NoNative(),
+          cache: () async => Directory('${temp.path}/cache'),
+        ),
+      );
+      ai.accounts;
+      await settle();
+      ai.pickModel(
+        ai.accounts
+            .firstWhere((account) => account.kind == KapyAccountKind.codex)
+            .models
+            .single,
+      );
+      codex.reply =
+          'Your tickets:\n\n![the tickets](kapy:m1)\n\n'
+          'From [Lisbon trip](kapy:n1), not [Rome](kapy:n9) (m1).';
+      await ai.ask('Show me the Lisbon tickets');
+      await ai.proceed();
+      final first = codex.asked.single;
+      expect(first.handles, isNotNull);
+      expect(instructionsFor(first), contains(richRules));
+      expect(first.notes.single.text, contains('[File m1 "tickets.pdf"]'));
+      expect(answerPrompt(first), contains('<note ref="n1" '));
+      expect(
+        ai.current!.messages.last.text,
+        'Your tickets:\n\n![the tickets](kapy:media/note-7f3a/bb22)\n\n'
+        'From [Lisbon trip](kapy:note/note-7f3a), not Rome.',
+      );
+
+      codex.reply = 'Booked.';
+      await ai.ask('Is the Lisbon flight booked?');
+      if (ai.pending is KapyAccountConsent) await ai.proceed();
+      final again = codex.asked.last;
+      expect(
+        again.history[1].text,
+        'Your tickets:\n\n![the tickets](kapy:m1)\n\n'
+        'From [Lisbon trip](kapy:n1), not Rome.',
+      );
+      expect(answerPrompt(again), isNot(contains('note-7f3a')));
+      expect(answerPrompt(again), isNot(contains('bb22')));
+
+      ai.pickModel(FakeDeviceModel.apple);
+      await ai.ask('Which Lisbon flight?');
+      final mine = device.asked.last;
+      expect(mine.handles, isNull);
+      expect(instructionsFor(mine), isNot(contains(richRules)));
+      expect(answerPrompt(mine), isNot(contains('ref=')));
+      expect(mine.notes.single.text, isNot(contains('[File m')));
+      expect(
+        mine.history[1].text,
+        'Your tickets:\n\n[file: the tickets]\n\n'
+        'From Lisbon trip, not Rome.',
+      );
+      expect(answerPrompt(mine), isNot(contains('note-7f3a')));
+    });
+  });
+
+  group("what a rich answer shows, checked as it's drawn", () {
+    late Directory temp;
+    late BlobStore blobs;
+    late _HiddenHost host;
+
+    setUp(() async {
+      temp = await Directory.systemTemp.createTemp('kapy-shown-');
+      blobs = BlobStore(directory: Directory('${temp.path}/blobs'));
+      host = _HiddenHost();
+    });
+
+    tearDown(() => temp.delete(recursive: true));
+
+    Note withPicture(
+      String id,
+      String title,
+      String hash, {
+      bool hidden = false,
+      bool trashed = false,
+    }) => Note(
+      id: id,
+      body: '$title\n${NoteAttachmentRef.placeholder}',
+      attachments: [
+        NoteImageRef(
+          offset: title.length + 1,
+          hash: hash,
+          key: Uint8List(32),
+          mime: 'image/png',
+          width: 40,
+          height: 20,
+          bytes: 1,
+        ),
+      ],
+      createdAt: testNow,
+      updatedAt: testNow,
+      hiddenAt: hidden ? testNow : null,
+      trashedAt: trashed ? testNow : null,
+    );
+
+    Future<KapyAiController> shown(String hash) async {
+      store.data['notes.v1'] = [
+        withPicture('trip', 'Lisbon trip', hash).toJson(),
+        withPicture('gone', 'Old receipts', 'ffff00').toJson(),
+        withPicture('secret', 'Diary', hash, hidden: true).toJson(),
+        withPicture('bin', 'Old trip', hash, trashed: true).toJson(),
+      ];
+      final notes = NotesStore(store, now: () => testNow, blobs: blobs);
+      await notes.load();
+      final ai = await build(noteStore: notes);
+      ai.host = host;
+      return ai;
+    }
+
+    test(
+      "a link to a note shows that note's title now, and none for a "
+      'note unknown, deleted, or hidden while Hidden Notes is locked',
+      () async {
+        final ai = await shown('aa11');
+        expect(ai.linkedNote('trip'), 'Lisbon trip');
+        expect(ai.linkedNote('bin'), isNull);
+        expect(ai.linkedNote('secret'), isNull);
+        expect(ai.linkedNote('nowhere'), isNull);
+        host.hiddenOpen = true;
+        expect(ai.linkedNote('secret'), 'Diary');
+      },
+    );
+
+    testWidgets('a picture shows while it may be read and its bytes are '
+        'here, and otherwise its words', (tester) async {
+      await tester.runAsync(() async {
+        final hash = await blobs.put(
+          img.encodePng(img.Image(width: 40, height: 20)),
+          extension: 'png',
+        );
+        final ai = await shown(hash);
+        expect(await ai.answerPicture('media/trip/$hash'), isNotNull);
+        expect(await ai.answerPicture('media/gone/ffff00'), isNull);
+        expect(ai.answerPicture('media/secret/$hash'), isNull);
+        expect(ai.answerPicture('media/bin/$hash'), isNull);
+        expect(ai.answerPicture('media/trip/ffff00'), isNull);
+        expect(ai.answerPicture('drawing/trip'), isNull);
+        expect(ai.answerPicture('file/$hash'), isNull);
+        expect(ai.answerPicture('note/trip'), isNull);
+        expect(ai.answerPicture('m1'), isNull);
+        host.hiddenOpen = true;
+        expect(await ai.answerPicture('media/secret/$hash'), isNotNull);
+      });
+    });
+
+    test("a video, a recording and a file show from their note while it "
+        "may be read and still holds them; anything else is its words", () async {
+      final key = Uint8List(32);
+      Note holding(String id, String title, {bool hidden = false}) {
+        const p = NoteAttachmentRef.placeholder;
+        return Note(
+          id: id,
+          body: '$title\n$p\n$p\n$p',
+          attachments: [
+            NoteVideoRef(
+              offset: title.length + 1,
+              hash: 'v1',
+              key: key,
+              mime: 'video/mp4',
+              bytes: 1,
+              width: 16,
+              height: 9,
+              durationMs: 38000,
+            ),
+            NoteVoiceRef(
+              offset: title.length + 3,
+              hash: 'r1',
+              key: key,
+              bytes: 1,
+              durationMs: 60000,
+            ),
+            NoteFileRef(
+              offset: title.length + 5,
+              hash: 'f1',
+              key: key,
+              mime: 'application/pdf',
+              bytes: 1,
+              name: 'hotel-booking.pdf',
+            ),
+          ],
+          createdAt: testNow,
+          updatedAt: testNow,
+          hiddenAt: hidden ? testNow : null,
+        );
+      }
+
+      store.data['notes.v1'] = [
+        holding('trip', 'Lisbon trip').toJson(),
+        holding('secret', 'Diary', hidden: true).toJson(),
+      ];
+      const attached = KapyAttachment(
+        kind: KapyAttachmentKind.file,
+        hash:
+            'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        name: 'lease.pdf',
+        mime: 'application/pdf',
+        bytes: 1,
+      );
+      const photo = KapyAttachment(
+        kind: KapyAttachmentKind.picture,
+        hash:
+            'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+        name: 'receipt.jpg',
+        mime: 'image/jpeg',
+        bytes: 1,
+      );
+      store.data['kapyAi.chats.v1'] = {
+        'chats': [
+          {
+            'id': 'c',
+            'title': 't',
+            'createdAt': 0,
+            'updatedAt': 0,
+            'model': KapyModel.cloud.toJson(),
+            'messages': [
+              {
+                'id': 'q',
+                'role': 'user',
+                'text': 'what does it say?',
+                'at': 0,
+                'attached': [attached.toJson(), photo.toJson()],
+              },
+            ],
+          },
+        ],
+      };
+      final notes = NotesStore(store, now: () => testNow, blobs: blobs);
+      await notes.load();
+      final ai = await build(noteStore: notes);
+      ai.host = host;
+
+      AnswerNoteMedia? inNote(String handle) =>
+          ai.answerMedia(handle) as AnswerNoteMedia?;
+      expect(inNote('media/trip/v1')?.ref, isA<NoteVideoRef>());
+      expect(inNote('media/trip/v1')?.noteTitle, 'Lisbon trip');
+      expect(inNote('media/trip/r1')?.ref, isA<NoteVoiceRef>());
+      expect(inNote('media/trip/f1')?.ref, isA<NoteFileRef>());
+      expect(ai.answerMedia('media/trip/gone'), isNull);
+      expect(ai.answerMedia('media/secret/v1'), isNull);
+      expect(ai.answerMedia('media/nowhere/v1'), isNull);
+      expect(ai.answerMedia('drawing/trip'), isNull);
+      expect(ai.answerMedia('note/trip'), isNull);
+      expect(ai.answerMedia('m2'), isNull);
+      expect(
+        (ai.answerMedia(
+                  'file/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                )
+                as AnswerAttachedMedia?)
+            ?.file
+            .name,
+        'lease.pdf',
+      );
+      expect(
+        ai.answerMedia(
+          'file/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+        ),
+        isNull,
+      );
+      expect(
+        ai.answerMedia(
+          'file/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+        ),
+        isNull,
+      );
+      host.hiddenOpen = true;
+      expect(inNote('media/secret/v1')?.noteTitle, 'Diary');
+    });
+
+    test("a sum is worked out with the notes' own calculator, and left as "
+        'it was written without one', () async {
+      final calc = answerBlocks(
+        ':::calc\nFlights: 412\nHotel: 588\nTotal\n:::',
+      ).whereType<AnswerCalc>().single;
+      final without = await build();
+      expect(without.answerCalc(calc), isNull);
+      final ai = await build(calculator: CalcEngine());
+      expect(ai.answerCalc(calc)?.total?.text, '1,000');
     });
   });
 
@@ -2981,6 +3296,7 @@ class _Media implements NoteMediaReader {
     Set<String> wordsOnly = const {},
     List<KapyAttachment> attached = const [],
     DateTime? attachedAt,
+    AnswerHandles? handles,
   }) async {
     this.pictures.add(pictures);
     final first = notes.first;
@@ -3004,6 +3320,14 @@ class _Media implements NoteMediaReader {
       read: {if (pictures) first.id: const KapyMediaRead(pictures: 1)},
     );
   }
+}
+
+class _HiddenHost implements KapyHost {
+  @override
+  bool hiddenOpen = false;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 /// A device whose model is known only once it has been looked at, as the

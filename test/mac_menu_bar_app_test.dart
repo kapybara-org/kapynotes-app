@@ -321,6 +321,37 @@ void main() {
     expect(itemsOf(MacMenuName.view)['toggleKapyAi']!['title'], 'Show Kapy AI');
   });
 
+  testWidgets('Large View, under Show Kapy AI with ⌥⌘J, opens the large '
+      'view and is checked while it is open', (tester) async {
+    notes.create(body: 'alpha');
+    await pump(tester, kapyAi: true);
+    await open(tester, 'alpha');
+    final ids = itemsOf(MacMenuName.view).keys.toList();
+    expect(ids.indexOf('kapyAiLargeView'), ids.indexOf('toggleKapyAi') + 1);
+    expect(itemsOf(MacMenuName.view)['kapyAiLargeView'], {
+      'id': 'kapyAiLargeView',
+      'title': 'Large View',
+      'enabled': true,
+      'checked': false,
+      'key': 'j',
+      'meta': true,
+      'shift': false,
+      'alt': true,
+      'control': false,
+    });
+
+    final large = find.byKey(const ValueKey('kapy-ai-large'));
+    await choose(tester, 'kapyAiLargeView');
+    expect(large, findsOneWidget);
+    expect(itemsOf(MacMenuName.view)['kapyAiLargeView']!['checked'], true);
+    expect(itemsOf(MacMenuName.view)['toggleKapyAi']!['title'], 'Hide Kapy AI');
+
+    await choose(tester, 'kapyAiLargeView');
+    expect(large, findsNothing);
+    expect(find.byKey(const ValueKey('kapy-ai-panel')), findsOneWidget);
+    expect(itemsOf(MacMenuName.view)['kapyAiLargeView']!['checked'], false);
+  });
+
   testWidgets('the keys shown are the ones Settings gives now', (tester) async {
     await pump(tester);
     expect(itemsOf(MacMenuName.window)['toggleAlwaysOnTop']!['key'], 't');

@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/answer_calc.dart';
 import 'package:kapy_notes/ai/answer_markdown.dart';
+import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 
 /// What a block shows once its inline marks are drawn.
@@ -15,6 +17,11 @@ List<String> shown(List<AnswerBlock> blocks) => [
         for (final row in [header, ...rows]) ...row.map(plainInline),
       ],
       AnswerRule() => <String>[],
+      AnswerPage() ||
+      AnswerChart() ||
+      AnswerCalc() ||
+      AnswerDiagram() ||
+      AnswerPicture() => shown(answerBasicBlocks(block)),
     },
 ];
 
@@ -132,6 +139,248 @@ void main() {
     expect(answerPlainText('Before\n\n---\n\nAfter'), 'Before\n\n---\nAfter');
     expect(answerPlainText('---\nAfter'), '---\nAfter');
     expect(answerPlainText('> Quoted\n>\n> ---'), '“ Quoted\n“ \n“ ---');
+  });
+
+  group('a rich answer', () {
+    test('a draft: its title, the id the app gave it, and what it holds', () {
+      final blocks = answerBlocks(
+        'Here is the list.\n\n'
+        ':::page Packing list for Lisbon {#k7f2}\n'
+        '### Clothes\n- [ ] Light jacket\n- [x] Passport\n:::\n',
+      );
+      expect(blocks, [
+        const AnswerParagraph('Here is the list.'),
+        const AnswerPage('Packing list for Lisbon', [
+          AnswerHeading(3, 'Clothes'),
+          AnswerItem('Light jacket', done: false),
+          AnswerItem('Passport', done: true),
+        ], id: 'k7f2'),
+      ]);
+      final edited = answerBlocks(
+        ':::page Letter {#k7f2 edited}\nDear Sir\n:::',
+      );
+      expect(
+        edited.single,
+        isA<AnswerPage>().having((page) => page.edited, 'edited', isTrue),
+      );
+    });
+
+    test('a title on the line after the mark is still its title', () {
+      expect(answerBlocks(':::page\n## Trip plan\nDay 1: Alfama\n:::'), [
+        const AnswerPage('Trip plan', [AnswerParagraph('Day 1: Alfama')]),
+      ]);
+    });
+
+    test(
+      'a draft that never closed is open, and closes when the answer stops',
+      () {
+        const text = ':::page Plan\n- [ ] Book\n- [ ] Pa';
+        expect(
+          answerBlocks(text).single,
+          isA<AnswerPage>().having((page) => page.open, 'open', isTrue),
+        );
+        expect(finishedAnswer(text), ':::page Plan\n- [ ] Book\n- [ ] Pa\n:::');
+        expect(
+          finishedAnswer(':::page Plan\n```\ncode'),
+          ':::page Plan\n```\ncode\n```\n:::',
+        );
+      },
+    );
+
+    test('a chart reads its labels and numbers, with or without a rule', () {
+      expect(
+        answerBlocks(
+          ':::chart bar Spending by month\n| Month | Spent |\n|---|---|\n'
+          '| Aug | 41,200 |\n| Sep | ₹38,900 |\n| Oct | 52300 |\n:::',
+        ),
+        [
+          const AnswerChart(
+            AnswerChartKind.bar,
+            'Spending by month',
+            ['Aug', 'Sep', 'Oct'],
+            [41200, 38900, 52300],
+            header: ['Month', 'Spent'],
+            written: ['41,200', '₹38,900', '52300'],
+          ),
+        ],
+      );
+      expect(
+        answerBlocks(
+          ':::chart pie\nWhere it went\nFood | 40%\nRent | 60%\n:::',
+        ),
+        [
+          const AnswerChart(
+            AnswerChartKind.pie,
+            'Where it went',
+            ['Food', 'Rent'],
+            [40, 60],
+            written: ['40%', '60%'],
+          ),
+        ],
+      );
+    });
+
+    test('a chart that is not numbers is its table', () {
+      final blocks = answerBlocks(
+        ':::chart line Flats\n| Flat | Rent |\n|---|---|\n| HSR | about 38k |\n:::',
+      );
+      expect(blocks.first, const AnswerParagraph('Flats'));
+      expect(blocks.last, isA<AnswerTable>());
+      expect(shown(blocks), ['Flats', 'Flat', 'Rent', 'HSR', 'about 38k']);
+    });
+
+    test('a sum: its lines, its total line, and the total the app works out', () {
+      final calc =
+          answerBlocks(
+                ':::calc\nFlights: ₹12,400\n- Hotel: 18000\nNote\nTotal: ₹99\n:::',
+              ).single
+              as AnswerCalc;
+      expect(calc.lines, const [
+        AnswerCalcLine('Flights', '₹12,400'),
+        AnswerCalcLine('Hotel', '18000'),
+        AnswerCalcLine('Note', null),
+      ]);
+      expect(calc.total, 'Total');
+      final engine = CalcEngine();
+      expect(
+        answerCalcTotal(
+          const AnswerCalc([
+            AnswerCalcLine('Flights', '12400'),
+            AnswerCalcLine('Hotel', '18000'),
+          ]),
+          engine,
+        ),
+        isNotNull,
+      );
+      expect(
+        answerCalcTotal(
+          const AnswerCalc([
+            AnswerCalcLine('Flights', '12400'),
+            AnswerCalcLine('Hotel', '18000'),
+          ]),
+          engine,
+        )!.replaceAll(RegExp(r'[^\d]'), ''),
+        '30400',
+      );
+      expect(
+        answerCalcTotal(
+          const AnswerCalc([AnswerCalcLine('Note', null)]),
+          engine,
+        ),
+        isNull,
+      );
+      final hindi =
+          answerBlocks(
+                ':::calc\nब्रॉडबैंड: 849\nक्रेडिट कार्ड: 14300\nTotal\n:::',
+              ).single
+              as AnswerCalc;
+      expect(hindi.lines, hasLength(2));
+      expect(
+        answerCalcTotal(hindi, engine)!.replaceAll(RegExp(r'[^\d]'), ''),
+        '15149',
+      );
+    });
+
+    test('a diagram: arrows, words on them, and a chain as two', () {
+      expect(
+        answerBlocks(
+          ':::diagram\nMe -> Arjun: reports\n- Airport -> Alameda -> Chiado: walk\n:::',
+        ),
+        [
+          const AnswerDiagram([
+            AnswerLink('Me', 'Arjun', 'reports'),
+            AnswerLink('Airport', 'Alameda'),
+            AnswerLink('Alameda', 'Chiado', 'walk'),
+          ]),
+        ],
+      );
+      expect(
+        answerBlocks(
+          ':::diagram\nRossio: 9:11 AM\n- Sintra: 9:50 AM\nRossio -> Sintra\n'
+          'Nowhere: dropped\n:::',
+        ),
+        [
+          const AnswerDiagram(
+            [AnswerLink('Rossio', 'Sintra')],
+            notes: {'Rossio': '9:11 AM', 'Sintra': '9:50 AM'},
+          ),
+        ],
+      );
+      expect(
+        answerBasicBlocks(
+          const AnswerDiagram(
+            [AnswerLink('Rossio', 'Sintra')],
+            notes: {'Rossio': '9:11 AM'},
+          ),
+        ),
+        [
+          const AnswerItem('Rossio: 9:11 AM'),
+          const AnswerItem('Rossio → Sintra'),
+        ],
+      );
+      expect(answerBlocks(':::diagram\nno arrows here\n:::'), [
+        const AnswerParagraph('no arrows here'),
+      ]);
+    });
+
+    test(
+      "the person's own picture by its handle, and any other picture as its words",
+      () {
+        expect(answerBlocks('![the receipt](kapy:m2)'), [
+          const AnswerPicture('the receipt', 'm2'),
+        ]);
+        expect(answerBlocks('See ![a cat](https://e.com/cat.png) here'), [
+          const AnswerParagraph('See a cat here'),
+        ]);
+        expect(answerBlocks('![a cat](https://e.com/cat.png)'), [
+          const AnswerParagraph('a cat'),
+        ]);
+      },
+    );
+
+    test(
+      'blocks sit in a draft, pages never nest, and code is never a block',
+      () {
+        final page =
+            answerBlocks(
+                  ':::page Trip\n:::calc\nA: 1\nTotal\n:::\n:::page Inner\nx\n:::\n```\n:::\n```\nend\n:::',
+                ).single
+                as AnswerPage;
+        expect(page.open, isFalse);
+        expect(page.blocks[0], isA<AnswerCalc>());
+        expect(page.blocks[1], const AnswerParagraph('x'));
+        expect(page.blocks[2], const AnswerCode(':::'));
+        expect(page.blocks[3], const AnswerParagraph('end'));
+      },
+    );
+
+    test('any other kind of ::: is words, as in apps before 1.41.0', () {
+      expect(answerBlocks(':::note Hi\ntext\n:::'), [
+        const AnswerParagraph(':::note Hi\ntext\n:::'),
+      ]);
+    });
+
+    test('while streaming, a mark waits for its line to end', () {
+      expect(answerBlocks('Here.\n:::pa', streaming: true), [
+        const AnswerParagraph('Here.'),
+      ]);
+      expect(answerBlocks('Here.\n:::page Packing list', streaming: true), [
+        const AnswerParagraph('Here.'),
+      ]);
+      expect(
+        answerBlocks('Here.\n:::page Packing list\n', streaming: true).last,
+        const AnswerPage('Packing list', [], open: true),
+      );
+    });
+
+    test('as plain text, a draft is its title and lines', () {
+      expect(
+        answerPlainText(
+          ':::page Plan\n- [ ] Book\n:::\n:::chart bar Spend\n| Aug | 41200 |\n:::',
+        ),
+        'Plan\n☐ Book\nSpend\nAug\t41200',
+      );
+    });
   });
 
   group('an answer stopped part way draws as finished', () {

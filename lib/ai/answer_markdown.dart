@@ -3,8 +3,12 @@ import 'package:flutter/foundation.dart';
 /// An answer's Markdown, read into the blocks the panel draws.
 ///
 /// Small on purpose: what a model writes in an answer, and nothing that
-/// reaches outside it. There is no HTML and no image here, so `<img>` is the
-/// characters it was. While an answer is still being written ([streaming]),
+/// reaches outside it. There is no HTML, so `<img>` is the characters it
+/// was, and the only picture is one of the person's own, by its `kapy:`
+/// handle on a line of its own ([AnswerPicture]); any other `![words](…)`
+/// is its words. A rich answer (the contract's `rich`) may also hold
+/// `:::page`, `:::chart`, `:::calc` and `:::diagram` blocks; a `:::` line
+/// of any other kind is words, as it is in apps before 1.41.0. While an answer is still being written ([streaming]),
 /// whatever cannot be drawn yet is held back until it closes: a line that is
 /// so far only a list or heading mark, a table row before its line ends or
 /// a table before its header's rule, a fence still being opened, and a bold,
@@ -20,7 +24,8 @@ List<AnswerBlock> answerBlocks(String text, {bool streaming = false}) {
       if (_fence.hasMatch(lines.last) || '```'.startsWith(lines.last.trim())) {
         lines = lines.sublist(0, lines.length - 1);
       }
-    } else if (_onlyMarks.hasMatch(lines.last)) {
+    } else if (_onlyMarks.hasMatch(lines.last) ||
+        _directiveMark.hasMatch(lines.last)) {
       lines = lines.sublist(0, lines.length - 1);
     }
   }
@@ -39,6 +44,14 @@ List<AnswerBlock> answerBlocks(String text, {bool streaming = false}) {
 /// under its header. The last line's open marks are closed (see
 /// [finishedInline]). Everything before is kept as it came.
 String finishedAnswer(String text) {
+  final finished = _finished(text);
+  final open = _openDirectives(finished.split('\n'));
+  return open == 0
+      ? finished
+      : [finished, for (var i = 0; i < open; i++) ':::'].join('\n');
+}
+
+String _finished(String text) {
   final lines = text.replaceAll('\r\n', '\n').trimRight().split('\n');
   final last = lines.removeLast();
   if (_openFence(lines) case final fence?) {
@@ -52,8 +65,11 @@ String finishedAnswer(String text) {
       .length;
   final ruled = table >= 2 && _tableRule.hasMatch(all[all.length - table + 1]);
   if ((row && (!last.trimRight().endsWith('|') || !ruled)) ||
-      (!row && (_fence.hasMatch(last) || _onlyMarks.hasMatch(last)))) {
-    return lines.isEmpty ? '' : finishedAnswer(lines.join('\n'));
+      (!row &&
+          (_fence.hasMatch(last) ||
+              _onlyMarks.hasMatch(last) ||
+              _directiveMark.hasMatch(last)))) {
+    return lines.isEmpty ? '' : _finished(lines.join('\n'));
   }
   return [...lines, finishedInline(last)].join('\n');
 }
@@ -88,6 +104,33 @@ String answerPlainText(String text) {
           // heading should the note turn to Markdown.
           if (out.isNotEmpty && out.last.trim().isNotEmpty) out.add(lead);
           out.add('$lead---');
+        case AnswerPage(:final title, :final blocks):
+          if (title.isNotEmpty) out.add('$lead${plainInline(title)}');
+          write(blocks, lead);
+        case AnswerChart(:final title, :final labels, :final values):
+          if (title.isNotEmpty) out.add('$lead${plainInline(title)}');
+          for (final (i, label) in labels.indexed) {
+            out.add('$lead${plainInline(label)}\t${answerNumber(values[i])}');
+          }
+        case AnswerCalc(:final lines):
+          for (final line in lines) {
+            out.add(
+              '$lead${plainInline(line.label)}'
+              '${line.amount == null ? '' : ': ${line.amount}'}',
+            );
+          }
+        case AnswerDiagram(:final links, :final notes):
+          for (final note in notes.entries) {
+            out.add('$lead${note.key}: ${note.value}');
+          }
+          for (final link in links) {
+            out.add(
+              '$lead${link.from} → ${link.to}'
+              '${link.label == null ? '' : ': ${link.label}'}',
+            );
+          }
+        case AnswerPicture(:final words):
+          out.add('$lead$words');
       }
     }
   }
@@ -305,6 +348,284 @@ class AnswerRule extends AnswerBlock {
   int get hashCode => 0;
 }
 
+/// A draft the answer made, `:::page Title` … `:::`: something to keep or
+/// work on, drawn apart from the chat. [id] is the one the app gave it when
+/// the answer was kept (`{#k7f2}` after the title), shared by every version
+/// of the same draft in a chat; [edited] marks a version the person wrote
+/// by hand (`{#k7f2 edited}`). [open] while its closing `:::` has not come.
+class AnswerPage extends AnswerBlock {
+  const AnswerPage(
+    this.title,
+    this.blocks, {
+    this.id,
+    this.edited = false,
+    this.open = false,
+  });
+  final String title;
+  final List<AnswerBlock> blocks;
+  final String? id;
+  final bool edited;
+  final bool open;
+
+  @override
+  AnswerBlock? settled() {
+    final inner = [...blocks];
+    if (inner.isNotEmpty) {
+      final last = inner.removeLast().settled();
+      if (last != null) inner.add(last);
+    }
+    return AnswerPage(title, inner, id: id, edited: edited, open: open);
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is AnswerPage &&
+      other.title == title &&
+      listEquals(other.blocks, blocks) &&
+      other.id == id &&
+      other.edited == edited &&
+      other.open == open;
+
+  @override
+  int get hashCode =>
+      Object.hash(title, Object.hashAll(blocks), id, edited, open);
+
+  @override
+  String toString() => 'AnswerPage($title, $blocks, $id, $edited, $open)';
+}
+
+enum AnswerChartKind { bar, line, pie }
+
+/// `:::chart bar|line|pie Title` around a table of labels and numbers. A
+/// table whose numbers don't read as numbers is an [AnswerTable] instead.
+/// [open] while its closing `:::` has not come, so it draws when whole.
+class AnswerChart extends AnswerBlock {
+  const AnswerChart(
+    this.kind,
+    this.title,
+    this.labels,
+    this.values, {
+    this.header = const [],
+    this.written = const [],
+    this.open = false,
+  });
+  final AnswerChartKind kind;
+  final String title;
+
+  /// The table's header row, when it had one: what the labels and numbers
+  /// are ("Month", "Spending").
+  final List<String> header;
+  final List<String> labels;
+
+  /// As long as [labels].
+  final List<double> values;
+
+  /// Each of [values] as the answer wrote it, with its marks taken off
+  /// ("€896", "41,200", "40%"), or empty where only the numbers are known.
+  final List<String> written;
+  final bool open;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AnswerChart &&
+      other.kind == kind &&
+      other.title == title &&
+      listEquals(other.header, header) &&
+      listEquals(other.labels, labels) &&
+      listEquals(other.values, values) &&
+      listEquals(other.written, written) &&
+      other.open == open;
+
+  @override
+  int get hashCode => Object.hash(
+    kind,
+    title,
+    Object.hashAll(header),
+    Object.hashAll(labels),
+    Object.hashAll(values),
+    Object.hashAll(written),
+    open,
+  );
+
+  @override
+  String toString() =>
+      'AnswerChart($kind, $title, $header, $labels, $values, $written, $open)';
+}
+
+/// One line of a sum: what it is and its amount as written, or no amount
+/// for a line that is only words.
+@immutable
+class AnswerCalcLine {
+  const AnswerCalcLine(this.label, this.amount);
+  final String label;
+  final String? amount;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AnswerCalcLine && other.label == label && other.amount == amount;
+
+  @override
+  int get hashCode => Object.hash(label, amount);
+
+  @override
+  String toString() => '$label: $amount';
+}
+
+/// `:::calc`, lines of `Label: amount` and a last line `Total`, then `:::`.
+/// The app works the total out; [total] is that line's own words ("Total",
+/// or what it was written in), and whatever amount follows them is never
+/// read, since an answer kept on this device carries the app's own.
+class AnswerCalc extends AnswerBlock {
+  const AnswerCalc(this.lines, {this.total, this.open = false});
+  final List<AnswerCalcLine> lines;
+  final String? total;
+  final bool open;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AnswerCalc &&
+      listEquals(other.lines, lines) &&
+      other.total == total &&
+      other.open == open;
+
+  @override
+  int get hashCode => Object.hash(Object.hashAll(lines), total, open);
+
+  @override
+  String toString() => 'AnswerCalc($lines, $total, $open)';
+}
+
+/// One arrow of a diagram, with the words on it if any.
+@immutable
+class AnswerLink {
+  const AnswerLink(this.from, this.to, [this.label]);
+  final String from;
+  final String to;
+  final String? label;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AnswerLink &&
+      other.from == from &&
+      other.to == to &&
+      other.label == label;
+
+  @override
+  int get hashCode => Object.hash(from, to, label);
+
+  @override
+  String toString() => '$from -> $to${label == null ? '' : ': $label'}';
+}
+
+/// `:::diagram`, lines of `A -> B` or `A -> B: what joins them`, and
+/// lines of `A: words about A` for a step's own words, then `:::`. A line
+/// `A -> B -> C` is two arrows, the words on the last.
+class AnswerDiagram extends AnswerBlock {
+  const AnswerDiagram(this.links, {this.notes = const {}, this.open = false});
+
+  /// At most [answerDiagramLinksMax].
+  final List<AnswerLink> links;
+
+  /// A step's own words, by its name, for steps [links] name.
+  final Map<String, String> notes;
+  final bool open;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AnswerDiagram &&
+      listEquals(other.links, links) &&
+      mapEquals(other.notes, notes) &&
+      other.open == open;
+
+  @override
+  int get hashCode => Object.hash(
+    Object.hashAll(links),
+    Object.hashAll([
+      for (final e in notes.entries) Object.hash(e.key, e.value),
+    ]),
+    open,
+  );
+
+  @override
+  String toString() => 'AnswerDiagram($links, $notes, $open)';
+}
+
+/// The most arrows a diagram draws; the rest are dropped.
+const int answerDiagramLinksMax = 24;
+
+/// One of the person's own pictures or files, `![words](kapy:m3)` on a line
+/// of its own: [handle] is what follows `kapy:`, a handle given for the
+/// question (`m3`) or, in an answer kept on this device, the stable one it
+/// was turned into. Whether it is one this app gave out is for the app to
+/// check before it shows anything; until then it is its [words].
+class AnswerPicture extends AnswerBlock {
+  const AnswerPicture(this.words, this.handle);
+  final String words;
+  final String handle;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AnswerPicture && other.words == words && other.handle == handle;
+
+  @override
+  int get hashCode => Object.hash(words, handle);
+
+  @override
+  String toString() => 'AnswerPicture($words, $handle)';
+}
+
+/// [block] as the blocks every answer had before rich answers, for where a
+/// rich block has no drawing of its own: a draft as its title and what it
+/// holds, a chart as its table, a sum as its lines and [total] (worked out
+/// by the app), a diagram as its arrows, a picture as its words.
+List<AnswerBlock> answerBasicBlocks(
+  AnswerBlock block, {
+  String? Function(AnswerCalc calc)? total,
+}) => switch (block) {
+  AnswerPage(:final title, :final blocks) => [
+    if (title.isNotEmpty) AnswerHeading(3, title),
+    for (final inner in blocks) ...answerBasicBlocks(inner, total: total),
+  ],
+  AnswerChart(:final title, :final header, :final labels, :final values) => [
+    if (title.isNotEmpty) AnswerParagraph('**$title**'),
+    AnswerTable(
+      header.length >= 2 ? header.sublist(0, 2) : const ['', ''],
+      const [AnswerAlign.start, AnswerAlign.end],
+      [
+        for (final (i, label) in labels.indexed)
+          [label, answerNumber(values[i])],
+      ],
+    ),
+  ],
+  AnswerCalc(:final lines, total: final words) => [
+    for (final line in lines)
+      AnswerItem(
+        line.amount == null ? line.label : '${line.label}: ${line.amount}',
+      ),
+    if (words != null || lines.isNotEmpty)
+      if (total?.call(block) case final sum?)
+        AnswerItem('**${words ?? 'Total'}: $sum**'),
+  ],
+  AnswerDiagram(:final links, :final notes) => [
+    for (final note in notes.entries) AnswerItem('${note.key}: ${note.value}'),
+    for (final link in links)
+      AnswerItem(
+        '${link.from} → ${link.to}${link.label == null ? '' : ': ${link.label}'}',
+      ),
+  ],
+  AnswerPicture(:final words) => [if (words.isNotEmpty) AnswerParagraph(words)],
+  _ => [block],
+};
+
+/// [text] with every `![words](…)` as its words.
+String _picturesAsWords(String text) =>
+    text.replaceAllMapped(_anyPicture, (match) => match[1]!);
+
+/// [value] as a chart's label shows it: a whole number without a point.
+String answerNumber(double value) => value == value.roundToDouble()
+    ? value.toInt().toString()
+    : value.toString();
+
 /// [text] up to the first inline mark still waiting for its other half,
 /// for an answer still being written: `**bold` shows as nothing yet, and so
 /// does `[words](https://exa`, until each closes.
@@ -435,6 +756,322 @@ final _task = RegExp(r'^\[([ xX])\]\s+(.*)$');
 final _quote = RegExp(r'^\s{0,3}>\s?(.*)$');
 final _tableRule = RegExp(r'^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$');
 
+/// A rich answer's block opening: `:::page Title`, `:::chart bar Title`,
+/// `:::calc`, `:::diagram`. Any other word after `:::` is no block.
+final _directive = RegExp(
+  r'^\s{0,3}:::[ \t]*(page|chart|calc|diagram)\b[ \t]*(.*?)\s*$',
+);
+final _directiveEnd = RegExp(r'^\s{0,3}:::\s*$');
+
+/// A line still being written that may yet open or close a block, which
+/// waits for its line to end.
+final _directiveMark = RegExp(r'^\s{0,3}:{1,3}([ \t]*[a-z]*([ \t].*)?)?$');
+
+/// The id the app gives a page, after its title: `{#k7f2}`, `{#k7f2 edited}`.
+final answerPageId = RegExp(r'\s*\{#([a-z0-9]{1,16})( edited)?\}\s*$');
+
+/// A picture alone on its line, and any picture at all.
+final _pictureLine = RegExp(r'^\s*!\[([^\]]*)\]\(\s*kapy:([^)\s]+)\s*\)\s*$');
+final _anyPicture = RegExp(r'!\[([^\]]*)\]\([^)]*\)');
+
+/// One number in a chart's cell: `41,200`, `₹12,400`, `3.5`, `-2`, `12%`.
+final _cellNumber = RegExp(
+  r'^[^\d\-]{0,4}(-?\d[\d,]*(?:\.\d+)?)\s*[^\d]{0,6}$',
+);
+
+/// A sum's line: `Label: amount`, perhaps as a list item.
+final _calcLine = RegExp(r'^\s*(?:[-*+•]\s+)?(.+?)\s*[:=]\s*(.*?)\s*$');
+
+/// A diagram's arrow, `->` or `→`.
+final _arrow = RegExp(r'\s*(?:-+>|→)\s*');
+
+/// Where each `:::page`, `:::chart`, `:::calc` and `:::diagram` block of
+/// [lines] sits that no other block holds, as [answerBlocks] reads them:
+/// its kind, the line that opens it, and the line of its own `:::`, or the
+/// last line when it never came ([closed] false). Fenced code is passed
+/// over.
+List<({String kind, int start, int end, bool closed})> answerDirectives(
+  List<String> lines,
+) {
+  final out = <({String kind, int start, int end, bool closed})>[];
+  for (var i = 0; i < lines.length; i++) {
+    if (_directive.firstMatch(lines[i]) case final open?) {
+      final (_, end, closed) = _directiveBody(lines, i);
+      out.add((kind: open[1]!, start: i, end: end, closed: closed));
+      i = end;
+      continue;
+    }
+    if (_fence.firstMatch(lines[i]) case final fence?) {
+      while (++i < lines.length) {
+        final close = _fence.firstMatch(lines[i]);
+        if (close != null && close[1] == fence[1] && close[2]!.isEmpty) break;
+      }
+    }
+  }
+  return out;
+}
+
+/// How many blocks [lines] leave open.
+int _openDirectives(List<String> lines) {
+  var open = 0;
+  String? fence;
+  for (final line in lines) {
+    if (_fence.firstMatch(line) case final mark?) {
+      if (fence == null) {
+        fence = mark[1];
+      } else if (mark[1] == fence && mark[2]!.isEmpty) {
+        fence = null;
+      }
+      continue;
+    }
+    if (fence != null) continue;
+    if (_directive.hasMatch(line)) {
+      open++;
+    } else if (_directiveEnd.hasMatch(line) && open > 0) {
+      open--;
+    }
+  }
+  return open;
+}
+
+/// The lines inside the block [lines][start] opens, up to its own `:::`,
+/// with where that is, or the last line when it never came. Blocks inside
+/// it, and fenced code, are passed over.
+(List<String>, int, bool) _directiveBody(List<String> lines, int start) {
+  var depth = 0;
+  String? fence;
+  for (var i = start + 1; i < lines.length; i++) {
+    final line = lines[i];
+    if (_fence.firstMatch(line) case final mark?) {
+      if (fence == null) {
+        fence = mark[1];
+      } else if (mark[1] == fence && mark[2]!.isEmpty) {
+        fence = null;
+      }
+      continue;
+    }
+    if (fence != null) continue;
+    if (_directive.hasMatch(line)) {
+      depth++;
+    } else if (_directiveEnd.hasMatch(line)) {
+      if (depth == 0) return (lines.sublist(start + 1, i), i, true);
+      depth--;
+    }
+  }
+  return (lines.sublist(start + 1), lines.length - 1, false);
+}
+
+/// [cell]'s one number, or null when it holds anything else.
+double? _numberIn(String cell) {
+  final match = _cellNumber.firstMatch(plainInline(cell).trim());
+  return match == null ? null : double.tryParse(match[1]!.replaceAll(',', ''));
+}
+
+List<AnswerBlock> _page(
+  String rest,
+  List<String> body, {
+  required bool closed,
+  required bool streaming,
+}) {
+  var title = rest;
+  String? id;
+  var edited = false;
+  if (answerPageId.firstMatch(title) case final mark?) {
+    id = mark[1];
+    edited = mark[2] != null;
+    title = title.substring(0, mark.start);
+  }
+  var inner = body;
+  if (title.isEmpty) {
+    // The model put the title on the next line, as a heading or not.
+    final first = inner.indexWhere((line) => line.trim().isNotEmpty);
+    if (first >= 0) {
+      final heading = _heading.firstMatch(inner[first]);
+      final line = inner[first].trim();
+      if (heading != null ||
+          (line.length <= 80 &&
+              !_item.hasMatch(line) &&
+              !_isTableRow(line) &&
+              !_fence.hasMatch(line) &&
+              !_directive.hasMatch(line))) {
+        title = heading?[2] ?? line;
+        inner = inner.sublist(first + 1);
+      }
+    }
+  }
+  return [
+    AnswerPage(
+      title.trim(),
+      _blocks(inner, streaming: streaming, inPage: true),
+      id: id,
+      edited: edited,
+      open: !closed,
+    ),
+  ];
+}
+
+List<AnswerBlock> _chart(
+  String rest,
+  List<String> body, {
+  required bool closed,
+}) {
+  final words = rest.split(RegExp(r'\s+'));
+  final kind = AnswerChartKind.values
+      .where((kind) => kind.name == words.first.toLowerCase())
+      .firstOrNull;
+  var title = kind == null ? rest : words.skip(1).join(' ');
+  final lines = [
+    for (final line in body)
+      if (line.trim().isNotEmpty) line,
+  ];
+  if (title.isEmpty && lines.isNotEmpty && !_isTableRow(lines.first)) {
+    title = _heading.firstMatch(lines.first)?[2] ?? lines.first.trim();
+  }
+  final rows = [
+    for (final line in lines)
+      if (_isTableRow(line) &&
+          !(_tableRule.hasMatch(line) && line.contains('-')))
+        _cells(line),
+  ];
+  final headed =
+      rows.isNotEmpty &&
+      (rows.first.length < 2 || _numberIn(rows.first[1]) == null);
+  final header = headed ? rows.first : const <String>[];
+  final data = headed ? rows.sublist(1) : rows;
+  final values = [
+    for (final row in data) row.length < 2 ? null : _numberIn(row[1]),
+  ];
+  if (!closed) {
+    return [
+      AnswerChart(
+        kind ?? AnswerChartKind.bar,
+        title.trim(),
+        [
+          for (final (i, row) in data.indexed)
+            if (values[i] != null) row[0],
+        ],
+        [for (final value in values) ?value],
+        header: header,
+        written: [
+          for (final (i, row) in data.indexed)
+            if (values[i] != null) plainInline(row[1]).trim(),
+        ],
+        open: true,
+      ),
+    ];
+  }
+  if (data.isNotEmpty && values.every((value) => value != null)) {
+    return [
+      AnswerChart(
+        kind ?? AnswerChartKind.bar,
+        title.trim(),
+        [for (final row in data) row[0]],
+        [for (final value in values) value!],
+        header: header,
+        written: [for (final row in data) plainInline(row[1]).trim()],
+      ),
+    ];
+  }
+  // Not numbers: what it said, as a table and words.
+  final columns = rows.fold(
+    0,
+    (most, row) => row.length > most ? row.length : most,
+  );
+  return [
+    if (title.trim().isNotEmpty) AnswerParagraph(title.trim()),
+    if (rows.isNotEmpty)
+      AnswerTable(
+        [
+          for (var c = 0; c < columns; c++)
+            headed ? header.elementAtOrNull(c) ?? '' : '',
+        ],
+        List.filled(columns, AnswerAlign.start),
+        [
+          for (final row in data)
+            [for (var c = 0; c < columns; c++) row.elementAtOrNull(c) ?? ''],
+        ],
+      ),
+  ];
+}
+
+List<AnswerBlock> _calc(List<String> body, {required bool closed}) {
+  final lines = <AnswerCalcLine>[];
+  String? total;
+  for (final line in body) {
+    final words = line.trim();
+    if (words.isEmpty) continue;
+    final match = _calcLine.firstMatch(words);
+    final label = match?[1] ?? words.replaceFirst(RegExp(r'^[-*+•]\s+'), '');
+    if (RegExp(r'^\**total\b', caseSensitive: false).hasMatch(label) ||
+        RegExp(r'^\**(कुल|jod|kul)\b', caseSensitive: false).hasMatch(label)) {
+      total = label.replaceAll('*', '').trim();
+      continue;
+    }
+    final amount = match?[2];
+    lines.add(
+      AnswerCalcLine(label, amount == null || amount.isEmpty ? null : amount),
+    );
+  }
+  return [AnswerCalc(lines, total: total, open: !closed)];
+}
+
+List<AnswerBlock> _diagram(List<String> body, {required bool closed}) {
+  final links = <AnswerLink>[];
+  final words = <String>[];
+  final notes = <String, String>{};
+  for (final line in body) {
+    var text = line.trim().replaceFirst(RegExp(r'^[-*+•]\s+'), '');
+    if (text.isEmpty) continue;
+    final parts = text.split(_arrow);
+    if (parts.length < 2 || parts.any((part) => part.trim().isEmpty)) {
+      words.add(text);
+      final colon = text.indexOf(':');
+      if (colon > 0) {
+        final name = text.substring(0, colon).trim();
+        final note = text.substring(colon + 1).trim();
+        if (name.isNotEmpty && note.isNotEmpty) notes[name] = note;
+      }
+      continue;
+    }
+    String? label;
+    final last = parts.last;
+    final colon = last.indexOf(':');
+    if (colon > 0) {
+      label = last.substring(colon + 1).trim();
+      parts[parts.length - 1] = last.substring(0, colon);
+      if (label.isEmpty) label = null;
+    }
+    for (var i = 0; i + 1 < parts.length; i++) {
+      links.add(
+        AnswerLink(
+          parts[i].trim(),
+          parts[i + 1].trim(),
+          i + 2 == parts.length ? label : null,
+        ),
+      );
+    }
+  }
+  if (links.isEmpty) {
+    return closed
+        ? [for (final line in words) AnswerParagraph(line)]
+        : [AnswerDiagram(const [], open: true)];
+  }
+  final kept = links.take(answerDiagramLinksMax).toList();
+  final named = {
+    for (final link in kept) ...[link.from, link.to],
+  };
+  return [
+    AnswerDiagram(
+      kept,
+      notes: {
+        for (final note in notes.entries)
+          if (named.contains(note.key)) note.key: note.value,
+      },
+      open: !closed,
+    ),
+  ];
+}
+
 /// A line still being written that is so far only marks: `-`, `1.`, `##`,
 /// `>`, `- [`, a fence being opened, or a table row, which waits for its
 /// line to end.
@@ -487,7 +1124,11 @@ List<String> _cells(String line) {
   return cells;
 }
 
-List<AnswerBlock> _blocks(List<String> lines, {required bool streaming}) {
+List<AnswerBlock> _blocks(
+  List<String> lines, {
+  required bool streaming,
+  bool inPage = false,
+}) {
   final blocks = <AnswerBlock>[];
   final paragraph = <String>[];
   void flush() {
@@ -498,6 +1139,26 @@ List<AnswerBlock> _blocks(List<String> lines, {required bool streaming}) {
 
   for (var i = 0; i < lines.length; i++) {
     final line = lines[i];
+    if (_directive.firstMatch(line) case final open?) {
+      flush();
+      final (body, end, closed) = _directiveBody(lines, i);
+      i = end;
+      final rest = open[2]!;
+      blocks.addAll(switch (open[1]!) {
+        // Pages never nest: one inside a page is more of the page.
+        'page' when inPage => _blocks(body, streaming: streaming, inPage: true),
+        'page' => _page(rest, body, closed: closed, streaming: streaming),
+        'chart' => _chart(rest, body, closed: closed),
+        'calc' => _calc(body, closed: closed),
+        _ => _diagram(body, closed: closed),
+      });
+      continue;
+    }
+    if (_pictureLine.firstMatch(line) case final picture?) {
+      flush();
+      blocks.add(AnswerPicture(picture[1]!.trim(), picture[2]!));
+      continue;
+    }
     if (_fence.firstMatch(line) case final fence?) {
       flush();
       final mark = fence[1]!;
@@ -523,7 +1184,9 @@ List<AnswerBlock> _blocks(List<String> lines, {required bool streaming}) {
     }
     if (_heading.firstMatch(line) case final heading?) {
       flush();
-      blocks.add(AnswerHeading(heading[1]!.length, heading[2]!));
+      blocks.add(
+        AnswerHeading(heading[1]!.length, _picturesAsWords(heading[2]!)),
+      );
       continue;
     }
     if (_rule.hasMatch(line)) {
@@ -613,7 +1276,7 @@ List<AnswerBlock> _blocks(List<String> lines, {required bool streaming}) {
       }
       blocks.add(
         AnswerItem(
-          words,
+          _picturesAsWords(words),
           depth: (indent ~/ 2).clamp(0, 3),
           number: RegExp(r'\d').hasMatch(marker) ? marker : null,
           done: done,
@@ -621,7 +1284,7 @@ List<AnswerBlock> _blocks(List<String> lines, {required bool streaming}) {
       );
       continue;
     }
-    paragraph.add(line.trim());
+    paragraph.add(_picturesAsWords(line.trim()));
   }
   flush();
   return blocks;

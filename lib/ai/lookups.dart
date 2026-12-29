@@ -5,7 +5,9 @@ import '../data/folders.dart';
 import '../data/note.dart';
 import '../mcp/mcp_library.dart';
 import '../mcp/mcp_tools.dart';
+import 'answer_handles.dart';
 import 'kapy_ai.dart';
+import 'kapy_pages.dart' show withoutDraftMarks;
 import 'retrieval.dart';
 
 /// One lookup Kapy AI Cloud's model asked the device for: [arguments] is a
@@ -78,6 +80,9 @@ class KapyLookups {
     _idOf[ref] = noteId;
     return ref;
   }();
+
+  /// The note [ref] stands for, when this question gave it.
+  String? noteOf(String ref) => _idOf[ref];
 
   /// What the model is told of the library: today, how many notes there are,
   /// and the names of the notebooks and tags a note it may read carries. The
@@ -407,8 +412,8 @@ class KapyLookups {
       final messages = chat.messages;
       final pick = <int>{};
       for (final (index, message) in messages.indexed) {
-        final text = '${chat.title}\n${message.text}'.toLowerCase();
-        if (terms.isEmpty || terms.any(text.contains)) {
+        if (terms.isEmpty ||
+            chatMatches('${chat.title}\n${message.text}', terms) > 0) {
           pick.add(index);
           if (message.role == KapyRole.user && index + 1 < messages.length) {
             pick.add(index + 1);
@@ -418,12 +423,12 @@ class KapyLookups {
       if (pick.isEmpty) continue;
       final said = [
         for (final index in (pick.toList()..sort()).take(12))
-          {
-            'role': messages[index].role.name,
-            'text': messages[index].text.length > 800
-                ? '${messages[index].text.substring(0, 800)}…'
-                : messages[index].text,
-          },
+          if (AnswerHandles.forModel(withoutDraftMarks(messages[index].text))
+              case final text)
+            {
+              'role': messages[index].role.name,
+              'text': text.length > 800 ? '${text.substring(0, 800)}…' : text,
+            },
       ];
       final hit = {
         'chat': chat.title,
@@ -500,4 +505,12 @@ class KapyLookups {
       '${day.year.toString().padLeft(4, '0')}-'
       '${day.month.toString().padLeft(2, '0')}-'
       '${day.day.toString().padLeft(2, '0')}';
+}
+
+/// How many of [terms], a question's [questionTerms], [text] holds: how the
+/// chats' lookup matches a message, and a question its own chat's earlier
+/// messages.
+int chatMatches(String text, List<String> terms) {
+  final words = text.toLowerCase();
+  return terms.where(words.contains).length;
 }

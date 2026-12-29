@@ -44,6 +44,8 @@ import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_parts.dart'
     show kapyAiHintBesideNote;
 import 'package:kapy_notes/ui/window_pane.dart';
+
+import 'app_test.dart' show pressShortcut;
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_settings.dart';
 import 'package:kapy_notes/ui/page_pane.dart';
 import 'package:kapy_notes/ui/split_view.dart' show PageStart;
@@ -1225,6 +1227,106 @@ void main() {
     });
   });
 
+  group('the large view (KAP-1068)', () {
+    Finder large() => find.byKey(const ValueKey('kapy-ai-large'));
+    Finder sheet() => find.byKey(const ValueKey('kapy-ai-large-sheet'));
+
+    /// ⌥⌘J on a Mac, Alt+J elsewhere.
+    Future<void> optionJ(WidgetTester tester) async {
+      final mac = AppPlatform.isMacOS;
+      if (mac) await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyJ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyJ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      if (mac) await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+    }
+
+    bool typing(WidgetTester tester) =>
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('kapy-ai-field')))
+            .focusNode
+            ?.hasFocus ??
+        false;
+
+    for (final platform in [TargetPlatform.macOS, TargetPlatform.windows]) {
+      testWidgets(
+        '${platform == TargetPlatform.macOS ? '⌥⌘J' : 'Alt+J'} opens it over '
+        'the window, ready to type, and again goes back to the panel',
+        (tester) async {
+          notes.create(body: 'Trip budget');
+          await _pump(tester, platform: platform);
+
+          await optionJ(tester);
+          expect(large(), findsOneWidget);
+          expect(tester.getRect(sheet()), const Rect.fromLTWH(0, 0, 1500, 800));
+          expect(
+            tester.getRect(large()),
+            const Rect.fromLTWH(24, 24, 1452, 752),
+          );
+          expect(typing(tester), isTrue);
+
+          await optionJ(tester);
+          expect(large(), findsNothing);
+          expect(_panel, findsOneWidget);
+
+          // From the panel it is made large in place, the same chat.
+          await optionJ(tester);
+          expect(large(), findsOneWidget);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(large(), findsNothing);
+          expect(_panel, findsOneWidget);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(_panel, findsNothing);
+        },
+      );
+    }
+
+    testWidgets("the panel's Large view makes it large, and × closes Kapy AI", (
+      tester,
+    ) async {
+      notes.create(body: 'Trip budget');
+      await _pump(tester);
+      await tester.tap(_button);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-large-view')));
+      await tester.pumpAndSettle();
+      expect(large(), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-close')));
+      await tester.pumpAndSettle();
+      expect(_panel, findsNothing);
+      expect(large(), findsNothing);
+      // ⌘J opens the panel again, not the large view.
+      await _toggleWithKeys(tester);
+      expect(_panel, findsOneWidget);
+      expect(large(), findsNothing);
+    });
+
+    testWidgets('a key set in Settings opens it in place of ⌥⌘J', (
+      tester,
+    ) async {
+      notes.create(body: 'Trip budget');
+      await _pump(tester);
+      shortcuts.update(
+        ShortcutAction.kapyAiLargeView,
+        const ShortcutBinding(
+          logicalKey: LogicalKeyboardKey.keyL,
+          physicalKey: PhysicalKeyboardKey.keyL,
+          meta: true,
+          shift: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await optionJ(tester);
+      expect(large(), findsNothing);
+      await _chord(tester, LogicalKeyboardKey.keyL, shift: true);
+      expect(large(), findsOneWidget);
+    });
+  });
+
   group('the panel’s header follows where it sits', () {
     final chats = find.byKey(const ValueKey('kapy-ai-chats'));
     final sheet = find.byKey(const ValueKey('kapy-ai-sheet'));
@@ -1397,6 +1499,83 @@ void main() {
           of: row(gone),
           matching: find.text('Note not available'),
         ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a hidden note an answer links to opens only while Hidden '
+        'Notes is open', (tester) async {
+      final diary = notes.create(body: 'Diary\nThe private plan').id;
+      notes.hide(diary);
+      notes.hide(notes.create(body: 'Another secret').id);
+      notes.create(body: 'Groceries\nMilk');
+      await _pump(tester, hiddenNotesGate: _OpenHiddenGate());
+      final diaryOnPage = find.byWidgetPredicate(
+        (widget) =>
+            widget is NoteField &&
+            widget.controller.text.contains('The private plan'),
+      );
+
+      ai.host!.openNote(diary);
+      await tester.pumpAndSettle();
+      expect(diaryOnPage, findsNothing);
+
+      final hidden = shortcuts.bindingFor(ShortcutAction.toggleHiddenFolder)!;
+      await pressShortcut(tester, hidden);
+      expect(diaryOnPage, findsNothing);
+      ai.host!.openNote(diary);
+      await tester.pumpAndSettle();
+      expect(diaryOnPage, findsOneWidget);
+
+      await pressShortcut(tester, hidden);
+      ai.host!.openNote(diary);
+      await tester.pumpAndSettle();
+      expect(diaryOnPage, findsNothing);
+    });
+
+    testWidgets('an open chat follows Hidden Notes as it locks: a link to a '
+        "hidden note is the answer's own words, and opens nothing", (
+      tester,
+    ) async {
+      final diary = notes.create(body: 'Diary\nThe private plan').id;
+      notes.hide(diary);
+      notes.create(body: 'Groceries\nMilk');
+      ai.linkedNoteOf = (id) =>
+          id == diary && (ai.host?.hiddenOpen ?? false) ? 'Diary' : null;
+      final at = DateTime(2026, 11, 17, 16, 41);
+      ai.set(
+        current: KapyChat(
+          id: 'c',
+          title: 'Plans',
+          createdAt: at,
+          updatedAt: at,
+          model: KapyModel.cloud,
+          messages: [
+            KapyMessage(id: 'q', role: KapyRole.user, text: 'Plans?', at: at),
+            KapyMessage(
+              id: 'a',
+              role: KapyRole.assistant,
+              text: 'It is in [the notebook](kapy:note/$diary).',
+              at: at,
+              model: KapyModel.cloud,
+            ),
+          ],
+        ),
+      );
+      await _pump(tester, hiddenNotesGate: _OpenHiddenGate());
+      final hidden = shortcuts.bindingFor(ShortcutAction.toggleHiddenFolder)!;
+      await pressShortcut(tester, hidden);
+      await tester.tap(_button);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('It is in Diary.', findRichText: true),
+        findsOneWidget,
+      );
+
+      await pressShortcut(tester, hidden);
+      expect(find.textContaining('Diary', findRichText: true), findsNothing);
+      expect(
+        find.textContaining('It is in the notebook.', findRichText: true),
         findsOneWidget,
       );
     });
@@ -3003,6 +3182,11 @@ void main() {
         section: SettingsSection.shortcuts,
       );
       expect(find.text('Open or close Kapy AI'), findsOneWidget);
+      expect(find.text('Kapy AI large view'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('shortcut-kapyAiLargeView')),
+        findsOneWidget,
+      );
 
       await _openSettings(tester, kapyAi: ai);
       await tester.enterText(
@@ -3033,6 +3217,7 @@ void main() {
         section: SettingsSection.shortcuts,
       );
       expect(find.text('Open or close Kapy AI'), findsNothing);
+      expect(find.text('Kapy AI large view'), findsNothing);
 
       await _openSettings(tester, kapyAi: ai);
       await tester.enterText(
