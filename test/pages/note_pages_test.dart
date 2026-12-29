@@ -305,6 +305,24 @@ void main() {
     );
   });
 
+  test('what a toast adds when notes leave with their pages', () {
+    String? line(int notes, int pages, {bool offline = false}) =>
+        pagesOffLine(notes: notes, pages: pages, offline: offline);
+    expect(line(1, 0), isNull);
+    expect(line(3, 0), isNull);
+    expect(line(1, 1), 'Its page is off now.');
+    expect(
+      line(1, 1, offline: true),
+      'Its page goes off as soon as you’re online.',
+    );
+    expect(line(3, 1), '1 page is off now.');
+    expect(line(3, 2), '2 pages are off now.');
+    expect(
+      line(3, 2, offline: true),
+      '2 pages go off as soon as you’re online.',
+    );
+  });
+
   test('calls while a pass runs share one more look', () async {
     final hidden = alice.notes.create(body: 'Hidden');
     await alice.pages.make(hidden, kind: PageKind.note, draft: drafted(hidden));
