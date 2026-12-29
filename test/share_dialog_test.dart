@@ -2793,6 +2793,11 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('share-save-file')));
       await tester.pumpAndSettle();
       expect(pressed, ['save']);
+      expect(
+        find.byKey(const ValueKey('share-copy-text')),
+        findsNothing,
+        reason: 'Share closes, so the file chooser stands alone',
+      );
     });
 
     testWidgets('on a phone Other apps… stands beside Copy as text, and More '
