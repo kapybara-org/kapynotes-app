@@ -18,6 +18,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../support/confirm_buttons.dart';
 import '../test_fonts.dart';
+import '../support/frames.dart';
 
 /// Hands the player a file without touching the disk: real file I/O awaited
 /// inside `testWidgets` runs in a fake-async zone and never completes. The
@@ -657,6 +658,19 @@ void main() {
     expect(find.text('Transcribing…'), findsOneWidget);
     expect(find.byType(SettingsPie), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    player.dispose();
+  });
+
+  testWidgets('while it is written down, the pie asks for a frame a step, not '
+      'one every refresh', (tester) async {
+    final player = VoicePlayer(backend: _FakeBackend(), files: _alreadyHere);
+    await tester.pumpWidget(
+      harness(recording(), player, state: VoiceChipState.transcribing),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(SettingsPie), findsOneWidget);
+    expect(await framesAskedForInASecond(tester), lessThanOrEqualTo(6));
     await tester.pumpWidget(const SizedBox());
     player.dispose();
   });
