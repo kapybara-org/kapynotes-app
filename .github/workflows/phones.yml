@@ -15,10 +15,15 @@
 #
 # A dispatch with release_check=true runs only android-release, which checks
 # the release build's on-demand live translation on an emulator (KAP-431).
+#
+# A dispatch with platforms=android or platforms=ios runs the tests on that
+# phone only and says so in its title, for a change that only one of them
+# builds, or to keep a Mac free; its concurrency group is its own, so it never
+# cancels a run on both at the same branch.
 name: Phones
 # A dispatch that names its tests says so in its title, so a run of some
 # tests is never taken for the run of them all at the same head.
-run-name: "${{ inputs.release_check && 'Phones (release check)' || inputs.tests && format('Phones (tests: {0})', inputs.tests) || github.event.pull_request.title || 'Phones' }}"
+run-name: "${{ inputs.release_check && 'Phones (release check)' || format('{0}{1}', inputs.tests && format('Phones (tests: {0})', inputs.tests) || github.event.pull_request.title || 'Phones', (inputs.platforms == 'android' && ', Android only') || (inputs.platforms == 'ios' && ', iOS only') || '') }}"
 
 on:
   pull_request:
@@ -33,6 +38,14 @@ on:
         description: Run only the release build check of live translation on Android, instead of the phone tests
         type: boolean
         default: false
+      platforms:
+        description: Which phones run the tests, both or only one of them. A label run always runs both
+        type: choice
+        options:
+          - both
+          - android
+          - ios
+        default: both
 
 permissions:
   contents: read
@@ -41,7 +54,7 @@ permissions:
 # for another label, which skips its jobs, never cancels a phones run. It
 # names a dispatch's tests too, so a run of some never cancels one of them all.
 concurrency:
-  group: phones-${{ github.ref }}-${{ github.event.label.name }}-${{ inputs.tests }}${{ inputs.release_check && '-release' || '' }}
+  group: phones-${{ github.ref }}-${{ github.event.label.name }}-${{ inputs.tests }}${{ inputs.release_check && '-release' || '' }}${{ inputs.platforms != 'both' && inputs.platforms && format('-{0}', inputs.platforms) || '' }}
   cancel-in-progress: true
 
 env:
@@ -75,7 +88,7 @@ jobs:
 
   android:
     needs: names
-    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'phones'
+    if: (github.event_name == 'workflow_dispatch' && inputs.platforms != 'ios') || github.event.label.name == 'phones'
     runs-on: ubuntu-26.04
     # The two steps with limits of their own add up to 75 minutes, which
     # leaves room around them for the setup, and for the steps after them to
@@ -277,7 +290,7 @@ jobs:
 
   ios:
     needs: names
-    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'phones'
+    if: (github.event_name == 'workflow_dispatch' && inputs.platforms != 'android') || github.event.label.name == 'phones'
     runs-on: xcode-27
     # A full run has taken 131 minutes when files needed a second start ("the
     # app never connected"), and a job that hits its limit loses every
