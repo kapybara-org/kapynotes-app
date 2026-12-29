@@ -212,7 +212,7 @@ void main() {
     alice.notes.hide(hidden.id);
     alice.notes.delete(gone.id);
 
-    final went = await alice.pages.switchOffStray(alice.notes.byId);
+    final went = await alice.pages.switchOffStray(alice.notes);
 
     expect(
       went,

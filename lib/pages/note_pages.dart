@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart' as hashes;
 import 'package:flutter/foundation.dart';
 
 import '../data/note.dart';
+import '../data/notes_store.dart';
 import '../sync/sync_api.dart';
 import '../sync/vault.dart';
 import 'page_box.dart';
@@ -447,22 +448,61 @@ class NotePages extends ChangeNotifier {
     unawaited(_refreshLimitsQuietly());
   }
 
-  /// The safety net, after a sync: every page whose note [noteOf] finds
-  /// hidden, in the trash, gone, or someone else's is switched off. Answers
-  /// what went off, and why, for Share to say once.
+  /// The safety net, after a sync: every page whose note [notes] holds
+  /// hidden or in the trash, or holds a tombstone for, is switched off.
+  /// Answers what went off, and why, for Share to say once.
+  ///
+  /// A note [notes] knows nothing of is left alone: a device that hasn't
+  /// pulled it yet must not take it as deleted.
+  ///
+  /// One pass at a time: a call while one runs waits for it, then looks
+  /// again.
   Future<List<(String noteId, PageOffReason reason)>> switchOffStray(
-    Note? Function(String noteId) noteOf,
+    NotesStore notes,
+  ) async {
+    for (var running = _straying; running != null; running = _straying) {
+      await running;
+    }
+    final pass = _switchOffStray(notes);
+    _straying = pass;
+    try {
+      final went = await pass;
+      if (went.isNotEmpty) _wentOff.add(went);
+      return went;
+    } finally {
+      if (identical(_straying, pass)) _straying = null;
+    }
+  }
+
+  Future<List<(String, PageOffReason)>>? _straying;
+  final _wentOff = StreamController<List<(String, PageOffReason)>>.broadcast();
+
+  /// Each time the safety net switched pages off, which and why, for the
+  /// app to say once.
+  Stream<List<(String noteId, PageOffReason reason)>> get wentOff =>
+      _wentOff.stream;
+
+  /// Whether a page still waits to go off because its note is hidden, in the
+  /// trash or gone, and this device was offline when it tried.
+  bool strayOf(NotesStore notes) =>
+      _byNote.values.any((page) => _reasonFor(notes, page.noteId) != null);
+
+  static PageOffReason? _reasonFor(NotesStore notes, String noteId) =>
+      switch (notes.byId(noteId)) {
+        Note(isHidden: true) => PageOffReason.hidden,
+        Note(isTrashed: true) => PageOffReason.trashed,
+        Note() => null,
+        null when notes.tombstones.any((stone) => stone.id == noteId) =>
+          PageOffReason.deleted,
+        null => null,
+      };
+
+  Future<List<(String, PageOffReason)>> _switchOffStray(
+    NotesStore notes,
   ) async {
     final went = <(String, PageOffReason)>[];
     for (final page in [..._byNote.values]) {
-      final note = noteOf(page.noteId);
-      final reason = note == null
-          ? PageOffReason.deleted
-          : note.isHidden
-          ? PageOffReason.hidden
-          : note.isTrashed
-          ? PageOffReason.trashed
-          : null;
+      final reason = _reasonFor(notes, page.noteId);
       if (reason == null) continue;
       try {
         await switchOff(page.noteId);
@@ -472,6 +512,12 @@ class NotePages extends ChangeNotifier {
       }
     }
     return went;
+  }
+
+  @override
+  void dispose() {
+    unawaited(_wentOff.close());
+    super.dispose();
   }
 
   Future<void> _refreshLimitsQuietly({WirePageLimits? failing}) async {
