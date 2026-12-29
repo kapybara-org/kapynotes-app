@@ -35,8 +35,17 @@ class CopyGuard {
     }
     if (await OneCopy.take(directory) == OneCopyLock.elsewhere) {
       if (await OneCopy.showOther()) exit(0);
-      await _show(const AlreadyOpenPage());
-      return false;
+      // The other copy may have gone meanwhile: then this one opens the
+      // notes, and "already open" never shows with nothing open.
+      final again = await OneCopy.take(
+        directory,
+        wait: Duration.zero,
+        staying: () async => false,
+      );
+      if (again == OneCopyLock.elsewhere) {
+        await _show(const AlreadyOpenPage());
+        return false;
+      }
     }
     final app = await _appVersion();
     final check = await DataVersionMark.check(directory, app: app);

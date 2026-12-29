@@ -19,6 +19,7 @@ import 'linux_autostart.dart';
 import 'linux_desktop.dart';
 import 'login_item.dart';
 import 'menu_bar_panel.dart';
+import 'one_copy.dart';
 import 'platform.dart';
 import 'region_time.dart';
 import 'system_shutdown.dart';
@@ -532,6 +533,7 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
   }
 
   Future<void> _quit() async {
+    unawaited(OneCopy.quitting());
     await save();
     try {
       await _tray.dispose();

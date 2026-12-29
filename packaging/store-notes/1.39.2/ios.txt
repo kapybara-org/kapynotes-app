@@ -1,4 +1,4 @@
-Kapy Notes 1.39.1
+Kapy Notes 1.39.2
 
 - Kapy AI now answers from all your notes, with nothing to pick first. Ask about last week, since Monday or a month by name, and it reads the notes from then; ask about the open note, such as “summarise this”, and it reads that one first. You can still pick notes with @.
 - With Kapy AI Cloud, Kapy looks things up in your notes, to-dos and past chats before it answers, and a line under your question says what it’s doing, such as “Reading 6 notes”. Its lookups never read hidden or deleted notes.

@@ -131,6 +131,7 @@ import '../print/print_note.dart';
 import '../video/video_picker.dart';
 import '../video/video_shrink.dart';
 import 'desktop_camera_window.dart';
+import 'editor/full_screen_media.dart';
 import 'editor/note_editor.dart';
 import 'editor/note_field.dart' show NoteFieldState, ScrollSpot;
 import 'editor/note_header.dart' show DateLineSaved, NoteFolders;
@@ -637,7 +638,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Whether Import is showing, so a second drop doesn't open another.
   bool _importOpen = false;
   bool _archiveMode = false;
-  bool _hiddenMode = false;
+  bool _hiddenOpen = false;
+
+  /// Whether Hidden Notes are open. Leaving them, as the app goes to the
+  /// background too, closes a hidden note's photo or video open full screen
+  /// over the app.
+  bool get _hiddenMode => _hiddenOpen;
+  set _hiddenMode(bool open) {
+    if (_hiddenOpen && !open) FullScreenMedia.closeAll();
+    _hiddenOpen = open;
+  }
+
   bool _trashMode = false;
   bool _hiddenAuthBusy = false;
   int _hiddenSystemUiDepth = 0;
