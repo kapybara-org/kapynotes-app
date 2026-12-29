@@ -267,10 +267,13 @@ class Highlighter {
   ) {
     final tokens = Lexer(line).tokenize();
     final phrase = Phrases.recognizes(line);
+    final times = _countTimes(tokens, knownNames);
 
     for (var i = 0; i < tokens.length; i++) {
       final token = tokens[i];
-      var kind = _classify(token, tokens, i, knownNames);
+      var kind = identical(token, times)
+          ? HighlightKind.keyword
+          : _classify(token, tokens, i, knownNames);
       if (phrase &&
           token.type == TokenType.identifier &&
           kind != HighlightKind.variable &&
@@ -280,6 +283,25 @@ class Highlighter {
       if (kind == HighlightKind.plain) continue;
       out.add(HighlightSpan(offset + token.start, offset + token.end, kind));
     }
+  }
+
+  /// The word read as "times" between a count and a price, `x`, `at`,
+  /// `@` or `each`, as in `Design 4 x €450`: coloured as the calculator's
+  /// other words are, and explained as they are. A sign, `×` or `*`, keeps
+  /// the colour of a sign.
+  Token? _countTimes(List<Token> tokens, Set<String> knownNames) {
+    final significant = [
+      for (final token in tokens)
+        if (token.isSignificant && token.type != TokenType.eof) token,
+    ];
+    final found = CalcEngine.countTimesPrice(
+      significant,
+      registry,
+      isBound: knownNames.contains,
+    );
+    if (found == null) return null;
+    final sign = significant[found.sign];
+    return sign.type == TokenType.operator ? null : sign;
   }
 
   HighlightKind _classify(

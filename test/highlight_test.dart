@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/calc/count_price.dart';
 import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/calc/highlight.dart';
 import 'package:kapy_notes/calc/keyword_help.dart';
@@ -7,7 +8,11 @@ import 'package:kapy_notes/calc/phrases.dart';
 
 void main() {
   test('every colored calculator keyword has an explanation', () {
-    expect(calcKeywordHelp.keys.toSet(), {...calcKeywords, ...Phrases.words});
+    expect(calcKeywordHelp.keys.toSet(), {
+      ...calcKeywords,
+      ...Phrases.words,
+      ...countTimesWords,
+    });
   });
 
   test('colours nothing in a comment, after # or //', () {
