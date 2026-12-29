@@ -1503,7 +1503,7 @@ void main() {
     expect(find.byKey(ValueKey('member-menu-${alice.userId}')), findsNothing);
     expect(find.byKey(const ValueKey('share-email')), findsNothing);
     expect(
-      find.textContaining('can add people or change access'),
+      find.textContaining('can add people, change access'),
       findsOneWidget,
     );
 
@@ -3464,8 +3464,7 @@ void main() {
       expect(find.byKey(const ValueKey('share-submit-Invite')), findsNothing);
     });
 
-    testWidgets('a note somebody else shared has no page row, and says '
-        'whose it is to make', (tester) async {
+    Future<Note> sharedByAlice(WidgetTester tester) async {
       late Note theirs;
       await tester.runAsync(() async {
         await alice.boot();
@@ -3478,13 +3477,34 @@ void main() {
         await bob.sync.syncNow();
         theirs = bob.notes.byId(mine.id)!;
       });
+      return theirs;
+    }
+
+    testWidgets('a note somebody else shared has no page row, and says in '
+        'one line whose it is to share and make a page of', (tester) async {
+      final theirs = await sharedByAlice(tester);
       await openSheet(tester, theirs, bob);
       expect(find.byKey(const ValueKey('share-link')), findsNothing);
+      final owner = bob.sharing.spaceOf(theirs)!;
       expect(
-        find.text(
-          'Only the person who shared this note can make a page of it.',
-        ),
-        findsOneWidget,
+        tester
+            .widget<Text>(find.byKey(const ValueKey('share-owner-only')))
+            .data,
+        'Only ${owner.shortNameOf(owner.ownerId)} can add people, change '
+        'access or make a page of it.',
+      );
+      expect(find.text('or'), findsNothing);
+    });
+
+    testWidgets('with pages off, the line on a note somebody else shared '
+        'leaves pages out', (tester) async {
+      final theirs = await sharedByAlice(tester);
+      await openSheet(tester, theirs, bob, pages: false);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('share-owner-only')))
+            .data,
+        endsWith(' can add people or change access.'),
       );
     });
   });

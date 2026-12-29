@@ -988,17 +988,9 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
                   'Hidden notes are never shared. To share this one, take it '
                   'out of Hidden first.',
             )
-          else if (!owner) ...[
-            ..._memberBody(context, space!),
-            if (_pageOfferedToOwner) ...[
-              const _OrDivider(),
-              Text(
-                'Only the person who shared this note can make a page of it.',
-                key: const ValueKey('share-page-theirs'),
-                style: TextRole.meta.inColor(context.palette.textSecondary),
-              ),
-            ],
-          ] else ...[
+          else if (!owner)
+            ..._memberBody(context, space!)
+          else ...[
             ..._ownerBody(context, space, joining, enabled),
             if (widget.myDay) _PostRow(out: widget.out, quiet: _someoneIn),
           ],
@@ -1636,8 +1628,12 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
       ),
       const SizedBox(height: 10),
       Text(
-        'Only ${space.shortNameOf(space.ownerId)} can add people or change '
-        'access.',
+        _pageOfferedToOwner
+            ? 'Only ${space.shortNameOf(space.ownerId)} can add people, '
+                  'change access or make a page of it.'
+            : 'Only ${space.shortNameOf(space.ownerId)} can add people or '
+                  'change access.',
+        key: const ValueKey('share-owner-only'),
         style: chromeStyle(
           size: AppTypeScale.caption,
           line: AppTypeScale.caption * 1.4,
