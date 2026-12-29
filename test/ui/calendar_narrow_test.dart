@@ -103,7 +103,11 @@ void main() {
       semantics.dispose();
       memory.setView(CalendarView.week);
       await tester.pumpAndSettle();
-      expect(['December 2026', 'Dec 2026', 'Dec'], contains(title(tester)));
+      expect([
+        '10–12 December 2026',
+        '10–12 Dec',
+        'Dec',
+      ], contains(title(tester)));
       expect(whole(tester, key('calendar-page-title')), isTrue);
     }, variant: onMac);
 
@@ -140,6 +144,10 @@ void main() {
         expect(size(), 17, reason: '$width wide');
       }
       await narrow(tester, 400);
+      expect(title(tester), 'Thu 10');
+      expect(size(), 17);
+      // Previous, Today and Next as one group leave the title these 10.
+      await narrow(tester, 390);
       expect(title(tester), 'Thu 10');
       expect(size(), 15);
       await narrow(tester, 400, view: CalendarView.week);
@@ -726,7 +734,7 @@ void main() {
 
         memory.setView(CalendarView.month);
         await t.pumpAndSettle();
-        await t.tap(key('calendar-month-day-12-14'));
+        await t.tap(key('calendar-month-date-12-14'));
         await t.pumpAndSettle();
         expect(memory.view, CalendarView.day);
         opensAt(t, DateTime(2026, 12, 14), 8, before: false, why: 'Month');

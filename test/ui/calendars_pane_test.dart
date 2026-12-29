@@ -494,6 +494,42 @@ void main() {
     );
   }, variant: _on(TargetPlatform.macOS));
 
+  testWidgets('a calendar switched off from the Calendar\'s sidebar before '
+      'its list moved here shows off here, after a restart too, and switches '
+      'back on here', (tester) async {
+    _follow();
+    await connectAccounts(keychain, [googleAccount()]);
+    // The sidebar's box wrote the same choice through the source, into
+    // the store a restart reads again.
+    final store = MemoryLocalStore();
+    CalendarSource open() {
+      final source = fakeSource(
+        keychain: keychain,
+        store: store,
+        device: apple,
+        signIn: signIn,
+        readers: {
+          googleAccount().key: FakeReader([_work]),
+        },
+      );
+      addTearDown(source.dispose);
+      return source;
+    }
+
+    open().setShown(_work, false);
+    final source = open();
+    await _open(tester, source);
+    final row = find.byKey(ValueKey('calendars-calendar-${_work.key}'));
+    expect(source.prefs.isShown(_work), isFalse);
+    expect(
+      tester.getSemantics(row),
+      isSemantics(hasCheckedState: true, isChecked: false, label: 'Work'),
+    );
+    await tester.tap(find.descendant(of: row, matching: find.text('Work')));
+    await tester.pumpAndSettle();
+    expect(source.prefs.isShown(_work), isTrue);
+  }, variant: _on(TargetPlatform.macOS));
+
   testWidgets('Remove takes the account and its calendars away', (
     tester,
   ) async {

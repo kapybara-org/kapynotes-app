@@ -118,10 +118,14 @@ void main() {
       expect(find.text('in 1 min'), findsNothing);
 
       final palette = tester.element(pricing).palette;
-      expect(tester.widget<Text>(pricing).style!.color, palette.textPrimary);
+      final color = eventColor(source, boardMeetings()[2]);
+      expect(
+        tester.widget<Text>(pricing).style!.color,
+        eventInk(color, palette),
+      );
       await tester.pump(const Duration(minutes: 45));
       expect(nowLabel(tester), '11:45');
-      expect(tester.widget<Text>(pricing).style!.color, palette.textSecondary);
+      expect(tester.widget<Text>(pricing).style!.color, palette.desk.past);
     }, variant: onMac);
 
     testWidgets('a new time zone shows within a minute, with the tab left '

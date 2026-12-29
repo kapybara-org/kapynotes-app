@@ -30,12 +30,13 @@ enum WhenFor { note, task, added }
 /// midnight on it, and whether it reminds. Something added from an empty
 /// hour is a [WhenFor.task] or a [WhenFor.note], as its switch was left,
 /// and carries the title typed; anything else keeps the picker's own kind
-/// and no title. A task's time may repeat: [repeat] is its rule, null for
-/// one date.
+/// and no title. Something added from a day with no hour, as All day or a
+/// day of Month, may keep no time: its [minute] is null then, and only
+/// then. A task's time may repeat: [repeat] is its rule, null for one date.
 typedef WhenChoice = ({
   WhenFor kind,
   DateTime day,
-  int minute,
+  int? minute,
   bool alert,
   String? title,
   TaskRepeat? repeat,
@@ -73,6 +74,7 @@ class WhenPicker extends StatefulWidget {
     this.phone,
     this.repeat,
     this.atRepeat = false,
+    this.onTitle,
   });
 
   final WhenFor kind;
@@ -85,8 +87,9 @@ class WhenPicker extends StatefulWidget {
   final ({DateTime day, int minute, bool alert})? current;
 
   /// Where a new time starts, without one to remove: an empty hour's day
-  /// and hour.
-  final ({DateTime day, int minute})? opensAt;
+  /// and hour, or for something new a day with no hour, which it is added
+  /// on with no time unless one is given.
+  final ({DateTime day, int? minute})? opensAt;
 
   /// The note's own day. A new time starts on it while it's today or later,
   /// the Day row offers it, and for a note, picking another day says the
@@ -117,6 +120,10 @@ class WhenPicker extends StatefulWidget {
   /// to the platform.
   final bool? phone;
 
+  /// Hears a new task's or note's title as it's typed, so where it will
+  /// land can say it.
+  final ValueChanged<String>? onTitle;
+
   /// A task's rule as it stands; null when it doesn't repeat. Notes don't
   /// repeat, so When offers Repeat only for a task.
   final TaskRepeat? repeat;
@@ -134,6 +141,10 @@ class _WhenPickerState extends State<WhenPicker> {
   late bool _alert;
   bool _wheel = false;
   bool _month = false;
+
+  /// Whether something new keeps no time, on a phone's sheet: until a time
+  /// is picked there, when it opened on a day with no hour.
+  bool _untimed = false;
   WhenFor _adding = WhenFor.task;
   TaskRepeat? _repeat;
   _WhenPage _page = _WhenPage.when;
@@ -160,9 +171,13 @@ class _WhenPickerState extends State<WhenPicker> {
     if (current != null) {
       _day = dateOnly(current.day);
       _minute = current.minute;
-    } else if (opensAt != null) {
+    } else if (opensAt case (:final day, minute: final minute?)) {
+      _day = dateOnly(day);
+      _minute = minute;
+    } else if (opensAt != null && _adds) {
       _day = dateOnly(opensAt.day);
-      _minute = opensAt.minute;
+      _minute = reminderPresets.first;
+      _untimed = true;
     } else {
       _day = noteDay != null && !dateOnly(noteDay).isBefore(today)
           ? dateOnly(noteDay)
@@ -175,14 +190,16 @@ class _WhenPickerState extends State<WhenPicker> {
       }
       _minute = ahead.firstOrNull ?? reminderPresets.first;
     }
-    _alert = current?.alert ?? atMinute(_day, _minute).isAfter(now);
-    _typed = TextEditingController(text: minuteTime(_minute));
+    _alert =
+        !_untimed && (current?.alert ?? atMinute(_day, _minute).isAfter(now));
+    _typed = TextEditingController(text: _untimed ? '' : minuteTime(_minute));
     _typed.selection = TextSelection(
       baseOffset: 0,
       extentOffset: _typed.text.length,
     );
     _fieldFocus.addListener(() => setState(() {}));
     _titleFocus.addListener(() => setState(() {}));
+    _title.addListener(() => widget.onTitle?.call(_title.text));
     _repeat = widget.repeat;
     if (widget.atRepeat && _repeats) {
       if (_phone) {
@@ -245,33 +262,48 @@ class _WhenPickerState extends State<WhenPicker> {
   }
 
   /// The time picked, or null while a desktop's field holds none.
-  int? get _picked => _phone ? _minute : parseTypedTime(_typed.text);
+  int? get _picked =>
+      _phone ? (_noTime ? null : _minute) : parseTypedTime(_typed.text);
+
+  /// Whether something new opened on a day with no hour keeps none: a
+  /// phone's until a time is picked, a desktop's while its field is empty.
+  bool get _noTime =>
+      _adds &&
+      widget.opensAt != null &&
+      widget.opensAt!.minute == null &&
+      (_phone ? _untimed : _typed.text.trim().isEmpty);
 
   /// Whether a reminder would go off in the past: a time without one may sit
   /// anywhere on the calendar.
   bool get _past {
     final minute = _picked;
-    return _alert &&
+    return !_noTime &&
+        _alert &&
         minute != null &&
         !atMinute(_day, minute).isAfter(widget.now());
   }
 
   bool get _ready =>
-      _picked != null && !_past && (!_adds || _title.text.trim().isNotEmpty);
+      (_picked != null || _noTime) &&
+      !_past &&
+      (!_adds || _title.text.trim().isNotEmpty);
 
   void _save() {
     final minute = _picked;
-    if (minute == null || (_adds && _title.text.trim().isEmpty)) return;
+    if ((minute == null && !_noTime) || (_adds && _title.text.trim().isEmpty)) {
+      return;
+    }
     if (_past) {
       setState(() {});
       return;
     }
-    if (_alert) widget.askPermission();
+    final alert = _alert && !_noTime;
+    if (alert) widget.askPermission();
     widget.onSave((
       kind: _adds ? _adding : widget.kind,
       day: _firstDay,
-      minute: minute,
-      alert: _alert,
+      minute: _noTime ? null : minute,
+      alert: alert,
       title: _adds ? _title.text.trim() : null,
       repeat: _rule,
     ));
@@ -280,6 +312,7 @@ class _WhenPickerState extends State<WhenPicker> {
   void _pickMinute(int minute) => setState(() {
     final text = minuteTime(minute);
     _minute = minute;
+    _untimed = false;
     _wheel = false;
     _typed.value = TextEditingValue(
       text: text,
@@ -489,17 +522,31 @@ class _WhenPickerState extends State<WhenPicker> {
 
   Widget _timeChips() {
     final phone = _phone;
-    final custom = _wheel || !reminderPresets.contains(_minute);
+    final custom = !_untimed && (_wheel || !reminderPresets.contains(_minute));
     final typed = _picked;
+    final canKeepNone =
+        _adds && widget.opensAt != null && widget.opensAt!.minute == null;
     return Wrap(
       spacing: 6,
       runSpacing: 6,
       children: [
+        if (phone && canKeepNone)
+          _chip(
+            key: const ValueKey('when-time-none'),
+            label: 'No time',
+            lit: _untimed,
+            onTap: () => setState(() {
+              _untimed = true;
+              _wheel = false;
+            }),
+          ),
         for (final minute in reminderPresets)
           _chip(
             key: ValueKey('when-time-$minute'),
             label: chipTime(minute),
-            lit: phone ? !custom && minute == _minute : minute == typed,
+            lit: phone
+                ? !_untimed && !custom && minute == _minute
+                : minute == typed,
             onTap: () => _pickMinute(minute),
           ),
         if (phone)
@@ -509,6 +556,7 @@ class _WhenPickerState extends State<WhenPicker> {
             lit: custom,
             onTap: () => setState(() {
               _wheel = !_wheel || !custom;
+              _untimed = false;
               _month = false;
             }),
           ),
@@ -848,6 +896,9 @@ class _WhenPickerState extends State<WhenPicker> {
     String when() => rule != null
         ? '${rule.midSentence} at ${minuteTime(minute!)}'
         : reminderWhen(_day, minute!, today: _today, midSentence: true);
+    if (_adds && _noTime) {
+      return 'Add ${rule?.midSentence ?? reminderDay(_day, today: _today, midSentence: true)}';
+    }
     if (_adds) return minute == null ? 'Add' : 'Add ${when()}';
     if (_phone && widget.current == null) {
       return _alert ? 'Remind me ${when()}' : 'Set for ${when()}';
@@ -940,9 +991,8 @@ class _WhenPickerState extends State<WhenPicker> {
                 ),
               ],
               if (_repeats) ...[const SizedBox(height: 10), _repeatRow()],
-              const SizedBox(height: 10),
-              _remindRow(),
-              if (_alert && widget.notice != null) ...[
+              if (!_noTime) ...[const SizedBox(height: 10), _remindRow()],
+              if (_alert && !_noTime && widget.notice != null) ...[
                 const SizedBox(height: 10),
                 widget.notice!,
               ],
@@ -1060,13 +1110,15 @@ class _WhenPickerState extends State<WhenPicker> {
           focus: _fieldFocus,
           autofocus: !_adds,
           tabular: true,
+          hint: _noTime ? 'No time' : null,
           trailing: typedTimeHint(),
         ),
         _timeChips(),
       ]),
       if (_repeats) _repeatRow(),
-      Padding(padding: const EdgeInsets.only(top: 2), child: _remindRow()),
-      if (_alert && widget.notice != null) widget.notice!,
+      if (!_noTime)
+        Padding(padding: const EdgeInsets.only(top: 2), child: _remindRow()),
+      if (_alert && !_noTime && widget.notice != null) widget.notice!,
       ?line,
       ?_addToCalendar(),
       Padding(

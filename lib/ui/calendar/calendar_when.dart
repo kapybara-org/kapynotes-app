@@ -26,10 +26,15 @@ class WhenForNote extends CalendarWhenFor {
 
 /// Something new on an empty hour of the page, which When names (F08), or
 /// from + on a phone's Calendar tab at the next hour of the day shown (P03).
+/// From All day or an empty part of a day in Month it has no [minute]: it
+/// goes on that day with no time unless When is given one.
 class WhenForNew extends CalendarWhenFor {
-  const WhenForNew(this.day, this.minute);
+  const WhenForNew(this.day, this.minute, {this.onTitle});
   final DateTime day;
-  final int minute;
+  final int? minute;
+
+  /// Hears the title as it's typed, for where it will land.
+  final ValueChanged<String>? onTitle;
 }
 
 /// The one door from the calendar to When, under [anchor] on a computer.
@@ -54,7 +59,7 @@ CalendarWhen calendarWhen({
   required DateTime Function() now,
 }) => (context, request, {anchor}) {
   CalendarTime timeOf(WhenChoice choice) =>
-      (day: choice.day, minute: choice.minute, alert: choice.alert);
+      (day: choice.day, minute: choice.minute!, alert: choice.alert);
   final overlay = Overlay.of(context, rootOverlay: true);
   void full() => Toast.showOn(overlay, noteDayCapMessage, isError: true);
   switch (request) {
@@ -98,13 +103,14 @@ CalendarWhen calendarWhen({
         clear: () => times.setNote(id, note.day, null),
         restore: () => times.setNote(id, note.day, note.time),
       );
-    case WhenForNew(:final day, :final minute):
+    case WhenForNew(:final day, :final minute, :final onTitle):
       return showWhen(
         context,
         kind: WhenFor.added,
         anchor: anchor,
         now: now,
         opensAt: (day: day, minute: minute),
+        onTitle: onTitle,
         onSave: (choice) async {
           switch ((await add(choice)).why) {
             case NotAdded.noteLimit:
