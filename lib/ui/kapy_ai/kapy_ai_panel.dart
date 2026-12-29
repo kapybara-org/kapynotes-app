@@ -258,17 +258,33 @@ const double kapyAiLargeDraftWidth = 488;
 /// room the draft takes the chat's place.
 const double _largeChatLeast = 400;
 
-/// The narrowest window the large view is drawn in: its chats and a chat
-/// of [_largeChatLeast], inside its inset. A narrower window keeps the
-/// panel, which there already covers the page, and gives the large view
-/// back once it is wide enough again.
+/// The narrowest window whose sheet the large view is drawn on, on a
+/// computer: its chats and a chat of [_largeChatLeast], inside its inset.
+/// A narrower window keeps the panel, which there already covers the page,
+/// and gives the large view back once it is wide enough again. A tablet's
+/// large view takes the list's and the note's place instead, never this
+/// sheet, and is always drawn.
 const double kapyAiLargeLeast =
     kapyAiLargeChatsWidth + _largeChatLeast + 2 * KapyAiLargeSheet.inset;
 
 /// Whether the window that holds [context] is wide enough for the large
-/// view ([kapyAiLargeLeast]).
+/// view's sheet ([kapyAiLargeLeast]).
 bool kapyAiLargeFits(BuildContext context) =>
     MediaQuery.sizeOf(context).width >= kapyAiLargeLeast;
+
+/// Set by [KapyAiDock] over its panel while its window is too narrow for
+/// the large view's sheet, so the panel stays the panel.
+class _LargeHeld extends InheritedWidget {
+  const _LargeHeld({required this.held, required super.child});
+
+  final bool held;
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_LargeHeld>()?.held ?? false;
+
+  @override
+  bool updateShouldNotify(_LargeHeld old) => old.held != held;
+}
 
 /// The panel's width beside the page: a pane of 372 inside its inset from
 /// the window's edge (Final M3).
@@ -431,7 +447,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       widget.controller.isLarge &&
       !widget.inSheet &&
       !widget.compact &&
-      kapyAiLargeFits(context);
+      !_LargeHeld.of(context);
 
   /// The chats opened before and after the one on screen in the large view,
   /// for the back and forward gestures, most recent last.
@@ -1854,7 +1870,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
               ),
             ),
             const SizedBox(width: 2),
-            if (docked && kapyAiLargeFits(context)) ...[
+            if (docked && !_LargeHeld.of(context)) ...[
               KapyAiIconButton(
                 key: const ValueKey('kapy-ai-large-view'),
                 icon: KapyIcons.largeViewRounded,
@@ -2602,9 +2618,12 @@ class _KapyAiDockState extends State<KapyAiDock> {
     listenable: Listenable.merge([widget.controller, widget.kapyAi]),
     builder: (context, _) {
       final open = widget.controller.isOpen && widget.kapyAi.enabled;
-      final large =
-          open && widget.controller.isLarge && kapyAiLargeFits(context);
-      final panel = KeyedSubtree(key: _panel, child: widget.panel);
+      final fits = kapyAiLargeFits(context);
+      final large = open && widget.controller.isLarge && fits;
+      final panel = KeyedSubtree(
+        key: _panel,
+        child: _LargeHeld(held: !fits, child: widget.panel),
+      );
       // Made large, the pane keeps its place beside the page, empty under
       // the dimmed app, so going back to it moves nothing; the panel lies on
       // the sheet over the window meanwhile.
