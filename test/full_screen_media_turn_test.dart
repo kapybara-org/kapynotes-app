@@ -279,6 +279,7 @@ void main() {
       await pump(tester);
       await openTrip(tester);
       final at = await open(tester);
+      final page = tester.state(find.byType(NoteEditor, skipOffstage: false));
       expect(viewer, findsOneWidget);
       expect(asked.last, isEmpty, reason: 'the viewer lets the phone turn');
 
@@ -287,9 +288,11 @@ void main() {
       expect(asked.last, isEmpty);
       expect(tester.takeException(), isNull);
 
-      await window(tester, _upright);
+      // Closed with the phone still on its side, as a person does: the app
+      // stands upright again only after the viewer has gone.
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
+      await window(tester, _upright);
       expect(viewer, findsNothing);
       expect(
         _noteBack,
@@ -297,6 +300,11 @@ void main() {
         reason: "the note's page is still open",
       );
       expect(find.textContaining('Lisbon trip'), findsWidgets);
+      expect(
+        tester.state(find.byType(NoteEditor)),
+        same(page),
+        reason: 'the same page: not built again for the turned window',
+      );
       expect(scrolled(tester), at, reason: 'at the same place');
       expect(asked.last, ['DeviceOrientation.portraitUp']);
     });

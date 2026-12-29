@@ -8,23 +8,40 @@ import 'package:flutter/widgets.dart';
 /// kRegularWidth: a viewer pushed there was dropped with it, so the photo
 /// closed as the phone turned and the app stood upright again (KAP-1049).
 /// Over the whole app it outlives the layout below it, so Hidden Notes close
-/// it themselves as they lock ([closeAll]).
+/// it themselves as they lock ([closeAll]), and the home page keeps the
+/// layout it had under it while one is open ([changes]).
 abstract final class FullScreenMedia {
   static final Set<Route<Object?>> _open = {};
+  static final ValueNotifier<int> _changes = ValueNotifier(0);
+
+  /// Tells when a photo or video opens full screen or closes.
+  static Listenable get changes => _changes;
+
+  /// Whether a photo or video is open full screen.
+  static bool get isOpen {
+    _open.removeWhere((route) => !route.isActive);
+    return _open.isNotEmpty;
+  }
 
   /// Pushes [route] over the whole app from [context].
   static Future<T?> push<T>(BuildContext context, Route<T> route) {
+    final pushed = Navigator.of(context, rootNavigator: true).push(route);
     _open.add(route);
-    route.popped.whenComplete(() => _open.remove(route));
-    return Navigator.of(context, rootNavigator: true).push(route);
+    route.popped.whenComplete(() {
+      if (_open.remove(route)) _changes.value++;
+    });
+    _changes.value++;
+    return pushed;
   }
 
   /// Closes every photo and video open full screen, as Hidden Notes lock: one
   /// opened from a hidden note mustn't stay over the app once they have.
   static void closeAll() {
-    for (final route in [..._open]) {
+    final open = [..._open];
+    _open.clear();
+    for (final route in open) {
       if (route.isActive) route.navigator?.removeRoute(route);
     }
-    _open.clear();
+    if (open.isNotEmpty) _changes.value++;
   }
 }
