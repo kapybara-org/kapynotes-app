@@ -63,6 +63,15 @@ void main() {
         subject: 'Bread recipe',
       );
       expect(shared.words, '[Bread recipe](https://example.com/bread)');
+      for (final dash in ['\u2013', '\u2014']) {
+        expect(
+          _read(
+            'Bread recipe $dash https://example.com/bread',
+            subject: 'Bread recipe',
+          ).words,
+          '[Bread recipe](https://example.com/bread)',
+        );
+      }
     });
 
     test('in a note without markdown is the title, then the address', () {

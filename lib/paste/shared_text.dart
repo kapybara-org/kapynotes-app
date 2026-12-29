@@ -264,4 +264,4 @@ bool _hasAddress(String words) => _addressIn.hasMatch(words);
 
 final _addressIn = RegExp(r'https?://[^\s<>"]+[^\s<>".,;:!?)\]]');
 final _quoted = RegExp(r'^["“„«]([^"“”„«»]*)["”»]$');
-final _edges = RegExp(r'^[\s\-–—:|]+|[\s\-–—:|]+$');
+final _edges = RegExp(r'^[\s\-\u2013\u2014:|]+|[\s\-\u2013\u2014:|]+$');

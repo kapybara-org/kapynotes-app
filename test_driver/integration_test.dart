@@ -1187,8 +1187,11 @@ Future<String?> _shareFromSafari(
   final sent =
       await step('press Share in Safari', () async {
         if (await answer('Share') == null) return null;
-        // Safari's compact bar keeps Share under More.
-        if (await answer('More') != null) return 'no More';
+        // Safari's compact bar keeps Share in its Page Menu (under More
+        // before iOS 26).
+        if (await answer('Page Menu') != null && await answer('More') != null) {
+          return 'no Page Menu';
+        }
         await Future<void>.delayed(const Duration(seconds: 1));
         return answer('Share');
       }) ??
