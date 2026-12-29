@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/theme.dart';
@@ -255,8 +256,8 @@ class _SidePanelDockState extends State<SidePanelDock>
                           WindowPane.inset,
                           WindowPane.inset,
                         ),
-                        child: Opacity(
-                          opacity: widget.paneHidden ? 0 : 1,
+                        child: _PaneHidden(
+                          hidden: widget.paneHidden,
                           child: WindowPane(child: faded),
                         ),
                       ),
@@ -407,8 +408,8 @@ class _SidePanelDockState extends State<SidePanelDock>
               child: Transform.translate(
                 offset: Offset(slid, 0),
                 child: ToastClearance.beside(
-                  child: Opacity(
-                    opacity: widget.paneHidden ? 0 : 1,
+                  child: _PaneHidden(
+                    hidden: widget.paneHidden,
                     child: WindowPane(
                       key: widget.overlayKey,
                       child: _Floating(fills: fills, child: faded),
@@ -590,5 +591,44 @@ class SidePanelHeader extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// Draws its pane, or, while [hidden], keeps its place and draws and reads
+/// out nothing. Never a layer of its own, as an [Opacity] would be, so the
+/// page's bar over it still sees the pane's shape as it paints.
+class _PaneHidden extends SingleChildRenderObjectWidget {
+  const _PaneHidden({required this.hidden, required super.child});
+
+  final bool hidden;
+
+  @override
+  _RenderPaneHidden createRenderObject(BuildContext context) =>
+      _RenderPaneHidden(hidden);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderPaneHidden pane) =>
+      pane.hidden = hidden;
+}
+
+class _RenderPaneHidden extends RenderProxyBox {
+  _RenderPaneHidden(this._hidden);
+
+  bool _hidden;
+  set hidden(bool value) {
+    if (value == _hidden) return;
+    _hidden = value;
+    markNeedsPaint();
+    markNeedsSemanticsUpdate();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (!_hidden) super.paint(context, offset);
+  }
+
+  @override
+  void visitChildrenForSemantics(RenderObjectVisitor visitor) {
+    if (!_hidden) super.visitChildrenForSemantics(visitor);
   }
 }
