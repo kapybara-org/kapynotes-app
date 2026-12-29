@@ -50,8 +50,8 @@ class MeetingParts {
 }
 
 /// A meeting as its page tells it: the call itself, and what it came to.
-class MeetingSource {
-  const MeetingSource({
+class MeetingPageSource {
+  const MeetingPageSource({
     required this.record,
     required this.event,
     required this.parts,
@@ -193,7 +193,7 @@ Future<PageDraft> buildPageDraft({
   required DateTime now,
   required Future<Uint8List?> Function(String hash) bytesOf,
   Future<Uint8List?> Function()? drawing,
-  MeetingSource? meeting,
+  MeetingPageSource? meeting,
   bool Function(String taskId)? taskDone,
 }) async {
   final title = pageCut(print.titleText, PageLimits.title);
@@ -343,7 +343,7 @@ PageBlock _line(PrintLine line) {
 }
 
 PageMeeting _meeting(
-  MeetingSource source, {
+  MeetingPageSource source, {
   required String? sender,
   required bool Function(String taskId)? taskDone,
 }) {

@@ -138,6 +138,7 @@ Widget opener(
   Billing? billing,
   NotePages? pages,
   PageLeftOut leftOut = PageLeftOut.none,
+  SharePage? page,
 }) => harness(
   Builder(
     builder: (context) => TextButton(
@@ -150,7 +151,9 @@ Widget opener(
         out: ShareOut(
           // Copy as text's form: the title, then the rest.
           text: () async => note.body,
-          page: pages == null ? null : sharePageOf(note, leftOut: leftOut),
+          page: pages == null
+              ? null
+              : page ?? sharePageOf(note, leftOut: leftOut),
         ),
       ),
       child: const Text('open'),

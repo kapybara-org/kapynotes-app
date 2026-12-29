@@ -79,9 +79,23 @@ class SharePage {
     required this.kind,
     required this.draft,
     this.leftOut = PageLeftOut.none,
+    this.guests = const [],
+    this.declined = const [],
+    this.guestsCut = false,
   });
 
   final PageKind kind;
+
+  /// A meeting's guests from its calendar event, filled in as chips: never
+  /// this account, a room, or a guest who said no.
+  final List<ShareGuest> guests;
+
+  /// Guests who said no to the call: the first suggestions, not filled in.
+  final List<ShareGuest> declined;
+
+  /// The note kept only its first guests and the event isn't on this
+  /// device, so some may be missing.
+  final bool guestsCut;
 
   /// The note as it is when pressed, with a meeting's [MeetingParts].
   final PageDraftMaker Function(MeetingParts? parts) draft;
@@ -89,6 +103,15 @@ class SharePage {
   /// What stays in the note, as far as is known before its pictures are
   /// read.
   final PageLeftOut leftOut;
+}
+
+/// Somebody on a meeting's calendar event: the name the calendar gives,
+/// where it gives one.
+class ShareGuest {
+  const ShareGuest({required this.email, this.name});
+
+  final String email;
+  final String? name;
 }
 
 /// Whether Make a post stands in Share. Off until Kapy AI's post draft is in
@@ -278,6 +301,17 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
 
   /// The email no mail app took, for the sheet to offer to copy.
   PageEmail? _noMailApp;
+
+  /// What of a meeting goes on its page and in the email.
+  late MeetingParts _parts =
+      widget.pages?.pageOf(widget.note.id)?.record?.parts ??
+      const MeetingParts();
+
+  /// Whether Change is open, under the button.
+  bool _changingParts = false;
+
+  /// Whether a meeting's guests have been filled in, once.
+  bool _guestsIn = false;
   String? _notice;
   String? _loadedLinkOf;
 
@@ -311,6 +345,17 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
     if (widget.pages case final pages? when !pages.loaded) {
       unawaited(pages.refresh().catchError((Object _) {}));
     }
+    _fillInGuests();
+  }
+
+  /// A meeting's guests as chips, once pages are known to be on: only then
+  /// does Can view email them a page rather than invite them.
+  void _fillInGuests() {
+    final page = widget.out.page;
+    if (_guestsIn || page == null || !_pageShown || widget.myDay) return;
+    _guestsIn = true;
+    if (_chips.isNotEmpty || _email.text.isNotEmpty) return;
+    _chips.addAll({for (final guest in page.guests) guest.email.toLowerCase()});
   }
 
   @override
@@ -333,7 +378,8 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
   }
 
   void _changed() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(_fillInGuests);
   }
 
   Future<void> _refreshQuietly() async {
@@ -474,13 +520,27 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
         invite.email.toLowerCase(),
     };
     final query = _email.text.trim().toLowerCase();
+    bool wanted(String name, String email) =>
+        !taken.contains(email) &&
+        !_chips.contains(email) &&
+        (query.isEmpty ||
+            name.toLowerCase().contains(query) ||
+            email.contains(query));
+    final declined = [
+      for (final guest in widget.out.page?.declined ?? const <ShareGuest>[])
+        if (_pageShown && wanted(guest.name ?? '', guest.email.toLowerCase()))
+          SharePerson(
+            email: guest.email.toLowerCase(),
+            name: guest.name?.trim().isNotEmpty ?? false
+                ? guest.name!.trim()
+                : guest.email,
+          ),
+    ];
     return [
+      ...declined,
       for (final person in _sharing.people)
-        if (!taken.contains(person.email) &&
-            !_chips.contains(person.email) &&
-            (query.isEmpty ||
-                person.name.toLowerCase().contains(query) ||
-                person.email.contains(query)))
+        if (!declined.any((said) => said.email == person.email) &&
+            wanted(person.name, person.email))
           person,
     ].take(4).toList();
   }
@@ -998,13 +1058,31 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
                 ),
               )
             : _emailing
-            ? null
+            ? _meetingLine(context)
             : Text(
                 'They get an email and see it in Shared.',
                 key: const ValueKey('share-line'),
                 style: TextRole.meta.inColor(context.palette.textTertiary),
               ),
       ),
+      if (_emailing && _meetingParts != null && _changingParts)
+        _PartsChoice(
+          parts: _parts,
+          enabled: enabled,
+          onChanged: (parts) => setState(() => _parts = parts),
+        ),
+      if (_pageShown &&
+          (widget.out.page?.guestsCut ?? false) &&
+          _chips.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+            'Only the first 8 guests are kept with the note. Add anyone '
+            'missing.',
+            key: const ValueKey('share-guests-cut'),
+            style: TextRole.meta.inColor(context.palette.textSecondary),
+          ),
+        ),
       if (_noMailApp case final email?)
         _StatePanel(
           key: const ValueKey('share-no-mail-app'),
@@ -1045,6 +1123,7 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
                   _SuggestionRow(
                     key: ValueKey('share-suggest-${person.email}'),
                     person: person,
+                    note: _saidNo(person.email) ? 'said no to the call' : null,
                     onTap: enabled ? () => _addChip(person.email) : null,
                   ),
               ],
@@ -1183,19 +1262,24 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
     setState(() => _noMailApp = null);
     await _runPage(() async {
       PageDraft? made;
-      final drafted = _drafting(null);
+      final drafted = _drafting(_meetingParts);
       Future<PageDraft> keep({required String id, required int update}) async =>
           made = await drafted(id: id, update: update);
       final live = pages.pageOf(_note.id);
       final Uri link;
       if (live?.link case final out?) {
         link = out;
-        made = await page.draft(live!.record?.parts)(
+        made = await page.draft(live!.record?.parts ?? _meetingParts)(
           id: live.id,
           update: live.record?.update ?? 0,
         );
       } else {
-        link = await pages.make(_note, kind: page.kind, draft: keep);
+        link = await pages.make(
+          _note,
+          kind: page.kind,
+          draft: keep,
+          parts: _meetingParts,
+        );
       }
       final short = AppPlatform.isWindows || AppPlatform.isLinux;
       final sender = switch (made?.document.sender) {
@@ -1249,10 +1333,16 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
   Future<void> _copyMailPart(String text) =>
       Clipboard.setData(ClipboardData(text: text));
 
-  /// Whether the note changed after its page was last put.
+  /// Whether the note changed after its page was last put, or a meeting's
+  /// parts were changed since.
   bool get _changedSincePage {
-    final at = widget.pages?.pageOf(_note.id)?.updatedAt;
-    return at != null && _note.updatedAt.isAfter(at);
+    final page = widget.pages?.pageOf(_note.id);
+    final at = page?.updatedAt;
+    if (at == null) return false;
+    final parts = _meetingParts;
+    final was = page?.record?.parts;
+    return _note.updatedAt.isAfter(at) ||
+        (parts != null && was != null && parts != was);
   }
 
   /// The draft maker [SharePage] gives, keeping what it says stayed out.
@@ -1279,7 +1369,8 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
       final link = await pages.make(
         _note,
         kind: widget.out.page!.kind,
-        draft: _drafting(null),
+        draft: _drafting(_meetingParts),
+        parts: _meetingParts,
       );
       await Clipboard.setData(ClipboardData(text: link.toString()));
       if (host.mounted) Toast.show(host, 'Link copied');
@@ -1290,9 +1381,9 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
   Future<void> _updatePage() async {
     final pages = widget.pages!;
     final host = context;
-    final parts = pages.pageOf(_note.id)?.record?.parts;
+    final parts = _meetingParts ?? pages.pageOf(_note.id)?.record?.parts;
     await _runPage(() async {
-      await pages.update(_note, draft: _drafting(parts));
+      await pages.update(_note, draft: _drafting(parts), parts: parts);
       if (!host.mounted) return;
       Toast.show(host, 'The page shows the note as it is now');
     });
@@ -1345,8 +1436,58 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
     for (final person in _sharing.people) {
       if (person.email == email) return person.name;
     }
+    final page = widget.out.page;
+    for (final guest in [...?page?.guests, ...?page?.declined]) {
+      final name = guest.name?.trim() ?? '';
+      if (guest.email.toLowerCase() == email && name.isNotEmpty) return name;
+    }
     return email;
   }
+
+  /// Under Email 2 people, for a meeting: what goes, and Change; on
+  /// Windows and Linux, what the shorter email holds. Nothing for any
+  /// other note: the mail app shows the message.
+  Widget? _meetingLine(BuildContext context) {
+    if (_meetingParts == null) return null;
+    final quiet = TextRole.meta.inColor(context.palette.textTertiary);
+    return Column(
+      key: const ValueKey('share-line'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text('${_partsPhrase(_parts)} · ', style: quiet),
+            _InlineAction(
+              key: const ValueKey('share-parts-change'),
+              label: 'Change',
+              onTap: () => setState(() => _changingParts = !_changingParts),
+            ),
+          ],
+        ),
+        if (AppPlatform.isWindows || AppPlatform.isLinux)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              'Your mail app gets the summary and the link. The decisions '
+              'and to-dos are on the page.',
+              key: const ValueKey('share-line-short'),
+              style: quiet,
+            ),
+          ),
+      ],
+    );
+  }
+
+  bool _saidNo(String email) =>
+      widget.out.page?.declined.any(
+        (guest) => guest.email.toLowerCase() == email,
+      ) ??
+      false;
+
+  /// A meeting's parts, where the note is a meeting; null for any other.
+  MeetingParts? get _meetingParts =>
+      widget.out.page?.kind == PageKind.meeting ? _parts : null;
 
   Future<void> _copyLinkOf(JoinLink link) async {
     final host = context;
@@ -2828,10 +2969,18 @@ class _AccessSegments extends StatelessWidget {
 }
 
 class _SuggestionRow extends StatelessWidget {
-  const _SuggestionRow({super.key, required this.person, required this.onTap});
+  const _SuggestionRow({
+    super.key,
+    required this.person,
+    required this.onTap,
+    this.note,
+  });
 
   final SharePerson person;
   final VoidCallback? onTap;
+
+  /// What the calendar says of them, after their name: said no to the call.
+  final String? note;
 
   @override
   Widget build(BuildContext context) {
@@ -2850,7 +2999,7 @@ class _SuggestionRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    person.name,
+                    note == null ? person.name : '${person.name} · $note',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: chromeStyle(
@@ -3669,6 +3818,116 @@ class _LinkRow extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// What of a meeting goes, as the quiet line says it: "Summary, decisions
+/// and to-dos".
+String _partsPhrase(MeetingParts parts) {
+  final chosen = [
+    if (parts.summary) 'summary',
+    if (parts.decisions) 'decisions',
+    if (parts.todos) 'to-dos',
+    if (parts.said) 'what was said',
+  ];
+  if (chosen.isEmpty) return '';
+  final list = chosen.length == 1
+      ? chosen.single
+      : '${chosen.take(chosen.length - 1).join(', ')} and ${chosen.last}';
+  return '${list[0].toUpperCase()}${list.substring(1)}';
+}
+
+/// Change, in the sheet: which of a meeting's parts go on its page. One
+/// stays chosen at least.
+class _PartsChoice extends StatelessWidget {
+  const _PartsChoice({
+    required this.parts,
+    required this.enabled,
+    required this.onChanged,
+  });
+
+  final MeetingParts parts;
+  final bool enabled;
+  final ValueChanged<MeetingParts> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final quiet = TextRole.meta.inColor(palette.textSecondary);
+    final chosen = [
+      parts.summary,
+      parts.decisions,
+      parts.todos,
+      parts.said,
+    ].where((on) => on).length;
+    Widget part(
+      String key,
+      String label,
+      bool on,
+      MeetingParts Function(bool on) toggled, {
+      String? detail,
+    }) => CheckboxListTile(
+      key: ValueKey('share-part-$key'),
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      controlAffinity: ListTileControlAffinity.leading,
+      value: on,
+      onChanged: !enabled || (on && chosen == 1)
+          ? null
+          : (value) => onChanged(toggled(value ?? false)),
+      title: Text(label),
+      subtitle: detail == null ? null : Text(detail, style: quiet),
+    );
+    return Padding(
+      key: const ValueKey('share-parts'),
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          part(
+            'summary',
+            'Summary',
+            parts.summary,
+            (on) => parts.copyWith(summary: on),
+          ),
+          part(
+            'decisions',
+            'Decisions',
+            parts.decisions,
+            (on) => parts.copyWith(decisions: on),
+          ),
+          part(
+            'todos',
+            'To-dos, by person',
+            parts.todos,
+            (on) => parts.copyWith(todos: on),
+          ),
+          part(
+            'said',
+            'What was said',
+            parts.said,
+            (on) => parts.copyWith(said: on),
+            detail: 'Everything said in the call, written down.',
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'The recording itself is never shared.',
+            key: const ValueKey('share-parts-recording'),
+            style: quiet,
+          ),
+          if (parts.said)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                'Everything said goes on the page, marked as you or the '
+                'others.',
+                key: const ValueKey('share-parts-said'),
+                style: quiet,
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

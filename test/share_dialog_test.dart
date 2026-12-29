@@ -28,7 +28,7 @@ import 'package:kapy_notes/ui/note_picks.dart';
 import 'package:kapy_notes/ui/profile_avatar.dart';
 import 'package:kapy_notes/ui/share_dialog.dart';
 import 'package:kapy_notes/pages/page_builder.dart';
-import 'package:kapy_notes/pages/page_document.dart' show PageKind;
+import 'package:kapy_notes/pages/page_document.dart';
 import 'package:kapy_notes/pages/page_email.dart';
 import 'package:kapy_notes/pages/page_wire.dart' show pageLimitCode;
 import 'package:kapy_notes/ui/sharing_sheet.dart';
@@ -93,6 +93,7 @@ void main() {
     Joining? joining,
     bool pages = true,
     PageLeftOut leftOut = PageLeftOut.none,
+    SharePage? sharePage,
   }) async {
     final page = opener(
       note,
@@ -100,6 +101,7 @@ void main() {
       billing: billing,
       pages: pages ? device.pages : null,
       leftOut: leftOut,
+      page: sharePage,
     );
     await tester.pumpWidget(
       joining == null
@@ -3002,6 +3004,204 @@ void main() {
       expect(opened, isEmpty);
       expect(server.pages, isEmpty);
       expect(alice.notes.byId(note.id)!.spaceId, isNotNull);
+    });
+
+    /// A meeting's note as Share gets it: two guests filled in, one who
+    /// said no, and its parts as chosen.
+    SharePage meetingPage({bool cut = false}) => SharePage(
+      kind: PageKind.meeting,
+      guests: const [
+        ShareGuest(email: 'arjun@example.com', name: 'Arjun Mehta'),
+        ShareGuest(email: 'nadia@example.com', name: 'Nadia Rahman'),
+      ],
+      declined: const [
+        ShareGuest(email: 'priya@example.com', name: 'Priya Shah'),
+      ],
+      guestsCut: cut,
+      draft: (parts) =>
+          ({required id, required update}) async => PageDraft(
+            document: PageDocument(
+              id: id,
+              update: update,
+              kind: PageKind.meeting,
+              title: 'Pricing review',
+              sender: 'Alice Ray',
+              updatedAt: DateTime.now().toUtc(),
+              meeting: PageMeeting(
+                start: DateTime.now().toUtc(),
+                end: null,
+                people: const ['Arjun Mehta', 'Nadia Rahman'],
+                summary: [if (parts?.summary ?? true) 'Annual plan first.'],
+                decisions: [if (parts?.decisions ?? true) 'Annual first'],
+                todos: [
+                  if (parts?.todos ?? true)
+                    const PageTodo(
+                      text: 'Send the deck',
+                      who: 'Alice',
+                      sender: true,
+                      due: null,
+                      done: false,
+                    ),
+                ],
+                said: (parts?.said ?? false) ? const [] : null,
+              ),
+              blocks: const [],
+              pictures: const [],
+            ),
+            pictures: const [],
+            leftOut: PageLeftOut.none,
+          ),
+    );
+
+    String line(WidgetTester tester) => [
+      for (final text in tester.widgetList<Text>(
+        find.descendant(
+          of: find.byKey(const ValueKey('share-line')),
+          matching: find.byType(Text),
+        ),
+      ))
+        text.data ?? '',
+    ].join();
+
+    testWidgets("a meeting fills in its guests by name, and Email 2 people "
+        "fills the mail app with the meeting's notes", (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await aNote(tester);
+      final opened = mailApp();
+      await openSheet(tester, note, alice, sharePage: meetingPage());
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('share-chip-arjun@example.com')),
+          matching: find.text('Arjun Mehta'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('share-chip-priya@example.com')),
+        findsNothing,
+      );
+      expect(find.text('Email 2 people'), findsOneWidget);
+      expect(
+        line(tester),
+        startsWith('Summary, decisions and to-dos · Change'),
+      );
+      expect(find.byKey(const ValueKey('share-line-short')), findsNothing);
+
+      await press(tester, 'share-submit-Invite');
+      final email = opened.single;
+      expect(email.to, ['arjun@example.com', 'nadia@example.com']);
+      expect(email.subject, startsWith('Notes from our call, '));
+      expect(email.body, startsWith('Hi Arjun and Nadia,\n'));
+      expect(email.body, contains('Decided\n• Annual first'));
+      expect(email.body, contains('All the notes: https://kapynotes.com/n/'));
+      expect(email.body, endsWith('\n\nAlice'));
+      expect(server.pages.values.single.kind, PageKind.meeting);
+    });
+
+    testWidgets('a guest who said no is not filled in, and is the first '
+        'suggestion', (tester) async {
+      await aNote(tester);
+      await openSheet(tester, note, alice, sharePage: meetingPage());
+      // The guests are in, so the typing space waits behind its +.
+      await tester.tap(find.byKey(const ValueKey('share-add')));
+      await tester.pumpAndSettle();
+      final first = find.byKey(
+        const ValueKey('share-suggest-priya@example.com'),
+      );
+      expect(first, findsOneWidget);
+      expect(
+        find.descendant(
+          of: first,
+          matching: find.text('Priya Shah · said no to the call'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(first);
+      await tester.pumpAndSettle();
+      expect(find.text('Email 3 people'), findsOneWidget);
+    });
+
+    testWidgets('Change chooses what goes: the line follows, the recording '
+        'never goes, and the page keeps the choice', (tester) async {
+      await aNote(tester);
+      mailApp();
+      await openSheet(tester, note, alice, sharePage: meetingPage());
+      await tester.tap(find.byKey(const ValueKey('share-parts-change')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('The recording itself is never shared.'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('share-parts-said')), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('share-part-decisions')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('share-part-said')));
+      await tester.pumpAndSettle();
+      expect(line(tester), startsWith('Summary, to-dos and what was said · '));
+      expect(
+        find.text(
+          'Everything said goes on the page, marked as you or the others.',
+        ),
+        findsOneWidget,
+      );
+
+      await press(tester, 'share-submit-Invite');
+      final parts = alice.pages.pageOf(note.id)!.record!.parts!;
+      expect(parts.decisions, isFalse);
+      expect(parts.said, isTrue);
+    });
+
+    testWidgets('the last part chosen stays chosen', (tester) async {
+      await aNote(tester);
+      await openSheet(tester, note, alice, sharePage: meetingPage());
+      await tester.tap(find.byKey(const ValueKey('share-parts-change')));
+      await tester.pumpAndSettle();
+      for (final part in ['decisions', 'todos', 'summary']) {
+        await tester.tap(find.byKey(ValueKey('share-part-$part')));
+        await tester.pumpAndSettle();
+      }
+      expect(line(tester), startsWith('Summary · '));
+    });
+
+    testWidgets('a note that kept only its first 8 guests says to add anyone '
+        'missing', (tester) async {
+      await aNote(tester);
+      await openSheet(tester, note, alice, sharePage: meetingPage(cut: true));
+      expect(
+        find.text(
+          'Only the first 8 guests are kept with the note. Add anyone missing.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('on Windows, the line says what the shorter email holds', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await aNote(tester);
+      await openSheet(tester, note, alice, sharePage: meetingPage());
+      expect(
+        find.text(
+          'Your mail app gets the summary and the link. The decisions and '
+          'to-dos are on the page.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('with pages off, a meeting fills nobody in', (tester) async {
+      server.pagesOn = false;
+      await aNote(tester);
+      await openSheet(tester, note, alice, sharePage: meetingPage());
+      expect(
+        find.byKey(const ValueKey('share-chip-arjun@example.com')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('share-submit-Invite')), findsNothing);
     });
 
     testWidgets('a note somebody else shared has no page row', (tester) async {

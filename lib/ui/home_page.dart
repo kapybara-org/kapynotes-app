@@ -6373,11 +6373,30 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   ShareOut _shareOut(Note note) => ShareOut(
     text: () async => renderNoteShareText(_exportRequest(note).read()),
     saveAsFile: () => _exportNote(note),
-    page: SharePage(
-      kind: PageKind.note,
-      leftOut: PageLeftOut.of(_exportRequest(note).read()),
+    page: _sharePage(note),
+  );
+
+  /// [note] as a page: a meeting's chosen parts when it has its notes, or
+  /// the note itself; with a meeting's guests to fill in.
+  SharePage _sharePage(Note note) {
+    NoteMeetingRef? recordOf(Note note) => note.attachments
+        .whereType<NoteMeetingRef>()
+        .where((ref) => ref.outline != null)
+        .firstOrNull;
+    final record = recordOf(note);
+    final meeting = widget.days?.meetingOf(note.id);
+    final (guests, declined, cut) = _guestsOf(meeting);
+    return SharePage(
+      kind: record == null ? PageKind.note : PageKind.meeting,
+      leftOut: record == null
+          ? PageLeftOut.of(_exportRequest(note).read())
+          : PageLeftOut.none,
+      guests: record == null ? const [] : guests,
+      declined: record == null ? const [] : declined,
+      guestsCut: record != null && cut,
       draft: (parts) => ({required id, required update}) {
         final now = widget.notes.byId(note.id) ?? note;
+        final ref = recordOf(now);
         return buildPageDraft(
           print: _exportRequest(now).read(),
           id: id,
@@ -6394,10 +6413,66 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             ),
             _ => null,
           },
+          meeting: ref == null
+              ? null
+              : MeetingPageSource(
+                  record: ref,
+                  event: widget.days?.meetingOf(note.id),
+                  parts: parts ?? const MeetingParts(),
+                ),
+          taskDone: (taskId) =>
+              widget.tasks?.index.byId(taskId)?.doneAt.v != null,
         );
       },
-    ),
-  );
+    );
+  }
+
+  /// A meeting's guests for Share: from its event where this device holds
+  /// it, without this account, rooms, or those who said no, who come back
+  /// as suggestions; otherwise the people the note kept, and whether it may
+  /// have kept fewer than there were.
+  (List<ShareGuest>, List<ShareGuest>, bool) _guestsOf(NoteMeeting? meeting) {
+    if (meeting == null) return (const [], const [], false);
+    final key = meetingKey(meeting);
+    final event = _calendars
+        ?.eventsBetween(
+          DateTime.fromMillisecondsSinceEpoch(meeting.start, isUtc: true),
+          DateTime.fromMillisecondsSinceEpoch(meeting.end, isUtc: true),
+        )
+        .where((event) => eventMeetingKeys(event).contains(key))
+        .firstOrNull;
+    if (event != null) {
+      final people = [
+        for (final person in event.attendees)
+          if (!person.self &&
+              !person.room &&
+              (person.email?.trim() ?? '').isNotEmpty)
+            person,
+      ];
+      ShareGuest guest(CalendarPerson person) =>
+          ShareGuest(email: person.email!.trim(), name: person.name);
+      return (
+        [
+          for (final person in people)
+            if (person.response != CalendarResponse.declined) guest(person),
+        ],
+        [
+          for (final person in people)
+            if (person.response == CalendarResponse.declined) guest(person),
+        ],
+        false,
+      );
+    }
+    return (
+      [
+        for (final person in meeting.people)
+          if (person.email.trim().isNotEmpty)
+            ShareGuest(email: person.email.trim(), name: person.name),
+      ],
+      const <ShareGuest>[],
+      meeting.people.length >= meetingPeopleMax,
+    );
+  }
 
   /// What stands between this account and sharing, as the step Account & sync
   /// is about to show.
