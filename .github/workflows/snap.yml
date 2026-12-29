@@ -160,9 +160,15 @@ jobs:
           SNAPCRAFT_BUILD_ENVIRONMENT: host
         run: sudo -E packaging/linux/snap/build.sh tarball/KapyNotes-*-linux-${{ matrix.arch }}.tar.gz dist
 
+      # The runner's ~/.local is made by root while the image is built. On a
+      # desktop it is the person's own, which snapd needs to mount the notes
+      # folder kapynotes-data names.
       - name: Install and check
         run: |
           sudo chown -R "$(id -u):$(id -g)" dist build
+          ls -ld ~/.local ~/.local/share || true
+          sudo chown "$(id -u):$(id -g)" ~/.local
+          mkdir -p ~/.local/share
           packaging/linux/snap/check.sh dist/kapy-notes_*_${{ matrix.snaparch }}.snap check-out
 
       - uses: actions/upload-artifact@v4

@@ -994,6 +994,8 @@ jobs:
         run: |
           sudo -E packaging/linux/snap/build.sh "dist/KapyNotes-$VERSION-linux-${{ matrix.arch }}.tar.gz" snap
           sudo chown -R "$(id -u):$(id -g)" snap build
+          sudo chown "$(id -u):$(id -g)" ~/.local
+          mkdir -p ~/.local/share
           packaging/linux/snap/check.sh "snap/kapy-notes_${VERSION}_${{ matrix.snaparch }}.snap" check-out
 
       - name: Upload to the edge channel
