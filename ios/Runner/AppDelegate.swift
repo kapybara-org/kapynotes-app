@@ -15,6 +15,7 @@ import UserNotifications
   private var reduceTransparencyChannel: FlutterMethodChannel?
   private var appleImportChannel: FlutterMethodChannel?
   private var fileExportChannel: FlutterMethodChannel?
+  private var systemShareChannel: FlutterMethodChannel?
   private var cameraSupportChannel: FlutterMethodChannel?
   private var videoShrinkChannel: FlutterMethodChannel?
   private var reminderClock: ReminderClock?
@@ -76,6 +77,9 @@ import UserNotifications
       with: engineBridge.applicationRegistrar.messenger()
     )
     fileExportChannel = FileExport.register(
+      with: engineBridge.applicationRegistrar.messenger()
+    )
+    systemShareChannel = SystemShare.register(
       with: engineBridge.applicationRegistrar.messenger()
     )
     cameraSupportChannel = CameraSupport.register(
