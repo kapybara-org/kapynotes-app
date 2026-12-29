@@ -3,12 +3,15 @@ import 'dart:io' show File;
 
 import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/foundation.dart' show Uint8List;
+import 'package:kapy_notes/ai/answer_calc.dart';
+import 'package:kapy_notes/ai/answer_markdown.dart' show AnswerCalc;
 import 'package:kapy_notes/ai/kapy_actions.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_memory.dart';
 import 'package:kapy_notes/ai/kapy_pages.dart';
 import 'package:kapy_notes/ai/meeting_brief.dart';
 import 'package:kapy_notes/ai/talk/kapy_talk.dart';
+import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/mcp/mcp_library.dart' show McpRefusal;
 import 'package:kapy_notes/recaps/recap_period.dart';
@@ -38,6 +41,18 @@ class FakeKapyAi extends KapyAi {
 
   @override
   String? linkedNote(String noteId) => linkedNoteOf?.call(noteId);
+
+  /// The calculator a sum in an answer is worked out with: none, so a sum
+  /// is its lines, unless a test gives one.
+  CalcEngine? calculator;
+
+  @override
+  ({Map<int, LineResult> lines, LineResult? total})? answerCalc(
+    AnswerCalc calc,
+  ) => switch (calculator) {
+    final engine? => answerCalcResults(calc, engine),
+    null => null,
+  };
 
   static const appleIntelligence = KapyModel(
     kind: KapyModelKind.device,
