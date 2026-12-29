@@ -2947,7 +2947,9 @@ class _OrDivider extends StatelessWidget {
             child: Text(
               'or',
               key: const ValueKey('share-or'),
-              style: TextRole.meta.inColor(palette.textTertiary),
+              // Two thin letters: the tertiary grey reads lighter on them
+              // than on a line of words (rc-log844 L1).
+              style: TextRole.meta.inColor(palette.textSecondary),
             ),
           ),
           line(),
