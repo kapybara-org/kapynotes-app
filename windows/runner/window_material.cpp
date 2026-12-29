@@ -112,6 +112,26 @@ void HandleMethodCall(
     result->Success();
     return;
   }
+  if (call.method_name() == "setPaper") {
+    const flutter::EncodableValue* color = nullptr;
+    if (arguments) {
+      auto it = arguments->find(flutter::EncodableValue("color"));
+      if (it != arguments->end() &&
+          (std::holds_alternative<int32_t>(it->second) ||
+           std::holds_alternative<int64_t>(it->second))) {
+        color = &it->second;
+      }
+    }
+    if (!color) {
+      result->Error("bad-arguments", "Expected a color.");
+      return;
+    }
+    const uint32_t argb = static_cast<uint32_t>(color->LongValue());
+    Win32Window::SetPaper(window, RGB((argb >> 16) & 0xff, (argb >> 8) & 0xff,
+                                      argb & 0xff));
+    result->Success();
+    return;
+  }
   if (call.method_name() != "setGlass") {
     result->NotImplemented();
     return;

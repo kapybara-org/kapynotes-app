@@ -165,4 +165,69 @@ void main() {
       expect(meetingSpan(120 * 60000), '2 hr');
     });
   });
+  group('where its to-dos go as lines of the note', () {
+    test('on the line under the meeting, after the to-do lines already '
+        'there, above what the person wrote', () {
+      expect(meetingTodoAt('Sync\n$_p\nAgenda', 5), 7);
+      expect(meetingTodoAt('Sync\n$_p\n☐ One\n☑ Two\nAgenda', 5), 19);
+      expect(meetingTodoAt('Sync\n$_p\n☐ One', 5), 12);
+      expect(meetingTodoAt('Sync\n$_p', 5), 6, reason: 'the end, no line');
+      expect(
+        meetingTodoAt('Sync\n$_p\n\n☐ One\n\nAgenda', 5, ours: {'One'}),
+        14,
+        reason: 'past an empty line an open editor left above its own',
+      );
+      expect(
+        meetingTodoAt('Sync\n$_p\n\n☐ Milk\n☐ Call mom', 5, ours: {'One'}),
+        7,
+        reason: 'a list the person wrote below stays theirs',
+      );
+      expect(meetingTodoAt('Sync\n$_p\n\nAgenda', 5), 7);
+      expect(
+        meetingTodoAt('Sync\n$_p\nAgenda\n☐ Mine', 5),
+        7,
+        reason: 'a to-do further down is the person’s own',
+      );
+    });
+
+    test('a to-do on one line, whatever the meeting wrote, with the name '
+        'of whoever else does it', () {
+      expect(
+        meetingTodoWords(const MeetingTodo('  Send the\n deck  ')),
+        'Send the deck',
+      );
+      expect(
+        meetingTodoWords(const MeetingTodo('Send the contract', who: 'Arjun')),
+        'Arjun: Send the contract',
+      );
+      expect(
+        meetingTodoWords(const MeetingTodo('Send the deck', who: 'You')),
+        'Send the deck',
+      );
+    });
+
+    test('which to-dos are lines of their own: added, and found by their '
+        'words or their task', () {
+      final ref = _meeting('one').copyWith(
+        outline: MeetingOutline(
+          engine: 'cloud',
+          at: 1,
+          summary: '',
+          todos: const [
+            MeetingTodo('Send the deck', task: 'a'),
+            MeetingTodo('Book the call', task: 'b'),
+            MeetingTodo('Write it up', task: 'c'),
+            MeetingTodo('Not added'),
+          ],
+        ),
+      );
+      const body = 'Sync\n$_p\n☑ Send the deck\n☐ Book the room\n☐ Not added';
+      expect(meetingTodosApart(ref, body), {0});
+      expect(meetingTodosApart(ref, body, holds: (task) => task == 'b'), {
+        0,
+        1,
+      });
+      expect(meetingTodosApart(_meeting('two'), body), isEmpty);
+    });
+  });
 }

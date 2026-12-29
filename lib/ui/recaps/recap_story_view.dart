@@ -9,6 +9,7 @@ import '../../ai/kapy_ai.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../recaps/recap_story.dart';
+import '../app_logo.dart';
 import '../clear_of_window_buttons.dart';
 import '../focus_ring.dart';
 import '../regular_width.dart';
@@ -139,7 +140,11 @@ class _RecapStoryViewState extends State<RecapStoryView>
     vsync: this,
     duration: widget.cardTime,
   )..addStatusListener(_timeUp);
+
+  /// What Share as image draws: the closing card with [RecapMark], laid out
+  /// and painted off the screen, so the viewer never shows the mark.
   final GlobalKey _shot = GlobalKey();
+  static const double _shotAway = 100000;
   final FocusNode _focus = NoRingFocusNode(debugLabel: 'Recap story');
   int _index = 0;
   bool _held = false;
@@ -167,7 +172,19 @@ class _RecapStoryViewState extends State<RecapStoryView>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _run();
+    final pixels = (RecapMark.height * _shotRatio).ceil();
+    precacheImage(
+      ResizeImage(
+        const AssetImage(AppLogo.assetPath),
+        width: pixels,
+        height: pixels,
+      ),
+      context,
+    );
   }
+
+  /// Share as image draws at least at twice the size it shows.
+  double get _shotRatio => math.max(2, MediaQuery.devicePixelRatioOf(context));
 
   @override
   void dispose() {
@@ -242,9 +259,7 @@ class _RecapStoryViewState extends State<RecapStoryView>
     try {
       final boundary =
           _shot.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-      final image = await boundary.toImage(
-        pixelRatio: math.max(2, MediaQuery.devicePixelRatioOf(context)),
-      );
+      final image = await boundary.toImage(pixelRatio: _shotRatio);
       final png = await image.toByteData(format: ui.ImageByteFormat.png);
       image.dispose();
       await widget.actions.shareImage(
@@ -372,21 +387,53 @@ class _RecapStoryViewState extends State<RecapStoryView>
   }) {
     final card = _card;
     final still = !_moves;
+    Widget face({Key? key}) => ColoredBox(
+      key: key,
+      color: tones.surface(card),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(28, top + 76, 28, bottom),
+        child: RecapCardBody(story: widget.story, card: card, tones: tones),
+      ),
+    );
     final body = AnimatedSwitcher(
       duration: still ? Duration.zero : const Duration(milliseconds: 160),
-      child: ColoredBox(
-        key: ValueKey(_index),
-        color: tones.surface(card),
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(28, top + 76, 28, bottom),
-          child: RecapCardBody(story: widget.story, card: card, tones: tones),
-        ),
-      ),
+      child: face(key: ValueKey(_index)),
     );
     return ColoredBox(
       color: tones.surface(card),
       child: Stack(
         children: [
+          if (card == RecapCard.closing)
+            Positioned.fill(
+              child: ExcludeSemantics(
+                child: IgnorePointer(
+                  child: Transform.translate(
+                    offset: const Offset(0, _shotAway),
+                    child: RepaintBoundary(
+                      key: _shot,
+                      child: MediaQuery(
+                        data: MediaQuery.of(
+                          context,
+                        ).copyWith(devicePixelRatio: _shotRatio),
+                        child: Stack(
+                          children: [
+                            Positioned.fill(child: face()),
+                            Positioned(
+                              left: 28,
+                              bottom: math.max(
+                                4,
+                                (bottom - RecapMark.height) / 2,
+                              ),
+                              child: RecapMark(tones: tones),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           Positioned.fill(
             child: Semantics(
               container: true,
@@ -409,7 +456,7 @@ class _RecapStoryViewState extends State<RecapStoryView>
                   onLongPressStart: (_) => _hold(true),
                   onLongPressEnd: (_) => _hold(false),
                   onLongPressCancel: () => _hold(false),
-                  child: RepaintBoundary(key: _shot, child: body),
+                  child: body,
                 ),
               ),
             ),

@@ -8083,10 +8083,48 @@ class NoteEditorState extends State<NoteEditor>
 
   bool _taskTimesDue = false;
 
+  /// Which of a meeting's to-dos the block leaves out, as lines of their own
+  /// in [body], and which it offers again, their task gone from Tasks.
+  ({Set<int> apart, Set<int> gone}) _meetingTodosOf(
+    NoteMeetingRef ref,
+    String body,
+    MeetingNoteScope? scope,
+  ) {
+    final taskIn = scope?.taskIn;
+    final apart = meetingTodosApart(
+      ref,
+      body,
+      holds: taskIn == null ? null : (task) => taskIn(widget.noteId, task),
+    );
+    return (
+      apart: apart,
+      gone: meetingTodosGone(ref, apart, exists: scope?.taskExists),
+    );
+  }
+
+  /// What each meeting's block was last built with, by its hash: a change
+  /// in Tasks alone, a line's task found or gone, builds it again.
+  final Map<String, ({Set<int> apart, Set<int> gone})> _meetingTodosShown = {};
+
+  bool get _meetingTodosMoved {
+    final scope = context.getInheritedWidgetOfExactType<MeetingNoteScope>();
+    for (final ref in _attachments.whereType<NoteMeetingRef>()) {
+      final shown = _meetingTodosShown[ref.hash];
+      if (shown == null) continue;
+      final now = _meetingTodosOf(ref, _controller.text, scope);
+      if (!setEquals(now.apart, shown.apart) ||
+          !setEquals(now.gone, shown.gone)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   void _readTaskTimes() {
     final times = widget.taskTimes?.of(widget.noteId) ?? const {};
     final repeats = widget.taskRepeats?.of(widget.noteId) ?? const {};
     if (mapEquals(times, _taskTimes) && setEquals(repeats, _taskRepeats)) {
+      if (_meetingTodosMoved) setState(() {});
       return;
     }
     setState(() {
@@ -10143,7 +10181,7 @@ class NoteEditorState extends State<NoteEditor>
             ],
           );
         },
-        child: _ReportsHeight(
+        child: ReportsHeight(
           onHeight: _onMetaHeight,
           child: _withMeetingLine(
             NoteMetaRow(
@@ -10510,7 +10548,18 @@ class NoteEditorState extends State<NoteEditor>
       // image, which carries its own measured box, they have to be told the
       // width or they would fill the column and take the slack back.
       if (ref is NoteMeetingRef) {
-        final height = MeetingBlock.heightOf(ref, columnWidth, context.palette);
+        final (:apart, :gone) = _meetingTodosOf(
+          ref,
+          body,
+          MeetingNoteScope.maybeOf(context),
+        );
+        _meetingTodosShown[ref.hash] = (apart: apart, gone: gone);
+        final height = MeetingBlock.heightOf(
+          ref,
+          columnWidth,
+          context.palette,
+          apart: apart,
+        );
         spans[ref.offset] = (
           width: columnWidth,
           height: height,
@@ -10525,6 +10574,8 @@ class NoteEditorState extends State<NoteEditor>
                 noteId: widget.noteId,
                 width: columnWidth,
                 readOnly: widget.readOnly,
+                apart: apart,
+                gone: gone,
               ),
             ),
           ),
@@ -12754,24 +12805,28 @@ class _CodeBlockHeader extends StatelessWidget {
 
 /// Tells [onHeight] how tall its child came out, after each layout that
 /// changes it.
-class _ReportsHeight extends SingleChildRenderObjectWidget {
-  const _ReportsHeight({required this.onHeight, required super.child});
+class ReportsHeight extends SingleChildRenderObjectWidget {
+  const ReportsHeight({
+    super.key,
+    required this.onHeight,
+    required super.child,
+  });
 
   final ValueChanged<double>? onHeight;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderReportsHeight(onHeight);
+      RenderReportsHeight(onHeight);
 
   @override
   void updateRenderObject(
     BuildContext context,
-    _RenderReportsHeight renderObject,
+    RenderReportsHeight renderObject,
   ) => renderObject.onHeight = onHeight;
 }
 
-class _RenderReportsHeight extends RenderProxyBox {
-  _RenderReportsHeight(this.onHeight);
+class RenderReportsHeight extends RenderProxyBox {
+  RenderReportsHeight(this.onHeight);
 
   ValueChanged<double>? onHeight;
   double? _reported;

@@ -147,6 +147,54 @@ class MeetingFolder {
   /// Whether the pieces still wait to be joined.
   Future<bool> get unfinished async => (await _read())?['finished'] == false;
 
+  /// Whether the recording is finished and not yet in a note on disk: a
+  /// crash or a quit in the moment after it ended left it with none, and
+  /// the next launch gives it one ([unplacedIn]). One finished before this
+  /// was noted counts as placed.
+  Future<bool> get unplaced async => _unplaced(await _read());
+
+  static bool _unplaced(Map<String, dynamic>? manifest) =>
+      manifest?['finished'] == true && manifest?['placed'] == false;
+
+  /// Notes that the recording's note, with it in, is on disk.
+  Future<void> markPlaced() async {
+    final manifest = await _read();
+    if (!_unplaced(manifest)) return;
+    await _save(manifest!..['placed'] = true);
+  }
+
+  /// Notes the note the recording is going into, before that note is on
+  /// disk: one deleted later, before [markPlaced] was reached, stays
+  /// deleted.
+  Future<void> goingInto(String noteId) async {
+    final manifest = await _read();
+    if (!_unplaced(manifest)) return;
+    await _save(manifest!..['note'] = noteId);
+  }
+
+  /// The note [goingInto] named, while the recording is [unplaced].
+  Future<String?> get goingIntoNote async => switch (await _read()) {
+    final Map<String, dynamic> manifest when _unplaced(manifest) =>
+      switch (manifest['note']) {
+        final String id => id,
+        _ => null,
+      },
+    _ => null,
+  };
+
+  /// Counts a launch's try at giving an [unplaced] recording its note, and
+  /// answers how many launches tried before, each gone before it could.
+  Future<int> tryPlacing() async {
+    final manifest = await _read();
+    if (!_unplaced(manifest)) return 0;
+    final before = switch (manifest!['placeTries']) {
+      final int tries => tries,
+      _ => 0,
+    };
+    await _save(manifest..['placeTries'] = before + 1);
+    return before;
+  }
+
   /// Joins each track's pieces into one MPEG-4 file, `call.m4a` and
   /// `room.m4a`, and removes the pieces.
   ///
@@ -216,6 +264,7 @@ class MeetingFolder {
 
     manifest
       ..['finished'] = true
+      ..['placed'] = false
       ..['tracks'] = [for (final f in written) f.uri.pathSegments.last]
       ..['pieceList'] = {
         MeetingTrack.call.name: pieces(call),
@@ -236,14 +285,72 @@ class MeetingFolder {
     if (await dir.exists()) await dir.delete(recursive: true);
   }
 
-  /// Every folder under [root] holding a recording not yet finished.
+  /// Beside the folder, outside it: says the person threw the recording
+  /// away, for what of it couldn't be removed then.
+  File get _thrownAway => File('${dir.path}$_thrownAwayEnd');
+
+  static const _thrownAwayEnd = '.thrown-away';
+
+  /// Removes a recording the person threw away. What a held file or a full
+  /// disk keeps here is marked, beside the folder, never to be finished
+  /// ([unfinishedIn]) and to go at a later start ([sweepThrownAway]).
+  Future<void> throwAway() async {
+    try {
+      await _thrownAway.create();
+    } on FileSystemException {
+      // Removing it all now is enough.
+    }
+    await delete();
+    if (await _thrownAway.exists()) await _thrownAway.delete();
+  }
+
+  /// Removes what is left of the recordings thrown away under [root] that
+  /// couldn't be removed then, each as soon as nothing holds it.
+  static Future<void> sweepThrownAway(Directory root) async {
+    if (!await root.exists()) return;
+    await for (final entry in root.list()) {
+      if (entry is! File || !entry.path.endsWith(_thrownAwayEnd)) continue;
+      final dir = Directory(
+        entry.path.substring(0, entry.path.length - _thrownAwayEnd.length),
+      );
+      try {
+        await MeetingFolder(dir).throwAway();
+      } on FileSystemException {
+        continue;
+      }
+    }
+  }
+
+  /// Every folder under [root] holding a recording not yet finished, and
+  /// not thrown away.
   static Future<List<MeetingFolder>> unfinishedIn(Directory root) async {
     if (!await root.exists()) return const [];
     final found = <MeetingFolder>[];
     await for (final entry in root.list()) {
       if (entry is! Directory) continue;
       final folder = MeetingFolder(entry);
+      if (await folder._thrownAway.exists()) continue;
       if (await folder.unfinished) found.add(folder);
+    }
+    found.sort((a, b) => a.path.compareTo(b.path));
+    return found;
+  }
+
+  /// Every folder under [root] holding a finished recording no note on disk
+  /// has yet ([unplaced]), and not thrown away, oldest first.
+  static Future<List<MeetingFolder>> unplacedIn(Directory root) async {
+    if (!await root.exists()) return const [];
+    final found = <MeetingFolder>[];
+    await for (final entry in root.list()) {
+      if (entry is! Directory ||
+          !name.hasMatch(
+            entry.uri.pathSegments.lastWhere((s) => s.isNotEmpty),
+          )) {
+        continue;
+      }
+      final folder = MeetingFolder(entry);
+      if (await folder._thrownAway.exists()) continue;
+      if (await folder.unplaced) found.add(folder);
     }
     found.sort((a, b) => a.path.compareTo(b.path));
     return found;
