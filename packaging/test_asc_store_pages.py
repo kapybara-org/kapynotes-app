@@ -339,7 +339,8 @@ class AscStorePagesTest(unittest.TestCase):
         for territory in pages.zones():
             start = self.local(schedules, territory)
             self.assertEqual((start.date(), start.time()), (datetime.date(2026, 12, 31), datetime.time(0)), territory)
-            self.assertEqual(self.local(schedules, territory, "eventEnd").date(), datetime.date(2027, 1, 30))
+            self.assertEqual(self.local(schedules, territory, "eventEnd").date(),
+                             datetime.date(2026, 12, 31) + datetime.timedelta(days=self.copy["days"]))
             self.assertEqual(self.local(schedules, territory, "publishStart").date(), datetime.date(2026, 12, 30))
         moments = pages.by_territory(schedules)
         self.assertEqual(pages.iso(moments["USA"][1]), "2026-12-31T05:00:00Z")

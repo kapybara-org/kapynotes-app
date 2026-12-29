@@ -8,7 +8,7 @@
   "deepLink": "kapynotes://notebooks",
   "start": "2026-12-31",
   "startIfSentOn": "2026-12-29",
-  "days": 30,
+  "days": 31,
   "shownDaysBefore": 1,
   "localizations": {
     "en-US": {
