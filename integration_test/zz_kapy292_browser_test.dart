@@ -13,7 +13,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/meetings/call_sense.dart';
-import 'package:kapy_notes/meetings/mac_meeting_audio.dart';
+import 'package:kapy_notes/meetings/platform_meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_prefs.dart';
 import 'package:kapy_notes/meetings/meeting_recorder.dart';
@@ -85,7 +85,7 @@ void main() {
       '${Directory.systemTemp.path}/kapy292-a2',
     ).create(recursive: true);
     final temp = await Directory.systemTemp.createTemp('kapy-real-browsers');
-    final audio = MacMeetingAudio();
+    final audio = PlatformMeetingAudio();
     final heard = <(DateTime, String, String)>[];
     final reports = audio.calls.listen((change) {
       final (line, id) = switch (change) {

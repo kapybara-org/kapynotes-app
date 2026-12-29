@@ -9,7 +9,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kapy_notes/meetings/mac_meeting_audio.dart';
+import 'package:kapy_notes/meetings/platform_meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_prefs.dart';
 import 'package:kapy_notes/meetings/meeting_recorder.dart';
@@ -46,7 +46,7 @@ void main() {
         '${(DateTime.now().difference(started).inMilliseconds / 1000).toStringAsFixed(1)} s';
     final out = Directory(Platform.environment['OUT'] ?? '/tmp/real-calls');
     final temp = await Directory.systemTemp.createTemp('kapy-real-zoom');
-    final audio = MacMeetingAudio();
+    final audio = PlatformMeetingAudio();
     final heard = <(DateTime, String)>[];
     final reports = audio.calls.listen((change) {
       final line = switch (change) {
