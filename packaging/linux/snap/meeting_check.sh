@@ -4,7 +4,8 @@
 #
 # Meeting notes in the installed snap: a stand-in call, the control's
 # question answered with Record, a recording made and kept, all strictly
-# confined, once without the shutdown interface and once with it.
+# confined, once without the shutdown interface and once with it, and
+# nothing recorded while audio-record is disconnected.
 #
 #   packaging/linux/snap/meeting_check.sh <out-dir>
 #
@@ -25,6 +26,8 @@
 #   - hold sleep off while recording with shutdown connected, and record all
 #     the same without it, with no hold;
 #   - stop on Stop and keep the recording in the meeting's folder.
+# With audio-record disconnected, Record records nothing and the control says
+# where the microphone is turned on.
 # It also needs the tray item registered, with the platform's tray library.
 
 set -euo pipefail
@@ -124,12 +127,20 @@ panel() {
   done
 }
 
-# Clicks the control's button whose words are $1, found by tesseract.
-press() {
-  local word="$1" id geometry w h x y box
-  read -r id geometry < <(panel) || { echo "no control on screen to press $word in"; return 1; }
+# The control, four times its size, in control.png for tesseract; prints
+# its x and y on the screen.
+grab() {
+  local id geometry w h x y
+  read -r id geometry < <(panel) || return 1
   IFS='x+' read -r w h x y <<<"$geometry"
   import -window root -crop "${w}x${h}+${x}+${y}" +repage -resize 400% "$OUT/control.png"
+  echo "$x $y"
+}
+
+# Clicks the control's button whose words are $1, found by tesseract.
+press() {
+  local word="$1" x y box
+  read -r x y < <(grab) || { echo "no control on screen to press $word in"; return 1; }
   box="$(tesseract "$OUT/control.png" - tsv 2>/dev/null | awk -F'\t' -v word="$word" '$12 == word { print $7, $8, $9, $10; exit }')"
   [[ -n "$box" ]] || { echo "no $word on the control"; return 1; }
   read -r bl bt bw bh <<<"$box"
@@ -138,6 +149,7 @@ press() {
 }
 
 shot() { import -window root "$OUT/$1.png"; }
+says() { [[ "$(tesseract "$OUT/control.png" - 2>/dev/null | tr '\n' ' ')" == *"$1"* ]]; }
 
 round() {
   local name="$1" app tone zoom
@@ -156,16 +168,24 @@ round() {
   press Record || true
   sleep 6
   shot "$name-2-recording"
-  check "$name: Record records, confined" 'recording'
+  if [[ "$name" == without-microphone ]]; then
+    grab >/dev/null || true
+    check "$name: Record records nothing" '! recording && ! written'
+    check "$name: the control says where the microphone is turned on" 'says "Turn on the microphone"'
+  else
+    check "$name: Record records, confined" 'recording'
+  fi
   if [[ "$name" == with-shutdown ]]; then
     check "$name: sleep is held off while recording" 'held'
-  else
+  elif [[ "$name" == without-shutdown ]]; then
     check "$name: no hold on sleep without shutdown, and it records anyway" '! held && recording'
   fi
-  press Stop || true
-  sleep 5
-  shot "$name-3-stopped"
-  check "$name: Stop stops and keeps the recording" '! recording && written'
+  if [[ "$name" != without-microphone ]]; then
+    press Stop || true
+    sleep 5
+    shot "$name-3-stopped"
+    check "$name: Stop stops and keeps the recording" '! recording && written'
+  fi
   kill "$zoom" "$tone" 2>/dev/null || true
   sleep 2
   kill "$app" 2>/dev/null || true
@@ -178,6 +198,9 @@ round without-shutdown
 check "the tray item registers, with the gnome platform's tray library" 'grep -q "^item " "$OUT/tray.log"'
 sudo snap connect kapy-notes:shutdown
 round with-shutdown
+sudo snap disconnect kapy-notes:audio-record
+round without-microphone
+sudo snap connect kapy-notes:audio-record
 
 echo
 if ((failed)); then echo "FAIL: $failed checks"; exit 1; fi
