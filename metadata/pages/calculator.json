@@ -1,0 +1,42 @@
+{
+  "name": "Calculator",
+  "promotionalText": "Write a budget, a split or a quote, and the lines with numbers add up as you type, with currencies, units and percentages. Free for 20 notes, or pay once for Pro.",
+  "screenshots": {
+    "APP_IPHONE_67": [
+      "iphone-6.9/08.png",
+      "iphone-6.9/04.png",
+      "iphone-6.9/05.png",
+      "iphone-6.9/03.png",
+      "iphone-6.9/10.png"
+    ],
+    "APP_IPAD_PRO_3GEN_129": [
+      "ipad-13/01.png",
+      "ipad-13/02.png",
+      "ipad-13/03.png",
+      "ipad-13/04.png",
+      "ipad-13/05.png"
+    ]
+  },
+  "keywords": {
+    "en-US": [
+      "calculator",
+      "notepad"
+    ],
+    "ar-SA": [
+      "money",
+      "expense",
+      "spending",
+      "sum",
+      "total",
+      "percent",
+      "percentage",
+      "currency",
+      "converter",
+      "unit",
+      "tip",
+      "discount",
+      "tax",
+      "cost"
+    ]
+  }
+}

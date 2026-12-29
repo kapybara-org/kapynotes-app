@@ -1,0 +1,21 @@
+{
+  "referenceName": "1.37.0 Notebooks",
+  "badge": "MAJOR_UPDATE",
+  "purpose": "APPROPRIATE_FOR_ALL_USERS",
+  "priority": "HIGH",
+  "purchaseRequirement": "NO_COST_ASSOCIATED",
+  "primaryLocale": "en-US",
+  "start": "2026-12-31",
+  "startIfSentOn": "2026-12-29",
+  "days": 30,
+  "shownDaysBefore": 1,
+  "localizations": {
+    "en-US": {
+      "name": "Notebooks for Every Project",
+      "shortDescription": "Give each project a notebook with its own cover",
+      "longDescription": "Folders are now notebooks. Give each one a cover, pin the ones you open most, and keep notebooks inside notebooks."
+    }
+  },
+  "card": "card.png",
+  "details": "details.png"
+}

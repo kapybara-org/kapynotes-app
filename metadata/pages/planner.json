@@ -1,0 +1,63 @@
+{
+  "name": "Planner",
+  "promotionalText": "Plan 2027 a day at a time: the day's events, your to-dos and your notes on one page, with reminders and to-dos that repeat. Free for 20 notes, or pay once for Pro.",
+  "screenshots": {
+    "APP_IPHONE_67": [
+      "iphone-6.9/01.png",
+      "iphone-6.9/04.png",
+      "iphone-6.9/03.png",
+      "iphone-6.9/05.png",
+      "iphone-6.9/09.png",
+      "iphone-6.9/10.png"
+    ],
+    "APP_IPAD_PRO_3GEN_129": [
+      "ipad-13/01.png",
+      "ipad-13/03.png",
+      "ipad-13/04.png"
+    ]
+  },
+  "keywords": {
+    "en-US": [
+      "daily",
+      "schedule",
+      "reminder",
+      "tasks",
+      "todo",
+      "checklist",
+      "2027",
+      "day"
+    ],
+    "es-MX": [
+      "events",
+      "appointment"
+    ],
+    "fr-FR": [
+      "year",
+      "yearly",
+      "monthly",
+      "weekly",
+      "annual",
+      "new",
+      "schedule",
+      "daily",
+      "dates",
+      "overview",
+      "digital"
+    ],
+    "vi": [
+      "time",
+      "timeline",
+      "today",
+      "tomorrow",
+      "morning",
+      "evening",
+      "organize",
+      "busy",
+      "simple",
+      "minimal",
+      "minimalist",
+      "life",
+      "personal"
+    ]
+  }
+}

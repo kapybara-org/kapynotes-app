@@ -1,9 +1,10 @@
 name: Store listing
 
 # Writes the store listings from the repository: the Play copy and graphics,
-# the App Store promotional text, and the App Store listing of a version that
-# is still in Prepare for Submission. It never uploads a build and never sends
-# anything for review.
+# the App Store promotional text, the App Store listing of a version that is
+# still in Prepare for Submission, and the App Store's in-app event and custom
+# product pages. It never uploads a build, and only app_store_send_for_review,
+# which runs on its own, sends anything for review.
 #
 #   play               packaging/upload_play.py listing: packaging/play_listing.json
 #                      and packaging/store-assets/play-store. Play's commit is made
@@ -20,6 +21,17 @@ name: Store listing
 #                      lacks), and en-US's iPhone 6.9" and iPad 13" screenshots,
 #                      on App Store version <version>, only while it is in
 #                      Prepare for Submission.
+#   app_store_event    packaging/asc_store_pages.py event: the in-app event in
+#                      metadata/events, starting 00:00 local in each territory.
+#   app_store_pages    packaging/asc_store_pages.py pages: the custom product
+#                      pages in metadata/pages (text, screenshots, keywords).
+#   event_start        the event's start day (YYYY-MM-DD) instead of the file's.
+#   app_store_send_for_review
+#                      packaging/asc_store_pages.py submit: sends the event and
+#                      the pages to App Review. Chosen alone, never with a write.
+#   app_store_review_status
+#                      packaging/asc_store_pages.py status: where the event,
+#                      the pages and their review stand. Reads only.
 #   dry_run            each chosen part prints what would change and writes nothing.
 #
 # Every part reads back what it wrote. The secrets are store-release's (see
@@ -38,6 +50,26 @@ on:
         default: false
       app_store_version:
         description: Write the App Store listing of <version>, which must be in Prepare for Submission
+        type: boolean
+        default: false
+      app_store_event:
+        description: Write the App Store in-app event in metadata/events (never sent for review here)
+        type: boolean
+        default: false
+      app_store_pages:
+        description: Write the App Store custom product pages in metadata/pages (never sent for review here)
+        type: boolean
+        default: false
+      event_start:
+        description: The event's start day, YYYY-MM-DD, instead of the one metadata/events gives for today
+        type: string
+        required: false
+      app_store_send_for_review:
+        description: Send the in-app event and the custom product pages to App Review (alone, with no other part)
+        type: boolean
+        default: false
+      app_store_review_status:
+        description: Print where the in-app event, the custom product pages and their review stand (reads only)
         type: boolean
         default: false
       version:
@@ -77,10 +109,25 @@ jobs:
           PLAY: ${{ inputs.play }}
           PROMO: ${{ inputs.app_store_promo }}
           ASC_VERSION: ${{ inputs.app_store_version }}
+          EVENT: ${{ inputs.app_store_event }}
+          PAGES: ${{ inputs.app_store_pages }}
+          SEND: ${{ inputs.app_store_send_for_review }}
+          STATUS: ${{ inputs.app_store_review_status }}
+          START: ${{ inputs.event_start }}
         run: |
           set -euo pipefail
-          if [ "$PLAY" != true ] && [ "$PROMO" != true ] && [ "$ASC_VERSION" != true ]; then
-            echo "::error::Choose at least one of play, app_store_promo and app_store_version"
+          if [ "$PLAY" != true ] && [ "$PROMO" != true ] && [ "$ASC_VERSION" != true ] && [ "$EVENT" != true ] \
+              && [ "$PAGES" != true ] && [ "$SEND" != true ] && [ "$STATUS" != true ]; then
+            echo "::error::Choose at least one part"
+            exit 1
+          fi
+          if [ "$SEND" = true ] && { [ "$PLAY" = true ] || [ "$PROMO" = true ] || [ "$ASC_VERSION" = true ] \
+              || [ "$EVENT" = true ] || [ "$PAGES" = true ]; }; then
+            echo "::error::app_store_send_for_review runs alone, after the written event and pages were looked at"
+            exit 1
+          fi
+          if [ -n "$START" ] && ! [[ "$START" =~ ^20[0-9]{2}-[01][0-9]-[0-3][0-9]$ ]]; then
+            echo "::error::event_start is a day like 2026-12-31"
             exit 1
           fi
           if [ "$PROMO" = true ] || [ "$ASC_VERSION" = true ]; then
@@ -96,10 +143,17 @@ jobs:
           python3 packaging/test_asc_listing.py
           python3 packaging/test_upload_play.py
           python3 packaging/test_asc_submit.py
+          python3 packaging/test_asc_store_pages.py
 
       - name: The App Store copy and art are within Apple's limits
         if: ${{ inputs.app_store_promo || inputs.app_store_version }}
         run: python3 packaging/asc_listing.py check
+
+      - name: The event and the pages are within Apple's limits
+        if: ${{ inputs.app_store_event || inputs.app_store_pages || inputs.app_store_send_for_review || inputs.app_store_review_status }}
+        env:
+          START: ${{ inputs.event_start }}
+        run: python3 packaging/asc_store_pages.py check
 
   listing:
     needs: verify
@@ -132,7 +186,7 @@ jobs:
           EOF
 
       - name: Write the App Store Connect API key
-        if: ${{ inputs.app_store_promo || inputs.app_store_version }}
+        if: ${{ inputs.app_store_promo || inputs.app_store_version || inputs.app_store_event || inputs.app_store_pages || inputs.app_store_send_for_review || inputs.app_store_review_status }}
         env:
           ASC_KEY_ID: ${{ secrets.ASC_APPSTORE_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_APPSTORE_ISSUER_ID }}
@@ -180,6 +234,36 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_APPSTORE_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_APPSTORE_ISSUER_ID }}
         run: ASC_KEY_PATH="$RUNNER_TEMP/AuthKey.p8" python3 packaging/asc_listing.py version ${DRY_RUN:+--dry-run}
+
+      - name: App Store in-app event
+        if: ${{ !cancelled() && inputs.app_store_event }}
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_APPSTORE_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_APPSTORE_ISSUER_ID }}
+          START: ${{ inputs.event_start }}
+        run: ASC_KEY_PATH="$RUNNER_TEMP/AuthKey.p8" python3 packaging/asc_store_pages.py event ${DRY_RUN:+--dry-run}
+
+      - name: App Store custom product pages
+        if: ${{ !cancelled() && inputs.app_store_pages }}
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_APPSTORE_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_APPSTORE_ISSUER_ID }}
+        run: ASC_KEY_PATH="$RUNNER_TEMP/AuthKey.p8" python3 packaging/asc_store_pages.py pages ${DRY_RUN:+--dry-run}
+
+      - name: Send the event and the pages for review
+        if: ${{ !cancelled() && inputs.app_store_send_for_review }}
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_APPSTORE_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_APPSTORE_ISSUER_ID }}
+          START: ${{ inputs.event_start }}
+        run: ASC_KEY_PATH="$RUNNER_TEMP/AuthKey.p8" python3 packaging/asc_store_pages.py submit ${DRY_RUN:+--dry-run}
+
+      - name: Where the event and the pages stand
+        if: ${{ !cancelled() && inputs.app_store_review_status }}
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_APPSTORE_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_APPSTORE_ISSUER_ID }}
+        run: ASC_KEY_PATH="$RUNNER_TEMP/AuthKey.p8" python3 packaging/asc_store_pages.py status
 
       - name: Remove the keys
         if: always()

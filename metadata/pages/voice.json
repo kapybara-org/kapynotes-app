@@ -1,0 +1,47 @@
+{
+  "name": "Voice",
+  "promotionalText": "Record a voice note and read it back as text, written down on your device unless you turn on cloud transcription. Free for 20 notes, or pay once for Pro.",
+  "screenshots": {
+    "APP_IPHONE_67": [
+      "iphone-6.9/07.png",
+      "iphone-6.9/06.png",
+      "iphone-6.9/02.png",
+      "iphone-6.9/04.png",
+      "iphone-6.9/10.png"
+    ],
+    "APP_IPAD_PRO_3GEN_129": [
+      "ipad-13/01.png",
+      "ipad-13/02.png",
+      "ipad-13/03.png",
+      "ipad-13/04.png",
+      "ipad-13/05.png"
+    ]
+  },
+  "keywords": {
+    "en-US": [
+      "transcribe"
+    ],
+    "es-MX": [
+      "recorder",
+      "transcription",
+      "memo"
+    ],
+    "pt-BR": [
+      "audio",
+      "speech",
+      "text",
+      "dictate",
+      "dictation",
+      "translate",
+      "transcript",
+      "summarize",
+      "recap",
+      "interview",
+      "memo"
+    ],
+    "ko": [
+      "record",
+      "recording"
+    ]
+  }
+}
