@@ -240,6 +240,23 @@ void main() {
     await watching.cancel();
   });
 
+  test('logind: no hold where PrepareForSleep can\'t be heard', () async {
+    final service = client();
+    await service.requestName('org.freedesktop.login1');
+    final logind = _Logind();
+    await service.registerObject(logind);
+
+    var hears = false;
+    final sleep = LogindSleep(bus: client, hears: () async => hears);
+    await sleep.hold();
+    expect(logind.inhibits, isEmpty);
+    sleep.release();
+    hears = true;
+    await sleep.hold();
+    expect(logind.inhibits, hasLength(1));
+    sleep.release();
+  });
+
   test('logind missing: holding does nothing and nothing throws', () async {
     final sleep = LogindSleep(bus: client);
     final watching = sleep.sleeping.listen((_) {});

@@ -21,10 +21,19 @@ abstract class SleepWatch {
 /// systemd-logind's PrepareForSleep, and a "delay" inhibitor, which logind
 /// honours for its InhibitDelayMaxSec (5 s unless configured), held while a
 /// recording is on the record.
+///
+/// [hears] says whether PrepareForSleep reaches the app: the snap hears it
+/// only through login-session-observe. A hold that never hears the computer
+/// going to sleep is never let go of in time and only makes sleep wait, so
+/// without it there is no hold.
 class LogindSleep implements SleepWatch {
-  LogindSleep({DBusClient Function()? bus}) : _bus = bus ?? DBusClient.system;
+  LogindSleep({DBusClient Function()? bus, Future<bool> Function()? hears})
+    : _bus = bus ?? DBusClient.system,
+      _hears = hears ?? _always;
 
   final DBusClient Function() _bus;
+  final Future<bool> Function() _hears;
+  static Future<bool> _always() async => true;
   DBusClient? _client;
   ResourceHandle? _held;
   bool _holding = false;
@@ -65,6 +74,10 @@ class LogindSleep implements SleepWatch {
   Future<void> hold() async {
     if (_holding) return;
     _holding = true;
+    if (!await _hears()) {
+      _holding = false;
+      return;
+    }
     try {
       final reply = await _manager()
           .callMethod('org.freedesktop.login1.Manager', 'Inhibit', const [

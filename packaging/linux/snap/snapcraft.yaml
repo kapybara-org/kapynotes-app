@@ -83,9 +83,12 @@ apps:
       - kapynotes-data
       # Meeting notes: a few seconds' hold on sleep while a recording closes
       # its pieces (lib/meetings/linux_sleep.dart). login1's Inhibit is only
-      # in this interface, which the store has to grant; without it the
-      # recording goes on and only the hold is missing.
+      # in shutdown, and its PrepareForSleep reaches the app only through
+      # login-session-observe; the app holds sleep only with both. The store
+      # has to grant them; without them the recording goes on and only the
+      # hold is missing.
       - shutdown
+      - login-session-observe
 
 parts:
   kapynotes:

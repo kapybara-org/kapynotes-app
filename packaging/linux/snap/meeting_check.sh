@@ -4,7 +4,7 @@
 #
 # Meeting notes in the installed snap: a stand-in call, the control's
 # question answered with Record, a recording made and kept, all strictly
-# confined, once without the shutdown interface and once with it, and
+# confined, once without the sleep interfaces and once with them, and
 # nothing recorded while audio-record is disconnected.
 #
 #   packaging/linux/snap/meeting_check.sh <out-dir>
@@ -23,8 +23,8 @@
 #   - run pactl inside the snap (staged, on the gnome platform's libraries);
 #   - ask about the call, and record nothing until Record;
 #   - record once Record is clicked: the snap's ffmpeg holds the microphone;
-#   - hold sleep off while recording with shutdown connected, and record all
-#     the same without it, with no hold;
+#   - hold sleep off while recording with shutdown and login-session-observe
+#     connected, and record all the same without them, with no hold;
 #   - stop on Stop and keep the recording in the meeting's folder.
 # With audio-record disconnected, Record records nothing and the control says
 # where the microphone is turned on.
@@ -192,10 +192,10 @@ round() {
   else
     check "$name: Record records, confined" 'recording'
   fi
-  if [[ "$name" == with-shutdown ]]; then
+  if [[ "$name" == sleep-hold ]]; then
     check "$name: sleep is held off while recording" 'held'
-  elif [[ "$name" == without-shutdown ]]; then
-    check "$name: no hold on sleep without shutdown, and it records anyway" '! held && recording'
+  elif [[ "$name" == no-sleep-hold ]]; then
+    check "$name: no hold on sleep without the sleep interfaces, and it records anyway" '! held && recording'
   fi
   if [[ "$name" != without-microphone ]]; then
     # While recording the control is a small bar that opens to Stop under
@@ -215,10 +215,12 @@ round() {
 }
 
 sudo snap disconnect kapy-notes:shutdown 2>/dev/null || true
-round without-shutdown
+sudo snap disconnect kapy-notes:login-session-observe 2>/dev/null || true
+round no-sleep-hold
 check "the tray item registers, with the gnome platform's tray library" 'grep -q "^item " "$OUT/tray.log"'
 sudo snap connect kapy-notes:shutdown
-round with-shutdown
+sudo snap connect kapy-notes:login-session-observe
+round sleep-hold
 sudo snap disconnect kapy-notes:audio-record
 round without-microphone
 sudo snap connect kapy-notes:audio-record

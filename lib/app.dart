@@ -38,6 +38,7 @@ import 'audio/voice_player.dart';
 import 'data/voice_prefs.dart';
 import 'meetings/call_sense.dart';
 import 'meetings/linux_meeting_audio.dart';
+import 'meetings/linux_sleep.dart';
 import 'meetings/meeting_audio.dart';
 import 'meetings/meeting_control.dart';
 import 'meetings/meeting_folder.dart';
@@ -636,6 +637,13 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                       microphoneAllowed: () async =>
                           !AppPlatform.isSnap ||
                           await AppPlatform.snapConnected('audio-record'),
+                      sleep: LogindSleep(
+                        hears: () async =>
+                            !AppPlatform.isSnap ||
+                            await AppPlatform.snapConnected(
+                              'login-session-observe',
+                            ),
+                      ),
                     )
                   : PlatformMeetingAudio())
             : null);
