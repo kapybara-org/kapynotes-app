@@ -15,6 +15,7 @@ import '../context_menu.dart';
 import '../phone_upright.dart';
 import '../tonal_button.dart';
 import 'card_mover.dart';
+import 'full_screen_media.dart';
 import 'note_image_layout.dart';
 import 'placeholder_scale.dart';
 
@@ -861,7 +862,8 @@ class NoteImageViewer extends StatefulWidget {
     required NoteImageRef ref,
     required BlobStore store,
     NoteImageFetcher? fetch,
-  }) => Navigator.of(context).push(
+  }) => FullScreenMedia.push(
+    context,
     PageRouteBuilder<void>(
       opaque: true,
       pageBuilder: (context, animation, secondary) => FadeTransition(
