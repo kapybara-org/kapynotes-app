@@ -1223,30 +1223,36 @@ Future<String?> _shareFromSafari(
 /// wait after it would land on it instead.
 Future<void> _refusePhotosNotifications(String device) async {
   for (var attempt = 0; attempt < 3; attempt++) {
-    try {
-      final screen = await Process.run('axe', [
-        'describe-ui',
-        '--udid',
-        device,
-      ]);
-      if (!'${screen.stdout}'.contains(
-        'Would Like to Send You Notifications',
-      )) {
-        return;
-      }
-      stderr.writeln('Photos asked to send notifications: Don’t Allow');
-      await Process.run('axe', [
-        'tap',
-        '--label',
-        'Don’t Allow',
-        '--udid',
-        device,
-      ]);
-    } on ProcessException {
+    final screen = await _axeWithin(['describe-ui', '--udid', device]);
+    if (screen == null ||
+        !screen.contains('Would Like to Send You Notifications')) {
       return;
     }
+    stderr.writeln('Photos asked to send notifications: Don’t Allow');
+    await _axeWithin(['tap', '--label', 'Don’t Allow', '--udid', device]);
     await Future<void>.delayed(const Duration(seconds: 1));
   }
+}
+
+/// What AXe says to [arguments], or null if it isn't there or takes more
+/// than 15 s: a look that only might find something never holds a test up.
+Future<String?> _axeWithin(List<String> arguments) async {
+  final Process process;
+  try {
+    process = await Process.start('axe', arguments);
+  } on ProcessException {
+    return null;
+  }
+  final out = process.stdout.transform(systemEncoding.decoder).join();
+  unawaited(process.stderr.drain<void>());
+  try {
+    await process.exitCode.timeout(const Duration(seconds: 15));
+  } on TimeoutException {
+    process.kill();
+    stderr.writeln('axe ${arguments.first} took over 15 s; going on');
+    return null;
+  }
+  return out;
 }
 
 /// Waits up to 15 s for Kapy Notes to be the app in front on simulator
