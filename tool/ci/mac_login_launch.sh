@@ -40,9 +40,14 @@ if command -v SwitchAudioSource >/dev/null && [[ -n $(SwitchAudioSource -a -t in
 </dict></plist>
 PLIST
   codesign --force -s - "$app"
+  # TCC holds an ad hoc signed app to its code hash: without the
+  # requirement, macOS asks again instead of using the grant.
+  req="$(mktemp)"
+  codesign -d -r- "$app" 2>/dev/null | sed -n 's/^.*designated => //p' | csreq -r- -b "$req"
   grant="INSERT OR REPLACE INTO access
-    (service, client, client_type, auth_value, auth_reason, auth_version)
-    VALUES ('kTCCServiceMicrophone', 'com.kapybara.ci.callhelper', 0, 2, 4, 1);"
+    (service, client, client_type, auth_value, auth_reason, auth_version, csreq)
+    VALUES ('kTCCServiceMicrophone', 'com.kapybara.ci.callhelper', 0, 2, 4, 1,
+      X'$(xxd -p "$req" | tr -d '\n')');"
   sudo sqlite3 '/Library/Application Support/com.apple.TCC/TCC.db' "$grant"
   user_db="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
   if [[ -f $user_db ]]; then sqlite3 "$user_db" "$grant"; fi
