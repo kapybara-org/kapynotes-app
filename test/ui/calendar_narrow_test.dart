@@ -103,7 +103,11 @@ void main() {
       semantics.dispose();
       memory.setView(CalendarView.week);
       await tester.pumpAndSettle();
-      expect(['December 2026', 'Dec 2026', 'Dec'], contains(title(tester)));
+      expect([
+        '10–12 December 2026',
+        '10–12 Dec',
+        'Dec',
+      ], contains(title(tester)));
       expect(whole(tester, key('calendar-page-title')), isTrue);
     }, variant: onMac);
 

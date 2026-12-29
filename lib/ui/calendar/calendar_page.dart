@@ -234,8 +234,10 @@ double _widthOf(BuildContext context, String text, TextStyle style) {
 }
 
 /// The page's title over its view, in the longest form that fits whole:
-/// "Thursday 10 December", "Thu 10 Dec", "Thu 10" or "10" for a day, and
-/// "December 2026", "Dec 2026" or "Dec" for a week or a month. It stands at
+/// "Thursday 10 December", "Thu 10 Dec", "Thu 10" or "10" for a day; the
+/// days a week shows, "4–10 January 2027", "4–10 Jan" or "Jan" (three of
+/// them where Week shows three); and "December 2026", "Dec 2026" or "Dec"
+/// for a month. It stands at
 /// the page name's size wherever that form fits whole at it, and a size down
 /// where only the smaller size keeps it, so it never gives up words to be
 /// larger, and the row's right end makes room for it as at the smaller
@@ -255,8 +257,14 @@ class CalendarPageTitle extends StatelessWidget implements ToolbarCrumb {
       ? TextRole.headline.inColor(color, touch: false)
       : TextRole.title.inColor(color, touch: false);
 
-  /// The title's forms, longest first.
-  static List<String> forms(CalendarView view, DateTime day) {
+  /// The title's forms, longest first: a week's from the first day it
+  /// shows, on [region]'s first weekday, to its last.
+  static List<String> forms(
+    CalendarView view,
+    DateTime day,
+    CalendarRegion region, {
+    bool threeDays = false,
+  }) {
     if (view == CalendarView.day) {
       return [
         longDate(day),
@@ -265,20 +273,46 @@ class CalendarPageTitle extends StatelessWidget implements ToolbarCrumb {
         '${day.day}',
       ];
     }
-    final month = dayAndMonth(day).split(' ').last;
-    return ['${monthName(day)} ${day.year}', '$month ${day.year}', month];
+    String short(DateTime day) => dayAndMonth(day).split(' ').last;
+    final month = short(day);
+    if (view == CalendarView.month) {
+      return ['${monthName(day)} ${day.year}', '$month ${day.year}', month];
+    }
+    final (from, to) = calendarRange(view, day, region, threeDays: threeDays);
+    final last = DateTime(to.year, to.month, to.day - 1);
+    if (from.month == last.month) {
+      return [
+        '${from.day}–${last.day} ${monthName(from)} ${from.year}',
+        '${from.day}–${last.day} ${short(from)}',
+        month,
+      ];
+    }
+    final year = from.year == last.year ? '' : ' ${from.year}';
+    return [
+      '${from.day} ${monthName(from)}$year – '
+          '${last.day} ${monthName(last)} ${last.year}',
+      '${from.day} ${short(from)} – ${last.day} ${short(last)}',
+      month,
+    ];
   }
+
+  List<String> _formsIn(BuildContext context) => forms(
+    memory.view,
+    memory.day,
+    CalendarRegion.of(context),
+    threeDays: memory.threeDays,
+  );
 
   double _width(BuildContext context, String form, {bool large = false}) =>
       (_inset + _widthOf(context, form, _style(large))).ceilToDouble();
 
   @override
   double leastWidth(BuildContext context) =>
-      _width(context, forms(memory.view, memory.day).first);
+      _width(context, _formsIn(context).first);
 
   @override
   double shortestWidth(BuildContext context) =>
-      _width(context, forms(memory.view, memory.day).last);
+      _width(context, _formsIn(context).last);
 
   @override
   double? largeWidth(BuildContext context) => null;
@@ -288,7 +322,7 @@ class CalendarPageTitle extends StatelessWidget implements ToolbarCrumb {
     listenable: memory,
     builder: (context, _) => LayoutBuilder(
       builder: (context, box) {
-        final all = forms(memory.view, memory.day);
+        final all = _formsIn(context);
         int fits({required bool large}) => all.indexWhere(
           (form) => _width(context, form, large: large) <= box.maxWidth,
         );

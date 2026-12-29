@@ -38,6 +38,83 @@ void main() {
 
   Finder key(String name) => find.byKey(ValueKey(name));
 
+  group('the week as the title (KAP-1067 step 3)', () {
+    test('a week names its days, shortening to the month; a week that '
+        'starts on Sunday names those days; one across two months or two '
+        'years names both', () {
+      final wed = DateTime(2027, 1, 6);
+      expect(CalendarPageTitle.forms(CalendarView.week, wed, monday24), [
+        '4–10 January 2027',
+        '4–10 Jan',
+        'Jan',
+      ]);
+      expect(CalendarPageTitle.forms(CalendarView.week, wed, sunday12), [
+        '3–9 January 2027',
+        '3–9 Jan',
+        'Jan',
+      ]);
+      expect(
+        CalendarPageTitle.forms(
+          CalendarView.week,
+          DateTime(2027, 4, 1),
+          monday24,
+        ),
+        ['29 March – 4 April 2027', '29 Mar – 4 Apr', 'Apr'],
+      );
+      expect(
+        CalendarPageTitle.forms(
+          CalendarView.week,
+          DateTime(2026, 12, 30),
+          monday24,
+        ),
+        ['28 December 2026 – 3 January 2027', '28 Dec – 3 Jan', 'Dec'],
+      );
+      expect(
+        CalendarPageTitle.forms(
+          CalendarView.week,
+          wed,
+          monday24,
+          threeDays: true,
+        ),
+        ['6–8 January 2027', '6–8 Jan', 'Jan'],
+      );
+      expect(CalendarPageTitle.forms(CalendarView.month, wed, monday24), [
+        'January 2027',
+        'Jan 2027',
+        'Jan',
+      ]);
+    });
+
+    testWidgets('the page\'s title is the week shown, on a Sunday-first '
+        'region too', (tester) async {
+      await pumpCalendarPage(tester, view: CalendarView.week, region: sunday12);
+      expect(
+        tester.widget<Text>(key('calendar-page-title')).data,
+        '6–12 December 2026',
+      );
+    }, variant: onMac);
+
+    testWidgets('where Week shows three days, the title names those three and '
+        'the small month lights only them', (tester) async {
+      final (:memory, log: _, times: _) = await pumpCalendarPage(
+        tester,
+        view: CalendarView.week,
+        size: const Size(700, 900),
+      );
+      await tester.pumpAndSettle();
+      expect(memory.threeDays, isTrue);
+      expect(
+        tester.widget<Text>(key('calendar-page-title')).data,
+        anyOf('10–12 December 2026', '10–12 Dec', 'Dec'),
+      );
+      for (final day in [10, 11, 12]) {
+        expect(key('calendar-small-shown-12-$day'), findsOneWidget);
+      }
+      expect(key('calendar-small-shown-12-9'), findsNothing);
+      expect(key('calendar-small-shown-12-13'), findsNothing);
+    }, variant: onMac);
+  });
+
   group('Week: the present loud, the past quiet (KAP-1067 step 2)', () {
     testWidgets('the time now stands in the margin, in the accent, where the '
         'hour it would touch gives way; a faint line crosses the other days '
@@ -745,7 +822,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byType(CalendarPageTitle),
-        matching: find.text('December 2026'),
+        matching: find.text('7–13 December 2026'),
       ),
       findsOneWidget,
     );
@@ -792,9 +869,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(memory.day, DateTime(2026, 12, 17));
     await keys('a day in the small month');
-    await tester.tap(key('calendar-show-team'));
-    await tester.pumpAndSettle();
-    await keys('a calendar\'s box');
     memory.showDay(calendarToday);
     await tester.pumpAndSettle();
     await tester.tap(key('calendar-meeting-${boardMeetings()[2].key}'));
@@ -1355,74 +1429,48 @@ void main() {
       expect(find.text('To plan'), findsNothing);
     }, variant: onMac);
 
-    testWidgets('the calendars show by account, and hiding one hides its '
-        'meetings', (tester) async {
+    testWidgets('the sidebar lists no calendars: they are switched on and off '
+        'in Settings, and the page follows that one setting', (tester) async {
       final source = await boardSource(tester);
       await pumpCalendarPage(tester, source: source);
-      expect(key('calendar-show-work'), findsOneWidget);
-      expect(key('calendar-show-team'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate((w) => '${w.key}'.contains('calendar-show-')),
+        findsNothing,
+      );
+      expect(find.text('Calendars'), findsNothing);
+      expect(find.text('Connect a calendar'), findsNothing);
       expect(find.text('Hiring panel'), findsOneWidget);
-      await tester.tap(key('calendar-show-team'));
+      source.setShown(teamCalendar, false);
       await tester.pumpAndSettle();
       expect(find.text('Hiring panel'), findsNothing);
+      expect(source.prefs.isShown(teamCalendar), isFalse);
     }, variant: onMac);
 
-    for (final (platform, kind, words, screen) in [
-      (TargetPlatform.macOS, CalendarKind.apple, 'On this Mac', null),
-      (TargetPlatform.iOS, CalendarKind.apple, 'On this iPhone', null),
-      (
-        TargetPlatform.iOS,
-        CalendarKind.apple,
-        'On this iPad',
-        const Size(2048, 2732),
-      ),
-      (TargetPlatform.android, CalendarKind.android, 'On this phone', null),
-      (
-        TargetPlatform.android,
-        CalendarKind.android,
-        'On this tablet',
-        const Size(2560, 1600),
-      ),
-    ]) {
-      testWidgets('the device\'s own calendars are under "$words"', (
-        tester,
-      ) async {
-        if (screen != null) {
-          tester.view.display.size = screen;
-          tester.view.display.devicePixelRatio = 2;
-          addTearDown(tester.view.display.reset);
-        }
-        final home = CalendarInfo(
-          kind: kind,
-          accountId: deviceAccountId,
-          id: 'home',
-          name: 'Home',
-          color: const Color(0xFF5FA071),
-        );
-        final device = FakeDeviceCalendar(
-          kind: kind,
-          access: PermissionState.allowed,
-        )..list = [home];
-        final source = fakeSource(
-          keychain: MemorySecureStore(),
-          device: device,
-          now: () => calendarNow,
-        )..prefs.deviceCalendarsOn = true;
-        addTearDown(source.dispose);
-        await pumpCalendarPage(tester, source: source);
-        expect(find.text(words), findsOneWidget);
-        expect(key('calendar-show-home'), findsOneWidget);
-        for (final other in {
-          'On this Mac',
-          'On this iPhone',
-          'On this iPad',
-          'On this phone',
-          'On this tablet',
-        }.difference({words})) {
-          expect(find.text(other), findsNothing);
-        }
-      }, variant: TargetPlatformVariant.only(platform));
-    }
+    testWidgets('with only the device\'s own calendars on, the sidebar names '
+        'none of them and offers no Connect', (tester) async {
+      final home = CalendarInfo(
+        kind: CalendarKind.apple,
+        accountId: deviceAccountId,
+        id: 'home',
+        name: 'Home',
+        color: const Color(0xFF5FA071),
+      );
+      final device = FakeDeviceCalendar(
+        kind: CalendarKind.apple,
+        access: PermissionState.allowed,
+      )..list = [home];
+      final source = fakeSource(
+        keychain: MemorySecureStore(),
+        device: device,
+        now: () => calendarNow,
+      )..prefs.deviceCalendarsOn = true;
+      addTearDown(source.dispose);
+      await pumpCalendarPage(tester, source: source);
+      await tester.pumpAndSettle();
+      expect(find.text('On this Mac'), findsNothing);
+      expect(key('calendar-show-home'), findsNothing);
+      expect(key('calendar-connect'), findsNothing);
+    }, variant: onMac);
 
     testWidgets('the small month moves the page to the day picked', (
       tester,

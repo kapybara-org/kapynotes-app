@@ -1,20 +1,18 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../calendar/calendar_agenda.dart';
-import '../../calendar/calendar_model.dart';
 import '../../calendar/calendar_region.dart';
 import '../../calendar/calendar_source.dart';
 import '../../core/theme.dart';
-import '../../sync/device_name.dart';
 import '../notes_list.dart' show NoteListRowFace, NotesGroupHeading;
 import 'calendar_memory.dart';
 import 'calendar_page.dart';
 import 'calendar_parts.dart';
 
-/// The Calendar page's sidebar (V05 to V07): a small month, the calendars to
-/// show grouped by account, or Connect a calendar while none is, and To
-/// plan, the open tasks with no time from other days, which hides when
-/// there's nothing to plan.
+/// The Calendar page's sidebar (V05 to V07): a small month, Connect a
+/// calendar under it while none is connected, and To plan, the open tasks
+/// with no time from other days, which hides when there's nothing to plan.
+/// Which calendars show is chosen in Settings, Calendars.
 class CalendarSidebar extends StatelessWidget {
   const CalendarSidebar({
     super.key,
@@ -54,14 +52,13 @@ class CalendarSidebar extends StatelessWidget {
                 children: [
                   _SmallMonth(memory: memory, today: today),
                   if (source == null)
-                    _Calendars(source: null, onConnect: actions.connect)
+                    _Connect(onConnect: actions.connect)
                   else
                     ListenableBuilder(
                       listenable: source,
-                      builder: (context, _) => _Calendars(
-                        source: source,
-                        onConnect: actions.connect,
-                      ),
+                      builder: (context, _) => calendarConnected(source)
+                          ? const SizedBox.shrink()
+                          : _Connect(onConnect: actions.connect),
                     ),
                   if (toPlan.isNotEmpty)
                     DragTarget<CalendarDrag>(
@@ -274,101 +271,36 @@ class _PlanRowState extends State<_PlanRow> {
   }
 }
 
-/// The calendars to show, under the accounts they're in, or the way to
-/// connect one while none is.
-class _Calendars extends StatelessWidget {
-  const _Calendars({required this.source, required this.onConnect});
+/// Whether any calendar is connected: an account with calendars, or the
+/// device's own, switched on and with some.
+bool calendarConnected(CalendarSource source) =>
+    source.accounts.any((account) => source.calendarsOf(account).isNotEmpty) ||
+    (source.prefs.deviceCalendarsOn && source.deviceCalendars.isNotEmpty);
 
-  final CalendarSource? source;
+/// The way to connect a calendar, under the small month while none is.
+class _Connect extends StatelessWidget {
+  const _Connect({required this.onConnect});
+
   final VoidCallback onConnect;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final source = this.source;
-    final groups = <(String, List<CalendarInfo>)>[
-      if (source != null) ...[
-        for (final account in source.accounts)
-          if (source.calendarsOf(account).isNotEmpty)
-            (
-              source.accounts.where((a) => a.kind == account.kind).length > 1
-                  ? account.label
-                  : account.kind.label,
-              source.calendarsOf(account),
-            ),
-        if (source.prefs.deviceCalendarsOn && source.deviceCalendars.isNotEmpty)
-          (onThisDevice, source.deviceCalendars),
-      ],
-    ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _heading('Calendars'),
-        if (groups.isEmpty)
-          CalendarTap(
-            key: const ValueKey('calendar-connect'),
-            onTap: onConnect,
-            label: 'Connect a calendar',
-            radius: AppRadii.control,
-            hoverColor: palette.desk.hover,
-            child: _Line(
-              mark: KapyIcon(
-                KapyIcons.addRounded,
-                size: NoteListRowFace.markSlot,
-                color: palette.textSecondary,
-              ),
-              label: 'Connect a calendar',
-            ),
-          ),
-        for (final (index, (name, calendars)) in groups.indexed) ...[
-          _heading(name, above: index == 0 ? 0 : AppSpace.s8, section: false),
-          for (final calendar in calendars)
-            _CalendarRow(source: source!, calendar: calendar),
-        ],
-      ],
-    );
-  }
-}
-
-class _CalendarRow extends StatelessWidget {
-  const _CalendarRow({required this.source, required this.calendar});
-
-  final CalendarSource source;
-  final CalendarInfo calendar;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final shown = source.prefs.isShown(calendar);
-    final color = source.prefs.colorOf(calendar) ?? palette.textTertiary;
-    return Semantics(
-      checked: shown,
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpace.s8),
       child: CalendarTap(
-        key: ValueKey('calendar-show-${calendar.id}'),
-        onTap: () => source.setShown(calendar, !shown),
-        label: calendar.name,
+        key: const ValueKey('calendar-connect'),
+        onTap: onConnect,
+        label: 'Connect a calendar',
         radius: AppRadii.control,
         hoverColor: palette.desk.hover,
         child: _Line(
-          mark: Container(
-            width: 14,
-            height: 14,
-            decoration: BoxDecoration(
-              color: shown ? color : null,
-              border: shown
-                  ? null
-                  : Border.all(color: palette.checkboxBorder, width: 1.3),
-              borderRadius: BorderRadius.circular(AppRadii.small),
-            ),
-            child: shown
-                ? const KapyIcon(
-                    KapyIcons.checkRounded,
-                    size: 10,
-                    color: Color(0xFFFFFFFF),
-                  )
-                : null,
+          mark: KapyIcon(
+            KapyIcons.addRounded,
+            size: NoteListRowFace.markSlot,
+            color: palette.textSecondary,
           ),
-          label: calendar.name,
+          label: 'Connect a calendar',
         ),
       ),
     );
@@ -405,10 +337,21 @@ class _SmallMonthState extends State<_SmallMonth> {
       final month = _month!;
       final (first, end) = calendarRange(CalendarView.month, month, region);
       final weeks = end.difference(first).inHours ~/ 24 ~/ 7;
+      // Week lights its row; three days light only themselves.
+      final threeDays =
+          widget.memory.view == CalendarView.week && widget.memory.threeDays;
       final lit = switch (widget.memory.view) {
         CalendarView.month => null,
+        _ when threeDays => null,
         _ => region.weekOf(day),
       };
+      final (shownFrom, shownTo) = threeDays
+          ? calendarRange(CalendarView.week, day, region, threeDays: true)
+          : (null, null);
+      bool shown(DateTime date) =>
+          shownFrom != null &&
+          !date.isBefore(shownFrom) &&
+          date.isBefore(shownTo!);
       Widget arrow(KapyIconData icon, String tooltip, int by) => CalendarTap(
         key: ValueKey('calendar-small-month-$by'),
         onTap: () =>
@@ -522,7 +465,25 @@ class _SmallMonthState extends State<_SmallMonth> {
                                             );
                                             final inMonth =
                                                 date.month == month.month;
-                                            return CalendarTap(
+                                            final run = shown(date);
+                                            final before = shown(
+                                              DateTime(
+                                                date.year,
+                                                date.month,
+                                                date.day - 1,
+                                              ),
+                                            );
+                                            final after = shown(
+                                              DateTime(
+                                                date.year,
+                                                date.month,
+                                                date.day + 1,
+                                              ),
+                                            );
+                                            final round = Radius.circular(
+                                              AppRadii.control,
+                                            );
+                                            final dayTap = CalendarTap(
                                               key: ValueKey(
                                                 'calendar-small-'
                                                 '${date.month}-${date.day}',
@@ -574,6 +535,26 @@ class _SmallMonthState extends State<_SmallMonth> {
                                                         ),
                                                 ),
                                               ),
+                                            );
+                                            if (!run) return dayTap;
+                                            return DecoratedBox(
+                                              key: ValueKey(
+                                                'calendar-small-shown-'
+                                                '${date.month}-${date.day}',
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: palette.desk.selected,
+                                                borderRadius:
+                                                    BorderRadius.horizontal(
+                                                      left: before && i > 0
+                                                          ? Radius.zero
+                                                          : round,
+                                                      right: after && i < 6
+                                                          ? Radius.zero
+                                                          : round,
+                                                    ),
+                                              ),
+                                              child: dayTap,
                                             );
                                           },
                                         ),
