@@ -2176,7 +2176,8 @@ class RowEdge extends StatelessWidget {
   const RowEdge({super.key, required this.toolbar});
 
   /// What the toolbar over it holds: the edge reaches under the tabs' own
-  /// row too, where they take one.
+  /// row too, where they take one, and under the recording at the top of
+  /// the page ([RowRoomBelow]).
   final ToolbarLayout toolbar;
 
   /// Below the row, where a note's first words stand at rest and the edge
@@ -2190,19 +2191,25 @@ class RowEdge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final paper = context.palette.paperColor;
+    final room = RowRoomBelow.of(context);
     return IgnorePointer(
       child: LayoutBuilder(
-        builder: (context, box) => Container(
-          margin: EdgeInsets.only(left: PageStart.of(context)),
-          height:
-              PageToolbar.extentOf(
-                context,
-                width: box.maxWidth,
-                toolbar: toolbar,
-              ) +
-              gap,
-          decoration: _topFade(paper),
-        ),
+        builder: (context, box) {
+          final row = PageToolbar.extentOf(
+            context,
+            width: box.maxWidth,
+            toolbar: toolbar,
+          );
+          return Container(
+            margin: EdgeInsets.only(left: PageStart.of(context)),
+            height: row + room + gap,
+            // Solid behind the recording, whose chips are no glass.
+            decoration: _topFade(
+              paper,
+              solid: room == 0 ? solid : (row + room) / (row + room + gap),
+            ),
+          );
+        },
       ),
     );
   }

@@ -24,6 +24,7 @@ import 'package:kapy_notes/ui/hidden_notes_gate.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/home_page.dart';
 import 'package:kapy_notes/ui/note_tabs.dart';
+import 'package:kapy_notes/ui/page_toolbar.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
@@ -408,6 +409,24 @@ void main() {
       noteTop() - before,
       closeTo(tester.getSize(top).height, 0.5),
       reason: 'moved down by the row alone',
+    );
+    final edge = find.descendant(
+      of: find.byType(RowEdge),
+      matching: find.byType(Container),
+    );
+    final fade =
+        (tester.widget<Container>(edge).decoration! as BoxDecoration).gradient!
+            as LinearGradient;
+    final edgeRect = tester.getRect(edge);
+    expect(
+      edgeRect.top + edgeRect.height * fade.stops![1],
+      greaterThanOrEqualTo(tester.getRect(top).bottom - 0.5),
+      reason: 'a note scrolled under the row is hidden behind it',
+    );
+    expect(
+      edgeRect.bottom,
+      closeTo(tester.getRect(top).bottom + RowEdge.gap, 0.5),
+      reason: 'and fades out where its words start',
     );
     expect(tester.takeException(), isNull);
     await tester.tap(inTop('Stop'));
