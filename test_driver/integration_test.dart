@@ -324,6 +324,12 @@ end run
 /// `expand:Recording paused`. An emulator's keyboard is swiped with
 /// `swipe:` and a key pressed with `key:`, as each says below.
 Future<String?> _act(String device, String action) async {
+  // A test's line for the run's log, from the host: from Flutter 3.50.4 an
+  // iOS simulator's app prints never reach flutter drive's output.
+  if (action.startsWith('log:')) {
+    stdout.writeln(action.substring(4));
+    return null;
+  }
   if (device == 'macos') return _actOnMac(action);
   if (action.startsWith('record:')) {
     return _record(device, action.substring(7));
