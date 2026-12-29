@@ -59,17 +59,21 @@ String? kapyDeviceModelLine(DeviceModelState device) {
   };
 }
 
-/// The on-device row's end: Ready, or the size beside Download or Remove, or
-/// the pie beside Cancel.
+/// The on-device row's end: Ready, or the size beside Download or Remove (and
+/// under it once the row is too narrow for both), or the pie beside Cancel.
 Widget? kapyDeviceModelControl(KapyAi kapyAi) {
   final device = kapyAi.device;
   final size = SettingsValue(
     '${kapyGigabytes(device.totalBytes)} GB',
     chevron: false,
   );
-  Widget beside(Widget button) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [size, const SizedBox(width: 14), button],
+  Widget beside(Widget button) => Wrap(
+    alignment: WrapAlignment.end,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    verticalDirection: VerticalDirection.up,
+    spacing: 14,
+    runSpacing: 6,
+    children: [size, button],
   );
   return switch (device.status) {
     DeviceModelStatus.builtIn => const SettingsValue('Ready', chevron: false),
