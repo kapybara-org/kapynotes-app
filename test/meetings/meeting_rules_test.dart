@@ -132,6 +132,48 @@ void main() {
       expect(meetingStartFor(_unnamed, prefs, meeting: sync), MeetingStart.ask);
     });
 
+    test('a browser on Windows, named by its exe, counts only during a '
+        'meeting while a calendar is connected, and without one when none '
+        'is; a call app there counts without one', () {
+      const edge = CallApp(pid: 4120, bundleId: 'msedge.exe', name: 'Edge');
+      const teams = CallApp(
+        pid: 5230,
+        bundleId: 'ms-teams.exe',
+        name: 'Microsoft Teams',
+      );
+      expect(meetingStartFor(edge, prefs), isNull);
+      expect(meetingStartFor(edge, prefs, meeting: sync), MeetingStart.ask);
+      expect(
+        meetingStartFor(edge, prefs, calendarConnected: false),
+        MeetingStart.ask,
+      );
+      expect(meetingStartFor(teams, prefs), MeetingStart.ask);
+    });
+
+    test('a browser on Linux, named by its program, counts only during a '
+        'meeting while a calendar is connected, and without one when none '
+        'is; a call app there counts without one', () {
+      const chrome = CallApp(pid: 4120, bundleId: 'chrome', name: 'Chrome');
+      const firefox = CallApp(pid: 4121, bundleId: 'firefox', name: 'Firefox');
+      const zoom = CallApp(
+        pid: 5230,
+        bundleId: 'zoom',
+        name: 'ZOOM VoiceEngine',
+      );
+      for (final browser in [chrome, firefox]) {
+        expect(meetingStartFor(browser, prefs), isNull);
+        expect(
+          meetingStartFor(browser, prefs, meeting: sync),
+          MeetingStart.ask,
+        );
+        expect(
+          meetingStartFor(browser, prefs, calendarConnected: false),
+          MeetingStart.ask,
+        );
+      }
+      expect(meetingStartFor(zoom, prefs), MeetingStart.ask);
+    });
+
     test('with no calendar connected, a browser counts without a meeting; '
         'an app with no name still doesn\'t', () {
       expect(

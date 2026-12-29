@@ -53,6 +53,18 @@ class _App {
   final ReminderScheduler reminders;
 }
 
+/// The notes' clock: noon today and on from there, so that no note's own time
+/// reads as one the question is asked at, whatever the hour of the run.
+DateTime _notesNow() => _noon.add(_sinceNoon.elapsed);
+final _noon = DateTime.now().copyWith(
+  hour: 12,
+  minute: 0,
+  second: 0,
+  millisecond: 0,
+  microsecond: 0,
+);
+final _sinceNoon = Stopwatch()..start();
+
 /// The app over a fresh store with a scheduler on a fake system, as a first
 /// run when [firstRun] says so. [tapped] is the payload of a notification
 /// that started it, pressed with [tappedBy]: a phone reads it beside the
@@ -82,7 +94,7 @@ Future<_App> _launch(
       };
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final notes = NotesStore(store);
+  final notes = NotesStore(store, now: _notesNow);
   final prefs = LayoutPrefs(store);
   final shortcuts = ShortcutPrefs(store);
   final days = NoteDayStore(store);

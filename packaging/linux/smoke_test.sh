@@ -32,6 +32,8 @@
 #   - run its libexec/ffmpeg, which voice notes depend on,
 #   - log no MissingPluginException, no "not found" and no library that failed
 #     to load,
+#   - log no "Timed out waiting for OpenGL frame": the window paints until
+#     Flutter's first frame, so X11 never waits on it,
 #   - say that sign-in isn't kept after quit: nothing on the private bus keeps
 #     secrets,
 #   - exit 0 within 5 seconds of being asked to quit, half the runner's own
@@ -357,6 +359,9 @@ run_app() {
 
   if grep -nE 'MissingPluginException|not found|Failed to load dynamic library' "$log" >&2; then
     fail "$kind logged a missing plugin or library (above; full log in $log)"
+  fi
+  if grep -nF 'Timed out waiting for OpenGL frame' "$log" >&2; then
+    fail "$kind waited on X11 for a frame Flutter hadn't drawn (above; full log in $log)"
   fi
   echo "PASS: $kind"
 }

@@ -260,8 +260,21 @@ void main() {
       ),
     );
     await wait(2500);
+    await logLine('PHONE-TALK the app is open');
 
-    var filmed = phone && await deviceAction('record:phone-talk') == null;
+    // The host's film begins once the simulator's status bar is set, which a
+    // busy runner can take past deviceAction's usual minute for. Taken as
+    // refused, the film still began, and the test asked for shots of a
+    // screen the host can't read while it is filmed, as phone_talk seems to
+    // have done in Phones 52423497167.
+    final film = phone
+        ? await deviceAction(
+            'record:phone-talk',
+            timeout: const Duration(minutes: 3),
+          )
+        : 'not a phone';
+    var filmed = phone && film == null;
+    await logLine('PHONE-TALK film: ${film ?? 'started'}');
     // A simulator's screen can't be read while it is being filmed, so the
     // iPhone's shots are the app's own until the film ends.
     final deviceShots = !(filmed && Platform.isIOS);
@@ -285,6 +298,7 @@ void main() {
     connection.say({'t': 'ready', 'usage': _usage});
     connection.say({'t': 'state', 'state': 'listening'});
     await wait(1800);
+    await logLine('PHONE-TALK listening');
     await screenshot('phone-talk-listening', device: deviceShots);
 
     for (final words in [
@@ -320,6 +334,7 @@ void main() {
       'text': 'And his first invoice can be split over two months.',
     });
     await wait(1500);
+    await logLine('PHONE-TALK speaking');
     await screenshot('phone-talk-speaking', device: deviceShots);
     await wait(1300);
     connection.say({
@@ -336,6 +351,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('kapy-talk-speed')));
     await wait(1200);
+    await logLine('PHONE-TALK speeds');
     await screenshot('phone-talk-speeds', device: deviceShots);
     await tester.tap(find.byKey(const ValueKey('kapy-talk-speed-1.25')));
     await wait(1200);
@@ -343,6 +359,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('kapy-talk-mute')));
     await wait(1500);
     expect(talk.muted, isTrue);
+    await logLine('PHONE-TALK muted');
     await screenshot('phone-talk-muted', device: deviceShots);
     await tester.tap(find.byKey(const ValueKey('kapy-talk-mute')));
     await wait(1000);
@@ -350,6 +367,7 @@ void main() {
     if (native) {
       // Away, with the talk on the lock screen: nothing pumps a frame until
       // the app is back.
+      await logLine('PHONE-TALK locking the phone');
       final lock = await deviceAction('lock');
       bool inFront() =>
           WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
@@ -392,6 +410,7 @@ void main() {
     if (filmed) {
       debugPrint('film: ${await deviceAction("record-stop") ?? "saved"}');
     }
+    await logLine('PHONE-TALK ended');
     await screenshot('phone-talk-ended');
   });
 }

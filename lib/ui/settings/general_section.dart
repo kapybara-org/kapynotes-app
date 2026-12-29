@@ -514,6 +514,9 @@ class _SuggestionRow extends StatefulWidget {
   final _Suggestion suggestion;
   final VoidCallback? onDismiss;
 
+  /// The row's width under which its action goes under its words.
+  static const double stackBelow = 400;
+
   @override
   State<_SuggestionRow> createState() => _SuggestionRowState();
 }
@@ -526,10 +529,10 @@ class _SuggestionRowState extends State<_SuggestionRow> {
     final palette = context.palette;
     final suggestion = widget.suggestion;
     final dismiss = widget.onDismiss;
-    final stacked = accessibilityTextSize(context);
     final copy = SettingsRowCopy(
       title: suggestion.title,
       subtitle: suggestion.line,
+      maxSubtitleLines: null,
       titleWeight: AppPlatform.hasPointer
           ? AppWeight.medium
           : AppWeight.regular,
@@ -588,33 +591,40 @@ class _SuggestionRowState extends State<_SuggestionRow> {
             dismiss == null ? SettingsMetrics.inset : 10,
             8,
           ),
-          child: stacked
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        suggestion.icon,
-                        const SizedBox(width: 12),
-                        Expanded(child: copy),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Align(
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: action,
-                    ),
-                  ],
-                )
-              : Row(
-                  children: [
-                    suggestion.icon,
-                    const SizedBox(width: 12),
-                    Expanded(child: copy),
-                    const SizedBox(width: 12),
-                    action,
-                  ],
-                ),
+          child: LayoutBuilder(
+            // Its words take the row's width, the action going under them,
+            // at the larger text sizes and where the action beside them
+            // would leave them a word or two a line (KAP-1077).
+            builder: (context, constraints) =>
+                accessibilityTextSize(context) ||
+                    constraints.maxWidth < _SuggestionRow.stackBelow
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          suggestion.icon,
+                          const SizedBox(width: 12),
+                          Expanded(child: copy),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: action,
+                      ),
+                    ],
+                  )
+                : Row(
+                    children: [
+                      suggestion.icon,
+                      const SizedBox(width: 12),
+                      Expanded(child: copy),
+                      const SizedBox(width: 12),
+                      action,
+                    ],
+                  ),
+          ),
         ),
       ),
     );

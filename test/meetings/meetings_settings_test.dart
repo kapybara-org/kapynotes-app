@@ -143,6 +143,24 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('without pactl the page says calls won\'t be noticed and how '
+      'to fix it, and says it no more once they are', (tester) async {
+    prefs.noticesCalls = false;
+    await open(tester);
+    expect(find.text(meetingsNeedPactl), findsOneWidget);
+    expect(
+      find.textContaining('choose differently for a single meeting'),
+      findsNothing,
+    );
+    prefs.noticesCalls = true;
+    await tester.pumpAndSettle();
+    expect(find.text(meetingsNeedPactl), findsNothing);
+    expect(
+      find.textContaining('choose differently for a single meeting'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('choosing when a call starts and where Kapy shows', (
     tester,
   ) async {
@@ -229,6 +247,28 @@ void main() {
       expect(sheet, findsNothing);
       expect(prefs.start, MeetingStart.ask);
       expect(prefs.everyCallAsked, isFalse);
+    });
+
+    testWidgets('where a notification is the control, it promises the '
+        'notification, not a red dot, and the page has no place to choose', (
+      tester,
+    ) async {
+      prefs.controlIsNotification = true;
+      await open(tester);
+      expect(find.text('During a call'), findsNothing);
+      expect(find.text('Where Kapy shows'), findsNothing);
+      expect(find.text('Which calls'), findsOneWidget);
+      await tapShown(tester, find.text('Record by itself'));
+      expect(
+        find.text(
+          'Telling the others is up to you. A notification stays while Kapy '
+          'records, with buttons to go off the record or stop, and if “Offer '
+          'a line for the chat” is on, the line is still copied for you at '
+          'every call.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('red dot'), findsNothing);
     });
 
     testWidgets('Record every call chooses it, and it never asks again', (

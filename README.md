@@ -80,6 +80,9 @@ Desktop releases are cut by tagging. The tag must match `version:` in
 git tag v1.0.1 && git push origin v1.0.1
 ```
 
+Before the version's commit, run `dart tool/update_starting_rates.dart` and
+commit what it writes: the exchange rates a new install starts with.
+
 `.github/workflows/desktop-release.yml` then builds a notarised DMG on a macOS
 runner and the Inno Setup installer on a Windows one, uploads both to the
 `kapynotes` R2 bucket under `downloads/`, and cuts a GitHub Release. It builds the Linux packages too, on

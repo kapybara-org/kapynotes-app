@@ -95,6 +95,52 @@ void main() {
     },
   );
 
+  test('on Linux, each paper is sent once, as 0xAARRGGBB', () async {
+    on(TargetPlatform.linux);
+    await WindowMaterial.setPaper(const Color(0xFF1A1A1A));
+    await WindowMaterial.setPaper(const Color(0xFF1A1A1A));
+    await WindowMaterial.setPaper(const Color(0xFFFFFFFF));
+    expect(calls.map((c) => c.method), ['setPaper', 'setPaper']);
+    expect(calls.map((c) => (c.arguments as Map)['color']), [
+      0xFF1A1A1A,
+      0xFFFFFFFF,
+    ]);
+  });
+
+  test('elsewhere the window has no paper to give', () async {
+    for (final platform in [
+      TargetPlatform.windows,
+      TargetPlatform.macOS,
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    ]) {
+      on(platform);
+      await WindowMaterial.setPaper(const Color(0xFF1A1A1A));
+    }
+    expect(calls, isEmpty);
+  });
+
+  test('a paper the runner refuses or lacks is sent again next time', () async {
+    on(TargetPlatform.linux);
+    answer = (_) => throw PlatformException(code: 'bad-arguments');
+    await WindowMaterial.setPaper(const Color(0xFF1A1A1A));
+    answer = (_) => null;
+    await WindowMaterial.setPaper(const Color(0xFF1A1A1A));
+    expect(calls, hasLength(2));
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(_channel, null);
+    WindowMaterial.debugReset();
+    await WindowMaterial.setPaper(const Color(0xFFFFFFFF));
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(_channel, (call) async {
+          calls.add(call);
+          return null;
+        });
+    await WindowMaterial.setPaper(const Color(0xFFFFFFFF));
+    expect(calls, hasLength(3), reason: 'an older runner never took it');
+  });
+
   testWidgets('TitleBarBrightness follows the theme it sits under', (
     tester,
   ) async {

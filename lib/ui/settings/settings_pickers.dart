@@ -355,13 +355,14 @@ class _TimeZoneOption extends StatelessWidget {
 }
 
 /// A setting whose choices are pictures: its name, then the pictures beside
-/// it. On a phone they sit under the name and scroll sideways, the last one
-/// peeking past the card's edge.
+/// it, or under it, wrapping, where they don't all fit beside it. On a phone
+/// they sit under the name and scroll sideways, the last one peeking past
+/// the card's edge.
 class _PictureRow extends StatelessWidget {
   const _PictureRow({required this.title, required this.choices, this.onReset});
 
   final String title;
-  final Widget choices;
+  final _PictureChoices<Object?> choices;
 
   /// See [SettingsRow.onReset].
   final VoidCallback? onReset;
@@ -406,35 +407,87 @@ class _PictureRow extends StatelessWidget {
         ),
       );
     }
-    return Padding(
-      padding: EdgeInsets.fromLTRB(inset, 10 - ring, inset - ring, 10 - ring),
-      child: Row(
-        children: [
-          Expanded(child: name),
-          SizedBox(width: SettingsMetrics.gap),
-          Flexible(
-            flex: 3,
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (onReset != null) ...[
-                    SettingsResetButton(onPressed: onReset),
-                    const SizedBox(width: 4),
-                  ],
-                  Flexible(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: choices,
-                    ),
-                  ),
-                ],
-              ),
+    // Beside the name while they all fit there, as the boards set them.
+    // Where they don't, as in a narrow window or at larger text, they go
+    // under it and wrap, so every one shows and none is cut at the card's
+    // edge (KAP-1077); at the accessibility text sizes they always do, as a
+    // row's control does.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final room =
+            (constraints.maxWidth -
+                    inset -
+                    (inset - ring) -
+                    SettingsMetrics.gap) *
+                3 /
+                4 -
+            (onReset == null ? 0 : 28);
+        final beside =
+            !accessibilityTextSize(context) &&
+            choices.naturalWidth(context) <= room;
+        if (!beside) {
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              inset - ring,
+              10,
+              inset - ring,
+              10 - ring,
             ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: ring),
+                  child: Row(
+                    children: [
+                      Expanded(child: name),
+                      if (onReset != null)
+                        SettingsResetButton(onPressed: onReset),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10 - ring),
+                choices,
+              ],
+            ),
+          );
+        }
+        return Padding(
+          padding: EdgeInsets.fromLTRB(
+            inset,
+            10 - ring,
+            inset - ring,
+            10 - ring,
           ),
-        ],
-      ),
+          child: Row(
+            children: [
+              Expanded(child: name),
+              SizedBox(width: SettingsMetrics.gap),
+              Flexible(
+                flex: 3,
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (onReset != null) ...[
+                        SettingsResetButton(onPressed: onReset),
+                        const SizedBox(width: 4),
+                      ],
+                      Flexible(
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: choices,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -467,6 +520,29 @@ class _PictureChoices<T> extends StatelessWidget {
   /// The chosen ring is drawn outside the picture, so each carries this
   /// much room all round for the ring to sit inside its own bounds.
   static const double ring = 2;
+
+  /// How wide they are on one line, beside a pointer: each as wide as its
+  /// picture or its name, whichever is wider, with its ring's room.
+  double naturalWidth(BuildContext context) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final palette = context.palette;
+    var width = 0.0;
+    for (final option in options) {
+      final chosen = option == selected;
+      final painter = TextPainter(
+        text: TextSpan(
+          text: labelFor(option),
+          style: _labelStyle(palette.textPrimary, chosen: chosen),
+        ),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      width += math.max(size.width, painter.width) + 2 * ring;
+      painter.dispose();
+    }
+    return width + (options.length - 1) * (gap - 2 * ring);
+  }
 
   TextStyle _labelStyle(Color color, {required bool chosen}) => chromeStyle(
     size: 12,
@@ -558,15 +634,12 @@ class _PictureChoices<T> extends StatelessWidget {
           : Tooltip(message: tooltip, child: button);
     }
 
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (final option in options) ...[
-          if (option != options.first) SizedBox(width: gap - 2 * ring),
-          choice(option),
-        ],
-      ],
+    // On one line wherever they have the room or scroll; under a name with
+    // too little, they wrap.
+    return Wrap(
+      spacing: gap - 2 * ring,
+      runSpacing: 8,
+      children: [for (final option in options) choice(option)],
     );
   }
 }

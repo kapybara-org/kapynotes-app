@@ -22,9 +22,6 @@ import 'meeting_block.dart'
 /// Kept together on one line, so "stay." is never left on its own.
 const String _wordsStay = 'The\u00A0words\u00A0stay.';
 
-/// The width the Transcript panel opens at beside a note.
-const double meetingTranscriptWidth = 360;
-
 /// One row of the words: a run of lines by one speaker, or a stretch that
 /// wasn't recorded.
 class _Run {
@@ -213,10 +210,23 @@ class _MeetingTranscriptState extends State<MeetingTranscript> {
     String clock(int ms) => meetingClockTime(ref, ms, widget.displayTime);
     final target = _targetRow;
     final segments = ref.transcript?.segments ?? const [];
+    // Over the whole page of a narrow window it leads with the way back to
+    // the note, in place of the ×.
+    final back = SidePanelDock.fills(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SidePanelHeader(
+          leading: back
+              ? CompactIconButton(
+                  key: const ValueKey('meeting-transcript-close'),
+                  tooltip: 'Back to note',
+                  extent: SidePanelHeader.button.extent,
+                  radius: SidePanelHeader.button.radius,
+                  onPressed: widget.onClose,
+                  icon: const KapyIcon(KapyIcons.arrowBackRounded, size: 16),
+                )
+              : null,
           title: 'Transcript',
           actions: [
             if (segments.isNotEmpty)
@@ -232,14 +242,15 @@ class _MeetingTranscriptState extends State<MeetingTranscript> {
                 ),
                 icon: const KapyIcon(KapyIcons.copyRounded, size: 16),
               ),
-            CompactIconButton(
-              key: const ValueKey('meeting-transcript-close'),
-              tooltip: 'Close',
-              extent: SidePanelHeader.button.extent,
-              radius: SidePanelHeader.button.radius,
-              onPressed: widget.onClose,
-              icon: const KapyIcon(KapyIcons.closeRounded, size: 16),
-            ),
+            if (!back)
+              CompactIconButton(
+                key: const ValueKey('meeting-transcript-close'),
+                tooltip: 'Close',
+                extent: SidePanelHeader.button.extent,
+                radius: SidePanelHeader.button.radius,
+                onPressed: widget.onClose,
+                icon: const KapyIcon(KapyIcons.closeRounded, size: 16),
+              ),
           ],
         ),
         Padding(

@@ -1777,6 +1777,44 @@ class RenderNoteLine extends RenderBox
     );
   }
 
+  /// Fades the writing in [room] out over its last [codeFade] at the edges
+  /// past which the line goes on.
+  static void _fadeCutEdges(
+    Canvas canvas,
+    Rect room, {
+    required bool left,
+    required bool right,
+  }) {
+    final fade = math.min(codeFade, room.width / 4);
+    void edge(Rect rect, Alignment from, Alignment to) => canvas.drawRect(
+      rect,
+      Paint()
+        ..blendMode = BlendMode.dstOut
+        ..shader = LinearGradient(
+          begin: from,
+          end: to,
+          colors: const [Color(0x00000000), Color(0xFF000000)],
+        ).createShader(rect),
+    );
+    if (left) {
+      edge(
+        Rect.fromLTWH(room.left, room.top, fade, room.height),
+        Alignment.centerRight,
+        Alignment.centerLeft,
+      );
+    }
+    if (right) {
+      edge(
+        Rect.fromLTWH(room.right - fade, room.top, fade, room.height),
+        Alignment.centerLeft,
+        Alignment.centerRight,
+      );
+    }
+  }
+
+  /// How wide the fade at a code line's cut edge is.
+  static const double codeFade = 24;
+
   @override
   void paint(PaintingContext context, Offset offset) {
     if (_span.folded) return;
@@ -1790,17 +1828,25 @@ class RenderNoteLine extends RenderBox
     // A code block's line scrolled sideways shows its writing only between
     // the panel's paddings, which stay where they are as it goes under them.
     final sideways = paragraph is SideScrollTextPainter;
+    Rect? room;
+    var cutLeft = false;
+    var cutRight = false;
     if (sideways) {
+      room = Rect.fromLTWH(
+        offset.dx + paragraph.inset,
+        offset.dy,
+        math.max(0.0, layout.width! - 2 * paragraph.inset),
+        size.height,
+      );
+      // Writing that runs on under either padding fades out at that edge,
+      // so a cut line shows there is more of it (KAP-1052).
+      final scrolled = paragraph.scrolled();
+      cutLeft = scrolled > 0.5;
+      cutRight = paragraph.contentWidth - layout.width! - scrolled > 0.5;
       context.canvas
         ..save()
-        ..clipRect(
-          Rect.fromLTWH(
-            offset.dx + paragraph.inset,
-            offset.dy,
-            math.max(0.0, layout.width! - 2 * paragraph.inset),
-            size.height,
-          ),
-        );
+        ..clipRect(room);
+      if (cutLeft || cutRight) context.canvas.saveLayer(room, Paint());
     }
     if (marks.wash case final wash?) {
       _paintWash(context.canvas, offset, wash, start, end);
@@ -1872,6 +1918,10 @@ class RenderNoteLine extends RenderBox
       canvas.restore();
     }
     if (sideways) {
+      if (cutLeft || cutRight) {
+        _fadeCutEdges(context.canvas, room!, left: cutLeft, right: cutRight);
+        context.canvas.restore();
+      }
       context.canvas.restore();
       _paintSideBar(context.canvas, offset);
     }

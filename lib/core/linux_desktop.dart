@@ -77,13 +77,15 @@ class LinuxDesktop {
   /// a system shortcut to run.
   ///
   /// The AppImage's own path rather than the mount it runs from, which moves
-  /// every launch; the .deb's /usr/bin/kapynotes; and otherwise the binary
-  /// itself, wherever the tarball was unpacked.
+  /// every launch; the snap's command in /snap/bin rather than its binary,
+  /// which moves with every revision; the .deb's /usr/bin/kapynotes; and
+  /// otherwise the binary itself, wherever the tarball was unpacked.
   static String launchCommand({
     Map<String, String>? environment,
     String? executable,
     String installed = '/usr/bin/kapynotes',
   }) {
+    if (AppPlatform.isSnap) return '/snap/bin/${AppPlatform.snapName}';
     final appImage = (environment ?? Platform.environment)['APPIMAGE'];
     if (appImage != null && appImage.isNotEmpty) return appImage;
     final running = executable ?? Platform.resolvedExecutable;
@@ -105,6 +107,9 @@ class LinuxDesktop {
     if (AppPlatform.isFlatpak) return 'flatpak run com.kapybara.kapynotes';
     final launch = command ?? launchCommand();
     if (launch == '/usr/bin/kapynotes') return 'kapynotes';
+    if (launch == '/snap/bin/${AppPlatform.snapName}') {
+      return AppPlatform.snapName;
+    }
     return RegExp(r'^[\w./+@%:,=-]+$').hasMatch(launch)
         ? launch
         : "'${launch.replaceAll("'", r"'\''")}'";

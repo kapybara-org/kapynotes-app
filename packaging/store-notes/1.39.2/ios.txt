@@ -1,0 +1,18 @@
+Kapy Notes 1.39.2
+
+- Kapy AI now answers from all your notes, with nothing to pick first. Ask about last week, since Monday or a month by name, and it reads the notes from then; ask about the open note, such as “summarise this”, and it reads that one first. You can still pick notes with @.
+- With Kapy AI Cloud, Kapy looks things up in your notes, to-dos and past chats before it answers, and a line under your question says what it’s doing, such as “Reading 6 notes”. Its lookups never read hidden or deleted notes.
+- Plan to-dos in Calendar: give one a day without an hour, and it waits in the All day row. In Calendar, a to-do has the same menu wherever it shows: mark it done, change its time, or move it to another day or off the calendar, with Undo for a move.
+- “How was your day?”: if you want it, Kapy Notes asks once a day at a time you pick, and opens that day’s My day note to answer in. It stays quiet on days you’ve already written. Turn it on in Settings, under Notes.
+- On an iPhone, Calendar’s month turns: swipe sideways or use the arrows beside the weekdays to go to the month before or after, and tap Today to come back.
+- On an iPhone, a gentle tap when you tick a to-do, pick something up and drop it, swipe a row far enough to act or turn a switch, and when Kapy AI starts answering. Haptics in Settings turns them off.
+- Deleting a note now sends it straight to Recently deleted, with Undo. Deleting several notes, Delete forever and a note shared with others still ask first, and “Ask before deleting a note” in Settings brings the question back.
+- Calmer on an iPhone: tapping in a note places the cursor without the edit menu, ticking a to-do leaves the keyboard down, a pull on the list no longer opens search, and the Search or ask Kapy bar keeps what you typed until you send it.
+- On an iPad, notes now open with the keyboard down, as on an iPhone.
+- On an iPhone, hold a note for Move to notebook…, and coming back on a new day keeps the note you had open.
+- With larger text, the first run, Pro and Settings show their words whole.
+- Ticking a to-do no longer strikes through the lines of text under it.
+- On an iPhone, Kapy Notes now stays upright when you turn it. Full-screen photos and videos still turn, and so does the app on an iPad.
+- On an iPhone, swiping in from the left edge now goes back from a notebook inside another notebook, too.
+- On smaller phones, setup’s pictures now make room, so every choice sits above its button.
+- Kapy peeks out from your cursor once a day now, not every time you stop typing.

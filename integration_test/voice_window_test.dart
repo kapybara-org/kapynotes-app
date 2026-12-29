@@ -134,7 +134,21 @@ void main() {
 
     await tester.tap(find.text('Transcript'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Finance said the first one'), findsOneWidget);
+    // The panel over a 600-wide window shows the first paragraphs; the
+    // rest are a scroll away, as they are for the person.
+    final finance = find.textContaining('Finance said the first one');
+    await tester.scrollUntilVisible(
+      finance,
+      80,
+      scrollable: find
+          .ancestor(
+            of: find.textContaining('Thanks for jumping on'),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+    expect(finance, findsOneWidget);
     await screenshot('voice-window-transcript-dark');
     await tester.tap(find.text('Summary'));
     await tester.pumpAndSettle();

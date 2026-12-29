@@ -154,6 +154,10 @@ extension _AboutSection on _SettingsDialogState {
       return 'Flatpak keeps Kapy Notes up to date, through your software '
           'center or flatpak update.';
     }
+    if (AppPlatform.isSnap) {
+      return 'The Snap Store keeps Kapy Notes up to date, along with your '
+          'other apps.';
+    }
     if (AppPlatform.isMicrosoftStore) {
       return 'The Microsoft Store keeps Kapy Notes up to date.';
     }

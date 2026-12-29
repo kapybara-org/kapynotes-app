@@ -9,6 +9,7 @@ project(runner LANGUAGES CXX)
 add_executable(${BINARY_NAME}
   "desktop_session.cc"
   "main.cc"
+  "meeting_control_panel.cc"
   "my_application.cc"
   "rich_clipboard.cc"
   "system_region.cc"
@@ -27,6 +28,7 @@ add_definitions(-DAPPLICATION_ID="${APPLICATION_ID}")
 # Add dependency libraries. Add any application-specific dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter)
 target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GTK)
+target_link_libraries(${BINARY_NAME} PRIVATE ${CMAKE_DL_LIBS})
 
 # libgcc_s first among the libraries the executable needs. Since Flutter 3.50,
 # libflutter_linux_gtk.so exports a C++ unwinder of its own (_Unwind_*), and

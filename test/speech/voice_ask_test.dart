@@ -12,7 +12,9 @@ import 'package:kapy_notes/speech/languages.dart';
 import 'package:kapy_notes/ui/editor/voice_chip.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_picker.dart';
 import 'package:kapy_notes/ui/voice_note_ask.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart' show kapyAiPanelWidth;
 import 'package:kapy_notes/ui/voice_note_dialog.dart';
+import 'package:kapy_notes/ui/window_pane.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../ai/ai_fakes.dart' show MemoryStore;
@@ -119,27 +121,49 @@ Widget _window(
   // it makes room for the keyboard.
   home: Scaffold(
     resizeToAvoidBottomInset: false,
-    body: VoiceNoteView(
-      ref: ref ?? _recording(),
-      state: state,
-      asSheet: asSheet,
-      actions: VoiceNoteActions(
-        onInsert: onInsert,
-        onRewrite: onRewrite,
-        onChanged: onChanged,
-        ask: VoiceAskActions(
-          kapyAi: ai,
-          noteId: _link.noteId,
-          hidden: hidden,
-          onManageAccounts: () => ai.calls.add('manageAccounts'),
-          onSignIn: () => ai.calls.add('signIn'),
-          onUpgrade: onUpgrade ?? () async => ai.calls.add('upgrade'),
-          recents: recents,
+    body: _inPanel(
+      asSheet,
+      VoiceNoteView(
+        ref: ref ?? _recording(),
+        state: state,
+        asSheet: asSheet,
+        actions: VoiceNoteActions(
+          onInsert: onInsert,
+          onRewrite: onRewrite,
+          onChanged: onChanged,
+          ask: VoiceAskActions(
+            kapyAi: ai,
+            noteId: _link.noteId,
+            hidden: hidden,
+            onManageAccounts: () => ai.calls.add('manageAccounts'),
+            onSignIn: () => ai.calls.add('signIn'),
+            onUpgrade: onUpgrade ?? () async => ai.calls.add('upgrade'),
+            recents: recents,
+          ),
         ),
       ),
     ),
   ),
 );
+
+/// On a computer the recording is in the panel beside the note, as wide as
+/// its pane; a sheet takes the screen.
+Widget _inPanel(bool asSheet, Widget view) => asSheet
+    ? view
+    : Center(
+        child: SizedBox(
+          width: kapyAiPanelWidth - WindowPane.inset,
+          height: 640,
+          child: view,
+        ),
+      );
+
+/// A starter, scrolled into the panel's row first, as a person does.
+Future<void> _tapStarter(WidgetTester tester, String label) async {
+  await tester.ensureVisible(find.text(label));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(label));
+}
 
 /// The window at its own size, with room around it.
 Future<void> _show(WidgetTester tester, Widget window) async {
@@ -300,6 +324,8 @@ void main() {
       );
       await _show(tester, _window(ai, ref: _recording(lang: 'hi')));
       final chevron = find.byKey(const ValueKey('voice-ask-translate-more'));
+      await tester.ensureVisible(chevron);
+      await tester.pumpAndSettle();
       final gesture = await mouse(tester, chevron);
       await gesture.down(tester.getCenter(chevron));
       await gesture.moveBy(const Offset(2, 1));
@@ -342,7 +368,7 @@ void main() {
     expect(_earlier, findsNothing, reason: 'nothing asked yet');
     expect(_drawer, findsNothing);
 
-    await tester.tap(find.text('What did Arjun ask for?'));
+    await _tapStarter(tester, 'What did Arjun ask for?');
     ai.set(answering: true);
     await tester.pump();
     expect(ai.calls, [
@@ -400,7 +426,7 @@ void main() {
       await _show(tester, _window(ai, onInsert: (text) => inserted = text));
       expect(find.text('Show the annual plan first.'), findsOneWidget);
 
-      await tester.tap(find.text('What did Arjun ask for?'));
+      await _tapStarter(tester, 'What did Arjun ask for?');
       _answer(ai, _cited);
       await tester.pumpAndSettle();
 
@@ -482,7 +508,7 @@ void main() {
       ),
     );
     await _show(tester, _window(ai));
-    await tester.tap(find.text('What did Arjun ask for?'));
+    await _tapStarter(tester, 'What did Arjun ask for?');
     _answer(ai, 'Arjun asked for the **annual pl', end: KapyEnd.stopped);
     await tester.pumpAndSettle();
 
@@ -1206,7 +1232,11 @@ void main() {
         await tester.tap(chip);
         await tester.pumpAndSettle();
         expect(picker, findsOneWidget);
-        expect(find.byType(Dialog), findsNWidgets(2), reason: 'a dialog');
+        expect(
+          find.byType(Dialog),
+          findsOneWidget,
+          reason: 'a dialog over the panel',
+        );
         expect(ai.calls, isNot(contains(startsWith('askRecording'))));
       },
     );

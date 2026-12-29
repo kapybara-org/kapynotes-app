@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show FlutterView, Size;
+import 'dart:ui' show FlutterView, PlatformDispatcher, Size;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -33,8 +33,10 @@ class ControlScreen {
   }
 }
 
-/// The live control's native half (macos/Runner/MeetingControlPanel.swift):
-/// a panel above the menu bar holding a view on this engine, which
+/// The live control's native half: on a Mac a panel above the menu bar
+/// (macos/Runner/MeetingControlPanel.swift), on Windows a topmost window that
+/// never takes the keyboard (windows/runner/meeting_control_panel.cpp), each
+/// holding a view on this engine, which
 /// MeetingControlView draws into. It is on screen exactly while
 /// [MeetingControl.face] shows something, the size of what it shows, at the
 /// place the person chose.
@@ -132,7 +134,7 @@ class MeetingControlPanel extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// Whether this Mac's engine can hold the control. Without it nothing
+  /// Whether this computer's engine can hold the control. Without it nothing
   /// may ask or record, since nothing would show it.
   static Future<bool> supported({
     MethodChannel channel = const MethodChannel('kapynotes/meeting_control'),
@@ -203,6 +205,9 @@ class MeetingControlPanel extends ChangeNotifier with WidgetsBindingObserver {
       'width': size.width,
       'height': size.height,
       'place': prefs.place.name,
+      // Windows makes the control's view on this engine, and can find the
+      // engine only by this.
+      'engine': ?PlatformDispatcher.instance.engineId,
     };
   }
 

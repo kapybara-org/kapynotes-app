@@ -12,6 +12,7 @@ import '../../recaps/recap_story.dart';
 import '../billing/trial_offer.dart';
 import '../clear_of_window_buttons.dart';
 import '../context_menu.dart';
+import '../fading_scroll.dart';
 import '../kapy_ai/kapy_ai_parts.dart';
 import '../large_text.dart';
 import '../sidebar_timestamp.dart';
@@ -313,7 +314,8 @@ class _RecapDrawerState extends State<RecapDrawer> {
           type: MaterialType.transparency,
           child: SizedBox(
             width: recapPopoverWidth,
-            child: SingleChildScrollView(
+            child: FadingScroll(
+              fadeKey: const ValueKey('recap-drawer-fade'),
               padding: const EdgeInsets.all(18),
               child: body,
             ),

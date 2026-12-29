@@ -366,6 +366,11 @@ class _DictationButtonState extends State<DictationButton>
       'No microphone found',
       actions: [('Sound settings', () => unawaited(openMicrophoneSettings()))],
     ),
+    DictationProblem.microphoneDenied when AppPlatform.isSnap => const _Card(
+      'dictation-microphone-denied',
+      'Kapy Notes can’t use the microphone',
+      detail: snapMicrophoneOff,
+    ),
     DictationProblem.microphoneDenied => _Card(
       'dictation-microphone-denied',
       'Kapy Notes can’t use the microphone',

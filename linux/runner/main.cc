@@ -22,6 +22,21 @@ static void prepend_bundled_helpers_to_path() {
   g_setenv("PATH", value, TRUE);
 }
 
+// A copy that can't take the app's name on the session bus, nor reach the
+// copy holding it, runs on its own rather than quitting without a word. The
+// snap meets this when the .deb, the tarball or the AppImage is open: its
+// confinement keeps it from handing its command line over. Opened on the
+// same notes, it then shows that Kapy Notes is already open
+// (lib/core/one_copy.dart); on notes of its own, it opens them.
+static void register_or_run_alone(GApplication* app) {
+  g_autoptr(GError) error = nullptr;
+  if (g_application_register(app, nullptr, &error)) return;
+  g_warning("Not the one copy on the session bus: %s", error->message);
+  g_application_set_flags(
+      app, static_cast<GApplicationFlags>(g_application_get_flags(app) |
+                                          G_APPLICATION_NON_UNIQUE));
+}
+
 // The app has saved before the main loop stops, but the engine's raster thread
 // can still be drawing a frame then. exit() would run the GL driver's own
 // teardown under it and crash the process on its way out, so the process ends
@@ -31,6 +46,7 @@ int main(int argc, char** argv) {
   int status;
   {
     g_autoptr(MyApplication) app = my_application_new();
+    register_or_run_alone(G_APPLICATION(app));
     status = g_application_run(G_APPLICATION(app), argc, argv);
   }
   fflush(nullptr);

@@ -398,6 +398,24 @@ void main() {
       ]);
     });
 
+    test('the import step shows Apple Notes once, and on every computer', () {
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      for (final platform in [TargetPlatform.iOS, TargetPlatform.macOS]) {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        expect(
+          onboardingImportApps.where((app) => app.label == 'Apple Notes'),
+          [ImportApp.appleNotes],
+        );
+      }
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+      expect(onboardingImportApps, [
+        ImportApp.evernote,
+        ImportApp.appleCopy,
+        ImportApp.keep,
+        ImportApp.todoist,
+      ]);
+    });
+
     testWidgets('Esc ends them from any step', (tester) async {
       final store = MemoryStore();
       await _launch(tester, store);

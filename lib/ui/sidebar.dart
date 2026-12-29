@@ -1477,7 +1477,6 @@ extension on Sidebar {
     placeUnder: placeUnder,
     onPage: phone && pinnedOnly,
     laterDay: clockOnly ? null : _laterDay(note),
-    givenDay: clockOnly ? _givenDay(note) : null,
     folders: _files(note) && !note.isTrashed ? folders?.store : null,
     fileTo: folders == null && _carries(note) ? fileTo : null,
     cover: covered && !phone ? _coverOf(note) : null,
@@ -2650,13 +2649,6 @@ extension on Sidebar {
   DateTime? _laterDay(Note note) {
     final own = ownDay?.call(note);
     return waitsForLaterDay(own, dayShown(now(), displayTime)) ? own : null;
-  }
-
-  /// The day [note] was given, when that is today or an earlier one: the day
-  /// its heading names, whatever day it was last edited.
-  DateTime? _givenDay(Note note) {
-    final own = ownDay?.call(note);
-    return waitsForLaterDay(own, dayShown(now(), displayTime)) ? null : own;
   }
 
   /// The Folders tab: the folder tree, then the notes in no folder.
@@ -4680,7 +4672,6 @@ class NoteRow extends StatefulWidget {
     this.previews = false,
     this.clockOnly = false,
     this.laterDay,
-    this.givenDay,
     this.engine,
     this.now = DateTime.now,
     this.folders,
@@ -4716,11 +4707,6 @@ class NoteRow extends StatefulWidget {
   /// The later day the note was given, which the row names in place of when
   /// it was changed, as no heading over it does.
   final DateTime? laterDay;
-
-  /// The day a [clockOnly] row's note was given, when that is today or an
-  /// earlier day, and so the day its heading names; null when it sits under
-  /// the day it was last changed.
-  final DateTime? givenDay;
 
   /// Works out the sum a card or row shows under the title.
   final CalcEngine? engine;
@@ -5153,8 +5139,6 @@ class _NoteRowState extends State<NoteRow> {
               ]) ??
               presenceStatusText([for (final person in people) person.name])!;
     final today = dayShown(widget.now(), widget.displayTime);
-    final listedDay =
-        widget.givenDay ?? dayShown(note.updatedAt, widget.displayTime);
     // A phone's row keeps its time and says who is in it on its last line.
     final touch = widget.style == NoteRowStyle.touch;
     final rowStyle = touch || widget.style == NoteRowStyle.row;
@@ -5174,13 +5158,10 @@ class _NoteRowState extends State<NoteRow> {
         ? listWhen(timeDay, noteTime.minute, today: today)
         : ends != null
         ? SidebarTimestamp.daysLeft(ends, now: widget.now())
+        // Under a heading that names the day, a row says only its time, on
+        // a phone as on a computer.
         : widget.clockOnly
-        ? !touch || !listedDay.isBefore(today)
-              ? SidebarTimestamp.clock(widget.displayTime(note.updatedAt))
-              // Under a phone's day before today a row names its weekday,
-              // as the heading names the day (15O3-0). A desktop's rows
-              // keep their time, with the date beside the card (E3).
-              : SidebarTimestamp.shortWeekday(listedDay)
+        ? SidebarTimestamp.clock(widget.displayTime(note.updatedAt))
         : stamp();
     final glance = NoteGlance.of(note, widget.engine);
     final picking = widget.selecting ? widget.checked : null;

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -16,6 +17,7 @@ import 'package:kapy_notes/export/archive_service.dart';
 import 'package:kapy_notes/import/apple_channel.dart';
 import 'package:kapy_notes/import/import_model.dart';
 import 'package:kapy_notes/import/sources/microsoft_todo.dart';
+import 'package:kapy_notes/ui/import/import_drop_target.dart';
 import 'package:kapy_notes/ui/import/import_notes.dart';
 import 'package:kapy_notes/ui/import/import_parts.dart';
 import 'package:material_ui/material_ui.dart';
@@ -782,6 +784,240 @@ void main() {
       await tapKey(tester, 'import-read');
       expect(find.text('Sign in with Microsoft'), findsOneWidget);
       expect(find.byKey(const ValueKey('import-problem')), findsNothing);
+    });
+  });
+
+  group('Apple’s copy of iCloud Notes', () {
+    String copy(String name, Map<String, String> files) {
+      final archive = Archive();
+      for (final MapEntry(key: path, value: text) in files.entries) {
+        archive.addFile(ArchiveFile.string(path, text));
+      }
+      final file = File('${temp.path}/$name')
+        ..writeAsBytesSync(ZipEncoder().encodeBytes(archive));
+      return file.path;
+    }
+
+    Future<void> chooseCopy(WidgetTester tester, List<String> picks) async {
+      await open(tester, picks: picks);
+      await tester.tap(find.byKey(const ValueKey('import-app-appleCopy')));
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'import-choose');
+    }
+
+    testWidgets('is offered on every computer, with how to ask Apple', (
+      tester,
+    ) async {
+      for (final platform in [TargetPlatform.windows, TargetPlatform.linux]) {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        expect(importAppsHere(const []).take(3), [
+          ImportApp.evernote,
+          ImportApp.appleCopy,
+          ImportApp.keep,
+        ]);
+      }
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      expect(importAppsHere(const []).take(4), [
+        ImportApp.evernote,
+        ImportApp.appleNotes,
+        ImportApp.appleCopy,
+        ImportApp.reminders,
+      ]);
+      AppPlatform.debugTargetPlatformOverride = null;
+
+      await open(tester);
+      await tester.tap(find.byKey(const ValueKey('import-app-appleCopy')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Apple’s privacy page'), findsWidgets);
+      expect(
+        find.textContaining('Request a copy of your data'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('a few days'), findsOneWidget);
+      expect(find.textContaining('“iCloud Notes”'), findsOneWidget);
+      expect(find.byKey(const ValueKey('import-open-link')), findsOneWidget);
+      expect(find.text('Choose files…'), findsOneWidget);
+      expect(find.textContaining('Advanced Data Protection'), findsOneWidget);
+    });
+
+    testWidgets('on a Mac, the folders Safari unzipped the parts to can be '
+        'dropped on the open window', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      for (final part in [1, 2]) {
+        final root = Directory(
+          '${temp.path}/iCloud Notes Part $part of 2/Notes/Plan $part',
+        )..createSync(recursive: true);
+        File('${root.path}/Plan $part.txt').writeAsStringSync('Plan $part');
+      }
+      await open(tester);
+      await tester.tap(find.byKey(const ValueKey('import-app-appleCopy')));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining(
+          'If your Mac opened it into folders, drop them all here.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Choose a folder…'), findsNothing);
+      tester.widget<ImportDropTarget>(find.byType(ImportDropTarget)).onFiles([
+        for (final part in [1, 2])
+          ImportInput('${temp.path}/iCloud Notes Part $part of 2'),
+      ]);
+      await settle(tester);
+      expect(find.text('2 notes'), findsOneWidget);
+      expect(find.textContaining('didn’t choose'), findsNothing);
+    });
+
+    testWidgets('counts the notes, imports them once and names what stayed', (
+      tester,
+    ) async {
+      final path = copy('iCloud Notes.zip', {
+        'iCloud Notes/Notes Details.csv':
+            'Title, Created On, Modified On, Pinned, Deleted, '
+            'Drawing/Handwriting, ContentHash at Import\n'
+            'Recipes,01-02-2025 10:00:00,01-03-2025 10:00:00,No,No,No,a\n'
+            'Garden plan,01-04-2025 10:00:00,01-05-2025 10:00:00,No,No,Yes,b',
+        'iCloud Notes/Home/Recipes/Recipes.txt': 'Recipes\nSoup #cooking',
+        'iCloud Notes/Home/Garden plan/Garden plan.txt': 'Garden plan\nBeds',
+        'iCloud Notes/Recently Deleted/Old/Old.txt': 'Old',
+      });
+      await chooseCopy(tester, [path]);
+      expect(find.text('2 notes'), findsOneWidget);
+      expect(
+        find.textContaining(
+          'They’ll go in From Apple Notes, with a notebook '
+          'for each folder.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Locked notes, tables'), findsOneWidget);
+      expect(find.textContaining('1 note in Recently Deleted'), findsOneWidget);
+      expect(
+        find.textContaining('Drawings stayed in Notes for 1 note: Garden plan'),
+        findsOneWidget,
+      );
+
+      await tapKey(tester, 'import-confirm');
+      expect(find.text('Imported 2 notes'), findsOneWidget);
+      expect(
+        folders.tree.folders.map((f) => f.name),
+        containsAll(['From Apple Notes', 'Home']),
+      );
+      expect(tags.tags.map((t) => t.name.v), contains('cooking'));
+      await tapKey(tester, 'import-close');
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('go'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('import-app-appleCopy')));
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'import-choose');
+      expect(
+        find.text('Everything here is already in Kapy Notes'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a copy with no notes says Advanced Data Protection may be '
+        'why', (tester) async {
+      final path = copy('iCloud Notes.zip', {
+        'iCloud Notes/Notes Details.csv':
+            'Title, Created On, Modified On, Pinned, Deleted, '
+            'Drawing/Handwriting, ContentHash at Import\n',
+      });
+      await chooseCopy(tester, [path]);
+      expect(find.text('Nothing to import here'), findsOneWidget);
+      expect(
+        find.text(
+          'Apple’s copy has no notes to bring. With Advanced Data Protection '
+          'on, it can’t include them.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a cut-off copy asks for it to be downloaded again', (
+      tester,
+    ) async {
+      final path = copy('iCloud Notes.zip', {
+        'iCloud Notes/Notes/Plans/Plans.txt':
+            'Plans\n${'Paint the shed ' * 400}',
+      });
+      final bytes = File(path).readAsBytesSync();
+      File(path).writeAsBytesSync(bytes.sublist(0, bytes.length ~/ 2));
+      await chooseCopy(tester, [path]);
+      expect(
+        find.text('It may have been cut off, so try downloading it again.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a copy laid out another way imports nothing and says so', (
+      tester,
+    ) async {
+      final path = copy('iCloud Notes.zip', {
+        'iCloud Notes/Notes/Paint.txt': 'Paint\nThe shed',
+        'iCloud Notes/Notes/Bills.txt': 'Bills\nWater',
+      });
+      await chooseCopy(tester, [path]);
+      expect(find.text('Kapy Notes can’t read this copy yet'), findsOneWidget);
+      expect(
+        find.text(
+          'It’s laid out differently from the copies Kapy Notes knows, so '
+          'nothing was imported.',
+        ),
+        findsOneWidget,
+      );
+      expect(notes.allNotes, isEmpty);
+    });
+
+    testWidgets('a part with nothing but pictures asks for every part', (
+      tester,
+    ) async {
+      final path = copy('iCloud Notes Part 2 of 2.zip', {
+        'iCloud Notes Part 2 of 2/Travel/Rome/Attachments/Forum.jpg': 'x',
+      });
+      await chooseCopy(tester, [path]);
+      expect(find.text('Nothing to import here'), findsOneWidget);
+      expect(
+        find.text(
+          'This is only part of Apple’s copy. Choose every part together to '
+          'bring your notes.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('another part of Apple’s copy says which file to choose', (
+      tester,
+    ) async {
+      final path = copy('iCloud Photos Part 1 of 2.zip', {
+        'iCloud Photos Part 1 of 2/Photos/IMG_0001.HEIC': 'x',
+      });
+      await chooseCopy(tester, [path]);
+      expect(
+        find.text('This file holds your iCloud Photos, not your notes'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Choose the file named “iCloud Notes”'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a part left out is named before the import', (tester) async {
+      final path = copy('iCloud Notes Part 1 of 2.zip', {
+        'iCloud Notes Part 1 of 2/Notes/A/A.txt': 'A',
+      });
+      await chooseCopy(tester, [path]);
+      expect(
+        find.text(
+          'Part 2 of 2 of Apple’s copy, which you didn’t choose: go back and '
+          'choose every part',
+        ),
+        findsOneWidget,
+      );
     });
   });
 }

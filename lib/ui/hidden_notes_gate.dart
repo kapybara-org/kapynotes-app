@@ -549,64 +549,69 @@ class _CreatePinDialogState extends State<_CreatePinDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(
-      widget.changing ? 'Change Hidden Notes PIN' : 'Create a Hidden Notes PIN',
-    ),
-    content: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 380),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            widget.changing
-                ? 'Use a new 4-digit PIN for Hidden Notes on this device.'
-                : AppPlatform.isMobile
-                ? 'System authentication is not set up, so Hidden Notes will '
-                      'use a 4-digit PIN on this device.'
-                : 'Use a 4-digit PIN to protect Hidden Notes on this device.',
-            style: TextStyle(
-              fontSize: AppTypeScale.control,
-              color: context.palette.textSecondary,
-              height: 1.4,
-            ),
-          ),
-          const SizedBox(height: 16),
-          _PinField(
-            key: const ValueKey('hidden-pin-create'),
-            controller: _pin,
-            label: 'PIN',
-            autofocus: true,
-          ),
-          const SizedBox(height: 12),
-          _PinField(
-            key: const ValueKey('hidden-pin-confirm'),
-            controller: _confirmation,
-            label: 'Confirm PIN',
-            onSubmitted: (_) => _submit(),
-          ),
-          if (_error != null) ...[
-            const SizedBox(height: 10),
+  Widget build(BuildContext context) => _CancelOnEscape(
+    onCancel: () => Navigator.of(context).pop(),
+    child: AlertDialog(
+      title: Text(
+        widget.changing
+            ? 'Change Hidden Notes PIN'
+            : 'Create a Hidden Notes PIN',
+      ),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 380),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
             Text(
-              _error!,
-              key: const ValueKey('hidden-pin-error'),
-              style: TextStyle(color: context.palette.dangerText),
+              widget.changing
+                  ? 'Use a new 4-digit PIN for Hidden Notes on this device.'
+                  : AppPlatform.isMobile
+                  ? 'System authentication is not set up, so Hidden Notes will '
+                        'use a 4-digit PIN on this device.'
+                  : 'Use a 4-digit PIN to protect Hidden Notes on this device.',
+              style: TextStyle(
+                fontSize: AppTypeScale.control,
+                color: context.palette.textSecondary,
+                height: 1.4,
+              ),
             ),
+            const SizedBox(height: 16),
+            _PinField(
+              key: const ValueKey('hidden-pin-create'),
+              controller: _pin,
+              label: 'PIN',
+              autofocus: true,
+            ),
+            const SizedBox(height: 12),
+            _PinField(
+              key: const ValueKey('hidden-pin-confirm'),
+              controller: _confirmation,
+              label: 'Confirm PIN',
+              onSubmitted: (_) => _submit(),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _error!,
+                key: const ValueKey('hidden-pin-error'),
+                style: TextStyle(color: context.palette.dangerText),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
+      actions: [
+        QuietTextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: Text(widget.changing ? 'Change PIN' : 'Create PIN'),
+        ),
+      ],
     ),
-    actions: [
-      QuietTextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: _submit,
-        child: Text(widget.changing ? 'Change PIN' : 'Create PIN'),
-      ),
-    ],
   );
 }
 
@@ -688,45 +693,76 @@ class _UnlockPinDialogState extends State<_UnlockPinDialog> {
         ? 'Too many tries. Try again in '
               '${seconds <= 60 ? '$seconds s' : '${(seconds / 60).ceil()} min'}.'
         : _error;
-    return AlertDialog(
-      title: const Text('Unlock Hidden Notes'),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 320),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _PinField(
-              key: const ValueKey('hidden-pin-unlock'),
-              controller: _pin,
-              label: 'PIN',
-              autofocus: true,
-              enabled: !_checking && !locked,
-              onSubmitted: (_) => unawaited(_submit()),
-            ),
-            if (message != null) ...[
-              const SizedBox(height: 10),
-              Text(
-                message,
-                key: const ValueKey('hidden-pin-error'),
-                style: TextStyle(color: context.palette.dangerText),
+    return _CancelOnEscape(
+      onCancel: _checking ? null : () => Navigator.of(context).pop(false),
+      child: AlertDialog(
+        title: const Text('Unlock Hidden Notes'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 320),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _PinField(
+                key: const ValueKey('hidden-pin-unlock'),
+                controller: _pin,
+                label: 'PIN',
+                autofocus: true,
+                enabled: !_checking && !locked,
+                onSubmitted: (_) => unawaited(_submit()),
               ),
+              if (message != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  message,
+                  key: const ValueKey('hidden-pin-error'),
+                  style: TextStyle(color: context.palette.dangerText),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
+        actions: [
+          QuietTextButton(
+            onPressed: _checking
+                ? null
+                : () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: _checking || locked ? null : () => unawaited(_submit()),
+            child: Text(_checking ? 'Checking…' : 'Unlock'),
+          ),
+        ],
       ),
-      actions: [
-        QuietTextButton(
-          onPressed: _checking ? null : () => Navigator.of(context).pop(false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: _checking || locked ? null : () => unawaited(_submit()),
-          child: Text(_checking ? 'Checking…' : 'Unlock'),
-        ),
-      ],
     );
   }
+}
+
+/// Esc does what Cancel does. A PIN dialog ignores a click beside it, so a
+/// stray click can't lose what was typed, and that also turned off Esc.
+class _CancelOnEscape extends StatelessWidget {
+  const _CancelOnEscape({required this.onCancel, required this.child});
+
+  /// Null while Cancel is off, and Esc is off with it.
+  final VoidCallback? onCancel;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      Actions(actions: {DismissIntent: _CancelAction(onCancel)}, child: child);
+}
+
+class _CancelAction extends DismissAction {
+  _CancelAction(this.onCancel);
+
+  final VoidCallback? onCancel;
+
+  @override
+  bool isEnabled(DismissIntent intent) => onCancel != null;
+
+  @override
+  void invoke(DismissIntent intent) => onCancel!();
 }
 
 class _PinField extends StatelessWidget {
