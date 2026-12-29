@@ -1713,7 +1713,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                 onStop: _stopReview,
               ),
             ),
-          _PhoneCard(
+          _PhoneRows(
             phone: phone,
             rows: [
               for (final (part, index, item) in coming.take(shownRows))
@@ -1728,7 +1728,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               onToggle: () => setState(() => _restOpen = !_restOpen),
             ),
             if (_restOpen)
-              _PhoneCard(
+              _PhoneRows(
                 phone: phone,
                 rows: [
                   for (final (part, index, item) in coming.skip(shownRows))
@@ -2362,26 +2362,32 @@ class _NoTasks extends StatelessWidget {
   }
 }
 
-/// A phone's rows in a card, as Refine D v2 draws Up next (2MND-0); on a
-/// window the rows sit on the page.
-class _PhoneCard extends StatelessWidget {
-  const _PhoneCard({required this.phone, required this.rows});
+/// The list's rows on the page; on a phone a hairline parts each row from
+/// the next, from where the words start, as the phone's Tasks board draws
+/// Up next.
+class _PhoneRows extends StatelessWidget {
+  const _PhoneRows({required this.phone, required this.rows});
 
   final bool phone;
   final List<Widget> rows;
 
   @override
   Widget build(BuildContext context) {
-    final column = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: rows,
+    final line = Padding(
+      padding: const EdgeInsetsDirectional.only(start: 44),
+      child: Container(
+        height: AppHairline.of(context),
+        color: TaskInk.of(context).hairline,
+      ),
     );
-    if (!phone || rows.isEmpty) return column;
-    return Container(
-      padding: const EdgeInsets.only(left: 2, right: 16),
-      clipBehavior: Clip.antiAlias,
-      decoration: taskCard(context),
-      child: column,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (index, row) in rows.indexed) ...[
+          if (phone && index > 0) line,
+          row,
+        ],
+      ],
     );
   }
 }
@@ -3050,7 +3056,14 @@ class _DoneRow extends StatelessWidget {
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 38),
       child: Padding(
-        padding: EdgeInsets.only(left: finger ? 2 : 10, right: 10),
+        padding: EdgeInsets.only(
+          left: phone
+              ? 0
+              : finger
+              ? 2
+              : 10,
+          right: 10,
+        ),
         child: Row(
           children: [
             _RowBox(

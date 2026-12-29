@@ -230,14 +230,6 @@ String? eventPlace(CalendarEvent event) {
   return location == null || location.isEmpty ? null : location;
 }
 
-/// An all-day meeting's chip on the day: the theme's fill, #EDEDED, in
-/// light, where the track's #F1F1F1 would vanish on the #F4F4F4 page; the
-/// track's #1E1E1E in dark.
-Color calendarChipFill(CalcPalette palette) =>
-    palette.brightness == Brightness.dark
-    ? palette.trackBackground
-    : palette.controlBackground;
-
 /// A meeting's fill: a light tint of its calendar's own colour, or a deep
 /// one in dark, opaque so no line shows through it; once it's over, the
 /// past's grey, [DeskRoles.pastWash], so only what is over fades.

@@ -166,6 +166,11 @@ BoxDecoration taskCard(BuildContext context) {
 
 /// Increase contrast's 1 px outline for a Tasks control of [radius], drawn
 /// over it so nothing moves. Null with Increase contrast off.
+/// Text set past 1.3x, where a phone's pair stacks Pick under the task
+/// and Stop choosing under the foot, so the words keep the card's width.
+bool taskLargeText(BuildContext context) =>
+    MediaQuery.textScalerOf(context).scale(16) > 16 * 1.3;
+
 BoxDecoration? taskContrastEdge(BuildContext context, double radius) =>
     context.palette.increasedContrast
     ? BoxDecoration(
@@ -548,11 +553,20 @@ class _TaskPairCardState extends State<TaskPairCard> {
                   spacing: phone ? 0 : 4,
                   children: [left, or, right],
                 ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: phone ? 0 : 4,
-                children: [foot, start],
-              ),
+              if (phone && !taskLargeText(context))
+                Row(
+                  spacing: 8,
+                  children: [
+                    Expanded(child: foot),
+                    start,
+                  ],
+                )
+              else
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: phone ? 0 : 4,
+                  children: [foot, start],
+                ),
             ],
           );
         },
@@ -597,12 +611,16 @@ class _PairOptionState extends State<_PairOption> {
   Widget build(BuildContext context) {
     final ink = TaskInk.of(context);
     final phone = widget.phone;
+    final pickBeside = phone && !taskLargeText(context);
     final lit = (_hovered && !phone) || _focused || widget.marked;
     final key = widget.keyLabel;
     final palette = context.palette;
     final pick = Container(
-      height: 28,
-      padding: EdgeInsets.only(left: 10, right: !phone && key != null ? 4 : 10),
+      height: phone ? 36 : 28,
+      padding: EdgeInsets.only(
+        left: phone ? 16 : 10,
+        right: phone ? 16 : (key != null ? 4 : 10),
+      ),
       decoration: BoxDecoration(
         color: lit ? palette.desk.hover : palette.trackBackground,
         borderRadius: BorderRadius.circular(AppRadii.pill),
@@ -663,46 +681,55 @@ class _PairOptionState extends State<_PairOption> {
                       borderRadius: BorderRadius.circular(13),
                     )
                   : null,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                spacing: phone ? 2 : 4,
+              child: Row(
                 children: [
-                  Text(
-                    widget.heading,
-                    style: TextRole.secondary.inColor(
-                      ink.secondary,
-                      touch: false,
-                    ),
-                  ),
-                  Text(
-                    widget.item.words,
-                    maxLines: phone ? 3 : 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: phone
-                        ? TextRole.row.inColor(
-                            ink.text,
-                            weight: AppWeight.semibold,
-                            line: 22,
-                            touch: true,
-                          )
-                        : taskText(
-                            18,
-                            23,
-                            ink.text,
-                            570,
-                          ).copyWith(letterSpacing: -0.25),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Row(
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: phone ? 2 : 4,
                       children: [
-                        Expanded(child: widget.meta),
-                        const SizedBox(width: 8),
-                        pick,
+                        Text(
+                          widget.heading,
+                          style: TextRole.secondary.inColor(
+                            ink.secondary,
+                            touch: false,
+                          ),
+                        ),
+                        Text(
+                          widget.item.words,
+                          maxLines: phone ? 3 : 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: phone
+                              ? TextRole.row.inColor(
+                                  ink.text,
+                                  weight: AppWeight.semibold,
+                                  line: 22,
+                                  touch: true,
+                                )
+                              : taskText(
+                                  18,
+                                  23,
+                                  ink.text,
+                                  570,
+                                ).copyWith(letterSpacing: -0.25),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Row(
+                            children: [
+                              Expanded(child: widget.meta),
+                              if (!pickBeside) ...[
+                                const SizedBox(width: 8),
+                                pick,
+                              ],
+                            ],
+                          ),
+                        ),
                       ],
                     ),
                   ),
+                  if (pickBeside) ...[const SizedBox(width: 12), pick],
                 ],
               ),
             ),

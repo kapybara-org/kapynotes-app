@@ -633,9 +633,9 @@ void main() {
     });
 
     testWidgets(
-      'Stop choosing is one semibold line in ink under the foot, a 44 pt '
-      'target on a phone, with ↵ on a desktop; screen readers hear the '
-      'whole task it starts',
+      'Stop choosing is one semibold line in ink, under the foot on a '
+      'desktop with ↵ and beside it on a phone as a 44 pt target; screen '
+      'readers hear the whole task it starts',
       (tester) async {
         await setUpTasks(
           tester,
@@ -664,11 +664,28 @@ void main() {
           );
           expect(tester.getSize(label).height, phone ? 18 : 16, reason: reason);
           expect(tester.getSize(start).height, phone ? 44 : 28, reason: reason);
-          expect(
-            tester.getTopLeft(label).dx,
-            tester.getTopLeft(find.textContaining('Nothing comes off')).dx,
-            reason: reason,
-          );
+          if (phone) {
+            expect(
+              tester.getRect(start).right,
+              tester
+                  .getRect(find.byKey(const ValueKey('tasks-pair-right')))
+                  .right,
+              reason: 'beside the foot, at the pair\'s right edge',
+            );
+            expect(
+              tester.getCenter(start).dy,
+              moreOrLessEquals(
+                tester.getCenter(find.textContaining('Nothing comes off')).dy,
+                epsilon: 1,
+              ),
+            );
+          } else {
+            expect(
+              tester.getTopLeft(label).dx,
+              tester.getTopLeft(find.textContaining('Nothing comes off')).dx,
+              reason: reason,
+            );
+          }
           expect(
             find.descendant(of: start, matching: find.text('↵')),
             phone ? findsNothing : findsOneWidget,
@@ -678,6 +695,40 @@ void main() {
         await settle(tester);
       },
     );
+
+    testWidgets('on a phone Pick stands beside the task, at the card\'s '
+        'middle; past 1.3x text it goes under it, so the words keep the '
+        'card\'s width', (tester) async {
+      await setUpTasks(tester, errands);
+      for (final (scale, beside) in [(1.0, true), (1.3, true), (2.0, false)]) {
+        await pumpScreen(tester, phone: true, textScale: scale);
+        final card = find.byKey(const ValueKey('tasks-pair-left'));
+        final pick = find.descendant(of: card, matching: find.text('Pick'));
+        final words = find
+            .descendant(of: card, matching: find.byType(Text))
+            .at(1);
+        final reason = 'at ${scale}x';
+        if (beside) {
+          expect(
+            tester.getRect(pick).left,
+            greaterThan(tester.getRect(words).right),
+            reason: reason,
+          );
+          expect(
+            tester.getCenter(pick).dy,
+            moreOrLessEquals(tester.getCenter(card).dy, epsilon: 2),
+            reason: reason,
+          );
+        } else {
+          expect(
+            tester.getRect(pick).top,
+            greaterThan(tester.getRect(words).bottom),
+            reason: reason,
+          );
+        }
+      }
+      await settle(tester);
+    });
 
     testWidgets('every round\'s first pair says how choosing works until a '
         'pick', (tester) async {
