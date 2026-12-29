@@ -668,6 +668,19 @@ class Evaluator {
     this.timeZoneId,
   });
 
+  /// The value of [node], a whole line or the value given a name, where a
+  /// price times an amount of something is money: `5 days * €450` is
+  /// 2,250 EUR, not 2,250 day·EUR. Only the finished product is: inside
+  /// `3 h * $80 / h` the hours are still there to divide out.
+  CalcValue evaluateLine(Node node) => _settled(node);
+
+  CalcValue _settled(Node node) => switch (node) {
+    BinaryNode(op: '*' || '/' || 'of' || 'on' || 'off') => Arith.priced(
+      evaluate(node),
+    ),
+    _ => evaluate(node),
+  };
+
   CalcValue evaluate(Node node) {
     switch (node) {
       case NumberNode():
@@ -711,12 +724,12 @@ class Evaluator {
         return _call(node);
 
       case AssignNode():
-        final value = evaluate(node.value);
+        final value = _settled(node.value);
         scope[node.name] = value;
         return value;
 
       case ConvertNode():
-        final value = evaluate(node.value);
+        final value = _settled(node.value);
         final target = _contextualUnit(node.target);
         final readout = switch (node.value) {
           IdentifierNode(:final name) =>
@@ -811,8 +824,11 @@ class Evaluator {
       return Arith.multiply(rate, base);
     }
 
-    final left = evaluate(node.left);
-    final right = evaluate(node.right);
+    // What is added up is each amount as it is finished, so `5 days * €450 +
+    // €100` adds money to money.
+    final adds = op == '+' || op == '-';
+    final left = adds ? _settled(node.left) : evaluate(node.left);
+    final right = adds ? _settled(node.right) : evaluate(node.right);
 
     switch (op) {
       case '+':
