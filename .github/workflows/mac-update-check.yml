@@ -40,7 +40,7 @@ permissions:
 
 env:
   # The published version a person has, updated to whatever the appcast offers.
-  FROM_DMG: https://dl.kapynotes.com/downloads/KapyNotes-1.38.1.dmg
+  FROM_DMG: https://dl.kapynotes.com/downloads/KapyNotes-1.39.0.dmg
 
 jobs:
   open:
@@ -314,6 +314,16 @@ jobs:
           sleep 5; front; if ax exact Skip >/dev/null; then echo "welcome screen; Skip"; ax press Skip >/dev/null; sleep 4; fi; front
           se 'set position of window 1 to {0, 31}'; sleep 1; se 'set size of window 1 to {1024, 737}'; sleep 2
           keys n "command down"; sleep 2; typed "Kept over the update"; sleep 4; pic 50-before-note
+          echo "-- a Hidden Notes PIN, so the keychain holds the app's secret"
+          front; keys h "command down, control down"; sleep 3; pic 50b-pin-dialog
+          if ax find 'Create a Hidden Notes PIN' >/dev/null; then typed "2580"; sleep 1; code 48; sleep 1; typed "2580"; sleep 1; code 36; sleep 4; pic 50c-pin-set
+            echo "PIN: $(ax find 'Create a Hidden Notes PIN' >/dev/null && echo 'dialog STILL open' || echo 'set') | $(ax find 'Hidden' | head -1 | cut -c1-100)" | tee -a "$GITHUB_STEP_SUMMARY"
+            ax find 'Create a Hidden Notes PIN' >/dev/null && { ax xpress Cancel; sleep 2; }
+          else echo "PIN: no create dialog ($(ax find 'PIN' | head -1 | cut -c1-100))" | tee -a "$GITHUB_STEP_SUMMARY"; fi
+          front; keys h "command down, control down"; sleep 2; code 53; sleep 1
+          prefs="$HOME/Library/Containers/com.kapybara.kapynotes/Data/Library/Application Support/com.kapybara.kapynotes/kapy-notes.json"
+          sagent() { echo "SecurityAgent $(pgrep -x SecurityAgent >/dev/null && echo RUNNING || echo none), keychain windows: $(osa 'tell application "System Events" to get name of every window of (every process whose name is "SecurityAgent" or name is "UserNotificationCenter")' | tr -d '\n' | cut -c1-120)"; }
+          echo "before the update: $(sagent)"
           old=$pid
           echo "-- Settings, About"
           front; code 53; sleep 1; keys "," "command down"; sleep 4
@@ -331,6 +341,8 @@ jobs:
           echo "update: $([ "$state" = ready ] && echo "'Update and restart' offered after $(( $(date +%s) - t0 )) s" || echo 'NO Update and restart in 5 min')" | tee -a "$GITHUB_STEP_SUMMARY"
           if [ "$state" = ready ]; then
             ax find "What's new" | head -1
+            cp "$prefs" /tmp/prefs-before.json 2>/dev/null; echo "settings file before: $(wc -c < /tmp/prefs-before.json 2>/dev/null) bytes"
+            ( for i in $(seq 1 45); do p=$(pgrep -x SecurityAgent); w=$(within 5 osascript -e 'tell application "System Events" to get name of every window of (every process whose name is "SecurityAgent")' 2>/dev/null | tr -d '\n'); [ -n "$p$w" ] && echo "$(date +%T) SecurityAgent pid '$p' windows '$w'"; sleep 2; done > /tmp/sagent.txt ) &
             t1=$(date +%s); ax xpress "Update and restart"
             for i in $(seq 1 120); do kill -0 "$old" 2>/dev/null || break; sleep 1; done
             echo "the old copy (pid $old) $(kill -0 "$old" 2>/dev/null && echo 'is STILL RUNNING' || echo "quit after $(( $(date +%s) - t1 )) s")"
@@ -341,8 +353,20 @@ jobs:
             sleep 6; pic 54-after-update
             echo "update: $r; on disk $(ver)" | tee -a "$GITHUB_STEP_SUMMARY"
             echo "running: $(ps -o command= -p "$pid" 2>/dev/null | cut -c1-120)"
+            echo "update: copies running $(pgrep -x "$exe" | wc -l | tr -d ' '), frontmost $([ "$(osa 'tell application "System Events" to get unix id of first process whose frontmost is true')" = "$pid" ] && echo 'the updated app' || echo "$(osa 'tell application "System Events" to get name of first process whose frontmost is true')")" | tee -a "$GITHUB_STEP_SUMMARY"
             n=$(ax find 'Kept over the update' | head -1); echo "the note: $n"
             echo "update: note $([[ "$n" == found* ]] && echo kept || echo MISSING)" | tee -a "$GITHUB_STEP_SUMMARY"
+            python3 - "$prefs" <<'PYX' | tee -a "$GITHUB_STEP_SUMMARY"
+          import json, sys
+          a = json.load(open('/tmp/prefs-before.json')); b = json.load(open(sys.argv[1]))
+          lost = [k for k in a if k not in b]; changed = [k for k in a if k in b and a[k] != b[k]]; added = [k for k in b if k not in a]
+          print(f"update: settings: {len(a)} before, {len(b)} after | lost: {lost or 'none'} | changed: {changed or 'none'} | new: {added or 'none'}")
+          PYX
+            front; keys h "command down, control down"; sleep 3; pic 54b-hidden-after
+            echo "hidden notes after the update: $(ax find 'PIN' | head -1 | cut -c1-100)"
+            if ax find 'PIN' >/dev/null; then typed "2580"; sleep 1; code 36; sleep 3; pic 54c-hidden-unlocked; echo "after the PIN: $(ax find 'Hidden' | head -1 | cut -c1-100)"; fi
+            front; keys h "command down, control down"; sleep 2; code 53; sleep 1
+            sleep 2; echo "keychain prompts from the press until now:"; cat /tmp/sagent.txt; echo "update: keychain prompt $([ -s /tmp/sagent.txt ] && echo 'SEEN (above)' || echo none); now: $(sagent)" | tee -a "$GITHUB_STEP_SUMMARY"
             front; code 53; sleep 1; keys "," "command down"; sleep 4; ax xpress About; sleep 3; pic 55-about-after
             echo "about after: $(ax find 'Version' | head -1)"
             osa 'tell application "System Events" to tell process "Kapy Notes" to click menu item 1 of menu 1 of menu bar item 2 of menu bar 1' >/dev/null; sleep 3; pic 56-app-menu-about
