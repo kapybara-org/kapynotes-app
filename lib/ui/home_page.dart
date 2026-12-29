@@ -1029,6 +1029,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.recording?.addListener(_onRecordingChanged);
     widget.reminderTaps?.addListener(_openReminderTap);
     widget.deepLinks?.addListener(_onLinkedPlace);
+    // A link can be waiting from before the page was built: the one the app
+    // was opened with.
+    _onLinkedPlace();
     _reconcileSelection();
     // Keep timers and mascot work behind the first editable frame.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -4338,14 +4341,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // The page coming back on top, as the first-run steps or a dialog over
-    // it close, is when a link that waited behind them is opened.
-    if (ModalRoute.isCurrentOf(context) ?? false) _onLinkedPlace();
-  }
-
   void _onLinkedPlace() {
     if (mounted && widget.deepLinks?.place != null) {
       unawaited(_openLinkedPlace());
@@ -4356,14 +4351,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// The place a link leads to, opened as the person would open it: Settings
   /// or a sheet over the page goes, as for a widget's tap, but the first-run
-  /// steps and anything being typed in stay, and the link waits behind them.
+  /// steps and anything being typed in stay, and the link waits behind them
+  /// until they close.
   Future<void> _openLinkedPlace() async {
     if (_openingLinkedPlace) return;
     _openingLinkedPlace = true;
     try {
       // After the frame, so the first-run steps a first start opens are up.
       await WidgetsBinding.instance.endOfFrame;
-      if (!mounted || !await _uncoverPage() || !mounted) return;
+      if (!mounted) return;
+      if (await _routeLeftOverPage() case final left?) {
+        unawaited(left.popped.then((_) => _onLinkedPlace()));
+        return;
+      }
+      if (!mounted) return;
       switch (widget.deepLinks?.takePlace()) {
         case AppPlace.notebooks:
           _showNotebooksFromLink();
@@ -4373,6 +4374,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     } finally {
       _openingLinkedPlace = false;
     }
+  }
+
+  /// Closes what is over the page that the person could close themselves,
+  /// as [_uncoverPage] does, and returns what is left over it, or null. The
+  /// page is the app's first route; found by that rather than by its
+  /// [ModalRoute], whose every change would otherwise build the page again.
+  Future<Route<dynamic>?> _routeLeftOverPage() async {
+    Route<dynamic>? left;
+    var closed = false;
+    Navigator.of(context).popUntil((route) {
+      if (route.isFirst) return true;
+      if (_staysOverPage(route)) {
+        left = route;
+        return true;
+      }
+      closed = true;
+      return false;
+    });
+    if (closed) await WidgetsBinding.instance.endOfFrame;
+    return left;
   }
 
   /// Notebooks from `kapynotes://notebooks`: the rail's Notebooks on a
