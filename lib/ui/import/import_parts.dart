@@ -13,6 +13,7 @@ import '../../import/import_writer.dart';
 import '../../import/task_lists.dart' show importedTaskMinute;
 import '../../sync/device_name.dart' show thisDeviceWord, thisPhoneWord;
 import '../clear_of_window_buttons.dart';
+import '../fading_scroll.dart';
 import '../reminders/reminder_time.dart' show minuteTime;
 import '../settings_rows.dart' show SettingsSwitch;
 import '../large_text.dart';
@@ -141,7 +142,12 @@ class ImportFrame extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(child: SingleChildScrollView(child: view.body)),
+                    Expanded(
+                      child: FadingScroll(
+                        fadeKey: const ValueKey('import-body-fade'),
+                        child: view.body,
+                      ),
+                    ),
                     const SizedBox(height: 12),
                     _footer(context, view, edge: false),
                   ],
@@ -221,12 +227,18 @@ class ImportFrame extends StatelessWidget {
     );
     // Two buttons leave no room beside them for the drop hint.
     final note = view.actions.length > 1 ? null : view.footerNote;
+    // The drop hint goes over the buttons where it has no room for its
+    // words on one line beside them, rather than being squeezed into a
+    // column of a word or two a line (KAP-1055).
     final Widget row = note == null
         ? Align(alignment: Alignment.centerRight, child: buttons)
-        : Row(
+        : OverflowBar(
+            alignment: MainAxisAlignment.spaceBetween,
+            spacing: 12,
+            overflowSpacing: 8,
+            overflowAlignment: OverflowBarAlignment.end,
             children: [
-              Expanded(child: Text(note, style: TextRole.meta.style(palette))),
-              const SizedBox(width: 12),
+              Text(note, style: TextRole.meta.style(palette)),
               buttons,
             ],
           );
@@ -547,52 +559,56 @@ class ImportAppList extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     if (!asSheet) {
-      return ListView(
+      return FadingScroll(
+        fadeKey: const ValueKey('import-list-fade'),
         padding: const EdgeInsets.fromLTRB(12, 8, 10, 12),
-        children: [
-          for (final app in apps)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 2),
-              child: Material(
-                color: app == selected
-                    ? palette.controlBackground
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(AppRadii.control),
-                child: InkWell(
-                  key: ValueKey('import-app-${app.name}'),
-                  onTap: () => onPick(app),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final app in apps)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Material(
+                  color: app == selected
+                      ? palette.controlBackground
+                      : Colors.transparent,
                   borderRadius: BorderRadius.circular(AppRadii.control),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                    child: Row(
-                      children: [
-                        ImportAppMark(app: app, size: 20),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: _Titled(
-                            title: app.label,
-                            subtitle: ImportAppWords.of(app).subtitle,
-                            titleStyle: chromeStyle(
-                              size: 14,
-                              line: 16,
-                              weight: AppWeight.medium,
-                              color: palette.textPrimary,
-                            ),
-                            subtitleStyle: TextRole.label.inColor(
-                              palette.textSecondary,
+                  child: InkWell(
+                    key: ValueKey('import-app-${app.name}'),
+                    onTap: () => onPick(app),
+                    borderRadius: BorderRadius.circular(AppRadii.control),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      child: Row(
+                        children: [
+                          ImportAppMark(app: app, size: 20),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: _Titled(
+                              title: app.label,
+                              subtitle: ImportAppWords.of(app).subtitle,
+                              titleStyle: chromeStyle(
+                                size: 14,
+                                line: 16,
+                                weight: AppWeight.medium,
+                                color: palette.textPrimary,
+                              ),
+                              subtitleStyle: TextRole.label.inColor(
+                                palette.textSecondary,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       );
     }
     return ClipRRect(
