@@ -2050,7 +2050,12 @@ class McpTools {
     final note = library.read(id);
     final title = note.title;
     final pageOff = library.pageOffLine(note);
-    await library.hide(id);
+    try {
+      await library.hide(id);
+    } on Object {
+      if (pageOff != null) library.pageOffUnsaid(note);
+      rethrow;
+    }
     return (
       output: {'hidden': true, 'pageOff': ?pageOff},
       error: null,
