@@ -452,7 +452,9 @@ class ShareInbox {
   }
 
   /// The words in a share's record, or null when it carries none: its
-  /// `text`, `html` and `subject`, and the web addresses in `links`.
+  /// `text`, `html` and `subject`, and the web addresses in `links`. A
+  /// subject ending in a colon introduces the words rather than naming them,
+  /// as Chrome's "Including link:" over a quote, so it's left out.
   /// Words past [SharedText.maxChars] are cut, and rich text that long is
   /// left out for the plain words.
   static SharedText? _text(Map<Object?, Object?> raw) {
@@ -478,7 +480,9 @@ class ShareInbox {
     final shared = SharedText(
       text: text,
       html: html,
-      subject: subject == null || subject.length > 300 ? null : subject,
+      subject: subject == null || subject.length > 300 || subject.endsWith(':')
+          ? null
+          : subject,
       links: links,
       cut: cut,
     );

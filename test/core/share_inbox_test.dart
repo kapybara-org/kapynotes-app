@@ -273,6 +273,13 @@ void main() {
       await batch.done();
     });
 
+    test('leave out a subject that only introduces them', () async {
+      _share('a', extra: {'text': '"domain"', 'subject': 'Including link: '});
+      final items = (await _inbox().take())!.items;
+      expect(items.texts.single.text, '"domain"');
+      expect(items.texts.single.subject, isNull);
+    });
+
     test('with no files are a share of their own', () async {
       _share('a', extra: {'text': 'Call the plumber'});
       final items = (await _inbox().take())!.items;

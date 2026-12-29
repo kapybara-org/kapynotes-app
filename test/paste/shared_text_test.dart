@@ -203,6 +203,13 @@ void main() {
       expect(family.name.characters.length, SharedWords.nameMax);
     });
 
+    test('is named without the quote marks around a quote', () {
+      expect(_read('"domain"').name, 'domain');
+      expect(_read('“Less is more” – Mies').name, '“Less is more” – Mies');
+      expect(_read('«Bonjour»').name, 'Bonjour');
+      expect(_read('"Yes" or "no"').name, '"Yes" or "no"');
+    });
+
     test('names a share of only marks as shared text', () {
       expect(_read('---').name, 'Shared text');
     });

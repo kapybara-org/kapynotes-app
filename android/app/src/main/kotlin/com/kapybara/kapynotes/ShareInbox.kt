@@ -194,12 +194,13 @@ object ShareInbox {
         }
     }
 
-    /** What the app called what it shared, as a page's title. */
+    /**
+     * What the app called what it shared, as a page's title. EXTRA_TITLE is
+     * the share sheet's own heading ("Including link:" from Chrome), not
+     * a name for what's shared, so it's left out.
+     */
     private fun subject(shared: Intent): String? =
-        (shared.getStringExtra(Intent.EXTRA_SUBJECT)
-            ?: shared.getCharSequenceExtra(Intent.EXTRA_TITLE)?.toString())
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
+        shared.getStringExtra(Intent.EXTRA_SUBJECT)?.trim()?.takeIf { it.isNotEmpty() }
 
     private fun clipUris(intent: Intent): List<Uri> {
         val clip = intent.clipData ?: return emptyList()

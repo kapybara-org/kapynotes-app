@@ -213,10 +213,12 @@ String? _title(String? subject) {
   return title.isEmpty ? null : title;
 }
 
-/// The first line of [words] with words in it, without its markdown marks.
+/// The first line of [words] with words in it, without its markdown marks
+/// or the quote marks around it, as Chrome's around a quote.
 String? _firstWords(String words) {
   for (final line in words.split('\n')) {
-    final plain = _plain(line);
+    var plain = _plain(line);
+    if (_quoted.firstMatch(plain) case final quote?) plain = quote[1]!.trim();
     if (_hasWords.hasMatch(plain)) return plain;
   }
   return null;
@@ -255,4 +257,5 @@ final _hasWords = RegExp(r'[\p{L}\p{N}\p{So}]', unicode: true);
 bool _hasAddress(String words) => _addressIn.hasMatch(words);
 
 final _addressIn = RegExp(r'https?://[^\s<>"]+[^\s<>".,;:!?)\]]');
+final _quoted = RegExp(r'^["“„«]([^"“”„«»]*)["”»]$');
 final _edges = RegExp(r'^[\s\-–—:|]+|[\s\-–—:|]+$');
