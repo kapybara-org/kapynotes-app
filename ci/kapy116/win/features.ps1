@@ -30,23 +30,27 @@ Keys '^+n'; Start-Sleep 3
 Dump 'tasks-open'
 Keys 'Release check task one'; Start-Sleep 1; Keys '{ENTER}'; Start-Sleep 3
 Keys '^+n'; Start-Sleep 2
-Keys 'Release check task two'; Start-Sleep 1; Keys '{ENTER}'; Start-Sleep 4
+Keys 'Release check task two'; Start-Sleep 1; Keys '{ENTER}'; Start-Sleep 3
+# Two tasks make the pair Tasks asks about; the third is the one Just added holds.
+Keys '^+n'; Start-Sleep 2
+Keys 'Release check task three'; Start-Sleep 1; Keys '{ENTER}'; Start-Sleep 4
 Dump 'tasks-added'; Shot 'f1-just-added'
 $ja = Find-Name @('Just added') 4
 $one = Find-Name @('Release check task one') 3 -Contains
 $two = Find-Name @('Release check task two') 3 -Contains
-Result ([bool]$one -and [bool]$two) "both tasks added: one '$($one.Name)', two '$($two.Name)'"
-Result ([bool]$ja -and (Y $two) -gt (Y $ja)) "a new task sits under Just added (heading y $(Y $ja), task two y $(Y $two))"
-$dn = Find-Name @('Do now, Release check task two') 4 -Prefix
-Result ([bool]$dn) "Just added's row offers 'Do now, Release check task two'"
+$three = Find-Name @('Release check task three') 3 -Contains
+Result ([bool]$one -and [bool]$two -and [bool]$three) "three tasks added: '$($one.Name)', '$($two.Name)', '$($three.Name)'"
+Result ([bool]$ja -and (Y $three) -gt (Y $ja)) "the third new task sits under Just added (heading y $(Y $ja), task three y $(Y $three))"
+$dn = Find-Name @('Do now, Release check task three') 4 -Prefix
+Result ([bool]$dn) "Just added's row offers 'Do now, Release check task three'"
 if ($dn) { [KScreen]::Click([int]($dn.X + $dn.W / 2), [int]($dn.Y + $dn.H / 2)); Note "clicked '$($dn.Name)'" }
 Start-Sleep 4
 Dump 'tasks-do-now'; Shot 'f2-do-now'
-$two2 = Find-Name @('Release check task two') 3 -Contains
+$two2 = Find-Name @('Release check task three') 3 -Contains
 $card = Find-Name @('Do now') 3
 $done = Find-Name @('Done') 3 -Prefix
-Info "after Do now: 'Do now' label at y $(Y $card), Done $(if ($done) { "'$($done.Name)' at y $(Y $done)" } else { 'not seen' }), task two at y $(Y $two2) (was $(Y $two)), Just added at y $(Y (Find-Name @('Just added') 2))"
-Result ([bool]$card -and [bool]$two2 -and (Y $two2) -lt (Y $two)) "Do now takes task two up: it moved up into the Do now card"
+Info "after Do now: 'Do now' label at y $(Y $card), Done $(if ($done) { "'$($done.Name)' at y $(Y $done)" } else { 'not seen' }), task three at y $(Y $two2) (was $(Y $three)), Just added at y $(Y (Find-Name @('Just added') 2))"
+Result ([bool]$card -and [bool]$two2 -and (Y $two2) -lt (Y $three)) "Do now takes task three up: it moved up into the Do now card"
 Keys '^f'; Start-Sleep 2
 Keys 'task one'; Start-Sleep 3
 Dump 'tasks-find'; Shot 'f3-find'
@@ -78,7 +82,7 @@ Keys '%1'; Start-Sleep 3
 Keys '^n'; Start-Sleep 2
 Keys 'Shared from the 1.41.0 check'; Start-Sleep 3
 $opened = $false
-if (Click-Name @('More') 4) { Start-Sleep 2; Dump 'more-menu'; $opened = Click-Name @('Share') 4 }
+if (Click-Name @('More.') 4 -Prefix) { Start-Sleep 2; Dump 'more-menu'; $opened = Click-Name @('Share') 4; if (-not $opened) { $opened = Click-Name @('Share.', 'Share ') 3 -Prefix } }
 Start-Sleep 4
 Dump 'share'; Shot 'f7-share'
 Result $opened "Share opens from the note's More menu"

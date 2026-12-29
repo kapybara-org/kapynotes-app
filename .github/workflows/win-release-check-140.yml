@@ -37,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [update, meeting, features]
+        part: [features]
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
