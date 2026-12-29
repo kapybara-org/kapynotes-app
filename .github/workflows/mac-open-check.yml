@@ -835,8 +835,14 @@ jobs:
   meeting:
     needs: open
     if: always()
+    strategy:
+      fail-fast: false
+      matrix:
+        # A: Settings opened and its Download pressed first (Offline summaries, 2.6 GB, on a runner
+        # where Offline speech is "Not available"). B: a fresh app, nothing opened or downloaded.
+        variant: [A-settings-download, B-fresh]
     runs-on: xcode-27
-    timeout-minutes: 75
+    timeout-minutes: 80
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -852,7 +858,9 @@ jobs:
 
       - name: One real meeting on the release's own app
         shell: bash
-        timeout-minutes: 68
+        timeout-minutes: 74
+        env:
+          VARIANT: ${{ matrix.variant }}
         run: |
           set +e -uo pipefail
           O="$GITHUB_WORKSPACE/out"; mkdir -p "$O"
@@ -1132,7 +1140,8 @@ jobs:
           sleep 5; front; if ax exact Skip >/dev/null; then echo "welcome screen; Skip"; ax press Skip >/dev/null; sleep 4; fi; front
           se 'set position of window 1 to {0, 31}'; sleep 1; se 'set size of window 1 to {1100, 760}'; sleep 2; pic m1-started
 
-          step "1. The speech model, through Settings › Voice"
+          step "1. Settings › Voice and its Download ($VARIANT)"
+          if [ "$VARIANT" = B-fresh ]; then echo "meeting: B: Settings never opened, nothing downloaded" | tee -a "$GITHUB_STEP_SUMMARY"; else
           front; keys "," "command down"; sleep 4
           typed "offline speech"; sleep 2; pic m2a-settings-search; code 36; sleep 3
           ax exact Download >/dev/null || for v in "Voice notes" "Voice"; do ax xpress "$v" >/dev/null && { echo "opened Settings › $v"; break; }; done
@@ -1144,8 +1153,9 @@ jobs:
             for i in $(seq 1 240); do ax exact Remove >/dev/null && { model="downloaded in $(( $(date +%s) - t0 )) s"; break; }; [ $((i % 12)) = 0 ] && echo "   $(( $(date +%s) - t0 )) s: $(ax find 'Download' | head -1 | cut -c1-100)"; sleep 5; done
             [ "$model" = none ] && model="NOT downloaded in 20 min"
           else model="NO Download in Settings › Voice ($(ax find 'speech' | head -2 | tr '\n' ' ' | cut -c1-160))"; fi
-          pic m3-model; echo "meeting: speech model: $model" | tee -a "$GITHUB_STEP_SUMMARY"
+          pic m3-model; echo "meeting: Download in Settings › Voice: $model ($(ax find 'Offline speech' | head -1 | cut -c1-80); $(ax find 'Not available' | head -1 | cut -c1-80))" | tee -a "$GITHUB_STEP_SUMMARY"
           code 53; sleep 2; front
+          fi
 
           step "2. A real call: Zoom's test meeting"
           prompts() { # every window of a process that can be macOS asking, with its words and buttons
@@ -1165,7 +1175,10 @@ jobs:
           echo "meeting: noticed and asked: $([ -n "$asked" ] && echo "yes, Record offered (${asked} s after Zoom had joined): $(ax find 'call' | head -1 | cut -c1-140)" || echo 'NO question in 60 s')" | tee -a "$GITHUB_STEP_SUMMARY"
 
           step "3. Record: what macOS asks, with the real signature"
-          ax xpress Record; r0=$(date +%s)
+          now_s() { perl -MTime::HiRes=time -MPOSIX=strftime -e '$t=time; printf "%s.%03dZ", strftime("%H:%M:%S", gmtime($t)), ($t-int($t))*1000'; }
+          kpid=$(pgrep -x "$exe" | head -1); echo "Kapy Notes pid $kpid"
+          ( while kill -0 "$kpid" 2>/dev/null; do sleep 0.25; done; echo "$(now_s)" > "$O/gone-at.txt" ) &
+          ax xpress Record; r0=$(date +%s); echo "Record pressed at $(now_s)"
           seen=""; : > "$O/prompts.txt"
           for i in $(seq 1 45); do
             p=$(prompts)
@@ -1186,6 +1199,10 @@ jobs:
           pic m8-talked
 
           step "5. Leave the call: the recording must stop by itself"
+          echo "-- memory just before Leave"; echo "hw.memsize: $(sysctl -n hw.memsize)" | tee "$O/memory-before-leave.txt"
+          within 20 memory_pressure 2>&1 | tail -25 | tee -a "$O/memory-before-leave.txt"
+          ps -o pid,rss,vsz,%cpu,etime,command -p "$kpid" | cut -c1-160 | tee -a "$O/memory-before-leave.txt"
+          echo "Leave begins at $(now_s)"
           echo "leave: $(rig zoom/leave)"; l0=$(date +%s); stopped=""
           after() { for t in 'kept in a note' 'Writing' 'written down' 'ready'; do r=$(ax find "$t" 2>/dev/null) && { echo "$r"; return 0; }; done; return 1; }
           for i in $(seq 1 40); do pgrep -x "$exe" >/dev/null || { echo "meeting: Kapy Notes QUIT $(( $(date +%s) - l0 )) s after Leave began" | tee -a "$GITHUB_STEP_SUMMARY"; shot m9b-quit; break; }; face=$(after) && { stopped=$(( $(date +%s) - l0 )); echo "   control: $face"; break; }; sleep 1; done
@@ -1193,13 +1210,44 @@ jobs:
           echo "meeting: stopped by itself: $([ -n "$stopped" ] && echo "yes, ${stopped} s after Leave" || echo 'NO, still recording 40 s after Leave')" | tee -a "$GITHUB_STEP_SUMMARY"
           [ -z "$stopped" ] && { ax xpress Stop; sleep 3; }
 
+          sleep 5
+          if ! pgrep -x "$exe" >/dev/null; then
+            echo "meeting: $VARIANT: CRASH: Kapy Notes went away at $(cat "$O/gone-at.txt" 2>/dev/null) (Leave began $(( $(date +%s) - l0 )) s ago)" | tee -a "$GITHUB_STEP_SUMMARY"
+            sleep 10; mkdir -p "$O/crash"
+            for d in ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports; do find "$d" \( -iname '*kapy*' -o -iname 'JetsamEvent*' \) -newermt "$start" -exec cp {} "$O/crash/" \; 2>/dev/null; done
+            ls -la "$O/crash" | tee -a "$GITHUB_STEP_SUMMARY"
+            shot m9c-crash-dialog
+            dlg=""; for p in "Problem Reporter" UserNotificationCenter CrashReporterSupportHelper ReportCrash; do
+              pgrep -x "$p" >/dev/null || continue
+              w=$(osa "tell application \"System Events\" to tell process \"$p\" to get {name of every window, value of every static text of every window, name of every button of every window}" | tr '\n' ' ' | cut -c1-300); echo "dialog $p: $w"
+              osa "tell application \"System Events\" to tell process \"$p\" to click button \"Reopen\" of window 1" >/dev/null && { dlg="pressed Reopen in $p"; break; }
+            done
+            [ -z "$dlg" ] && { open -a "$app" & dlg="no Reopen button reachable; opened the app instead"; }
+            echo "meeting: $VARIANT: after the crash: $dlg" | tee -a "$GITHUB_STEP_SUMMARY"
+            ro=$(date +%s); rpid=""; for i in $(seq 1 40); do rpid=$(pgrep -x "$exe" | head -1); [ -n "$rpid" ] && break; sleep 0.5; done
+            echo "reopened as pid '${rpid}' at $(now_s)"; sleep 6; shot m9d-reopened
+            ( while kill -0 "$rpid" 2>/dev/null; do sleep 0.25; done; echo "$(now_s)" > "$O/gone-again-at.txt" ) &
+            for i in $(seq 1 20); do
+              sleep 30
+              alive=$(pgrep -x "$exe" >/dev/null && echo running || echo GONE)
+              face=$(for t in 'Writing' 'written down' 'kept in a note' "couldn" 'ready'; do ax find "$t" 2>/dev/null | head -1; done | tr '\n' ' ' | cut -c1-200)
+              q=$(find "$HOME/Library/Containers/com.kapybara.kapynotes" -name 'meeting-notes.json' -maxdepth 9 2>/dev/null | head -1)
+              echo "   reopen +$(( $(date +%s) - ro )) s: $alive | $face | queue $( [ -n "$q" ] && wc -c < "$q" | tr -d ' ' || echo none) bytes | note: $(ax find 'Call at' 2>/dev/null | head -1 | cut -c1-80)"
+              [ $((i % 4)) = 0 ] && shot "m9e-reopen-$i"
+              [ "$alive" = GONE ] && { echo "meeting: $VARIANT: QUIT AGAIN after Reopen at $(cat "$O/gone-again-at.txt" 2>/dev/null)" | tee -a "$GITHUB_STEP_SUMMARY"; shot m9f-quit-again; break; }
+            done
+            echo "meeting: $VARIANT: 10 min after Reopen: $(pgrep -x "$exe" >/dev/null && echo 'running' || echo 'not running') | $(ax find 'Call at' 2>/dev/null | head -1 | cut -c1-100)" | tee -a "$GITHUB_STEP_SUMMARY"
+            ax dump > "$O/after-reopen-ax.txt"
+            for d in ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports; do find "$d" \( -iname '*kapy*' -o -iname 'JetsamEvent*' \) -newermt "$start" -exec cp {} "$O/crash/" \; 2>/dev/null; done
+          else echo "meeting: $VARIANT: no crash: Kapy Notes still running after Leave" | tee -a "$GITHUB_STEP_SUMMARY"; fi
+
           step "6. The note"
           ready=""; w0=$(date +%s)
-          for i in $(seq 1 900); do
+          for i in $(seq 1 600); do
             if ax exact Open >/dev/null; then ready=$(( $(date +%s) - w0 )); kept=$(ax find 'kept in a note' 2>/dev/null); break; fi
             [ $((i % 60)) = 0 ] && echo "   $(( $(date +%s) - w0 )) s: $(ax find 'Writing' | head -1 | cut -c1-100)"; sleep 1; done
           pic m10-ready
-          echo "meeting: note: $([ -z "$ready" ] && echo 'NO Open in 15 min' || { [ -n "$kept" ] && echo "NOT written down, only kept (${ready} s): $kept" || echo "written, Open offered ${ready} s after it stopped"; })" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "meeting: note: $([ -z "$ready" ] && echo 'NO Open in 10 min' || { [ -n "$kept" ] && echo "NOT written down, only kept (${ready} s): $kept" || echo "written, Open offered ${ready} s after it stopped"; })" | tee -a "$GITHUB_STEP_SUMMARY"
           ax xpress Open; sleep 4; front; pic m11-note
           ax press 'Show what was said' >/dev/null; sleep 2; pic m12-words
           AX_MAX=5000 ax dump > "$O/note-ax.txt"
@@ -1227,13 +1275,13 @@ jobs:
           else echo "meeting: NO Play beside the note" | tee -a "$GITHUB_STEP_SUMMARY"; fi
           rig zoom/quit >/dev/null; curl -s --max-time 30 http://127.0.0.1:47393/log > "$O/rig-log.txt"; pkill -x "$exe"
           step "Crash reports and the app's log"
-          mkdir -p "$O/crash"; for d in ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports; do find "$d" -iname '*kapy*' -newermt "$start" -exec cp {} "$O/crash/" \; 2>/dev/null; done
+          mkdir -p "$O/crash"; for d in ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports; do find "$d" \( -iname '*kapy*' -o -iname 'JetsamEvent*' \) -newermt "$start" -exec cp {} "$O/crash/" \; 2>/dev/null; done
           ls -la "$O/crash"; for f in "$O"/crash/*; do [ -f "$f" ] && { echo "-- $f"; head -c 6000 "$f"; echo; }; done
           within 120 log show --start "$start" --style compact --predicate 'process == "Kapy Notes" OR (eventMessage CONTAINS[c] "kapy" AND (process == "ReportCrash" OR process == "launchd"))' > "$O/app-log.txt" 2>&1; wc -l "$O/app-log.txt"; grep -iE "crash|exception|abort|terminat|signal|fault" "$O/app-log.txt" | tail -40
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mac-meeting-check
+          name: mac-meeting-check-${{ matrix.variant }}
           path: out
           retention-days: 5
