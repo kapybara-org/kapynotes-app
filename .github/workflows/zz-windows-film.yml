@@ -1,0 +1,37 @@
+# KAPY-300 scratch: films a Windows start in each look. Lives only on kapy300/win-film.
+name: zz Windows start film
+
+on:
+  push:
+    branches:
+      - kapy300/win-film
+
+permissions:
+  contents: read
+
+jobs:
+  film:
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: ./.github/actions/flutter
+        with:
+          flutter-version: '3.50.4'
+      - run: flutter pub get
+      - shell: bash
+        run: bash tool/ci/gemma_natives.sh
+      - run: flutter build windows --release --dart-define=KAPYNOTES_KAPY_AI=true
+      - name: Film the start in each look
+        shell: powershell
+        run: .\tool\ci\zz_windows_film.ps1 -Exe build\windows\x64\runner\Release\kapy_notes.exe -Out film
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: film
+          path: film
+          retention-days: 3
