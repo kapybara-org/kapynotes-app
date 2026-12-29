@@ -24,6 +24,7 @@ func log(_ line: String) {
   }
 }
 
+log("started, microphone \(AVCaptureDevice.authorizationStatus(for: .audio).rawValue)")
 let engine = AVAudioEngine()
 let input = engine.inputNode
 let heard = input.outputFormat(forBus: 0)

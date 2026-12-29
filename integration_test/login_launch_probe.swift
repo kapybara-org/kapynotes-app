@@ -345,6 +345,14 @@ if CommandLine.arguments.count > 2, pid != nil, login.app?.isTerminated == false
   } else {
     fail(
       "call after the login launch: no question in 25 s; the call said \(said.isEmpty ? "nothing" : said.joined(separator: ", "))")
+    try? FileManager.default.createDirectory(
+      atPath: "build/screenshots", withIntermediateDirectories: true)
+    let capture = Process()
+    capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    capture.arguments = ["-x", "build/screenshots/login-launch-call-not-asked.png"]
+    try? capture.run()
+    capture.waitUntilExit()
+    say("picture: build/screenshots/login-launch-call-not-asked.png")
   }
   if windowDuringCall { fail("call after the login launch: the window came on screen") }
   helper.app?.terminate()
