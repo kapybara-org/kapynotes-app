@@ -836,6 +836,24 @@ void main() {
       expect(find.textContaining('“iCloud Notes”'), findsOneWidget);
       expect(find.byKey(const ValueKey('import-open-link')), findsOneWidget);
       expect(find.text('Choose files…'), findsOneWidget);
+      expect(find.byKey(const ValueKey('import-choose-folder')), findsNothing);
+      expect(find.textContaining('Advanced Data Protection'), findsOneWidget);
+    });
+
+    testWidgets('on a Mac, the folder Safari unzipped it to can be chosen', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final root = Directory('${temp.path}/iCloud Notes/Notes/Plans')
+        ..createSync(recursive: true);
+      File('${root.path}/Plans.txt').writeAsStringSync('Plans\nPaint the shed');
+      await open(tester, picks: ['${temp.path}/iCloud Notes']);
+      await tester.tap(find.byKey(const ValueKey('import-app-appleCopy')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('opened it into a folder'), findsOneWidget);
+      await tapKey(tester, 'import-choose-folder');
+      expect(find.text('1 note'), findsOneWidget);
     });
 
     testWidgets('counts the notes, imports them once and names what stayed', (
@@ -884,6 +902,24 @@ void main() {
       await tapKey(tester, 'import-choose');
       expect(
         find.text('Everything here is already in Kapy Notes'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a copy with no notes says Advanced Data Protection may be '
+        'why', (tester) async {
+      final path = copy('iCloud Notes.zip', {
+        'iCloud Notes/Notes Details.csv':
+            'Title, Created On, Modified On, Pinned, Deleted, '
+            'Drawing/Handwriting, ContentHash at Import\n',
+      });
+      await chooseCopy(tester, [path]);
+      expect(find.text('Nothing to import here'), findsOneWidget);
+      expect(
+        find.text(
+          'Apple’s copy holds no notes. With Advanced Data Protection on, it '
+          'can’t include them.',
+        ),
         findsOneWidget,
       );
     });

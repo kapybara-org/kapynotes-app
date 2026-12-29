@@ -1257,13 +1257,15 @@ class ImportAppWords {
           ? 'From the copy Apple sends you'
           : 'All your notes, no Mac needed',
       short: 'Notes',
-      steps: const [
+      steps: [
         'Go to Apple’s privacy page and sign in with your Apple Account.',
         'Choose Request a copy of your data, pick iCloud Notes, and finish '
             'the request.',
         'Apple emails you when your copy is ready, which can take a few '
             'days. Download it, then choose the file named “iCloud Notes” '
-            'here. If it came in parts, choose every part.',
+            'here. If it came in parts, choose every part.'
+            '${AppPlatform.isMacOS ? ' If your Mac opened it into a folder, '
+                      'choose the folder.' : ''}',
       ],
       phoneSteps: [
         'Go to Apple’s privacy page and sign in with your Apple Account.',
@@ -1278,7 +1280,8 @@ class ImportAppWords {
           'Each Notes folder becomes a notebook inside From Apple Notes, with '
           'its pictures, files and dates. Apple’s copy keeps the words but '
           'not how they look, so checklists come as plain lines. Locked '
-          'notes, drawings and tables aren’t in it.',
+          'notes, drawings and tables aren’t in it. With Advanced Data '
+          'Protection on, Apple’s copy can’t include your notes.',
       which:
           'Choose the file named “iCloud Notes” that Apple sent. If it came '
           'in parts, choose every part.',

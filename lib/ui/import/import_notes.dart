@@ -385,6 +385,14 @@ class _ImportNotesState extends State<ImportNotes> {
             label: 'Choose files…',
             onPressed: busy ? null : () => unawaited(_choose(app)),
           ),
+        if (app == ImportApp.appleCopy && AppPlatform.isMacOS)
+          ImportAction(
+            key: const ValueKey('import-choose-folder'),
+            label: 'Choose a folder…',
+            onPressed: busy
+                ? null
+                : () => unawaited(_choose(app, folder: true)),
+          ),
         ImportAction(
           key: const ValueKey('import-choose'),
           label: reading
@@ -554,6 +562,9 @@ class _ImportNotesState extends State<ImportNotes> {
               : 'Everything here is already in Kapy Notes',
           detail: broken
               ? 'It may have been cut off, so try exporting it again.'
+              : nothing && app == ImportApp.appleCopy
+              ? 'Apple’s copy holds no notes. With Advanced Data Protection '
+                    'on, it can’t include them.'
               : nothing && _session.readsHere(app)
               ? '${ImportAppWords.of(app).short} has nothing to import.'
               : nothing
