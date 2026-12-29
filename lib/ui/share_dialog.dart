@@ -3538,7 +3538,10 @@ class _SendLine extends StatelessWidget {
           key: const ValueKey('share-save-file'),
           icon: KapyIcons.downloadRounded,
           label: 'Save as a file',
-          onPressed: (_) => save(),
+          onPressed: (button) {
+            Navigator.of(button).pop();
+            unawaited(save());
+          },
         ),
       if (!phone) ?other,
       if (post != null)
