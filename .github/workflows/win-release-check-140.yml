@@ -1,0 +1,110 @@
+# One-off (KAPY-116): the Windows half of 1.40.0's release check, on the
+# release's own setup.exe. Started only by a push to its own branch; it ships
+# nothing and uses no secrets. Delete with the branch.
+#
+#  update:  1.39.2 installed and recording a voice note; the update to the
+#           new version while it records. REAL_UPDATE=1 (release day, after
+#           publishing) clicks 1.39.2's own "Update to … and restart";
+#           empty starts the new setup.exe the way that click does.
+#  meeting: the new version installed fresh; the speech model through
+#           Settings › Voice; a stand-in call noticed, asked, recorded,
+#           stopped by itself, written with both sides' words, played.
+# NEW comes from RUN_ID's ARTIFACT (windows for a release run,
+# windows-installer-unsigned for Desktop CI). KAPY-299's sound devices and
+# call tools come from TOOLS_REF (the release tag on the day).
+name: Windows release check 1.40
+
+on:
+  push:
+    branches:
+      - kapy116/win-check-140
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  OLD_URL: https://dl.kapynotes.com/downloads/KapyNotes-1.39.2-setup.exe
+  RUN_ID: '52445227963'
+  ARTIFACT: windows-installer-unsigned
+  TOOLS_REF: 45fe8746f4f559e924e3f26047c688f313010acb
+  NEW_VERSION: 1.39.2.115
+  REAL_UPDATE: ''
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [update, meeting]
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TOOLS_REF }}
+          path: tools
+          sparse-checkout: tool/ci/meeting_windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.ARTIFACT }}
+          run-id: ${{ env.RUN_ID }}
+          github-token: ${{ github.token }}
+          path: new
+      - name: The files
+        shell: pwsh
+        run: |
+          $new = (Get-ChildItem new -Recurse -Filter *setup*.exe | Select-Object -First 1).FullName
+          if (-not $new) { $new = (Get-ChildItem new -Recurse -Filter *.exe | Select-Object -First 1).FullName }
+          Invoke-WebRequest $env:OLD_URL -OutFile "$env:RUNNER_TEMP\old-setup.exe"
+          "NEW_SETUP=$new" >> $env:GITHUB_ENV
+          $v = (Get-Item $new).VersionInfo
+          "new: $new $($v.ProductVersion) / $($v.FileVersion), $((Get-Item $new).Length) bytes, sha256 $((Get-FileHash $new).Hash)"
+          "signature: $((Get-AuthenticodeSignature $new).Status) $((Get-AuthenticodeSignature $new).SignerCertificate.Subject)"
+          "old: $env:OLD_URL $((Get-Item "$env:RUNNER_TEMP\old-setup.exe").VersionInfo.ProductVersion)"
+          "Windows: $((Get-CimInstance Win32_OperatingSystem).Caption) $([Environment]::OSVersion.Version)"
+      - name: ffmpeg
+        run: choco install ffmpeg -y --no-progress | Out-Null; ffmpeg -version | Select-Object -First 1
+      - name: Sound, and the call tools
+        run: |
+          . .\tools\tool\ci\meeting_windows\sound.ps1
+          Install-Sound
+          cmake -S tools\tool\ci\meeting_windows -B $env:RUNNER_TEMP\mcheck -A x64 | Out-Host
+          cmake --build $env:RUNNER_TEMP\mcheck --config Release | Out-Host
+          Set-SoundDefaults "$env:RUNNER_TEMP\mcheck\Release\kapyaudio.exe"
+      - name: Update with a recording running
+        if: matrix.part == 'update'
+        shell: powershell
+        timeout-minutes: 25
+        run: |
+          $real = @{}; if ($env:REAL_UPDATE) { $real.Real = $true }
+          .\ci\kapy116\win\update.ps1 -Old "$env:RUNNER_TEMP\old-setup.exe" -New $env:NEW_SETUP -Audio "$env:RUNNER_TEMP\mcheck\Release\kapyaudio.exe" -Out "$env:GITHUB_WORKSPACE\out" -NewVersion $env:NEW_VERSION @real
+      - name: Install the new version
+        if: matrix.part == 'meeting'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          $p = Start-Process $env:NEW_SETUP -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$env:GITHUB_WORKSPACE\out\install.log" -PassThru -Wait
+          "installer exit $($p.ExitCode)"
+          Start-Sleep 15
+          Get-Process kapy_notes -ErrorAction SilentlyContinue | Stop-Process -Force
+          $exe = "$env:LOCALAPPDATA\Programs\Kapy Notes\kapy_notes.exe"
+          "installed: $((Get-Item $exe).VersionInfo.FileVersion), $((Get-ChildItem "$env:LOCALAPPDATA\Programs\Kapy Notes" -Recurse -File).Count) files"
+          if ((Get-Item $exe).VersionInfo.FileVersion -ne $env:NEW_VERSION) { "FAIL version, expected $env:NEW_VERSION"; exit 1 }
+          Start-Sleep 3
+      - name: One meeting
+        if: matrix.part == 'meeting'
+        shell: powershell
+        timeout-minutes: 45
+        run: .\ci\kapy116\win\meeting.ps1 -Bin "$env:RUNNER_TEMP\mcheck\Release" -Out "$env:GITHUB_WORKSPACE\out"
+      - name: Results
+        if: always()
+        shell: pwsh
+        run: if (Test-Path out\results.txt) { Get-Content out\results.txt; Get-Content out\results.txt >> $env:GITHUB_STEP_SUMMARY }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: win-140-${{ matrix.part }}
+          path: out
+          retention-days: 5
