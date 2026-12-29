@@ -4,8 +4,8 @@ part of '../settings_dialog.dart';
 /// calls are noticed there.
 const String meetingsNeedPactl =
     'Kapy Notes can’t notice calls on this computer until pulseaudio-utils '
-    'is installed. Install it, then open Kapy Notes again. You can still '
-    'record from a meeting’s note.';
+    'is installed. Install it, then quit Kapy Notes and open it again. You '
+    'can still record from a meeting’s note.';
 
 extension _MeetingsSection on _SettingsDialogState {
   /// Settings › Meetings: when a call starts, where Kapy shows, which calls

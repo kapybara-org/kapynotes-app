@@ -112,6 +112,19 @@ void main() {
       });
     });
 
+    test('notices calls only where pactl is installed', () {
+      fakeAsync((time) {
+        bool? notices;
+        unawaited(audioIn(time).noticesCalls().then((n) => notices = n));
+        time.flushMicrotasks();
+        expect(notices, isTrue);
+        sound.pactlMissing = true;
+        unawaited(audioIn(time).noticesCalls().then((n) => notices = n));
+        time.flushMicrotasks();
+        expect(notices, isFalse);
+      });
+    });
+
     test('asks nothing and starts nothing', () {
       fakeAsync((time) {
         unawaited(audioIn(time).hearing());
@@ -122,6 +135,26 @@ void main() {
   });
 
   group('recording', () {
+    test('without pactl it still records, the room and the call, from what '
+        'ffmpeg finds', () {
+      fakeAsync((time) {
+        sound.pactlMissing = true;
+        sound.ffmpegSources =
+            'Auto-detected sources for pulse:\n'
+            '  speakers.monitor [Monitor of Speakers]\n'
+            '* mic [Mic]\n';
+        recording(time);
+        play(time, 1);
+        final room = sound.encoder(MeetingTrack.room, 1);
+        final call = sound.encoder(MeetingTrack.call, 1);
+        expect(room.arguments.last, '/meetings/a/room-001.aac');
+        expect(call.arguments.last, '/meetings/a/call-001.aac');
+        expect(room.samples, contains(_room));
+        expect(call.samples, contains(_call));
+        expect(segments().single.index, 1);
+      });
+    });
+
     test('each track is its own ADTS piece, from the default microphone and '
         'the default output’s monitor, and neither hears the other', () {
       fakeAsync((time) {
