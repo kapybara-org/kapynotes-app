@@ -169,10 +169,24 @@ class _Reader {
   int? _countBefore(int sign) {
     for (var i = sign - 1; i >= 0 && i >= sign - 1 - _countWords; i--) {
       final token = tokens[i];
-      if (token.type == TokenType.number) return i;
+      if (token.type == TokenType.number) return _isCount(i) ? i : null;
       if (!_countsWord(token)) return null;
     }
     return null;
+  }
+
+  /// Whether the number at [at] can be a count: not the minutes of a time,
+  /// `12:30`, nor a number after `#`, `Order #4`, which names something.
+  bool _isCount(int at) {
+    if (at == 0) return true;
+    final before = tokens[at - 1];
+    if (before.end != tokens[at].start) return true;
+    if (before.type == TokenType.unknown && before.text == '#') return false;
+    return !(before.type == TokenType.operator &&
+        before.text == ':' &&
+        at >= 2 &&
+        tokens[at - 2].type == TokenType.number &&
+        tokens[at - 2].end == before.start);
   }
 
   /// Where a price that starts at [at] ends: `€450`, `450 EUR`, `EUR 450`,
