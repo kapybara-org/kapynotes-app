@@ -122,7 +122,7 @@ import UserNotifications
     }
   }
 
-  func application(
+  override func application(
     _ application: UIApplication,
     supportedInterfaceOrientationsFor window: UIWindow?
   ) -> UIInterfaceOrientationMask {
