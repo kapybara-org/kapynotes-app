@@ -183,7 +183,8 @@ while (((Get-Date) - $t).TotalMinutes -lt 15) {
     $open = Find-Name @('Open') 1 $ControlClass
     if ($open) { $written = $now -notmatch 'kept in a note'; break }
   }
-  if ((Control) -eq [IntPtr]::Zero -or -not [KScreen]::IsWindowVisible((Control))) { Note 'the control went away'; break }
+  # Writing steps aside after 30 s when it can't say how long; Notes are
+  # ready comes back up when the note is done.
   Start-Sleep -Milliseconds 300
 }
 Shot '8-ready'
