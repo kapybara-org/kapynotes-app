@@ -1069,22 +1069,23 @@ void main() {
             tester,
           ) async {
             const day =
-                'My day\nRan 5k after work, first run in a while. The team '
-                'shipped the export fix before lunch.';
+                'My day\nSent the deck to Arjun this morning. Ran 5k after '
+                'work, first run in a while.';
             final ai = _ai([
               _question('q1', 'Make a post from my day.'),
               _answer(
                 'a1',
                 ':::page Post for LinkedIn {#p1 post=linkedin}\n'
-                    'Ran 5k after work, first run in a while. It felt good to '
-                    'be out. We raised a big funding round from investors.\n'
-                    ':::\nAnother post: the export fix',
+                    'Sent the deck to Arjun this morning. Ran 5k after work, '
+                    'first run in a while. Big week for the whole team.\n'
+                    ':::\nAnother post: the deck',
               ),
               _question('q2', 'The same post for X.'),
               _answer(
                 'a2',
                 ':::page Post for X {#p1 post=x}\n'
-                    'Ran 5k after work, first run in a while.\n:::',
+                    'Sent the deck to Arjun this morning. Ran 5k after work, '
+                    'first run in a while.\n:::',
               ),
             ])..postNotesText = {'p1': day};
             await shoot(
@@ -1115,6 +1116,44 @@ void main() {
               matchesGoldenFile(
                 'goldens/kapy_ai_draft_post_marked_${brightness.name}.png',
               ),
+            );
+          });
+
+          testWidgets('an Instagram caption, ${brightness.name}', (
+            tester,
+          ) async {
+            const day =
+                'My day\nSent the deck to Arjun this morning. Ran 5k after '
+                'work, first run in a while.';
+            final ai = _ai([
+              _question('q1', 'Make a post from my day.'),
+              _answer(
+                'a1',
+                ':::page Instagram caption {#p1 post=instagram}\n'
+                    'Sent the deck to Arjun this morning. Ran 5k after work, '
+                    'first run in a while.\n:::',
+              ),
+            ])..postNotesText = {'p1': day};
+            await shoot(
+              tester,
+              'post_instagram_${brightness.name}',
+              (context) => KapyDraftView(
+                kapyAi: ai,
+                chatId: 'c1',
+                draftId: 'p1',
+                layout: KapyDraftLayout.beside,
+                noteBeside: (id: 'n1', title: 'My day'),
+                share: (context, text, network) =>
+                    PostOpenButton(network: network, text: text),
+                onClose: () {},
+                onOpenNote: (_) {},
+                now: () => _now,
+              ),
+              brightness: brightness,
+              phone: false,
+              width: 488,
+              height: 460,
+              marks: true,
             );
           });
         }

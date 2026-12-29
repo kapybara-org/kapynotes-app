@@ -357,12 +357,12 @@ void main() {
       expect(
         postOpenLine(PostNetwork.linkedin),
         'Open LinkedIn also copies the post, so you only paste it there. '
-        'Kapy Notes never posts for you.',
+        'Kapy\u00A0Notes never posts for you.',
       );
       expect(
         postOpenLine(PostNetwork.x),
         'Open X also copies the post, in case X asks you to sign in first. '
-        'Kapy Notes never posts for you.',
+        'Kapy\u00A0Notes never posts for you.',
       );
       expect(postOpenLine(PostNetwork.threads), startsWith('Open Threads '));
       expect(postOpenLine(PostNetwork.instagram), isNull);

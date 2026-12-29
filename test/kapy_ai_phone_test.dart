@@ -22,6 +22,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'audio/dictation_test.dart' show FakeMicrophone, FakeTranscriber;
 import 'fake_kapy_ai.dart';
+import 'post_marks.dart';
 import 'test_fonts.dart';
 
 /// Kapy AI's new chat on a phone (KAP-1068 step 3b): rich answers with the
@@ -1110,6 +1111,37 @@ void main() {
         await expectLater(
           find.byKey(_frame),
           matchesGoldenFile('goldens/kapy_ai_phone_draft_$name.png'),
+        );
+      });
+
+      testWidgets('a post, $name', variant: _iPhone, (tester) async {
+        final ai =
+            _ai([
+                _question('q1', 'Make a post from my day.'),
+                _answer(
+                  'a1',
+                  ':::page Post for LinkedIn {#p1 post=linkedin}\n'
+                      'Sent the deck to Arjun this morning. Ran 5k after work, '
+                      'first run in a while. Big week for the whole team.\n:::',
+                ),
+              ])
+              ..postNotesText = {
+                'p1':
+                    'My day\nSent the deck to Arjun this morning. Ran 5k after '
+                    'work, first run in a while.',
+              };
+        await _sheet(tester, ai, brightness: brightness);
+        await _reveal(tester, _key('kapy-ai-draft-card-p1').last);
+        await tester.tap(_key('kapy-ai-draft-card-p1').last);
+        await tester.pumpAndSettle();
+        await loadPostMarks(tester, find.byKey(_frame));
+        for (var i = 0; i < 40; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(find.text('Share'), findsOneWidget);
+        await expectLater(
+          find.byKey(_frame),
+          matchesGoldenFile('goldens/kapy_ai_phone_post_$name.png'),
         );
       });
     }

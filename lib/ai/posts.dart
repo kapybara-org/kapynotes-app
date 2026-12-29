@@ -450,18 +450,19 @@ Uri? postOpenUri(PostNetwork network, String text) =>
     postIntentUri(network, text) ?? _postHome(network);
 
 /// The line under a post's main button and Copy, for [network]'s
-/// [postOpenUri]: what the button does, and that nothing is posted. Null
+/// [postOpenUri]: what the button does, and that nothing is posted, the
+/// name held on one line. Null
 /// for Instagram, whose main button is Copy itself.
 String? postOpenLine(PostNetwork network) => switch (network) {
   PostNetwork.linkedin =>
     'Open LinkedIn also copies the post, so you only paste it there. '
-        'Kapy Notes never posts for you.',
+        'Kapy\u00A0Notes never posts for you.',
   PostNetwork.x =>
     'Open X also copies the post, in case X asks you to sign in first. '
-        'Kapy Notes never posts for you.',
+        'Kapy\u00A0Notes never posts for you.',
   PostNetwork.threads =>
     'Open Threads also copies the post, in case Threads asks you to sign '
-        'in first. Kapy Notes never posts for you.',
+        'in first. Kapy\u00A0Notes never posts for you.',
   PostNetwork.instagram => null,
 };
 

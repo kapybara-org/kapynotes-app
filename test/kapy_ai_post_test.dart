@@ -87,6 +87,34 @@ void main() {
     expect(makePostLabel(credit: false), 'Make a post');
   });
 
+  testWidgets('the line under the way out never splits Kapy Notes', (
+    tester,
+  ) async {
+    for (final network in PostNetwork.values) {
+      final line = postOpenLine(network);
+      if (line == null) continue;
+      final name = line.indexOf('Kapy');
+      final painter = TextPainter(
+        text: TextSpan(
+          text: line,
+          style: const TextStyle(fontSize: 12, height: 16 / 12),
+        ),
+        textDirection: TextDirection.ltr,
+      );
+      addTearDown(painter.dispose);
+      for (var width = 120.0; width <= 600; width += 2) {
+        painter.layout(maxWidth: width);
+        final tops = painter
+            .getBoxesForSelection(
+              TextSelection(baseOffset: name, extentOffset: name + 10),
+            )
+            .map((box) => box.top)
+            .toSet();
+        expect(tops, hasLength(1), reason: '${network.label} at $width');
+      }
+    }
+  });
+
   testWidgets('the mark wraps with the last word of its sentence, never '
       'alone at the start of the next line', (tester) async {
     const note = 'Ran 5k after work, first run in a while.';
