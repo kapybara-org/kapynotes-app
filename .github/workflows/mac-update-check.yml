@@ -365,7 +365,9 @@ jobs:
             echo "-- a voice note recording when Update and restart is pressed"
             front; code 53; sleep 2; front; ax find 'Kept over the update' | head -1
             ( for i in $(seq 1 40); do say -a 'BlackHole 2ch' 'This voice note is recorded while Kapy Notes updates itself.'; done ) & talker=$!
-            sleep 1; front; keys r "command down, shift down"; r0=$(date +%s); sleep 4; pic 53b-voice-recording
+            sleep 1; front; keys r "command down, shift down"; r0=$(date +%s); sleep 2
+            for i in $(seq 1 10); do w=$(osa 'tell application "System Events" to tell process "UserNotificationCenter" to get value of every static text of window 1' | tr '\n' ' '); [ -n "$w" ] && [[ "$w" != *rror* ]] && { shot 53a-mic-question; echo "macOS asked: $w" | tee -a "$GITHUB_STEP_SUMMARY"; osa 'tell application "System Events" to tell process "UserNotificationCenter" to click button "Allow" of window 1'; r0=$(date +%s); sleep 2; break; }; sleep 1; done
+            sleep 2; pic 53b-voice-recording
             echo "voice note: $(ax find 'Stop' | head -1 | cut -c1-100) | $(ax find 'Recording' | head -1 | cut -c1-100)" | tee -a "$GITHUB_STEP_SUMMARY"
             sleep 15; keys "," "command down"; sleep 3; ax xpress About; sleep 3
             for i in $(seq 1 10); do ax exact "Update and restart" >/dev/null && break; sleep 1; done
