@@ -11,7 +11,9 @@ import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/editor_workspace.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note_days.dart';
+import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/pages/page_document.dart' show PageKind;
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
@@ -36,11 +38,12 @@ import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/spaces_rail.dart';
 import 'package:kapy_notes/core/theme.dart'
-    show AppFonts, CalcPaletteAccess, waitingMarker;
+    show AppFonts, CalcPaletteAccess, KapyIcons, waitingMarker;
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_kapy_ai.dart';
-import 'support/sharing_devices.dart' show Device;
+import 'kapy_icon_finder.dart';
+import 'support/sharing_devices.dart' show Device, sharePageOf;
 import 'sync/fake_server.dart';
 import 'sync/sharing_section_test.dart' show namePeople;
 import 'test_fonts.dart';
@@ -1284,6 +1287,87 @@ void main() {
       );
     });
   }
+
+  testWidgets('beside a window, a note out as a page carries the shared '
+      'sign under its title and in the list; pressing it opens Share, and it '
+      'goes with the page', (tester) async {
+    await signIn(tester);
+    late Note trip;
+    await tester.runAsync(() async {
+      trip = notes.create(body: 'Lisbon trip\nPack light.');
+      notes.create(body: 'Bank details');
+      await account.sync!.syncNow();
+      await account.pages!.make(
+        trip,
+        kind: PageKind.note,
+        draft: sharePageOf(trip).draft(null),
+      );
+    });
+    await pumpApp(tester, phone: false);
+    await tester.tap(
+      find
+          .descendant(
+            of: find.byType(Sidebar),
+            matching: find.text('Lisbon trip'),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+
+    final sign = find.byKey(const ValueKey('note-shared-sign'));
+    expect(
+      find.descendant(of: sign, matching: find.text('Shared · a page')),
+      findsOneWidget,
+    );
+    final row = find.ancestor(
+      of: find.byKey(const ValueKey('note-row-shared')),
+      matching: find.byType(NoteListRowFace),
+    );
+    expect(row, findsOneWidget);
+    expect(tester.widget<NoteListRowFace>(row).note.id, trip.id);
+    expect(
+      find.descendant(of: row, matching: findKapyIcon(KapyIcons.shareRounded)),
+      findsOneWidget,
+    );
+
+    await tester.tap(sign);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('share-copy-text')), findsOneWidget);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+
+    await tester.runAsync(() => account.pages!.switchOff(trip.id));
+    await tester.pumpAndSettle();
+    expect(sign, findsNothing);
+    expect(find.byKey(const ValueKey('note-row-shared')), findsNothing);
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('beside a window, a note shared with one person and out as a '
+      'page says both', (tester) async {
+    await signIn(tester);
+    final mine = await shareWithPriya(tester);
+    await tester.runAsync(
+      () => account.pages!.make(
+        notes.byId(mine)!,
+        kind: PageKind.note,
+        draft: sharePageOf(notes.byId(mine)!).draft(null),
+      ),
+    );
+    await pumpApp(tester, phone: false);
+    await openTab(tester, SidebarTab.mine, phone: false);
+    await tester.tap(
+      find
+          .descendant(
+            of: find.byType(Sidebar),
+            matching: find.text('Trip budget'),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Shared · a page and 1 person'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+  });
 
   group("a phone row's swipe in Shared", () {
     /// Priya shares Packing list with Sam, who joins, and Sam shares Trip

@@ -3,6 +3,7 @@ import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/ui/hugged_text.dart';
 import 'package:kapy_notes/ui/notes_list.dart';
+import 'package:kapy_notes/ui/shared_sign.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'kapy_icon_finder.dart';
@@ -175,7 +176,7 @@ void main() {
                 selected: false,
                 hovering: false,
                 locked: true,
-                shared: true,
+                shared: const SharedSign(page: false, withPeople: true),
                 previews: true,
               ),
             ),

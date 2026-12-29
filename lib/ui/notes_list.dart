@@ -28,6 +28,7 @@ import 'hugged_text.dart';
 import 'note_hover_preview.dart' show NotePreviewQuiet;
 import 'notebook_cover.dart' show NotebookMark;
 import 'notes_grouping.dart';
+import 'shared_sign.dart';
 import 'sidebar.dart' show archiveIcon, hiddenIcon, trashIcon;
 import 'tag_colours.dart';
 import 'tag_ui.dart';
@@ -310,7 +311,7 @@ class PhoneCardFace extends StatelessWidget {
     required this.selected,
     this.day,
     this.locked = false,
-    this.shared = false,
+    this.shared,
     this.picking,
   });
 
@@ -348,7 +349,7 @@ class PhoneCardFace extends StatelessWidget {
   final String? day;
   final bool selected;
   final bool locked;
-  final bool shared;
+  final SharedSign? shared;
 
   /// Ticked or not while notes are being picked; null otherwise.
   final bool? picking;
@@ -449,7 +450,7 @@ class _MetaRow extends StatelessWidget {
   /// Up to two glyphs for what the note holds besides words.
   final List<KapyIconData> types;
   final bool locked;
-  final bool shared;
+  final SharedSign? shared;
   final List<TagMark> tags;
   final Color ground;
 
@@ -470,7 +471,7 @@ class _MetaRow extends StatelessWidget {
     final scaler = MediaQuery.textScalerOf(context);
     final flags = [
       if (locked) KapyIcons.lockRounded,
-      if (shared) KapyIcons.groupOutlined,
+      if (shared case final sign?) sign.icon,
     ];
 
     return LayoutBuilder(
@@ -560,7 +561,7 @@ class NoteListRowFace extends StatelessWidget {
     this.viewOnly = false,
     this.ringed = false,
     this.locked = false,
-    this.shared = false,
+    this.shared,
     this.pinned = false,
     this.picking,
     this.touch = false,
@@ -606,7 +607,7 @@ class NoteListRowFace extends StatelessWidget {
   final bool hovering;
   final bool ringed;
   final bool locked;
-  final bool shared;
+  final SharedSign? shared;
 
   /// Whether a desktop's row carries the pin, before its other marks, where
   /// the list shows its pinned notes among the rest.
@@ -738,7 +739,7 @@ class NoteListRowFace extends StatelessWidget {
     final two = previews || snippet != null;
     final quiet = marked ? palette.textSecondary : palette.textTertiary;
     final glyph = AppPlatform.hasPointer ? 14.0 : 16.0;
-    final changedNote = shared
+    final changedNote = shared?.withPeople ?? false
         ? 'Changed on another device or by someone you share it with'
         : 'Changed on another device';
     final time = _marked(
@@ -804,13 +805,13 @@ class NoteListRowFace extends StatelessWidget {
           color: quiet,
           semanticLabel: 'View only',
         ),
-      if (shared)
+      if (shared case final sign?)
         KapyIcon(
-          KapyIcons.groupOutlined,
+          sign.icon,
           key: const ValueKey('note-row-shared'),
           size: glyph,
           color: quiet,
-          semanticLabel: 'Shared',
+          semanticLabel: sign.label,
         ),
     ];
     final scale = MediaQuery.textScalerOf(context);
@@ -1097,7 +1098,8 @@ class NoteListRowFace extends StatelessWidget {
   /// [viewOnly], a quiet 14 pt icon 6 from its words. Each is 12 from the
   /// next. Empty when it holds only words and nobody else is in it. Who it is
   /// shared with is its people's faces, or the heading over it in Shared,
-  /// never a mark here.
+  /// never a mark here; a page of it, which has no faces, is the shared sign
+  /// last.
   List<Widget> _holdsOf(BuildContext context) {
     final palette = context.palette;
     final scheme = Theme.of(context).colorScheme;
@@ -1193,6 +1195,14 @@ class NoteListRowFace extends StatelessWidget {
       if (pictures > 0) tiled(lit(NoteMedia.image.icon), '$pictures'),
       if (locked) hold(mark(KapyIcons.lockRounded)),
       if (viewOnly) hold(mark(KapyIcons.visibilityOutlined), 'View only'),
+      if (shared case final sign? when sign.page)
+        KapyIcon(
+          sign.icon,
+          key: const ValueKey('note-row-page'),
+          size: 14,
+          color: ink,
+          semanticLabel: sign.label,
+        ),
     ];
   }
 }
@@ -1367,7 +1377,7 @@ class DrawingCardFace extends StatelessWidget {
     required this.hovering,
     this.ringed = false,
     this.locked = false,
-    this.shared = false,
+    this.shared,
     this.picking,
   });
 
@@ -1383,7 +1393,7 @@ class DrawingCardFace extends StatelessWidget {
   final bool hovering;
   final bool ringed;
   final bool locked;
-  final bool shared;
+  final SharedSign? shared;
   final bool? picking;
 
   @override
@@ -1464,12 +1474,12 @@ class DrawingCardFace extends StatelessWidget {
                   color: quiet,
                   semanticLabel: 'Locked',
                 ),
-              if (shared)
+              if (shared case final sign?)
                 KapyIcon(
-                  KapyIcons.groupOutlined,
+                  sign.icon,
                   size: 14,
                   color: quiet,
-                  semanticLabel: 'Shared',
+                  semanticLabel: sign.label,
                 ),
               Text(date, maxLines: 1, style: NoteListRowFace.timeStyle(quiet)),
             ],

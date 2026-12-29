@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 import 'package:file_selector/file_selector.dart' show XFile;
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable, setEquals;
 import 'package:flutter/gestures.dart' show GestureBinding;
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
@@ -23,6 +23,7 @@ import 'package:material_ui/material_ui.dart';
 import '../ai/note_media.dart' show drawingPicture;
 import '../pages/page_builder.dart';
 import '../pages/page_document.dart' show PageKind;
+import '../pages/note_pages.dart' show LivePage;
 import '../audio/noise_removals.dart';
 import '../calendar/calendar_agenda.dart';
 import '../calendar/calendar_model.dart';
@@ -136,6 +137,7 @@ import '../sync/presence.dart';
 import '../sync/spaces.dart';
 import '../data/rates.dart';
 import 'share_dialog.dart';
+import 'shared_sign.dart';
 import '../data/shortcut_prefs.dart';
 import '../data/store_updates.dart';
 import '../data/task_folds.dart';
@@ -1060,6 +1062,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.account?.addListener(_offerRecoveryKey);
     widget.account?.addListener(_tellStorageFull);
     widget.account?.addListener(_rememberSignedIn);
+    widget.account?.addListener(_followPages);
     _rememberSignedIn();
     // The system-wide new-note shortcut has already raised the window by the
     // time this runs; the note itself is this page's to make.
@@ -1173,6 +1176,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.account?.removeListener(_offerRecoveryKey);
     widget.account?.removeListener(_rememberSignedIn);
     widget.account?.removeListener(_tellStorageFull);
+    widget.account?.removeListener(_followPages);
     widget.desktopIntegration?.onNewNoteRequested = null;
     widget.desktopIntegration?.onOpenRequested = null;
     widget.desktopIntegration?.window = null;
@@ -4836,6 +4840,27 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// A device that has been signed in had its notes in the account too, so
   /// the hint that they are only on this device is never for it, and signed
   /// out it asks to sign in again.
+  /// The notes out as a page when the list and the open note last showed
+  /// their signs.
+  Set<String> _paged = const {};
+
+  /// A page made or switched off shows, or takes away, its note's sign.
+  void _followPages() {
+    final paged = {
+      for (final page in widget.account?.pages?.all ?? const <LivePage>[])
+        page.noteId,
+    };
+    if (setEquals(paged, _paged)) return;
+    setState(() => _paged = paged);
+  }
+
+  /// What of [note] is out, for its sign in the list and under its title.
+  SharedSign? _sharedSignOf(Note note) => SharedSign.of(
+    note,
+    sharing: widget.account?.sharing,
+    pages: widget.account?.pages,
+  );
+
   void _rememberSignedIn() {
     if (widget.account?.state == AccountState.ready) {
       widget.prefs.markWasSignedIn();
@@ -9821,6 +9846,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       onShare: _shareNote,
                       onSaveAsFile: _saveAsFileById,
                       sharing: widget.account?.sharing,
+                      pages: widget.account?.pages,
                       collaborators:
                           widget.account?.sync?.collaboratorsByNote ?? const {},
                       onOpenPerson: widget.account?.sharing == null
@@ -13232,6 +13258,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       onShare: _shareNote,
       onSaveAsFile: _saveAsFileById,
       sharing: widget.account?.sharing,
+      pages: widget.account?.pages,
       onOpenPerson: widget.account?.sharing == null ? null : _openPerson,
       onStartSharing: widget.account?.sharing == null ? null : _startSharing,
       collaborators: widget.account?.sync?.collaboratorsByNote ?? const {},
@@ -14105,6 +14132,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           onReadOnlyPressed: _limitHolds(note)
               ? () => unawaited(_explainNoteLimit(creating: false))
               : null,
+          sharedSign: _sharedSignOf(note),
+          onSharedSign: () => _shareNote(note.id),
           onDocumentChanged: (body, formats, attachments, edit) =>
               _updateDocument(note.id, body, formats, attachments, edit),
           storedDocument: () => _storedDocument(note.id),
@@ -14232,6 +14261,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           onReadOnlyPressed: _limitHolds(note)
               ? () => unawaited(_explainNoteLimit(creating: false))
               : null,
+          sharedSign: _sharedSignOf(note),
+          onSharedSign: () => _shareNote(note.id),
           onDocumentChanged: (body, formats, attachments, edit) =>
               _updateDocument(note.id, body, formats, attachments, edit),
           storedDocument: () => _storedDocument(note.id),

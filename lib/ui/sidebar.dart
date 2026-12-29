@@ -20,6 +20,7 @@ import '../data/folders.dart';
 import '../data/layout_prefs.dart' show LayoutPrefs, NotesGrouping;
 import '../data/note.dart';
 import '../data/shortcut_prefs.dart';
+import '../pages/note_pages.dart' show NotePages;
 import '../sync/presence.dart';
 import '../sync/safety.dart';
 import '../sync/sharing.dart';
@@ -48,6 +49,7 @@ import 'notes_grouping.dart';
 import 'reminders/reminder_notices.dart' show ReminderIcons;
 import 'reminders/reminder_time.dart' show atMinute, listWhen;
 import 'notes_list.dart';
+import 'shared_sign.dart';
 import 'note_lift.dart';
 import 'notebook_actions.dart' show NotebookNameField, phonePinsShown;
 import 'notebook_cover.dart' show lookOf;
@@ -208,6 +210,7 @@ class Sidebar extends StatelessWidget {
     this.onShare,
     this.onSaveAsFile,
     this.sharing,
+    this.pages,
     this.searchPlaceholder = 'Search',
     this.archiveShortcut,
     this.archiveMode = false,
@@ -352,6 +355,9 @@ class Sidebar extends StatelessWidget {
   /// Names the spaces shared notes are in. Null until the account is
   /// unlocked; the list then reads exactly as it did before sharing existed.
   final Sharing? sharing;
+
+  /// The notes out as a page, which their rows' sign says.
+  final NotePages? pages;
 
   /// What a phone's search field reads at rest.
   final String searchPlaceholder;
@@ -1488,6 +1494,7 @@ extension on Sidebar {
     displayTime: displayTime,
     selected: note.id == selectedId,
     shared: shared,
+    sign: SharedSign.of(note, sharing: sharing, pages: pages),
     pinned: pinnedNoteIds.contains(note.id),
     pinMark:
         !phone &&
@@ -4655,6 +4662,7 @@ class NoteRow extends StatefulWidget {
     this.pinned = false,
     this.pinMark = false,
     this.shared = false,
+    this.sign,
     this.collaborators = const [],
     this.shareGroup,
     this.viewOnly = false,
@@ -4818,6 +4826,9 @@ class NoteRow extends StatefulWidget {
   /// Whether the note is in a shared space, which the row marks so a person
   /// typing knows somebody else can see it.
   final bool shared;
+
+  /// What of the note is out, which the row's sign says.
+  final SharedSign? sign;
 
   /// Whoever else has the note open right now. While anybody does, the row
   /// says who in place of when it was last changed.
@@ -5178,7 +5189,7 @@ class _NoteRowState extends State<NoteRow> {
         day: day,
         selected: selected,
         locked: widget.locked,
-        shared: widget.shared,
+        shared: widget.sign,
         picking: picking,
       ),
       NoteRowStyle.tile => NotePinTile(
@@ -5197,7 +5208,7 @@ class _NoteRowState extends State<NoteRow> {
         hovering: lit,
         ringed: ringed,
         locked: widget.locked,
-        shared: widget.shared,
+        shared: widget.sign,
         picking: picking,
       ),
       NoteRowStyle.phoneFiled => PhoneTreeNoteFace(
@@ -5257,7 +5268,7 @@ class _NoteRowState extends State<NoteRow> {
         hovering: lit,
         ringed: ringed,
         locked: widget.locked,
-        shared: widget.shared,
+        shared: widget.sign,
         pinned: !touch && widget.pinMark,
         picking: picking,
         changedElsewhere: !touch && widget.changedElsewhere,
