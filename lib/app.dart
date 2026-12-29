@@ -29,6 +29,7 @@ import 'core/region_time.dart';
 import 'core/phone_keyboard.dart';
 import 'core/appearance.dart';
 import 'core/desktop_integration.dart';
+import 'core/one_copy.dart';
 import 'audio/noise_background.dart';
 import 'audio/noise_removal.dart';
 import 'audio/noise_removals.dart';
@@ -1736,6 +1737,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
 
   @override
   Future<AppExitResponse> didRequestAppExit() async {
+    // Where a Mac's Quit, the Dock's, logging out and an update's restart
+    // arrive: a second copy opened from now on waits for this one to go.
+    unawaited(OneCopy.quitting());
     await _finishRecordingThenFlush();
     return AppExitResponse.exit;
   }

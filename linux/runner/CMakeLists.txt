@@ -28,4 +28,16 @@ add_definitions(-DAPPLICATION_ID="${APPLICATION_ID}")
 target_link_libraries(${BINARY_NAME} PRIVATE flutter)
 target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GTK)
 
+# libgcc_s first among the libraries the executable needs. Since Flutter 3.50,
+# libflutter_linux_gtk.so exports a C++ unwinder of its own (_Unwind_*), and
+# the loader takes each symbol from the first library in that list that has
+# it. With the plugins and the engine ahead of libgcc_s, an exception a plugin
+# throws is raised by libgcc_s and unwound by the engine's copy, which can't
+# read it: the process aborts in std::terminate before the plugin's catch runs
+# (the secure storage plugin, whenever the keyring answers with an error or a
+# locked keyring's prompt is dismissed). First in the list, libgcc_s's
+# unwinder is the one every library uses, as it was before 3.50.
+target_link_options(${BINARY_NAME} PRIVATE
+  "LINKER:--push-state,--no-as-needed" "-lgcc_s" "LINKER:--pop-state")
+
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
