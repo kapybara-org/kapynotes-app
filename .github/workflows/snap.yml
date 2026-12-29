@@ -150,7 +150,7 @@ jobs:
         run: |
           sudo sh .github/apt-mirrors.sh
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb x11-utils x11-apps dbus python3
+          sudo apt-get install -y --no-install-recommends xvfb x11-utils x11-apps dbus-user-session python3
           sudo snap install snapcraft --classic
 
       # On the host rather than in LXD: the runner is already a clean

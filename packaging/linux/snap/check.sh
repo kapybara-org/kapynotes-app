@@ -8,7 +8,8 @@
 # snap.yml runs it on GitHub's Ubuntu 24.04 runner, as the user, with sudo
 # for snap itself. The machine must hold no kapy-notes snap and no
 # ~/.local/share/com.kapybara.kapynotes of its own: the check removes both.
-# With no session bus or display it starts its own (Xvfb, dbus-daemon).
+# With no display it starts its own Xvfb, and with no login session, a
+# lingering user manager (dbus-user-session).
 #
 # The snap gets kapynotes-data connected, as the store's auto-connection
 # would, and then must:
@@ -52,14 +53,17 @@ say "a clean machine"
 sudo snap remove --purge kapy-notes >/dev/null 2>&1 || true
 rm -rf "$notes"
 
+# snap run puts the app in a scope of its own through the user's systemd,
+# so a machine with no login session, such as a CI runner, gets one: a
+# lingering user manager, with its session bus.
 uid="$(id -u)"
-export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$uid}"
-[[ -d "$XDG_RUNTIME_DIR" ]] || sudo install -d -m 700 -o "$uid" -g "$(id -g)" "$XDG_RUNTIME_DIR"
-if [[ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
-  dbus-daemon --session --address="unix:path=$XDG_RUNTIME_DIR/bus" --nofork --nopidfile &
-  started+=("$!")
-  export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+export XDG_RUNTIME_DIR="/run/user/$uid"
+if [[ ! -S "$XDG_RUNTIME_DIR/bus" ]]; then
+  sudo loginctl enable-linger "$(id -un)"
+  for _ in $(seq 50); do [[ -S "$XDG_RUNTIME_DIR/bus" ]] && break; sleep 0.2; done
+  [[ -S "$XDG_RUNTIME_DIR/bus" ]] || fail "no user session bus at $XDG_RUNTIME_DIR/bus"
 fi
+export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
 if [[ -z "${DISPLAY:-}" ]]; then
   Xvfb :95 -screen 0 1280x800x24 -nolisten tcp &
   started+=("$!")
@@ -79,7 +83,7 @@ shot() {
 }
 
 # The confined process itself: snap run execs into the binary.
-app_pid() { pgrep -u "$uid" -f "^/snap/kapy-notes/[^/]+/lib/kapynotes/kapynotes" | head -1; }
+app_pid() { pgrep -u "$uid" -f "^/snap/kapy-notes/[^/]+/lib/kapynotes/kapynotes" | head -1 || true; }
 
 # start <step>: starts the app, waits CHECK_SECONDS and checks it is up.
 start() {
