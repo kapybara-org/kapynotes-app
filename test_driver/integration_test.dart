@@ -1244,25 +1244,28 @@ Future<String?> _tapByFeel(String device, String label) async {
   Point<num> middle(Rectangle<num> frame) =>
       Point(frame.left + frame.width / 2, frame.top + frame.height / 2);
 
+  // A look after the tap only goes in the log: what came up over Safari
+  // can be missing from AXe's read, as Safari's sheet was, so a tap that
+  // worked could still read as [label].
   Future<String?> tapAt(Point<num> point) async {
     final where = '${point.x.round()},${point.y.round()}';
-    for (var tap = 0; tap < 2; tap++) {
-      stderr.writeln('Tapping $label at $where');
-      final tapped = await Process.run('axe', [
-        'tap',
-        '-x',
-        '${point.x.round()}',
-        '-y',
-        '${point.y.round()}',
-        '--udid',
-        device,
-      ]);
-      if (tapped.exitCode != 0) return 'axe tap: ${tapped.stderr}'.trim();
-      await Future<void>.delayed(const Duration(seconds: 3));
-      final after = await _elementsAt(device, point);
-      if (after == null || !named(after.firstOrNull)) return null;
+    stderr.writeln('Tapping $label at $where');
+    final tapped = await Process.run('axe', [
+      'tap',
+      '-x',
+      '${point.x.round()}',
+      '-y',
+      '${point.y.round()}',
+      '--udid',
+      device,
+    ]);
+    if (tapped.exitCode != 0) return 'axe tap: ${tapped.stderr}'.trim();
+    await Future<void>.delayed(const Duration(seconds: 3));
+    final after = await _elementsAt(device, point);
+    if (named(after?.firstOrNull)) {
+      stderr.writeln('$label still reads at $where 3 s after the tap');
     }
-    return '$label was still at $where after two taps';
+    return null;
   }
 
   var seen = '';
@@ -1270,7 +1273,7 @@ Future<String?> _tapByFeel(String device, String label) async {
   for (var y = 400; y <= 850; y += 30) {
     for (var x = 20; x <= 380; x += 40) {
       if (DateTime.now().isAfter(until)) {
-        return 'no $label by feel in 90 s$seen';
+        return 'no $label by feel in 90 s, up to $x,$y$seen';
       }
       final there = await _elementsAt(device, Point(x, y));
       if (there == null || there.isEmpty) continue;
