@@ -339,7 +339,18 @@ void main() {
   group('a folder that can\'t be finished', () {
     Future<void> spoil(Directory folder) async {
       final file = File('${folder.path}/${MeetingFolder.manifestName}');
-      Map manifest() => jsonDecode(file.readAsStringSync()) as Map;
+      // On Windows the recorder replacing it holds it for a moment.
+      Map manifest() {
+        for (var tries = 1; ; tries++) {
+          try {
+            return jsonDecode(file.readAsStringSync()) as Map;
+          } on PathAccessException {
+            if (tries == 50) rethrow;
+            sleep(const Duration(milliseconds: 5));
+          }
+        }
+      }
+
       while (!(manifest()['pieces'] as Map).containsKey('1')) {
         await settle();
       }

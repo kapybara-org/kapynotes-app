@@ -37,7 +37,7 @@ import 'audio/recording_file.dart';
 import 'audio/voice_player.dart';
 import 'data/voice_prefs.dart';
 import 'meetings/call_sense.dart';
-import 'meetings/mac_meeting_audio.dart';
+import 'meetings/linux_meeting_audio.dart';
 import 'meetings/meeting_audio.dart';
 import 'meetings/meeting_control.dart';
 import 'meetings/meeting_folder.dart';
@@ -49,8 +49,10 @@ import 'sync/device_name.dart';
 import 'meetings/meeting_prefs.dart';
 import 'meetings/meeting_recorder.dart';
 import 'meetings/meeting_rules.dart';
+import 'meetings/platform_meeting_audio.dart';
 import 'core/meeting_control_panel.dart';
 import 'ui/meeting_control.dart';
+import 'ui/meeting_notification.dart';
 import 'speech/apple_summarizer.dart';
 import 'speech/apple_transcriber.dart';
 import 'speech/cloud_access.dart';
@@ -261,8 +263,9 @@ class KapyNotesApp extends StatefulWidget {
   final CalendarTimes? calendarTimes;
 
   /// What the computer says of calls and records them with, for a test to
-  /// hand over. Left out, a Mac's own; nothing elsewhere.
-  final MacMeetingAudio? meetingAudio;
+  /// hand over. Left out, the computer's own on a Mac or Windows; nothing
+  /// elsewhere.
+  final PlatformMeetingAudio? meetingAudio;
 
   @override
   State<KapyNotesApp> createState() => _KapyNotesAppState();
@@ -359,13 +362,14 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   TranscriptionQueue? _transcriptions;
   VoicePrefs? _voicePrefs;
 
-  /// The person's choices about meetings, and what the Mac says of calls:
-  /// only on a Mac, the one computer that records meetings so far.
+  /// The person's choices about meetings, and what the computer says of
+  /// calls: only on a Mac and on Windows, the computers that record meetings
+  /// so far.
   MeetingPrefs? _meetingPrefs;
 
   /// Lets the sound go on its day while the app stays open.
   Timer? _soundSweep;
-  MacMeetingAudio? _meetingAudio;
+  MeetingAudio? _meetingAudio;
   StreamSubscription<CallChange>? _meetingCalls;
   CallSense? _meetingSense;
 
@@ -374,6 +378,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   MeetingRecorder? _meetingRecorder;
   MeetingControl? _meetingControl;
   MeetingControlPanel? _meetingPanel;
+  MeetingNotification? _meetingNotification;
 
   /// Writes each kept recording up into its meeting's note.
   MeetingNotes? _meetingNotes;
@@ -623,10 +628,12 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     _recording.onFlush = _flushAfterHydration;
     _voicePrefs = VoicePrefs(widget.store);
     widget.notes.cleanCopies.onSweep = _voicePrefs!.keepNoiseOff;
-    final meetingAudio =
+    final MeetingAudio? meetingAudio =
         widget.meetingAudio ??
-        (AppPlatform.isMacOS && !AppPlatform.isFlutterTest
-            ? MacMeetingAudio()
+        (AppPlatform.isDesktop && !AppPlatform.isFlutterTest
+            ? (AppPlatform.isLinux
+                  ? LinuxMeetingAudio()
+                  : PlatformMeetingAudio())
             : null);
     if (meetingAudio != null) {
       final prefs = _meetingPrefs = MeetingPrefs(widget.store);
@@ -1111,8 +1118,12 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   /// Watches for calls. Where the live control can be shown, asks about
   /// them and records as Settings › Meetings says; elsewhere a call only
   /// adds its app there. Watching asks for no permission.
-  Future<void> _startMeetings(MeetingPrefs prefs, MacMeetingAudio audio) async {
-    if (!await MeetingControlPanel.supported()) {
+  Future<void> _startMeetings(MeetingPrefs prefs, MeetingAudio audio) async {
+    final surface = await meetingSurface(
+      panel: MeetingControlPanel.supported,
+      notifications: _linuxNotifications(),
+    );
+    if (surface == MeetingSurface.none) {
       if (!mounted) return;
       final sense = _meetingSense = CallSense();
       _meetingCalls = audio.calls.listen(sense.add);
@@ -1124,14 +1135,22 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       return;
     }
     if (!mounted) return;
+    final rule = meetingRule(
+      prefs,
+      readMeetings: _calendars.readMeetings,
+      calendarConnected: _calendars.anyConnected,
+    );
+    final notifications = _linuxNotifications();
     final recorder = _meetingRecorder = MeetingRecorder(
       audio: audio,
       folders: _meetingsFolder,
-      rule: meetingRule(
-        prefs,
-        readMeetings: _calendars.readMeetings,
-        calendarConnected: _calendars.anyConnected,
-      ),
+      // Where a notification is the control, a call is let be while the
+      // desktop has this app's notifications switched off: nothing would
+      // show a question, or a recording that started by itself.
+      rule: surface == MeetingSurface.notification && notifications != null
+          ? (call) async =>
+                await notifications.allowed() ? rule(call) : MeetingStart.never
+          : rule,
       stopWithCall: () => prefs.stopWhenCallEnds,
       callOnCalendar: () async {
         final now = DateTime.now();
@@ -1147,7 +1166,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       prefs: prefs,
       copy: (text) => Clipboard.setData(ClipboardData(text: text)),
       microphoneSettings: microphoneSettingsUrl() != null,
-      microphoneRefused: audio.microphoneRefused,
+      microphoneRefused: switch (audio) {
+        PlatformMeetingAudio() => audio.microphoneRefused,
+        _ => null,
+      },
       languageGap: () async => await _meetingLanguage?.gap(),
       meetingNow: () async {
         final now = DateTime.now();
@@ -1162,7 +1184,18 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     );
     control.hasRoom = recorder.hasRoom = _meetingHasRoom;
     setState(() {
-      _meetingPanel = MeetingControlPanel(control: control, prefs: prefs);
+      if (surface == MeetingSurface.panel) {
+        _meetingPanel = MeetingControlPanel(control: control, prefs: prefs);
+      } else {
+        _meetingNotification = MeetingNotification(
+          control: control,
+          notifications: _linuxNotifications()!,
+          openNote: _openMeetingNote,
+          activate: (token) => const MethodChannel(
+            'kapynotes/meeting_control',
+          ).invokeMethod<void>('activationToken', token),
+        );
+      }
     });
     _meetingDevice = await thisDeviceName() ?? '';
     if (!mounted) return;
@@ -1232,6 +1265,18 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     if (hydration != null) await hydration;
     if (mounted) await widget.notes.sweepMeetingFolders();
   }
+
+  /// GNOME on Wayland's stand-in for the control's window, reached once.
+  DesktopNotifications? _linuxNotifications() {
+    if (!AppPlatform.isLinux) return null;
+    try {
+      return _notifications ??= DbusNotifications();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  DesktopNotifications? _notifications;
 
   /// A recording that was kept goes to its meeting's note; one split goes
   /// on being the same meeting's.
@@ -1614,6 +1659,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     _meetingLimit?.removeListener(_meetingRoomChanged);
     _meetingSense?.dispose();
     _meetingPanel?.dispose();
+    _meetingNotification?.dispose();
     if (_meetingNotes != null) widget.notes.sweepMeetings = null;
     _meetingNotes?.dispose();
     _meetingControl?.dispose();
@@ -1901,7 +1947,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                     transcriptions: _transcriptions,
                     voicePrefs: _voicePrefs,
                     meetingPrefs: _meetingPrefs,
-                    meetingAppIcon: _meetingAudio?.appIcon,
+                    meetingAppIcon: switch (_meetingAudio) {
+                      final PlatformMeetingAudio audio => audio.appIcon,
+                      _ => null,
+                    },
                     meetingLineEdits: _meetingLineEdits.stream,
                     meetingNotesToRead: _meetingNotesToRead.stream,
                     meetingControl: _meetingControl,

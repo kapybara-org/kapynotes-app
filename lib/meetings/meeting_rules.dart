@@ -25,6 +25,54 @@ const Set<String> macBrowsers = {
   'app.zen-browser.zen',
 };
 
+/// Browsers on Windows, by the lower-case name of their exe, which is what
+/// the Windows recorder reports as an app's bundle id.
+const Set<String> windowsBrowsers = {
+  'chrome.exe',
+  'msedge.exe',
+  'firefox.exe',
+  'brave.exe',
+  'opera.exe',
+  'opera_gx.exe',
+  'vivaldi.exe',
+  'arc.exe',
+  'zen.exe',
+  'chromium.exe',
+  'iexplore.exe',
+};
+
+/// Browsers on Linux, by the name of the program holding the microphone,
+/// which is what the Linux recorder reports as an app's bundle id (the
+/// sound server's application.process.binary).
+const Set<String> linuxBrowsers = {
+  'chrome',
+  'google-chrome',
+  'google-chrome-stable',
+  'google-chrome-beta',
+  'google-chrome-unstable',
+  'chromium',
+  'chromium-browser',
+  'firefox',
+  'firefox-bin',
+  'firefox-esr',
+  'librewolf',
+  'floorp',
+  'waterfox',
+  'msedge',
+  'microsoft-edge',
+  'microsoft-edge-stable',
+  'brave',
+  'brave-browser',
+  'opera',
+  'vivaldi',
+  'vivaldi-bin',
+  'zen',
+  'zen-bin',
+  'epiphany',
+  'WebKitWebProcess',
+  'WebKitGPUProcess',
+};
+
 /// How early a meeting counts as on: people join a few minutes before.
 const Duration meetingEarly = Duration(minutes: 5);
 
@@ -89,7 +137,10 @@ MeetingStart? meetingStartFor(
   if (id.isNotEmpty && prefs.app(id)?.on == false) return null;
   final needsMeeting =
       id.isEmpty ||
-      (macBrowsers.contains(id) && calendarConnected) ||
+      ((macBrowsers.contains(id) ||
+              windowsBrowsers.contains(id) ||
+              linuxBrowsers.contains(id)) &&
+          calendarConnected) ||
       prefs.calendarOnly;
   if (needsMeeting && meeting == null) return null;
   final own = meeting == null

@@ -31,7 +31,6 @@ import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
-import 'package:kapy_notes/meetings/mac_meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_control.dart';
 import 'package:kapy_notes/meetings/meeting_notes.dart';
@@ -39,6 +38,7 @@ import 'package:kapy_notes/meetings/meeting_outline.dart';
 import 'package:kapy_notes/meetings/meeting_prefs.dart';
 import 'package:kapy_notes/meetings/meeting_recorder.dart'
     show Asked, InProgress, OffTheRecord;
+import 'package:kapy_notes/meetings/platform_meeting_audio.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:kapy_notes/ui/home_page.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -52,7 +52,7 @@ const _zoom = CallApp(pid: 501, bundleId: 'us.zoom.xos', name: 'zoom.us');
 const _panel = MethodChannel('kapynotes/meeting_control');
 
 /// The Mac's meeting audio, as [FakeMeetingAudio] plays it.
-class _MacAudio extends FakeMeetingAudio implements MacMeetingAudio {
+class _MacAudio extends FakeMeetingAudio implements PlatformMeetingAudio {
   @override
   Future<bool> microphoneRefused() async => false;
 

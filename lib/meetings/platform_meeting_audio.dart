@@ -2,13 +2,18 @@ import 'package:flutter/services.dart';
 
 import 'meeting_audio.dart';
 
-/// The Mac's [MeetingAudio], over macos/Runner/MeetingAudio.swift.
+/// The desktop's [MeetingAudio], over the same channels on each system:
 ///
-/// macOS 14.2 and later hear the call through a Core Audio process tap of
-/// everything but Kapy Notes, and say which apps hold the microphone. Older
-/// Macs hear the room only and notice no calls.
-class MacMeetingAudio implements MeetingAudio {
-  MacMeetingAudio({
+/// - Mac, macos/Runner/MeetingAudio.swift. macOS 14.2 and later hear the call
+///   through a Core Audio process tap of everything but Kapy Notes, and say
+///   which apps hold the microphone. Older Macs hear the room only and notice
+///   no calls.
+/// - Windows, windows/runner/meeting_audio.cpp. Build 20348 and later hear the
+///   call through process loopback of everything but Kapy Notes; older ones
+///   hear the room only. Every Windows says which apps hold the microphone,
+///   each app named by its lower-case exe, `zoom.exe`, as its bundle id.
+class PlatformMeetingAudio implements MeetingAudio {
+  PlatformMeetingAudio({
     MethodChannel channel = const MethodChannel(channelName),
     EventChannel events = const EventChannel(eventsName),
     EventChannel calls = const EventChannel(callsName),
@@ -71,7 +76,7 @@ class MacMeetingAudio implements MeetingAudio {
   Future<void> stop() => _channel.invokeMethod<void>('stop');
 
   /// Whether the person has said no to the microphone. Asks nothing, and
-  /// false when the Mac can't say.
+  /// false when the computer can't say.
   Future<bool> microphoneRefused() async {
     try {
       return await _channel.invokeMethod<bool>('microphoneRefused') ?? false;

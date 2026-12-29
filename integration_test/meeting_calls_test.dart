@@ -29,7 +29,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kapy_notes/meetings/mac_meeting_audio.dart';
+import 'package:kapy_notes/meetings/platform_meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_recorder.dart';
 
@@ -102,7 +102,7 @@ void main() {
       String at() =>
           '${(DateTime.now().difference(started).inMilliseconds / 1000).toStringAsFixed(1)} s';
       final temp = await Directory.systemTemp.createTemp('kapy-meeting-calls');
-      final audio = MacMeetingAudio();
+      final audio = PlatformMeetingAudio();
       final heard = <String>[];
       final reports = audio.calls.listen((change) {
         final line = switch (change) {
@@ -232,7 +232,7 @@ void main() {
     String at() =>
         '${(DateTime.now().difference(started).inMilliseconds / 1000).toStringAsFixed(1)} s';
     final temp = await Directory.systemTemp.createTemp('kapy-meeting-browser');
-    final audio = MacMeetingAudio();
+    final audio = PlatformMeetingAudio();
     final heard = <String>[];
     final reports = audio.calls.listen((change) {
       final line = switch (change) {
@@ -294,7 +294,7 @@ void main() {
     String at() =>
         '${(DateTime.now().difference(started).inMilliseconds / 1000).toStringAsFixed(1)} s';
     final temp = await Directory.systemTemp.createTemp('kapy-meeting-quiet');
-    final audio = MacMeetingAudio();
+    final audio = PlatformMeetingAudio();
     final voices = <String>[];
     DateTime? lastVoice;
     final events = audio.events.listen((event) {

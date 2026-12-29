@@ -1,15 +1,15 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kapy_notes/meetings/mac_meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_audio.dart';
+import 'package:kapy_notes/meetings/platform_meeting_audio.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-  const channel = MethodChannel(MacMeetingAudio.channelName);
-  const events = EventChannel(MacMeetingAudio.eventsName);
-  const calls = EventChannel(MacMeetingAudio.callsName);
+  const channel = MethodChannel(PlatformMeetingAudio.channelName);
+  const events = EventChannel(PlatformMeetingAudio.eventsName);
+  const calls = EventChannel(PlatformMeetingAudio.callsName);
 
   final called = <MethodCall>[];
 
@@ -27,23 +27,23 @@ void main() {
         return reply(call);
       });
 
-  test('what the Mac can hear', () async {
+  test('what the computer can hear', () async {
     answer((_) => 'callAndRoom');
-    expect(await MacMeetingAudio().hearing(), MeetingHearing.callAndRoom);
+    expect(await PlatformMeetingAudio().hearing(), MeetingHearing.callAndRoom);
     answer((_) => 'roomOnly');
-    expect(await MacMeetingAudio().hearing(), MeetingHearing.roomOnly);
+    expect(await PlatformMeetingAudio().hearing(), MeetingHearing.roomOnly);
     answer((_) => throw PlatformException(code: 'x'));
-    expect(await MacMeetingAudio().hearing(), MeetingHearing.roomOnly);
+    expect(await PlatformMeetingAudio().hearing(), MeetingHearing.roomOnly);
     expect(called.map((c) => c.method), everyElement('hearing'));
   });
 
   test('a runner without the channel hears the room only', () async {
-    expect(await MacMeetingAudio().hearing(), MeetingHearing.roomOnly);
+    expect(await PlatformMeetingAudio().hearing(), MeetingHearing.roomOnly);
   });
 
   test('start, pause, resume and stop reach the runner', () async {
     answer((_) => null);
-    final audio = MacMeetingAudio();
+    final audio = PlatformMeetingAudio();
     await audio.start('/meetings/a');
     await audio.pause();
     await audio.resume();
@@ -61,7 +61,7 @@ void main() {
     ]) {
       answer((_) => throw PlatformException(code: code));
       await expectLater(
-        MacMeetingAudio().start('/m'),
+        PlatformMeetingAudio().start('/m'),
         throwsA(
           isA<MeetingAudioException>()
               .having((e) => e.error, 'error', error)
@@ -97,7 +97,7 @@ void main() {
         },
       ),
     );
-    final changes = await MacMeetingAudio().calls.toList();
+    final changes = await PlatformMeetingAudio().calls.toList();
     expect(changes, hasLength(4));
     expect(changes[0], isA<CallStarted>());
     expect(changes[0].app.bundleId, 'us.zoom.xos');
@@ -131,7 +131,7 @@ void main() {
         },
       ),
     );
-    final got = await MacMeetingAudio().events.toList();
+    final got = await PlatformMeetingAudio().events.toList();
     expect(got, hasLength(6));
     final segment = got[0] as SegmentStarted;
     expect(segment.index, 2);
@@ -149,7 +149,7 @@ void main() {
       (call) =>
           (call.arguments as Map)['bundleId'] == 'us.zoom.xos' ? png : null,
     );
-    final audio = MacMeetingAudio();
+    final audio = PlatformMeetingAudio();
     expect(await audio.appIcon('us.zoom.xos'), png);
     expect(await audio.appIcon('com.example.gone'), isNull);
     expect(called.map((call) => call.method), ['appIcon', 'appIcon']);
@@ -166,7 +166,7 @@ void main() {
 
   test('whether the microphone was refused, asking nothing', () async {
     answer((call) => call.method == 'microphoneRefused' ? true : null);
-    final audio = MacMeetingAudio();
+    final audio = PlatformMeetingAudio();
     expect(await audio.microphoneRefused(), isTrue);
     answer((_) => false);
     expect(await audio.microphoneRefused(), isFalse);

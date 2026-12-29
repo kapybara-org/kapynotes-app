@@ -10,6 +10,8 @@
 #include "audio_decode.h"
 #include "caption_buttons.h"
 #include "login_item.h"
+#include "meeting_audio.h"
+#include "meeting_control_panel.h"
 #include "rich_clipboard.h"
 #include "screen_capture.h"
 #include "spell_check.h"
@@ -59,6 +61,12 @@ class FlutterWindow : public Win32Window {
       window_placement_channel_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       screen_capture_channel_;
+
+  // Meetings: the recorder and call watcher, and the live control. Before the
+  // engine goes, so a recording's pieces are closed and the control's view is
+  // let go of first.
+  std::unique_ptr<MeetingAudio> meeting_audio_;
+  std::unique_ptr<MeetingControlPanel> meeting_control_panel_;
 
   // Snap Layouts on the window buttons Dart draws.
   std::unique_ptr<CaptionButtons> caption_buttons_;
