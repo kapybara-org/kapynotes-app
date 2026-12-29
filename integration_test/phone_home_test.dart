@@ -257,13 +257,13 @@ void main() {
     expect(tester.getTopLeft(pinnedCards).dy, greaterThan(tops[0]));
     expect(tester.getBottomLeft(pinnedCards).dy, lessThan(tops[1]));
 
-    // Today's rows keep their time. A row under an earlier day's heading names
-    // its weekday, as the heading names the day (15O3-0).
+    // Every row under a day's heading says only its time, in the phone's own
+    // clock, 12- or 24-hour: the heading already names the day (KAP-997).
+    final groceriesTime = clockTime(DateTime(2000, 1, 1, 18, 40));
     for (final (title, day, stamp) in [
-      // Today's in the phone's own clock, 12- or 24-hour.
       ('Call with Arjun', 0, clockTime(DateTime(2000, 1, 1, 9, 12))),
-      ('Groceries', 1, 'Mon'),
-      ('Offsite agenda', 2, 'Sat'),
+      ('Groceries', 1, groceriesTime),
+      ('Offsite agenda', 2, clockTime(DateTime(2000, 1, 1, 10))),
     ]) {
       final top = tester.getTopLeft(row(title)).dy;
       expect(top, greaterThan(tops[day + 1]), reason: title);
@@ -279,14 +279,17 @@ void main() {
       matching: find.byType(TagDots),
     );
     expect(dots, findsOneWidget);
-    // On Home's rows the dots come before the date; only a page's rows, as
+    // On Home's rows the dots come before the time; only a page's rows, as
     // Pinned's, keep them after it in a slot of their own.
     expect(
       tester.getTopRight(dots).dx,
       lessThan(
         tester
             .getTopLeft(
-              find.descendant(of: row('Groceries'), matching: find.text('Mon')),
+              find.descendant(
+                of: row('Groceries'),
+                matching: find.text(groceriesTime),
+              ),
             )
             .dx,
       ),
