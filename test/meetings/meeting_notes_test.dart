@@ -590,6 +590,24 @@ void main() {
       expect(await language.gap(), isNull);
     });
 
+    test('a Mac with no recogniser at all writes nothing down, whatever the '
+        'language, "Detect automatically" included', () async {
+      speaks = {};
+      expect(await language.gap(), isNull);
+      expect(await language.writesNothing(), isTrue);
+      chosen = null;
+      expect(await language.writesNothing(), isTrue);
+
+      speaks = {'en'};
+      expect(await language.writesNothing(), isFalse);
+      chosen = 'hi';
+      expect(
+        await language.writesNothing(),
+        isFalse,
+        reason: 'it writes down in English instead',
+      );
+    });
+
     test('the language it is to be written down in instead is kept across '
         'a quit', () async {
       final disk = _HeldStore();

@@ -1197,6 +1197,8 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         _ => null,
       },
       languageGap: () async => await _meetingLanguage?.gap(),
+      writesNothing: () async =>
+          await _meetingLanguage?.writesNothing() ?? false,
       meetingNow: () async {
         final now = DateTime.now();
         return meetingOn(
