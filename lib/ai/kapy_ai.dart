@@ -1125,7 +1125,8 @@ class KapyMemoryNote {
 
 /// A draft kept in a note ([KapyAi.saveDraftAsNote],
 /// [KapyAi.addDraftToNote]): the note it went into, or why it couldn't, and
-/// what takes it back, which says false once the note has changed since.
+/// what takes it back, which says false once what it put there has changed:
+/// a new note changed at all, or the stretch added to a note.
 typedef KapyDraftKept = ({
   String? noteId,
   String? refused,

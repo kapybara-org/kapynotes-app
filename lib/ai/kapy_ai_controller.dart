@@ -1444,7 +1444,7 @@ class KapyAiController extends KapyAi {
   }
 
   /// [undo] as a draft kept in a note takes it back: false, and nothing
-  /// done, once the note has changed since.
+  /// done, once what it put there has changed.
   bool Function() _undoing(McpUndo undo) => () {
     if (!undo.possible()) return false;
     undo.run();
