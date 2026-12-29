@@ -80,7 +80,10 @@ void main() {
     final started = DateTime.now();
     String at() =>
         '${(DateTime.now().difference(started).inMilliseconds / 1000).toStringAsFixed(1)} s';
-    final out = Directory(Platform.environment['OUT'] ?? '/tmp/real-calls');
+    // The sandbox's own temp folder, which the job copies out.
+    final out = await Directory(
+      '${Directory.systemTemp.path}/kapy292-a2',
+    ).create(recursive: true);
     final temp = await Directory.systemTemp.createTemp('kapy-real-browsers');
     final audio = MacMeetingAudio();
     final heard = <(DateTime, String, String)>[];

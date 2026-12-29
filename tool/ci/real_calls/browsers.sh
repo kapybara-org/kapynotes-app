@@ -88,6 +88,7 @@ for db in "$system_db" "$user_db"; do
   done
   grant "$db" kTCCServiceMicrophone com.kapybara.kapynotes 0 NULL
   grant "$db" kTCCServiceAudioCapture com.kapybara.kapynotes 0 NULL
+  grant "$db" kTCCServiceSpeechRecognition com.kapybara.kapynotes 0 NULL
   for client in "$python" /usr/bin/python3 /usr/bin/osascript /bin/bash; do
     grant "$db" kTCCServiceAccessibility "$client" 1 NULL
     grant "$db" kTCCServiceScreenCapture "$client" 1 NULL

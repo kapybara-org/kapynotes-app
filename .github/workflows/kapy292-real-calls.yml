@@ -1,14 +1,17 @@
 # One-off (KAPY-292, KAP-1009): real calls on GitHub's Mac, Zoom first, then
-# the on-device outline's time. See integration_test/zz_kapy292_*_test.dart
-# and tool/ci/real_calls/.
-# Started only by a push to its own branch; ships nothing and uses no
-# secrets. Never merged; deleted with the branch.
+# the on-device outline's time, then browser calls (A2). See
+# integration_test/zz_kapy292_*_test.dart and tool/ci/real_calls/.
+# Started only by a push to its own branch that changes tool/ci/real_calls/go,
+# and runs the job its commit message names: [zoom] or [browsers]. Ships
+# nothing and uses no secrets. Never merged; deleted with the branch.
 name: KAPY-292 real calls
 
 on:
   push:
     branches:
       - kapy292/real-calls
+    paths:
+      - tool/ci/real_calls/go
 
 permissions:
   contents: read
@@ -20,6 +23,7 @@ jobs:
   zoom:
     runs-on: xcode-27
     timeout-minutes: 80
+    if: contains(github.event.head_commit.message, '[zoom]')
     steps:
       - uses: actions/checkout@v4
         with:
@@ -61,5 +65,52 @@ jobs:
         if: always()
         with:
           name: real-calls-zoom
+          path: out
+          retention-days: 3
+
+  browsers:
+    if: contains(github.event.head_commit.message, '[browsers]')
+    runs-on: xcode-27
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Select the newest Xcode
+        run: |
+          set -euo pipefail
+          xcode="$(find /Applications -maxdepth 1 -name 'Xcode_*.app' -type d | sort -V | tail -1)"
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+
+      - uses: ./.github/actions/flutter
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+
+      - run: flutter pub get --enforce-lockfile
+
+      - run: bash tool/ci/gemma_natives.sh
+
+      - run: bash tool/ci/mac_microphone.sh
+
+      - name: MiroTalk, the far side and the driver
+        env:
+          OUT: ${{ github.workspace }}/out
+        run: bash tool/ci/real_calls/browsers.sh
+
+      - name: Calls
+        shell: bash
+        env:
+          OUT: ${{ github.workspace }}/out
+        run: bash tool/ci/mac_tests.sh integration_test/zz_kapy292_browser_test.dart 2>&1 | tee out/test.log
+
+      - name: The call tracks
+        if: always()
+        run: cp -R "$HOME"/Library/Containers/com.kapybara.kapynotes/Data/tmp/kapy292-a2 out/ 2>/dev/null && ls -l out/kapy292-a2 || echo 'no tracks'
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-calls-browsers
           path: out
           retention-days: 3
