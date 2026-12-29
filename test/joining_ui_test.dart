@@ -341,12 +341,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(send.sawPath('POST', 'links/$token/request'), isTrue);
       expect(find.text('You are in “Family”.'), findsOneWidget);
-      expect(
-        find.text(
-          notesArriveLine,
-        ),
-        findsOneWidget,
-      );
+      expect(find.text(notesArriveLine), findsOneWidget);
       expect(find.byKey(const ValueKey('join-link-join')), findsNothing);
     });
 
@@ -668,6 +663,7 @@ void main() {
                 context,
                 note: second,
                 sharing: alice.sharing,
+                out: ShareOut(text: () async => ''),
               ),
             ),
             joining: joiningOver(FakeSend()),
@@ -728,8 +724,12 @@ void main() {
         app(
           button(
             'open',
-            (context) =>
-                showShareDialog(context, note: note, sharing: alice.sharing),
+            (context) => showShareDialog(
+              context,
+              note: note,
+              sharing: alice.sharing,
+              out: ShareOut(text: () async => ''),
+            ),
           ),
           joining: joiningOver(send, refresh: alice.sharing.refresh),
         ),
@@ -862,8 +862,12 @@ void main() {
         app(
           button(
             'open',
-            (context) =>
-                showShareDialog(context, note: note, sharing: alice.sharing),
+            (context) => showShareDialog(
+              context,
+              note: note,
+              sharing: alice.sharing,
+              out: ShareOut(text: () async => ''),
+            ),
           ),
           joining: joiningOver(send),
         ),

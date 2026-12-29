@@ -206,7 +206,6 @@ class Sidebar extends StatelessWidget {
     this.onUnhide,
     this.onTogglePin,
     this.onShare,
-    this.onExport,
     this.sharing,
     this.searchPlaceholder = 'Search',
     this.archiveShortcut,
@@ -344,9 +343,6 @@ class Sidebar extends StatelessWidget {
   /// The row then shows no share affordance rather than one that opens onto
   /// an error.
   final ValueChanged<String>? onShare;
-
-  /// Opens the export chooser for a note, as the page's Export… does.
-  final ValueChanged<String>? onExport;
 
   /// Names the spaces shared notes are in. Null until the account is
   /// unlocked; the list then reads exactly as it did before sharing existed.
@@ -1517,7 +1513,6 @@ extension on Sidebar {
     onTogglePin: onTogglePin == null ? null : () => onTogglePin!(note.id),
     archiveShortcut: archiveShortcut,
     onShare: _specialMode || onShare == null ? null : () => onShare!(note.id),
-    onExport: onExport == null ? null : () => onExport!(note.id),
     onArchive: _specialMode || onArchive == null || !_mayEdit(note)
         ? null
         : () => onArchive!(note.id),
@@ -4641,7 +4636,6 @@ class NoteRow extends StatefulWidget {
     this.onOpenInNewTab,
     this.tabbed = false,
     this.onShare,
-    this.onExport,
     this.onArchive,
     this.onRestore,
     this.onPutBack,
@@ -4747,7 +4741,6 @@ class NoteRow extends StatefulWidget {
   /// Whether the note is open in a tab already, in front or behind.
   final bool tabbed;
   final VoidCallback? onShare;
-  final VoidCallback? onExport;
   final VoidCallback? onArchive;
   final VoidCallback? onRestore;
   final VoidCallback? onPutBack;
@@ -4985,8 +4978,6 @@ class _NoteRowState extends State<NoteRow> {
     pinned: widget.pinned,
     folders: widget.folders ?? widget.fileTo,
     onShare: widget.onShare,
-    shared: widget.shared,
-    onExport: widget.onExport,
     onHide: widget.onHide,
     onRestore: widget.onRestore,
     onPutBack: widget.onPutBack,
@@ -5327,8 +5318,7 @@ class _NoteRowState extends State<NoteRow> {
               widget.onHide != null ||
               widget.onUnhide != null ||
               widget.onDelete != null ||
-              widget.onShare != null ||
-              widget.onExport != null;
+              widget.onShare != null;
 
     final face = _boardFace(
       snippet: snippet,

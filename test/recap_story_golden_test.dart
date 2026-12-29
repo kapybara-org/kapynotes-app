@@ -23,7 +23,7 @@ void main() {
 
   final actions = RecapStoryActions(
     saveAsNote: (_) {},
-    shareImage: (_, _) async {},
+    shareImage: (_, _, _) async {},
     onRemake: () {},
     remakeCredits: 0,
   );

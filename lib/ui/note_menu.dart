@@ -28,8 +28,6 @@ class NoteMenuActions {
     this.pinned = false,
     this.folders,
     this.onShare,
-    this.shared = false,
-    this.onExport,
     this.onHide,
     this.onRestore,
     this.onPutBack,
@@ -52,11 +50,10 @@ class NoteMenuActions {
 
   /// Where Move to folder… files the note; null leaves it out.
   final FolderStore? folders;
-  final VoidCallback? onShare;
-  final bool shared;
 
-  /// Opens the export chooser for the note, as the page's Export… does.
-  final VoidCallback? onExport;
+  /// Opens Share for the note: people, the link, and every other way out,
+  /// saving it as a file among them.
+  final VoidCallback? onShare;
   final VoidCallback? onHide;
   final VoidCallback? onRestore;
   final VoidCallback? onPutBack;
@@ -141,20 +138,10 @@ List<List<KapyMenuAction>> noteMenuGroups(
           submenu: true,
         ),
       if (actions.onShare != null)
-        KapyMenuAction(
-          value: 'share',
-          label: actions.shared
-              ? AppPlatform.isMobile
-                    ? 'Sharing'
-                    : 'Manage sharing'
-              : 'Share note',
-          icon: KapyIcons.shareRounded,
-        ),
-      if (actions.onExport != null)
         const KapyMenuAction(
-          value: 'export',
-          label: 'Export…',
-          icon: KapyIcons.exportOutlined,
+          value: 'share',
+          label: 'Share',
+          icon: KapyIcons.shareRounded,
         ),
       if (actions.onHide != null)
         const KapyMenuAction(
@@ -228,8 +215,6 @@ Future<bool> runNoteMenuChoice(
       actions.onTogglePin?.call();
     case 'share':
       actions.onShare?.call();
-    case 'export':
-      actions.onExport?.call();
     case 'hide':
       actions.onHide?.call();
     case 'restore':

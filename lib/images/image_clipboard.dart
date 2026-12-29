@@ -475,6 +475,16 @@ class ImageClipboard {
     await _richChannel.invokeMethod<void>('write', data);
   }
 
+  /// Puts one picture on the clipboard, as an image and as HTML showing it,
+  /// with no words: what Share's Copy picture copies.
+  Future<void> writePicture(Uint8List png) =>
+      _richChannel.invokeMethod<void>('write', {
+        'text': '',
+        'html': '<img src="data:image/png;base64,${base64Encode(png)}">',
+        'image': png,
+        'imageMime': 'image/png',
+      });
+
   /// Bitmap data on the clipboard, already decoded to bytes.
   Future<ClipboardImage?> readImage() async {
     try {

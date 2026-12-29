@@ -145,6 +145,7 @@ void main() {
                             context,
                             note: sam.notes.byId(noteId)!,
                             sharing: sam.sharing,
+                            out: ShareOut(text: () async => ''),
                           ),
                         ),
                         child: const Text('Share note'),

@@ -129,6 +129,7 @@ Widget opener(Note note, Sharing sharing, {Billing? billing}) => harness(
         note: note,
         sharing: sharing,
         billing: billing,
+        out: ShareOut(text: () async => note.title),
       ),
       child: const Text('open'),
     ),

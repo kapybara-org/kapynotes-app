@@ -41,6 +41,7 @@ class ExportFileProvider : ContentProvider() {
             "md" -> "text/markdown"
             "txt" -> "text/plain"
             "zip" -> "application/zip"
+            "png" -> "image/png"
             else -> "application/octet-stream"
         }
     }

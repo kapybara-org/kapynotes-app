@@ -186,7 +186,7 @@ double _tracking(double size) => switch (size) {
 };
 
 /// One of [story]'s cards, without the viewer's progress, header or the
-/// closing card's buttons: what Share as image draws.
+/// closing card's buttons: what Share draws.
 class RecapCardBody extends StatelessWidget {
   const RecapCardBody({
     super.key,
@@ -1106,9 +1106,9 @@ class _Line extends StatelessWidget {
   );
 }
 
-/// How tall the viewer's Save as note and Share as image are. The closing
+/// How tall the viewer's Save as note and Share are. The closing
 /// card keeps room for them at its foot, but they are not part of it, so
-/// Share as image never draws them.
+/// Share never draws them.
 const double recapActionsHeight = 50;
 
 class _Closing extends StatelessWidget {

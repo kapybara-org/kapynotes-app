@@ -52,6 +52,7 @@ import '../audio/linux_voice_player.dart';
 import 'meetings/meeting_block.dart';
 import 'meetings/meeting_transcript.dart';
 import '../export/note_export.dart';
+import '../export/note_text.dart' show renderNoteShareText;
 import '../speech/cloud_access.dart';
 import '../speech/local_model_store.dart';
 import '../speech/summarizer.dart';
@@ -4890,31 +4891,25 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return note == null ? null : () => unawaited(_exportNote(note));
   }
 
-  void _exportNoteById(String id) {
-    if (widget.notes.byId(id) case final note?) unawaited(_exportNote(note));
-  }
-
   /// Asks which format, then exports [note] in it. Only what this device
   /// holds goes in: a picture that isn't here says so instead.
   Future<void> _exportNote(Note note) async {
     final choice = await showNoteExportChooser(context);
     if (choice == null || !mounted) return;
-    final blobs = widget.notes.blobs;
-    await runNoteExport(
-      context,
-      choice,
-      NoteExportRequest(
-        note: note,
-        markdown: widget.prefs.markdownEnabled,
-        showResults: widget.prefs.resultsVisible,
-        calculationsHidden: widget.notes.calculationsHidden(note.id),
-        engine: widget.engines.engine,
-        writingFont: widget.prefs.writingFont,
-        day: _ownDayOf(note),
-        bytesOf: blobs.read,
-      ),
-    );
+    await runNoteExport(context, choice, _exportRequest(note));
   }
+
+  /// [note] as it reads on screen, for a file or for Share's text.
+  NoteExportRequest _exportRequest(Note note) => NoteExportRequest(
+    note: note,
+    markdown: widget.prefs.markdownEnabled,
+    showResults: widget.prefs.resultsVisible,
+    calculationsHidden: widget.notes.calculationsHidden(note.id),
+    engine: widget.engines.engine,
+    writingFont: widget.prefs.writingFont,
+    day: _ownDayOf(note),
+    bytesOf: widget.notes.blobs.read,
+  );
 
   /// What the archive shortcut does to the note that is open.
   ///
@@ -6336,35 +6331,41 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return sync.collaboratorsIn(id);
   }
 
-  /// Opens the share sheet for a note. Before the account is unlocked there
-  /// is no key to share with, so Account & sync opens instead, on whatever
-  /// step is missing, and says that step is why it opened.
+  /// Opens Share for a note. Before the account is unlocked there is no key
+  /// to share with, so the sheet offers Sign in in place of the people and
+  /// the link, which opens Account & sync on whatever step is missing and
+  /// says that step is why it opened; copying and saving work all the same.
   void _shareNote(String id) {
     final note = widget.notes.byId(id);
     final account = widget.account;
-    final sharing = account?.sharing;
     if (note == null || note.isHidden || note.isArchived) return;
-    if (account == null) {
-      // A build with no sync at all has nobody to sign in as.
-      _showSettings();
-      return;
-    }
-    if (sharing == null) {
-      _showSettings(
-        section: SettingsSection.account,
-        notice: _stepBeforeSharing(account.state),
-      );
-      return;
-    }
+    final myDay = isDayEntry(note);
+    final day = _ownDayOf(note) ?? note.createdAt.toLocal();
     unawaited(
       showShareDialog(
         context,
         note: note,
-        sharing: sharing,
-        billing: account.billing,
+        sharing: account?.sharing,
+        billing: account?.billing,
+        out: _shareOut(note),
+        myDay: myDay,
+        subtitle: myDay ? '${Note.dayEntryTitle} · ${shortDate(day)}' : null,
+        // A build with no sync at all has nobody to sign in as.
+        onSignIn: account == null
+            ? null
+            : () => _showSettings(
+                section: SettingsSection.account,
+                notice: _stepBeforeSharing(account.state),
+              ),
       ),
     );
   }
+
+  /// Every way [note] leaves the app from Share besides people and the link.
+  ShareOut _shareOut(Note note) => ShareOut(
+    text: () async => renderNoteShareText(_exportRequest(note).read()),
+    saveAsFile: () => _exportNote(note),
+  );
 
   /// What stands between this account and sharing, as the step Account & sync
   /// is about to show.
@@ -6611,15 +6612,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // The drawer has closed itself by now, so the chat opens over Home.
     onAsk: _askAbout,
     saveAsNote: (note) => _createNote(body: note.body),
-    shareImage: (png, name) async {
-      final outcome = await TextFileExport.savePng(
-        png: png,
-        suggestedName: name,
-      );
-      if (outcome == FileExportOutcome.failed && mounted) {
-        Toast.show(context, "Couldn't save the image", isError: true);
-      }
-    },
+    shareImage: (png, name, title) => showSharePictureSheet(
+      context,
+      png: png,
+      name: name,
+      subtitle: title,
+      savePicture: () async {
+        final outcome = await TextFileExport.savePng(
+          png: png,
+          suggestedName: name,
+        );
+        if (outcome == FileExportOutcome.failed && mounted) {
+          Toast.show(context, "Couldn't save the image", isError: true);
+        }
+      },
+    ),
     onManageAccounts: () => _manageKapyAccounts(_kapyAi!),
     onSignIn: _kapySignIn,
     onUpgrade: _upgradeFor(ProFocus.recaps),
@@ -9685,8 +9692,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                           : () => unawaited(_emptyTrash()),
                       picks: _picks,
                       onPicked: _actOnPicked,
-                      onShare: widget.account == null ? null : _shareNote,
-                      onExport: _exportNoteById,
+                      onShare: _shareNote,
                       sharing: widget.account?.sharing,
                       collaborators:
                           widget.account?.sync?.collaboratorsByNote ?? const {},
@@ -10435,7 +10441,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (!_specialMode)
         KapyMenuAction(
           value: 'share',
-          label: note?.isShared ?? false ? 'Manage sharing' : 'Share note',
+          label: 'Share',
           icon: KapyIcons.shareRounded,
           enabled: _shareSelected != null,
         ),
@@ -10444,13 +10450,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         label: 'Print…',
         icon: KapyIcons.printerOutlined,
         hint: widget.shortcuts.hintFor(ShortcutAction.printNote)?.keycapLabel,
-        enabled: note != null,
-      ),
-      KapyMenuAction(
-        value: 'export',
-        label: 'Export…',
-        icon: KapyIcons.exportOutlined,
-        hint: widget.shortcuts.hintFor(ShortcutAction.exportNote)?.keycapLabel,
         enabled: note != null,
       ),
       KapyMenuAction(
@@ -10626,15 +10625,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ),
         ],
         [
-          if (widget.account != null)
-            MacMenuItem(
-              'share',
-              note?.isShared ?? false ? 'Manage Sharing…' : 'Share Note…',
-              onChoose: notesPage ? _shareSelected : null,
-            ),
+          MacMenuItem(
+            'share',
+            'Share…',
+            onChoose: notesPage ? _shareSelected : null,
+          ),
           MacMenuItem(
             'exportNote',
-            'Export…',
+            'Save as a File…',
             keys: ShortcutAction.exportNote,
             onChoose: _exportCommand,
           ),
@@ -10917,23 +10915,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               label: widget.notes.isPinned(note.id) ? 'Unpin note' : 'Pin note',
               icon: KapyIcons.pinOutlined,
             ),
-          if (!_specialMode &&
-              widget.account != null &&
-              (note.isShared || mayEdit))
-            KapyMenuAction(
+          if (!_specialMode)
+            const KapyMenuAction(
               value: 'share',
-              label: note.isShared ? 'Sharing' : 'Share note',
+              label: 'Share',
               icon: KapyIcons.shareRounded,
             ),
           const KapyMenuAction(
             value: 'print',
             label: 'Print',
             icon: KapyIcons.printerOutlined,
-          ),
-          const KapyMenuAction(
-            value: 'export',
-            label: 'Export…',
-            icon: KapyIcons.exportOutlined,
           ),
           if (widget.folders != null &&
               !_specialMode &&
@@ -11098,8 +11089,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _shareNote(note.id);
       case 'print':
         unawaited(_printNote(note));
-      case 'export':
-        unawaited(_exportNote(note));
       case 'folder':
         unawaited(moveNotesToFolder(context, at, widget.folders!, [note.id]));
       case 'tags':
@@ -11271,9 +11260,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       onTogglePin: () => _togglePinnedNote(note.id),
       pinned: widget.notes.isPinned(note.id),
       folders: _canMoveToFolder(note) ? widget.folders : null,
-      onShare: widget.account == null ? null : () => _shareNote(note.id),
-      shared: note.isShared,
-      onExport: () => unawaited(_exportNote(note)),
+      onShare: note.isHidden || note.isArchived
+          ? null
+          : () => _shareNote(note.id),
       onHide: mayEdit && !note.isShared
           ? () => unawaited(_hideNote(note.id))
           : null,
@@ -13094,8 +13083,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           : () => unawaited(_emptyTrash()),
       picks: _picks,
       onPicked: _actOnPicked,
-      onShare: widget.account == null ? null : _shareNote,
-      onExport: _exportNoteById,
+      onShare: _shareNote,
       sharing: widget.account?.sharing,
       onOpenPerson: widget.account?.sharing == null ? null : _openPerson,
       onStartSharing: widget.account?.sharing == null ? null : _startSharing,

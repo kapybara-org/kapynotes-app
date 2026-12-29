@@ -195,6 +195,9 @@ class FakeClipboard implements ImageClipboard {
   }
 
   @override
+  Future<void> writePicture(Uint8List png) async {}
+
+  @override
   Future<void> writeFragment(NoteClipboardFragment fragment) async {
     writes.add(fragment);
     _nextWrite?.complete();

@@ -315,7 +315,7 @@ void main() {
             hooks: RecapDrawerHooks(
               onAsk: (_) {},
               saveAsNote: (_) {},
-              shareImage: (_, _) async {},
+              shareImage: (_, _, _) async {},
               onManageAccounts: () {},
               onSignIn: () {},
               onUpgrade: () {},

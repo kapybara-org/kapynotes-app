@@ -25,7 +25,7 @@ class _Calls {
 
   late final actions = RecapStoryActions(
     saveAsNote: saved.add,
-    shareImage: (png, name) async => shared.add((png, name)),
+    shareImage: (png, name, _) async => shared.add((png, name)),
     onRemake: () => remade++,
     remakeCredits: credits,
     onPruned: pruned.add,
@@ -527,7 +527,7 @@ void main() {
           isTrue,
         );
         expect(showing('Save as note'), isFalse);
-        expect(showing('Share as image'), isTrue);
+        expect(showing('Share'), isTrue);
         expect(showing('Into 2027'), isFalse);
         final remake = tester.getRect(
           find.ancestor(
@@ -537,7 +537,7 @@ void main() {
         );
         final share = tester.getRect(
           find.ancestor(
-            of: find.text('Share as image'),
+            of: find.text('Share'),
             matching: find.byType(RecapPress),
           ),
         );
@@ -606,14 +606,12 @@ void main() {
       expect(find.textContaining('hidden or gone'), findsNothing);
     });
 
-    testWidgets('Share as image draws the card on the device as a PNG', (
-      tester,
-    ) async {
+    testWidgets('Share draws the card on the device as a PNG', (tester) async {
       final calls = await open(tester, sampleYear());
       for (var i = 0; i < 6; i++) {
         await next(tester);
       }
-      await tester.tap(find.text('Share as image'));
+      await tester.tap(find.text('Share'));
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 500)),
       );

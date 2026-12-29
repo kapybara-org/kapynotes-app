@@ -48,7 +48,7 @@ void main() {
                     story: sampleYear(),
                     actions: RecapStoryActions(
                       saveAsNote: (_) {},
-                      shareImage: (_, _) async {},
+                      shareImage: (_, _, _) async {},
                       onRemake: () {},
                       remakeCredits: 0,
                     ),

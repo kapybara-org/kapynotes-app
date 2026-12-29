@@ -661,6 +661,14 @@ class KapyIcons {
     0xE1D1,
     HugeIcons.strokeRoundedSunrise,
   );
+  static const userAddOutlined = KapyIconData(
+    0xE1D2,
+    HugeIcons.strokeRoundedUserAdd01,
+  );
+  static const quillWriteOutlined = KapyIconData(
+    0xE1D3,
+    HugeIcons.strokeRoundedQuillWrite01,
+  );
   static const moonOutlined = KapyIconData(
     0xE0EE,
     HugeIcons.strokeRoundedMoon02,

@@ -100,7 +100,7 @@ extension ShortcutActionCopy on ShortcutAction {
     ShortcutAction.newKapyChat => 'New Kapy AI chat',
     ShortcutAction.deleteNote => 'Archive current note',
     ShortcutAction.printNote => 'Print',
-    ShortcutAction.exportNote => 'Export',
+    ShortcutAction.exportNote => 'Save as a file',
     ShortcutAction.openSettings => 'Open settings',
     ShortcutAction.zoomIn => 'Zoom in',
     ShortcutAction.zoomOut => 'Zoom out',

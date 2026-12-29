@@ -93,7 +93,12 @@ Widget harness(Widget child) => MaterialApp(
 Widget opener(Note note, Sharing sharing) => harness(
   Builder(
     builder: (context) => TextButton(
-      onPressed: () => showShareDialog(context, note: note, sharing: sharing),
+      onPressed: () => showShareDialog(
+        context,
+        note: note,
+        sharing: sharing,
+        out: ShareOut(text: () async => ''),
+      ),
       child: const Text('open'),
     ),
   ),
