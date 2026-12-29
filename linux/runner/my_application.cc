@@ -27,6 +27,11 @@ struct _MyApplication {
   SystemRegion* region;
   SystemShutdown* shutdown;
   TitleBar* title_bar;
+  // The light paper, for the moment between the window appearing and Flutter
+  // drawing into it.
+  GdkRGBA paper;
+  // Whether Flutter has drawn into the view yet.
+  gboolean drawn;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -35,11 +40,26 @@ G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 // made, with --background, leaves the window to Dart, which keeps it in the
 // tray where there is one and shows it where there isn't.
 static void first_frame_cb(MyApplication* self, FlView* view) {
+  self->drawn = TRUE;
+  gtk_widget_queue_draw(GTK_WIDGET(view));
   if (self->dart_entrypoint_arguments != nullptr &&
       g_strv_contains(self->dart_entrypoint_arguments, "--background")) {
     return;
   }
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
+}
+
+// The view's paper, until Flutter's first frame. Dart shows the window before
+// that frame, once it is placed, and Flutter 3.50's view waits 100 ms on this
+// thread in each draw for a frame that can't come yet, logging "Timed out
+// waiting for OpenGL frame". Drawing only the paper meanwhile, as 3.47's view
+// did, puts the window up at once and keeps the thread free for the start.
+static gboolean view_draw_cb(GtkWidget* view, cairo_t* cr,
+                             MyApplication* self) {
+  if (self->drawn) return FALSE;
+  gdk_cairo_set_source_rgba(cr, &self->paper);
+  cairo_paint(cr);
+  return TRUE;
 }
 
 // The icon an X11 window manager and the Alt+Tab switcher draw. An installed
@@ -110,13 +130,12 @@ static void my_application_activate(GApplication* application) {
 
   FlView* view = fl_view_new(project);
   self->view = view;
-  // The light paper, for the moment between the window appearing and Flutter
-  // drawing into it.
-  GdkRGBA background_color;
-  gdk_rgba_parse(&background_color, "#F6F2E8");
-  fl_view_set_background_color(view, &background_color);
+  gdk_rgba_parse(&self->paper, "#F6F2E8");
+  fl_view_set_background_color(view, &self->paper);
   gtk_widget_show(GTK_WIDGET(view));
   gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
+
+  g_signal_connect(view, "draw", G_CALLBACK(view_draw_cb), self);
 
   // Show the window when Flutter renders.
   // Requires the view to be realized so we can start rendering.
