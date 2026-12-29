@@ -58,6 +58,7 @@ void main() {
   var languageSettings = 0;
   CalendarEvent? meetingNow;
   MeetingLanguageGap? gap;
+  late bool nothing;
 
   setUp(() {
     prefs = MeetingPrefs(MemoryLocalStore())..offerChatLine = true;
@@ -73,12 +74,14 @@ void main() {
     languageSettings = 0;
     meetingNow = null;
     gap = null;
+    nothing = false;
     control = MeetingControl(
       recorder: recorder,
       prefs: prefs,
       copy: (text) async => copied.add(text),
       meetingNow: () async => meetingNow,
       languageGap: () async => gap,
+      writesNothing: () async => nothing,
     );
   });
 
@@ -193,6 +196,21 @@ void main() {
     expect(recorder.value, isA<Recording>());
     expect(tester.takeException(), isNull);
     await end(tester);
+  });
+
+  testWidgets('a Mac that can write nothing down: the question says the '
+      'call is recorded on it, with no language line', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    nothing = true;
+    recorder.value = const Asked(_zoom);
+    await pump(tester);
+    await flow(tester);
+    expect(whole(tester, 'on this Mac'), 'recorded on this Mac');
+    expect(find.textContaining('written down on'), findsNothing);
+    expect(find.textContaining('can’t write'), findsNothing);
+    expect(find.byKey(const ValueKey('meeting-change-language')), findsNothing);
+    expect(find.text('Record'), findsOneWidget);
   });
 
   testWidgets('without a meeting it names the app', (tester) async {

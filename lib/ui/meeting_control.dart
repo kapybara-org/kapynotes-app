@@ -195,7 +195,7 @@ String neverInBrowserTitle(String app) =>
 /// its words are written down on this computer, as a meeting's always are,
 /// whatever voice notes are set to; only recorded on it while it can't
 /// write down the meeting's language ([unwritten]), as the line under the
-/// question then says.
+/// question then says, or can't write anything down at all.
 List<String> askingLines(CalendarEvent? meeting, {bool unwritten = false}) {
   final where = '${unwritten ? 'recorded' : 'written down'} on $kapyThisDevice';
   final people = meetingPeople(meeting);
@@ -555,6 +555,7 @@ class MeetingControlFace extends StatelessWidget {
       :final meeting,
       :final inBrowser,
       :final unwritten,
+      :final recordedOnly,
     ) =>
       _withUnwritten(
         unwritten,
@@ -562,7 +563,7 @@ class MeetingControlFace extends StatelessWidget {
           callAppName(call) ?? '',
           meeting,
           inBrowser: inBrowser,
-          unwritten: unwritten != null,
+          unwritten: unwritten != null || recordedOnly,
         ),
       ),
     ControlStarted(

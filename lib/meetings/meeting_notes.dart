@@ -75,6 +75,7 @@ class MeetingNoteJob {
     this.attempts = 0,
     this.nextAt = 0,
     this.language,
+    this.begun = 0,
   });
 
   /// The recording's folder on this computer.
@@ -91,6 +92,10 @@ class MeetingNoteJob {
   /// person chose one for this recording; else the one in Settings › Voice.
   final String? language;
 
+  /// Launches that began writing it up and were gone before they were
+  /// through: crashes, a quit having set it back.
+  final int begun;
+
   MeetingNoteJob later(int attempts, int nextAt) => MeetingNoteJob(
     folder: folder,
     noteId: noteId,
@@ -99,6 +104,18 @@ class MeetingNoteJob {
     attempts: attempts,
     nextAt: nextAt,
     language: language,
+    begun: begun,
+  );
+
+  MeetingNoteJob withBegun(int begun) => MeetingNoteJob(
+    folder: folder,
+    noteId: noteId,
+    hash: hash,
+    about: about,
+    attempts: attempts,
+    nextAt: nextAt,
+    language: language,
+    begun: begun,
   );
 
   Map<String, Object?> toJson() => {
@@ -111,6 +128,7 @@ class MeetingNoteJob {
     'attempts': attempts,
     'nextAt': nextAt,
     if (language != null) 'language': language,
+    if (begun > 0) 'begun': begun,
   };
 
   static MeetingNoteJob? fromJson(Object? raw) {
@@ -124,6 +142,7 @@ class MeetingNoteJob {
     final attempts = raw['attempts'];
     final nextAt = raw['nextAt'];
     final language = raw['language'];
+    final begun = raw['begun'];
     if (folder is! String ||
         noteId is! String ||
         hash is! String ||
@@ -143,6 +162,7 @@ class MeetingNoteJob {
       attempts: attempts is int ? attempts : 0,
       nextAt: nextAt is int ? nextAt : 0,
       language: language is String ? language : null,
+      begun: begun is int ? begun : 0,
     );
   }
 }
@@ -258,6 +278,11 @@ class MeetingNotes extends ChangeNotifier {
   /// The waiting recordings [noRoom] has been said for, by folder.
   final Set<String> _told = {};
   static const int maxAttempts = 6;
+
+  /// Launches gone while writing a recording up, before it is given up on
+  /// with its sound in its note and Try again: a crash that comes back
+  /// every time can't take every launch with it.
+  static const int crashesBeforeGivingUp = 2;
   static const Duration firstWait = Duration(seconds: 30);
   static const Duration longestWait = Duration(minutes: 30);
 
@@ -293,9 +318,16 @@ class MeetingNotes extends ChangeNotifier {
   Future<int> sweep(Set<String> live, [Set<String> released = const {}]) async {
     final folders = this.folders;
     if (folders == null) return 0;
+    final root = await folders();
     return MeetingFolder.sweepUnowned(
-      await folders(),
-      owned: {...live, ...await held()},
+      root,
+      owned: {
+        ...live,
+        ...await held(),
+        // Not in a note yet, whatever its age: [unplaced] gives it one.
+        for (final folder in await MeetingFolder.unplacedIn(root))
+          folder.dir.uri.pathSegments.lastWhere((s) => s.isNotEmpty),
+      },
       released: released,
       now: _now(),
     );
@@ -405,7 +437,23 @@ class MeetingNotes extends ChangeNotifier {
   /// with no job to write it.
   Future<void> flush() async {
     await Future.wait([..._beingPlaced]);
+    // A quit while a recording is written up isn't a crash.
+    if (_working case (:final hash, :final begun)) _setBegun(hash, begun);
     await _store.flush();
+  }
+
+  /// The job being written up now, and its [MeetingNoteJob.begun] before.
+  ({String hash, int begun})? _working;
+
+  /// What [placeUnplaced] found launches gone while placing, by folder:
+  /// the [MeetingNoteJob.begun] its job starts with.
+  final Map<String, int> _goneWhilePlacing = {};
+
+  void _setBegun(String hash, int begun) {
+    final index = _jobs.indexWhere((held) => held.hash == hash);
+    if (index < 0 || _jobs[index].begun == begun) return;
+    _jobs[index] = _jobs[index].withBegun(begun);
+    _save();
   }
 
   Future<void> _place(
@@ -428,14 +476,31 @@ class MeetingNotes extends ChangeNotifier {
   /// ended, and is announced if it goes straight into its note.
   Future<void> _placeWaiting({String? fresh}) async {
     final placer = this.placer;
-    if (placer == null || _placing) return;
+    if (placer == null) return;
+    if (_placing) {
+      // Placed by the round under way, once through what it started with.
+      _placeAgain = true;
+      _freshAgain = fresh ?? _freshAgain;
+      return;
+    }
     _placing = true;
     try {
-      await _placeEach(placer, fresh: fresh);
+      var next = fresh;
+      do {
+        _placeAgain = false;
+        _freshAgain = null;
+        await _placeEach(placer, fresh: next);
+        next = _freshAgain;
+      } while (_placeAgain);
     } finally {
       _placing = false;
     }
   }
+
+  /// Whether a recording came to wait while [_placeWaiting] was under way,
+  /// and the one of them that just ended.
+  bool _placeAgain = false;
+  String? _freshAgain;
 
   Future<void> _placeEach(MeetingNotePlacer placer, {String? fresh}) async {
     for (final held in [..._waiting]) {
@@ -468,6 +533,7 @@ class MeetingNotes extends ChangeNotifier {
         continue;
       }
       _waiting.remove(held);
+      unawaited(_placedOnDisk(MeetingFolder(tracks.folder), noteId));
       final waited = _told.remove(tracks.folder.path);
       _jobs.add(
         MeetingNoteJob(
@@ -475,6 +541,7 @@ class MeetingNotes extends ChangeNotifier {
           noteId: noteId,
           hash: hash,
           about: about,
+          begun: _goneWhilePlacing.remove(tracks.folder.path) ?? 0,
         ),
       );
       _save();
@@ -495,6 +562,75 @@ class MeetingNotes extends ChangeNotifier {
         }
       }
     }
+  }
+
+  /// Notes in [folder] that its recording's note, [noteId], is on disk,
+  /// with its job, once they are: until then a crash would leave it with
+  /// no note and nothing to say it ever had one, for [placeUnplaced].
+  Future<void> _placedOnDisk(MeetingFolder folder, String noteId) async {
+    try {
+      await folder.goingInto(noteId);
+      await _notes.flush();
+      await _store.flush();
+      await folder.markPlaced();
+    } catch (_) {
+      // Found by [placeUnplaced] at the next launch, and placed then.
+    }
+  }
+
+  /// Gives each finished recording a crash or a quit in the moment after
+  /// it ended left with no note on disk its note, once the notes are read:
+  /// [meetingAt]'s meeting's, the one on the calendar when it started, or
+  /// one of its own, [about] naming it. Quietly: the note is simply there.
+  /// Not one a note holds, or held until it was deleted, which is noted as
+  /// placed, nor one this writer holds already. One that launches were
+  /// gone while placing is written up as one they were gone while writing.
+  Future<void> placeUnplaced({
+    required MeetingAbout Function(DateTime startedAt, CalendarEvent? event)
+    about,
+    Future<CalendarEvent?> Function(DateTime startedAt)? meetingAt,
+  }) async {
+    final folders = this.folders;
+    if (folders == null || !_notes.isLoaded) return;
+    await open();
+    final placing = <Future<void>>[];
+    try {
+      final live = _notes.liveMeetingFolders;
+      final held = await this.held();
+      for (final folder in await MeetingFolder.unplacedIn(await folders())) {
+        final name = folder.dir.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
+        final noteId = await folder.goingIntoNote;
+        if (live.contains(name) ||
+            (noteId != null &&
+                (_notes.byId(noteId) != null ||
+                    _notes.tombstones.any((stone) => stone.id == noteId)))) {
+          await folder.markPlaced();
+          continue;
+        }
+        if (held.contains(name)) continue;
+        final tracks = await folder.finish();
+        if (tracks == null) continue;
+        // The launch the recording ended in was gone before it had a note.
+        _goneWhilePlacing[folder.path] = 1 + await folder.tryPlacing();
+        CalendarEvent? event;
+        try {
+          event = await meetingAt?.call(tracks.startedAt);
+        } catch (_) {
+          event = null;
+        }
+        placing.add(
+          add(
+            tracks,
+            about(tracks.startedAt, event),
+            event: event,
+            announce: false,
+          ),
+        );
+      }
+    } on FileSystemException {
+      // Looked for again at the next launch.
+    }
+    await Future.wait(placing);
   }
 
   /// Whether this computer can write [tracks] down now.
@@ -771,10 +907,24 @@ class MeetingNotes extends ChangeNotifier {
     // The note or the recording in it was deleted: nothing to write into.
     if (ref == null) return _finish(job);
     switch (ref.stage) {
-      case MeetingNoteStage.words || MeetingNoteStage.needsSpeech:
-        await _writeWords(job, ref);
-      case MeetingNoteStage.outline:
-        await _writeOutline(job, ref);
+      case MeetingNoteStage.words ||
+          MeetingNoteStage.needsSpeech ||
+          MeetingNoteStage.outline:
+        if (job.begun >= crashesBeforeGivingUp) return _giveUp(job);
+        // On disk before anything that could take the app with it.
+        _working = (hash: job.hash, begun: job.begun);
+        _setBegun(job.hash, job.begun + 1);
+        await _store.flush();
+        try {
+          if (ref.stage == MeetingNoteStage.outline) {
+            await _writeOutline(job, ref);
+          } else {
+            await _writeWords(job, ref);
+          }
+        } finally {
+          _working = null;
+          _setBegun(job.hash, 0);
+        }
       case MeetingNoteStage.done ||
           MeetingNoteStage.nothingSaid ||
           MeetingNoteStage.unwritten ||

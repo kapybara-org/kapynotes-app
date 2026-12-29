@@ -921,7 +921,10 @@ extension AVAudioPCMBuffer {
 /// Tells voices from other sound on one track with the system's own sound
 /// classifier, so a fan, a keyboard or music is nobody speaking however loud
 /// it is. Fed the track's buffers on the recorder's queue; classifies each
-/// 1.5 s on a queue of its own, and calls [onVoice] from there.
+/// 1.5 s on a queue of its own. The classifier answers on its own queue, one
+/// per analyser, so what an answer reads is a constant, and what it changes
+/// is behind [lock]: when the sound's format changes, as when AirPods come
+/// in, the old analyser can still be answering while the new one starts.
 final class VoiceWatch: NSObject, SNResultsObserving {
   /// Whether this Mac has the classifier (macOS 12 and later).
   static let possible: Bool = (try? SNClassifySoundRequest(classifierIdentifier: .version1)) != nil
@@ -932,12 +935,20 @@ final class VoiceWatch: NSObject, SNResultsObserving {
       || ["conversation", "narration_monologue", "whispering", "laughter"].contains(label)
   }
 
+  /// The classifier's labels [isVoice] takes, the same for every request.
+  private static let voiceLabels: Set<String> = Set(
+    ((try? SNClassifySoundRequest(classifierIdentifier: .version1))?.knownClassifications ?? [])
+      .filter(isVoice))
+
   private let analysis = DispatchQueue(label: "com.kapybara.kapynotes.voices", qos: .utility)
   private let onVoice: () -> Void
+  /// Touched on [analysis] only.
   private var analyzer: SNAudioStreamAnalyzer?
   private var format: AVAudioFormat?
   private var position: AVAudioFramePosition = 0
-  private var labels: Set<String> = []
+  /// Behind [lock]: read and written by the classifier's answers, and
+  /// [stopped] by [stop] too.
+  private let lock = NSLock()
   private var heardAt = Date.distantPast
   private var stopped = false
 
@@ -951,22 +962,35 @@ final class VoiceWatch: NSObject, SNResultsObserving {
   }
 
   func stop() {
+    lock.lock()
+    stopped = true
+    lock.unlock()
     analysis.async {
-      self.stopped = true
-      self.analyzer?.removeAllRequests()
-      self.analyzer = nil
+      self.letGo()
     }
   }
 
+  /// Ends the analyser's work before it goes: its answers are all given,
+  /// on its own queue, before it is let go.
+  private func letGo() {
+    analyzer?.completeAnalysis()
+    analyzer?.removeAllRequests()
+    analyzer = nil
+  }
+
+  private var isStopped: Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return stopped
+  }
+
   private func analyze(_ buffer: AVAudioPCMBuffer) {
-    guard !stopped else { return }
+    guard !isStopped else { return letGo() }
     if analyzer == nil || format != buffer.format {
-      analyzer?.removeAllRequests()
-      analyzer = nil
+      letGo()
       guard let request = try? SNClassifySoundRequest(classifierIdentifier: .version1) else { return }
       request.windowDuration = Self.window(for: request)
       request.overlapFactor = 0
-      labels = Set(request.knownClassifications.filter(Self.isVoice))
       let made = SNAudioStreamAnalyzer(format: buffer.format)
       do {
         try made.add(request, withObserver: self)
@@ -996,12 +1020,16 @@ final class VoiceWatch: NSObject, SNResultsObserving {
 
   func request(_ request: SNRequest, didProduce result: SNResult) {
     guard let result = result as? SNClassificationResult,
-      result.classifications.contains(where: { labels.contains($0.identifier) && $0.confidence >= 0.5 })
+      result.classifications.contains(where: {
+        Self.voiceLabels.contains($0.identifier) && $0.confidence >= 0.5
+      })
     else { return }
     let now = Date()
-    guard now.timeIntervalSince(heardAt) >= 5 else { return }
-    heardAt = now
-    onVoice()
+    lock.lock()
+    let due = !stopped && now.timeIntervalSince(heardAt) >= 5
+    if due { heardAt = now }
+    lock.unlock()
+    if due { onVoice() }
   }
 
   func request(_ request: SNRequest, didFailWithError error: Error) {}

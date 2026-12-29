@@ -1216,6 +1216,8 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         _ => null,
       },
       languageGap: () async => await _meetingLanguage?.gap(),
+      writesNothing: () async =>
+          await _meetingLanguage?.writesNothing() ?? false,
       meetingNow: () async {
         final now = DateTime.now();
         return meetingOn(
@@ -1309,7 +1311,23 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     // The launch's sweep may have run before there was a writer to ask.
     final hydration = _hydration;
     if (hydration != null) await hydration;
-    if (mounted) await widget.notes.sweepMeetingFolders();
+    if (!mounted) return;
+    // A recording a crash left with no note, as the app went in the moment
+    // after it ended, gets its note now rather than being swept: its
+    // meeting's, when one was on the calendar as it started.
+    unawaited(
+      writer.placeUnplaced(
+        about: _meetingAbout,
+        meetingAt: (startedAt) async => meetingOn(
+          await _calendars.readMeetings(
+            startedAt.subtract(const Duration(hours: 12)),
+            startedAt.add(meetingEarly),
+          ),
+          startedAt,
+        ),
+      ),
+    );
+    await widget.notes.sweepMeetingFolders();
   }
 
   /// GNOME on Wayland's stand-in for the control's window, reached once.
