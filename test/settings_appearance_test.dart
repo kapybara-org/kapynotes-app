@@ -540,6 +540,96 @@ void main() {
     });
   }
 
+  // KAP-1049: at Large, Dark went alone onto a second line under Auto and
+  // Light, and Fjord under five themes, which read as a mistake.
+  for (final (width, text) in const [
+    (600.0, 1.2),
+    (700.0, 1.2),
+    (800.0, 2.0),
+    (900.0, 2.0),
+    (600.0, 2.0),
+  ]) {
+    testWidgets('on a computer in a $width wide window at ${text}x text, '
+        'the pictures that wrap under their name keep even lines, none '
+        'alone on the last', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = text;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await on(TargetPlatform.linux, () async {
+        await open(
+          tester,
+          SettingsSection.appearance,
+          window: Size(width, 720),
+        );
+        for (final (setting, keys) in [
+          (
+            'mode-setting',
+            [
+              for (final mode in AppearanceMode.values)
+                'appearance-${mode.name}',
+            ],
+          ),
+          (
+            'theme-setting',
+            [for (final theme in AppTheme.values) 'theme-${theme.name}'],
+          ),
+        ]) {
+          final card = tester.getRect(find.byKey(ValueKey(setting)));
+          final lines = <double, int>{};
+          for (final key in keys) {
+            final choice = tester.getRect(find.byKey(ValueKey(key)));
+            expect(
+              card.expandToInclude(choice),
+              card,
+              reason: '$key shows whole, at $choice in $card',
+            );
+            lines.update(
+              choice.top.roundToDouble(),
+              (count) => count + 1,
+              ifAbsent: () => 1,
+            );
+          }
+          final counts = lines.values.toList();
+          expect(
+            counts.last > 1 || counts.every((count) => count == 1),
+            isTrue,
+            reason: '$setting\'s lines hold $counts',
+          );
+          expect(
+            counts.take(counts.length - 1).toSet().length,
+            lessThanOrEqualTo(1),
+            reason: '$setting\'s lines hold $counts',
+          );
+          expect(
+            counts.last,
+            lessThanOrEqualTo(counts.first),
+            reason: '$setting\'s lines hold $counts',
+          );
+        }
+        expect(tester.takeException(), isNull);
+      });
+    });
+  }
+
+  testWidgets('on a computer with the room, the pictures sit beside their '
+      'name on one line, each its own full size', (tester) async {
+    await on(TargetPlatform.linux, () async {
+      await open(tester, SettingsSection.appearance);
+      for (final keys in [
+        [for (final mode in AppearanceMode.values) 'appearance-${mode.name}'],
+        [for (final theme in AppTheme.values) 'theme-${theme.name}'],
+      ]) {
+        final tops = {
+          for (final key in keys) tester.getRect(find.byKey(ValueKey(key))).top,
+        };
+        expect(tops, hasLength(1));
+      }
+      expect(
+        tester.getSize(find.byKey(const ValueKey('appearance-dark'))).width,
+        greaterThanOrEqualTo(84),
+      );
+    });
+  });
+
   for (final brightness in Brightness.values) {
     testWidgets('a chosen segment has a fill of its own on the track, '
         '${brightness.name}', (tester) async {
