@@ -26,6 +26,7 @@ const _p = NoteAttachmentRef.placeholder;
 const _hash = 'meeting-20270108T101500-a9ee088e';
 const _deck = 'Send Arjun the pricing deck';
 const _call = 'Book the follow-up call';
+const _arjunCall = 'Arjun: $_call';
 const _title = 'Call with Arjun';
 
 const _todos = [
@@ -134,9 +135,9 @@ void main() {
           "meeting's own note, under its block, on its day", (tester) async {
         final note = await pumpMeeting(tester, size: size);
         await addAll(tester);
-        expect(body(note), '$_title\n$_p\n☐ $_deck\n☐ $_call');
+        expect(body(note), '$_title\n$_p\n☐ $_deck\n☐ $_arjunCall');
         final deck = entryOf(_deck)!;
-        final call = entryOf(_call)!;
+        final call = entryOf(_arjunCall)!;
         expect(deck.noteId, note.id);
         expect(call.noteId, note.id);
         expect(todosOf(note).map((todo) => todo.task), [deck.id, call.id]);
@@ -310,7 +311,8 @@ void main() {
       });
 
       testWidgets('a note with text under the meeting gets the lines right '
-          'under the block, above the text', (tester) async {
+          'under the block, an empty line above the text, and Undo leaves it '
+          'as it was', (tester) async {
         final note = await pumpMeeting(
           tester,
           size: size,
@@ -319,8 +321,16 @@ void main() {
         await addAll(tester);
         expect(
           body(note),
-          '$_title\n$_p\n☐ $_deck\n☐ $_call\n'
+          '$_title\n$_p\n☐ $_deck\n☐ $_arjunCall\n\n'
           '10:15 – 10:45 · Arjun Mehta\nAgenda\n• Pricing',
+          reason: 'an empty line keeps the text below from reading as a to-do',
+        );
+
+        await tester.tap(find.text('Undo'));
+        await tester.pumpAndSettle();
+        expect(
+          body(note),
+          '$_title\n$_p\n10:15 – 10:45 · Arjun Mehta\nAgenda\n• Pricing',
         );
       });
 

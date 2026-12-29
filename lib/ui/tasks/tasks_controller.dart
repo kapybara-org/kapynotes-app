@@ -480,8 +480,9 @@ class TasksController extends ChangeNotifier {
   }
 
   /// Adds a task at the end of [noteId]'s text, or on the line starting at
-  /// [at] in it, or at the end of the note for tasks with no note, made on
-  /// first use, with [time], or [day] with no hour,
+  /// [at] in it, with an empty line between it and any text right below, or
+  /// at the end of the note for tasks with no note, made on first use, with
+  /// [time], or [day] with no hour,
   /// and [description] when given, the description as the lines indented
   /// under it. Returns the
   /// new task's id once the index holds it. Adds nothing to a note this
@@ -511,7 +512,9 @@ class TasksController extends ChangeNotifier {
       final body = target.body;
       put = (at ?? body.length).clamp(0, body.length);
       if (put < body.length) {
-        line = '$uncheckedPrefix$text\n';
+        final next = body.indexOf('\n', put);
+        final below = body.substring(put, next < 0 ? body.length : next);
+        line = '$uncheckedPrefix$text\n${below.trim().isEmpty ? '' : '\n'}';
       } else {
         final glue = body.isEmpty || body.endsWith('\n') ? '' : '\n';
         line = '$glue$uncheckedPrefix$text';
@@ -544,6 +547,20 @@ class TasksController extends ChangeNotifier {
       await setDetails(added.last, description.trim());
     }
     return added.last.id;
+  }
+
+  /// Takes the empty line starting at [at] out of [noteId]: what an Undo of
+  /// [add] at a line does with the one it kept above the text below. False
+  /// when that line isn't empty or the note isn't this person's to change.
+  bool removeEmptyLine(String noteId, int at) {
+    final note = notes.byId(noteId);
+    if (note == null || !canEdit(note)) return false;
+    final body = note.body;
+    if (at < 0 || at >= body.length || body.codeUnitAt(at) != 0x0A) {
+      return false;
+    }
+    _rewrite(note, at, at + 1, '');
+    return true;
   }
 
   /// Takes [item]'s line out of its note, and returns what puts it back

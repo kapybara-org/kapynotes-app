@@ -107,9 +107,23 @@ void main() {
     final id = await tasks.add('Send the deck', noteId: made.id, at: 18);
 
     final note = notes.byId(made.id)!;
-    expect(note.body, 'Call with Arjun\n$p\n☐ Send the deck\nAgenda');
+    expect(note.body, 'Call with Arjun\n$p\n☐ Send the deck\n\nAgenda');
     expect(note.attachments.single.offset, 16);
     expect(tasks.read().byId(id!)?.note.id, made.id);
+
+    later();
+    await tasks.add('Book the call', noteId: made.id, at: 34);
+    expect(
+      notes.byId(made.id)!.body,
+      'Call with Arjun\n$p\n☐ Send the deck\n☐ Book the call\n\nAgenda',
+      reason: 'above an empty line, none more',
+    );
+    expect(tasks.removeEmptyLine(made.id, 50), isTrue);
+    expect(tasks.removeEmptyLine(made.id, 34), isFalse, reason: 'not empty');
+    expect(
+      notes.byId(made.id)!.body,
+      'Call with Arjun\n$p\n☐ Send the deck\n☐ Book the call\nAgenda',
+    );
   });
 
   test('a task at a line the index never takes in leaves the note as it '

@@ -7884,12 +7884,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final note = widget.notes.byId(noteId);
     final here = note != null && tasks.canEdit(note);
     final added = <int, String>{};
+    var gapped = false;
     for (final index in indices) {
       if (index < 0 || index >= outline.todos.length) continue;
       final todo = outline.todos[index];
       if (todo.task != null) continue;
       final at = here ? _meetingTodoAt(noteId, ref.hash) : null;
       if (here && at == null) break;
+      if (at != null && !gapped) {
+        final body = widget.notes.byId(noteId)!.body;
+        final end = body.indexOf('\n', at);
+        gapped = body
+            .substring(at, end < 0 ? body.length : end)
+            .trim()
+            .isNotEmpty;
+      }
       final due = todo.due == null ? null : DateTime.tryParse(todo.due!);
       final id = await tasks.add(
         meetingTodoWords(todo),
@@ -7939,6 +7948,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       }, touch: true);
       for (final id in ids) {
         if (tasks.read().byId(id) case final item?) await tasks.remove(item);
+      }
+      if (gapped) {
+        if (_meetingTodoAt(noteId, ref.hash) case final at?) {
+          tasks.removeEmptyLine(noteId, at);
+        }
       }
     }
 

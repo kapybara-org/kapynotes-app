@@ -201,7 +201,8 @@ void main() {
                     'this person can’t change, with no Add' : ''}', (
         tester,
       ) async {
-        const body = 'Weekly design sync\n$_p\n☐ Confirm the launch date';
+        const body =
+            'Weekly design sync\n$_p\n☐ Priya: Confirm the launch date';
         await pump(
           tester,
           body: body,
@@ -249,7 +250,7 @@ void main() {
     ) async {
       final key = await pump(
         tester,
-        body: 'Weekly design sync\n$_p\n☐ Confirm the launch date',
+        body: 'Weekly design sync\n$_p\n☐ Priya: Confirm the launch date',
         attachments: [_meeting(offset: 19, outline: added)],
       );
       final field = tester.widget<NoteField>(find.byType(NoteField));

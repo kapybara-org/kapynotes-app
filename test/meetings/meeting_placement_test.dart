@@ -179,9 +179,18 @@ void main() {
       );
     });
 
-    test('a to-do on one line, whatever the meeting wrote', () {
+    test('a to-do on one line, whatever the meeting wrote, with the name '
+        'of whoever else does it', () {
       expect(
         meetingTodoWords(const MeetingTodo('  Send the\n deck  ')),
+        'Send the deck',
+      );
+      expect(
+        meetingTodoWords(const MeetingTodo('Send the contract', who: 'Arjun')),
+        'Arjun: Send the contract',
+      );
+      expect(
+        meetingTodoWords(const MeetingTodo('Send the deck', who: 'You')),
         'Send the deck',
       );
     });

@@ -65,9 +65,16 @@ placeMeetingInBody({
   );
 }
 
-/// A meeting to-do's words as its checkbox line holds them: on one line.
-String meetingTodoWords(MeetingTodo todo) =>
-    todo.t.replaceAll(RegExp(r'\s+'), ' ').trim();
+/// A meeting to-do as its checkbox line holds it, on one line: its words,
+/// after the name of whoever said they'd do it when that isn't the person
+/// recording, "Arjun: Send the contract".
+String meetingTodoWords(MeetingTodo todo) {
+  String line(String text) => text.replaceAll(RegExp(r'\s+'), ' ').trim();
+  final words = line(todo.t);
+  final who = line(todo.who ?? '');
+  if (who.isEmpty || who.toLowerCase() == 'you') return words;
+  return '$who: $words';
+}
 
 /// Where the next of a meeting's to-dos goes in [body] as a line of its own:
 /// on the line under the meeting at [offset], after the checkbox lines
