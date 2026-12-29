@@ -45,6 +45,7 @@ import '../speech/summarizer.dart';
 import '../speech/transcriber.dart';
 import '../speech/transcription_queue.dart';
 import '../core/app_zoom.dart';
+import '../core/deep_links.dart';
 import '../core/desktop_integration.dart';
 import '../core/escape_key.dart';
 import '../core/haptics.dart';
@@ -290,6 +291,7 @@ class HomePage extends StatefulWidget {
     this.folders,
     this.days,
     this.reminderTaps,
+    this.deepLinks,
     this.openingNoteId,
     required this.store,
     this.welcomeNoteId,
@@ -342,6 +344,10 @@ class HomePage extends StatefulWidget {
   /// Taps on reminders, for a phone's page to open: its note, or Tasks with
   /// the task's Details. Null on a desktop, whose window opens them.
   final ReminderTaps? reminderTaps;
+
+  /// Links that open the app: the places in it they lead to (`kapynotes://
+  /// notebooks`) are opened here, once nothing is left over the page.
+  final DeepLinks? deepLinks;
 
   /// The note this launch opens on, ahead of the one it would: a reminder's,
   /// tapped with the app closed, on its own day and, on a phone, over the
@@ -1022,6 +1028,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.recording?.onFinished = _deliverRecording;
     widget.recording?.addListener(_onRecordingChanged);
     widget.reminderTaps?.addListener(_openReminderTap);
+    widget.deepLinks?.addListener(_onLinkedPlace);
     _reconcileSelection();
     // Keep timers and mascot work behind the first editable frame.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1047,6 +1054,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     NoteDraggable.carrying.removeListener(_onCarrying);
     CalendarDraggable.carrying.removeListener(_onCalendarCarrying);
     widget.reminderTaps?.removeListener(_openReminderTap);
+    widget.deepLinks?.removeListener(_onLinkedPlace);
     _tasksScroll.dispose();
     _writingBack?.cancel();
     widget.account?.sync?.leaveNote(_selectedId);
@@ -4328,6 +4336,57 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           .readMeetings(start, end)
           .then((events) => open(named(events)), onError: (_) => open(null)),
     );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // The page coming back on top, as the first-run steps or a dialog over
+    // it close, is when a link that waited behind them is opened.
+    if (ModalRoute.isCurrentOf(context) ?? false) _onLinkedPlace();
+  }
+
+  void _onLinkedPlace() {
+    if (mounted && widget.deepLinks?.place != null) {
+      unawaited(_openLinkedPlace());
+    }
+  }
+
+  bool _openingLinkedPlace = false;
+
+  /// The place a link leads to, opened as the person would open it: Settings
+  /// or a sheet over the page goes, as for a widget's tap, but the first-run
+  /// steps and anything being typed in stay, and the link waits behind them.
+  Future<void> _openLinkedPlace() async {
+    if (_openingLinkedPlace) return;
+    _openingLinkedPlace = true;
+    try {
+      // After the frame, so the first-run steps a first start opens are up.
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !await _uncoverPage() || !mounted) return;
+      switch (widget.deepLinks?.takePlace()) {
+        case AppPlace.notebooks:
+          _showNotebooksFromLink();
+        case null:
+          return;
+      }
+    } finally {
+      _openingLinkedPlace = false;
+    }
+  }
+
+  /// Notebooks from `kapynotes://notebooks`: the rail's Notebooks on a
+  /// tablet, and on a phone the sidebar ☰ opens, over Notes unless a note or
+  /// a list is open, which stays as it is under it.
+  void _showNotebooksFromLink() {
+    if (widget.folders == null) return;
+    if (_notebooksOnRail) return _showNotebooks();
+    final open = _sidebarMenu;
+    if (open == null) return;
+    if (!_phonePageShown && _phoneLevelPage == null) {
+      if (_phoneTab != PhoneTab.notes) _selectPhoneTab(PhoneTab.notes);
+    }
+    open();
   }
 
   /// A phone's tapped reminder, once the page is up: its note, Tasks with
