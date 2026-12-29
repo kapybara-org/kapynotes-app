@@ -2296,6 +2296,49 @@ void main() {
       });
     }
 
+    for (final filter in ['archive', 'hidden']) {
+      testWidgets('a note in the $filter list has no Share, and still saves '
+          'as a file in the four formats', (tester) async {
+        seed();
+        await pump(tester);
+        if (filter == 'archive') {
+          notes.archive('mon-a');
+        } else {
+          notes.hide('mon-a');
+        }
+        await tap(tester, 'note-back');
+        await openPageFilters(tester);
+        await tap(tester, 'sidebar-notes-filter');
+        await tap(tester, 'notes-filter-$filter');
+        await tester.tap(find.widgetWithText(NoteRow, 'Gym plan'));
+        await tester.pumpAndSettle();
+        await openMore(tester);
+        Finder item(String value) => find.byKey(ValueKey('page-more-$value'));
+        expect(item('share'), findsNothing);
+        expect(
+          find.descendant(
+            of: item('export'),
+            matching: find.text('Save as a file'),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(item('export'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('note-export-chooser')),
+          findsOneWidget,
+        );
+        for (final label in [
+          'PDF',
+          'Word document',
+          'Markdown',
+          'Plain text',
+        ]) {
+          expect(find.text(label), findsOneWidget);
+        }
+      });
+    }
+
     testWidgets("from a notebook's note goes back to the notebook", (
       tester,
     ) async {
