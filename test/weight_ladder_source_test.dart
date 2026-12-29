@@ -41,9 +41,9 @@ const Map<String, (int, String)> ladderExceptions = {
     1,
     'The writing: a link chip inside a note.',
   ),
-  'lib/ui/editor/highlighting_controller.dart|fontWeight: FontWeight.w500,': (
+  'lib/ui/editor/code_highlighting.dart|fontWeight: FontWeight.w500,': (
     1,
-    'The writing: a title token in a code block.',
+    'The writing: a title token in a code block, in a note or an answer.',
   ),
   'lib/ui/editor/note_editor.dart|fontWeight: FontWeight.w700,': (
     1,
