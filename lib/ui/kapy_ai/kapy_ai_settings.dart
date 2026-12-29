@@ -20,16 +20,16 @@ import 'kapy_ai_parts.dart';
 /// The key of an account's row, which "Manage accounts…" scrolls to.
 String kapyAccountRowId(KapyAccountKind kind) => 'kapy-account-${kind.name}';
 
-/// What the default model is called in Settings: Kapy AI online, or this
+/// What the default model is called in Settings: Kapy AI Cloud, or this
 /// Mac, PC or phone for the one that answers without the internet.
 String kapyDefaultModelLabel(KapyModel model) => switch (model.kind) {
-  KapyModelKind.cloud => 'Kapy AI online',
+  KapyModelKind.cloud => 'Kapy AI Cloud',
   KapyModelKind.device when model.id != 'apple' =>
     'This${kapyThisDevice.substring(4)}',
   _ => model.plainLabel,
 };
 
-/// What a new chat can start with: Kapy AI online on Pro, this device's
+/// What a new chat can start with: Kapy AI Cloud on Pro, this device's
 /// model, and every model of a connected account Kapy may use.
 List<KapyModel> kapyDefaultModelOptions(KapyAi kapyAi) => [
   if (kapyAi.isPro) KapyModel.cloud,
@@ -113,7 +113,7 @@ class KapyDefaultModelButton extends StatelessWidget {
 
   final KapyAi kapyAi;
 
-  /// The quiet word at a choice's end: Kapy AI online is Pro's, and the one
+  /// The quiet word at a choice's end: Kapy AI Cloud is Pro's, and the one
   /// on this device works offline.
   static String? _tag(KapyModel model) => switch (model.kind) {
     KapyModelKind.cloud => 'Pro',

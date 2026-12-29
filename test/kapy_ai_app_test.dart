@@ -1,4 +1,5 @@
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -2561,6 +2562,68 @@ void main() {
       expect(shortcutLabel('Search'), findsOneWidget);
       expect(shortcutLabel('Search or ask Kapy'), findsNothing);
     });
+    testWidgets('Kapy AI Cloud keeps its name, and every line naming it '
+        'fits, at 400 wide and the largest text', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 3.1;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      const ready = DeviceModelState(status: DeviceModelStatus.builtIn);
+      for (final (pro, device, lines) in [
+        (
+          true,
+          ready,
+          [
+            'Kapy AI Cloud',
+            'Kapy AI Cloud is quickest, and Kapy keeps nothing of what it '
+                'sends to answer you.',
+          ],
+        ),
+        (
+          false,
+          ready,
+          [
+            'Kapy AI Cloud comes with Pro',
+            'This Mac answers offline. Kapy AI Cloud is quicker for bigger '
+                'questions.',
+          ],
+        ),
+        (
+          false,
+          const DeviceModelState(status: DeviceModelStatus.unavailable),
+          [
+            'No model on this Mac. Kapy AI Cloud on Pro still answers, and '
+                'so does an account you add.',
+          ],
+        ),
+      ]) {
+        final kapy = FakeKapyAi(pro: pro, deviceState: device);
+        if (pro) kapy.set(model: KapyModel.cloud);
+        prefs.appTextSize = AppTextSize.large;
+        await _openSettings(tester, kapyAi: kapy);
+        tester.view.physicalSize = const Size(400, 800);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        for (final line in lines) {
+          final text = find.text(line);
+          await tester.scrollUntilVisible(
+            text,
+            120,
+            scrollable: find.byType(Scrollable).last,
+          );
+          final paragraph = tester.renderObject<RenderParagraph>(
+            find.descendant(of: text, matching: find.byType(RichText)),
+          );
+          expect(paragraph.didExceedMaxLines, isFalse, reason: line);
+          expect(
+            tester.getRect(text).right,
+            lessThanOrEqualTo(400),
+            reason: line,
+          );
+        }
+        expect(tester.takeException(), isNull);
+        expect(find.textContaining('Kapy AI online'), findsNothing);
+      }
+    });
+
     testWidgets('Pro: both groups, and their rows', (tester) async {
       ai = FakeKapyAi(
         pro: true,
@@ -2597,10 +2660,10 @@ void main() {
       expect(find.text('Answer with an app you already use'), findsOneWidget);
       expect(find.text('Answers come from'), findsOneWidget);
       expect(find.text(kapyDefaultModelLabel(ai.defaultModel)), findsOneWidget);
-      expect(find.text('Kapy AI online comes with Pro'), findsNothing);
+      expect(find.text('Kapy AI Cloud comes with Pro'), findsNothing);
       expect(
         find.text(
-          'Kapy AI online is quickest, and Kapy keeps nothing of what it sends to answer you.',
+          'Kapy AI Cloud is quickest, and Kapy keeps nothing of what it sends to answer you.',
         ),
         findsOneWidget,
       );
@@ -2692,13 +2755,13 @@ void main() {
         reveal: 'kapy-account-openRouter',
       );
 
-      expect(find.text('Kapy AI online comes with Pro'), findsOneWidget);
+      expect(find.text('Kapy AI Cloud comes with Pro'), findsOneWidget);
       expect(find.byKey(const ValueKey('kapy-ai-see-plans')), findsOneWidget);
       expect(find.text('See plans'), findsOneWidget);
-      expect(find.text('Kapy AI online'), findsNothing);
+      expect(find.text('Kapy AI Cloud'), findsNothing);
       expect(
         find.text(
-          'This Mac answers offline. Kapy AI online is quicker for bigger '
+          'This Mac answers offline. Kapy AI Cloud is quicker for bigger '
           'questions.',
         ),
         findsOneWidget,
