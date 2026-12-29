@@ -87,13 +87,15 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
-          $p = Start-Process $env:NEW_SETUP -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$env:GITHUB_WORKSPACE\out\install.log" -PassThru -Wait
+          $p = Start-Process $env:NEW_SETUP -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$env:GITHUB_WORKSPACE\out\install.log" -PassThru
+          $p.WaitForExit(300000) | Out-Null
           "installer exit $($p.ExitCode)"
           Start-Sleep 15
           Get-Process kapy_notes -ErrorAction SilentlyContinue | Stop-Process -Force
           $exe = "$env:LOCALAPPDATA\Programs\Kapy Notes\kapy_notes.exe"
-          "installed: $((Get-Item $exe).VersionInfo.FileVersion), $((Get-ChildItem "$env:LOCALAPPDATA\Programs\Kapy Notes" -Recurse -File).Count) files"
-          if ((Get-Item $exe).VersionInfo.FileVersion -ne $env:NEW_VERSION) { "FAIL version, expected $env:NEW_VERSION"; exit 1 }
+          $v = (Get-Item $exe).VersionInfo; $vv = '{0}.{1}.{2}.{3}' -f $v.FileMajorPart, $v.FileMinorPart, $v.FileBuildPart, $v.FilePrivatePart
+          "installed: $vv, $((Get-ChildItem "$env:LOCALAPPDATA\Programs\Kapy Notes" -Recurse -File).Count) files"
+          if ($vv -ne $env:NEW_VERSION) { "FAIL version, expected $env:NEW_VERSION"; exit 1 }
           Start-Sleep 3
       - name: One meeting
         if: matrix.part == 'meeting'

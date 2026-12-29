@@ -42,7 +42,12 @@ $opened = Click-Name @('Settings') 6 -Prefix
 if (-not $opened) { Keys '^,' }
 Start-Sleep 3
 Dump 'settings'
-Click-Name @('Voice', 'Voice notes', 'Voice and meetings', 'Voice & meetings') 6 -Prefix | Out-Null
+Keys 'offline speech'
+Start-Sleep 2
+Dump 'settings search'
+Keys '{ENTER}'
+Start-Sleep 3
+if (-not (Find-Name @('Download') 3 -Prefix)) { Click-Name @('Voice notes', 'Voice') 4 -Prefix | Out-Null }
 Start-Sleep 2
 Dump 'settings voice'
 Shot '2-settings-voice'
@@ -207,29 +212,13 @@ if ($folder) {
   }
 } else { Result $false "no meeting folder in $Support\meetings" }
 
-# Play, heard on the speakers' cable (its output is the microphone device).
-$cable = (& ffmpeg -hide_banner -list_devices true -f dshow -i dummy 2>&1 | Select-String '"(CABLE Output[^"]*)"' | Select-Object -First 1)
-$device = if ($cable) { $cable.Matches[0].Groups[1].Value } else { '' }
-function Listen([string] $name, [int] $seconds) {
-  $file = Join-Path $Out "$name.wav"
-  & ffmpeg -hide_banner -loglevel error -y -f dshow -i "audio=$device" -t $seconds $file 2>&1 | Out-Null
-  (& ffmpeg -hide_banner -nostats -i $file -af volumedetect -f null NUL 2>&1 | Select-String 'max_volume' | ForEach-Object { [double](($_.Line -split 'max_volume: ')[-1] -replace ' dB', '') }) | Select-Object -First 1
-}
-if ($device) {
-  $quiet = Listen 'before-play' 3
-  $play = Find-Name @('Play') 4 -Prefix
-  if ($play) {
-    $job = Start-Job -ArgumentList $device, (Join-Path $Out 'playing.wav') -ScriptBlock { param($d, $f) & ffmpeg -hide_banner -loglevel error -y -f dshow -i "audio=$d" -t 8 $f 2>&1 | Out-Null }
-    Start-Sleep -Milliseconds 800
-    [KScreen]::Click([int]($play.X + $play.W / 2), [int]($play.Y + $play.H / 2))
-    Note "clicked '$($play.Name)'"
-    Start-Sleep 3
-    Shot '11-playing'
-    Receive-Job $job -Wait | Out-Null
-    $loud = (& ffmpeg -hide_banner -nostats -i (Join-Path $Out 'playing.wav') -af volumedetect -f null NUL 2>&1 | Select-String 'max_volume' | ForEach-Object { [double](($_.Line -split 'max_volume: ')[-1] -replace ' dB', '') }) | Select-Object -First 1
-    Result ($loud -gt -50 -and $loud -gt $quiet + 10) "Play beside the note plays the sound: peak $loud dB, $quiet dB before"
-  } else { Dump 'no play'; Result $false 'no Play beside the note' }
-} else { Info 'no cable to listen on: Play not measured' }
+# Play beside the note, heard on the speakers' cable.
+$play = Find-Name @('Play') 4 -Prefix
+if ($play) {
+  $heard = Play-And-Listen $play 'meeting'
+  if ($heard) { Result ($heard.While -gt -50 -and $heard.While -gt $heard.Before + 10) "Play beside the note plays the sound: peak $($heard.While) dB, $($heard.Before) dB before" }
+  else { Info 'no cable to listen on: Play pressed, not measured' }
+} else { Dump 'no play'; Result $false 'no Play beside the note' }
 
 Get-Process kapy_notes -ErrorAction SilentlyContinue | Stop-Process -Force
 $failed = @(Get-Content $script:Results | Where-Object { $_ -like 'FAIL*' }).Count

@@ -110,13 +110,15 @@ Shot '4-after-update'
 Dump 'after update'
 
 Note '==> the recording'
-$audio = @(Get-ChildItem $Support, (Join-Path $env:LOCALAPPDATA 'com.kapybara') -Recurse -File -ErrorAction SilentlyContinue |
-  Where-Object { $_.Extension -in '.m4a', '.aac', '.wav', '.opus', '.ogg', '.mp4', '.webm' -and $_.LastWriteTime -gt $began.AddSeconds(-5) -and $_.FullName -notlike '*meetings*' })
-$audio | ForEach-Object { Note "  $($_.FullName) $($_.Length) bytes, written $($_.LastWriteTime.ToString('HH:mm:ss'))" }
+$roots = @($Support, (Join-Path $env:LOCALAPPDATA 'com.kapybara')) | Where-Object { Test-Path $_ }
+$audio = @(Get-ChildItem $roots -Recurse -File -ErrorAction SilentlyContinue |
+  Where-Object { $_.LastWriteTime -gt $began.AddSeconds(-5) -and $_.Length -gt 20000 -and $_.FullName -notlike '*meetings*' -and $_.Extension -notin '.json', '.log', '.db', '.sqlite', '.png', '.jpg', '.exe', '.dll' })
+$audio | ForEach-Object { Note "  candidate $($_.FullName) $($_.Length) bytes, written $($_.LastWriteTime.ToString('HH:mm:ss'))" }
 $kept = New-Item -ItemType Directory -Force (Join-Path $Out 'kept')
 $best = $null
 foreach ($f in $audio) {
   $p = Probe $f.FullName
+  if ($p.Seconds -le 0) { continue }
   Note "  $(Split-Path $f.FullName -Leaf): $('{0:0.0}' -f $p.Seconds) s, $($p.Volume), decode errors $($p.DecodeErrors)"
   if (-not $best -or $p.Seconds -gt $best.Seconds) { $best = $p }
   Copy-Item $f.FullName $kept -ErrorAction SilentlyContinue
@@ -130,10 +132,12 @@ $text | Set-Content (Join-Path $Out 'after-update-says.txt') -Encoding UTF8
 Result (@($text | Where-Object { $_ -like '*Kept over the update*' }).Count -gt 0) 'the note "Kept over the update" is there'
 $chip = @($text | Where-Object { $_ -match 'voice|recording|\d:\d\d' }) | Select-Object -First 8
 Info "voice note as the app shows it: $($chip -join ' | ')"
-$play = Click-Name @('Play') 4 -Prefix
-Start-Sleep 3
-Shot '5-playing'
-Info "pressed Play on the voice note: $play"
+$play = Find-Name @('Play') 4 -Prefix
+if ($play) {
+  $heard = Play-And-Listen $play 'voice-note'
+  if ($heard) { Result ($heard.While -gt -50 -and $heard.While -gt $heard.Before + 10) "Play on the voice note plays it: peak $($heard.While) dB, $($heard.Before) dB before" }
+  else { Info 'no cable to listen on: Play pressed, not measured'; Shot '5-playing' }
+} else { Dump 'no play'; Result $false 'no Play on the voice note after the update' }
 Get-Process kapy_notes -ErrorAction SilentlyContinue | Stop-Process -Force
 $failed = @(Get-Content $script:Results | Where-Object { $_ -like 'FAIL*' }).Count
 Note "== $failed failed"

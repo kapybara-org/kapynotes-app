@@ -199,7 +199,7 @@ function Skip-Welcome {
   }
 }
 function Copies { @(Get-Process kapy_notes -ErrorAction SilentlyContinue) }
-function Version-Of([string] $exe) { (Get-Item $exe -ErrorAction SilentlyContinue).VersionInfo.FileVersion }
+function Version-Of([string] $exe) { $v = (Get-Item $exe -ErrorAction SilentlyContinue).VersionInfo; if ($v) { '{0}.{1}.{2}.{3}' -f $v.FileMajorPart, $v.FileMinorPart, $v.FileBuildPart, $v.FilePrivatePart } }
 $AppExe = Join-Path $env:LOCALAPPDATA 'Programs\Kapy Notes\kapy_notes.exe'
 $Support = Join-Path $env:APPDATA 'com.kapybara\Kapy Notes'
 function Install([string] $exe, [string] $log) {
@@ -215,4 +215,29 @@ function Probe([string] $file) {
   $v = (& ffmpeg -hide_banner -nostats -i $file -af volumedetect -f null NUL 2>&1 | Select-String 'mean_volume|max_volume' | ForEach-Object { ($_.Line -split '\] ')[-1] }) -join ', '
   $err = (& ffmpeg -v error -i $file -f null NUL 2>&1 | Measure-Object).Count
   [pscustomobject]@{ File = $file; Seconds = [double]('0' + $d); Volume = $v; DecodeErrors = $err }
+}
+
+# Sound the app plays, heard where it goes: the speakers are the cable's input,
+# so its output (the microphone device) carries it. Peak dB over $seconds.
+function Cable-Device {
+  $c = & ffmpeg -hide_banner -list_devices true -f dshow -i dummy 2>&1 | Select-String '"(CABLE Output[^"]*)"' | Select-Object -First 1
+  if ($c) { $c.Matches[0].Groups[1].Value } else { '' }
+}
+function Peak([string] $file) {
+  (& ffmpeg -hide_banner -nostats -i $file -af volumedetect -f null NUL 2>&1 | Select-String 'max_volume' | ForEach-Object { [double](($_.Line -split 'max_volume: ')[-1] -replace ' dB', '') }) | Select-Object -First 1
+}
+# Presses $node (a Play button) while listening; returns "peak before / while".
+function Play-And-Listen($node, [string] $name) {
+  $device = Cable-Device
+  if (-not $device) { return $null }
+  $before = Join-Path $Out "$name-before.wav"; $while = Join-Path $Out "$name-playing.wav"
+  & ffmpeg -hide_banner -loglevel error -y -f dshow -i "audio=$device" -t 3 $before 2>&1 | Out-Null
+  $job = Start-Job -ArgumentList $device, $while -ScriptBlock { param($d, $f) & ffmpeg -hide_banner -loglevel error -y -f dshow -i "audio=$d" -t 8 $f 2>&1 | Out-Null }
+  Start-Sleep -Milliseconds 1500
+  [KScreen]::Click([int]($node.X + $node.W / 2), [int]($node.Y + $node.H / 2))
+  Note "clicked '$($node.Name)' while listening on $device"
+  Start-Sleep 3
+  Shot "$name-playing"
+  Receive-Job $job -Wait | Out-Null
+  [pscustomobject]@{ Before = (Peak $before); While = (Peak $while) }
 }
