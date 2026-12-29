@@ -444,6 +444,18 @@ void main() {
     expect(_panel, findsNothing);
   });
 
+  testWidgets("upright, narrower than a computer's large view, the rail's "
+      'Kapy AI still draws the large view in place of the list and the note', (
+    tester,
+  ) async {
+    await _pump(tester, _upright);
+    await tester.tap(find.byKey(const ValueKey('touch-rail-kapyAi')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('kapy-ai-large')), findsOneWidget);
+    expect(find.byKey(const ValueKey('kapy-ai-large-chats')), findsOneWidget);
+    expect(find.byKey(const ValueKey('kapy-ai-panel-view')), findsOneWidget);
+  });
+
   testWidgets("in the large view, the open chat is the chats' picked row, "
       'and its More renames it or deletes it in the header', (tester) async {
     final at = DateTime(2026, 11, 19, 9, 30);
