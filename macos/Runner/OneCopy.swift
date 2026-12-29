@@ -114,8 +114,14 @@ enum OneCopy {
     look()
   }
 
-  /// A window of [pid]'s at the ordinary level, on screen and of a size a
-  /// person can see: the window list carries owners and bounds without the
+  /// The levels the notes window sits at: the ordinary one, and the
+  /// floating one Keep on top gives it (WindowPin).
+  private static let windowLayers: Set<Int> = [
+    Int(CGWindowLevelForKey(.normalWindow)), Int(CGWindowLevelForKey(.floatingWindow)),
+  ]
+
+  /// A window of [pid]'s at the notes window's level, on screen and of a size
+  /// a person can see: the window list carries owners and bounds without the
   /// screen recording permission.
   private static func hasWindowOnScreen(_ pid: pid_t) -> Bool {
     guard
@@ -125,7 +131,8 @@ enum OneCopy {
     else { return false }
     return windows.contains { window in
       guard (window[kCGWindowOwnerPID as String] as? Int).map({ pid_t($0) }) == pid,
-        (window[kCGWindowLayer as String] as? Int) == 0,
+        let layer = window[kCGWindowLayer as String] as? Int,
+        windowLayers.contains(layer),
         let bounds = window[kCGWindowBounds as String] as? [String: Any],
         let width = bounds["Width"] as? Double, let height = bounds["Height"] as? Double
       else { return false }

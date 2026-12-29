@@ -189,81 +189,88 @@ void main() {
     expect(ms, lessThan(OneCopy.wait.inMilliseconds));
   });
 
-  testWidgets('bringing the other copy forward, its window closed and '
-      'Finder in front', (tester) async {
-    await windowManager.ensureInitialized();
-    addTearDown(() async {
-      await windowManager.show();
-      await windowManager.focus();
+  for (final pinned in [false, true]) {
+    testWidgets('bringing the other copy forward, its window closed and '
+        'Finder in front${pinned ? ', with Keep on top' : ''}', (tester) async {
+      await _forward(tester, pinned: pinned);
     });
+  }
+}
 
-    final meeting = await _meeting();
-    if (meeting.existsSync()) meeting.deleteSync(recursive: true);
-    meeting.createSync(recursive: true);
-    final mine = await OneCopy.take(meeting, wait: Duration.zero);
-    expect(mine, OneCopyLock.ours);
-    File('${meeting.path}/request.json').writeAsStringSync('{"from": $pid}');
-
-    final nobody = await OneCopy.showOther();
-    _log('case=forward showOther with no other copy -> $nobody');
-    expect(nobody, isFalse);
-
-    Future<void> pause(int ms) =>
-        tester.runAsync(() => Future<void>.delayed(Duration(milliseconds: ms)));
-    Future<String> where() async =>
-        'window ${await windowManager.isVisible() ? 'on screen' : 'closed'}, '
-        '${await windowManager.isFocused() ? 'in front' : 'not in front'}, '
-        '${WidgetsBinding.instance.lifecycleState?.name}';
-
-    await windowManager.hide();
-    final finder = await Process.run('/usr/bin/open', [
-      '-b',
-      'com.apple.finder',
-    ]);
-    for (var i = 0; i < 20 && await windowManager.isVisible(); i++) {
-      await pause(250);
-    }
-    await pause(1500);
-    _log(
-      'case=forward before: Finder opened (exit ${finder.exitCode}), '
-      'first copy ${await where()}',
-    );
-    expect(await windowManager.isVisible(), isFalse);
-
-    final bundle = File(Platform.resolvedExecutable).parent.parent.parent.path;
-    final opened = await Process.run('/usr/bin/open', ['-n', bundle]);
-    _log(
-      'case=forward open -n $bundle -> exit ${opened.exitCode} '
-      '${'${opened.stderr}'.trim()}',
-    );
-    expect(opened.exitCode, 0);
-
-    final answer = File('${meeting.path}/answer.json');
-    for (var i = 0; i < 240 && !answer.existsSync(); i++) {
-      await pause(500);
-    }
-    expect(answer.existsSync(), isTrue, reason: 'the second copy answered');
-    final said = jsonDecode(answer.readAsStringSync()) as Map;
-    _log('case=forward second copy found $said');
-    expect(said['lock'], OneCopyLock.elsewhere.name);
-
-    // The second copy says yes only once it has seen this copy in front, and
-    // quits on it; give the system a few seconds past its own wait.
-    final refused = File('${meeting.path}/refused.json');
-    final waited = Stopwatch()..start();
-    var front = false;
-    while (waited.elapsed < const Duration(seconds: 10) &&
-        !refused.existsSync()) {
-      front =
-          await windowManager.isVisible() && await windowManager.isFocused();
-      if (front) break;
-      await pause(250);
-    }
-    _log(
-      'case=forward after ${waited.elapsedMilliseconds} ms: first copy '
-      '${await where()}; second copy refused: ${refused.existsSync()}',
-    );
-    expect(refused.existsSync(), isFalse, reason: 'showOther said yes');
-    expect(front, isTrue, reason: 'the first copy came forward, window shown');
+/// Keep on top puts the notes window at the floating level, which the window
+/// list reports as a level of its own.
+Future<void> _forward(WidgetTester tester, {required bool pinned}) async {
+  await windowManager.ensureInitialized();
+  addTearDown(() async {
+    await windowManager.setAlwaysOnTop(false);
+    await windowManager.show();
+    await windowManager.focus();
   });
+  await windowManager.setAlwaysOnTop(pinned);
+  _log('case=forward keep on top: $pinned');
+
+  final meeting = await _meeting();
+  if (meeting.existsSync()) meeting.deleteSync(recursive: true);
+  meeting.createSync(recursive: true);
+  final mine = await OneCopy.take(meeting, wait: Duration.zero);
+  expect(mine, OneCopyLock.ours);
+  File('${meeting.path}/request.json').writeAsStringSync('{"from": $pid}');
+
+  final nobody = await OneCopy.showOther();
+  _log('case=forward showOther with no other copy -> $nobody');
+  expect(nobody, isFalse);
+
+  Future<void> pause(int ms) =>
+      tester.runAsync(() => Future<void>.delayed(Duration(milliseconds: ms)));
+  Future<String> where() async =>
+      'window ${await windowManager.isVisible() ? 'on screen' : 'closed'}, '
+      '${await windowManager.isFocused() ? 'in front' : 'not in front'}, '
+      '${WidgetsBinding.instance.lifecycleState?.name}';
+
+  await windowManager.hide();
+  final finder = await Process.run('/usr/bin/open', ['-b', 'com.apple.finder']);
+  for (var i = 0; i < 20 && await windowManager.isVisible(); i++) {
+    await pause(250);
+  }
+  await pause(1500);
+  _log(
+    'case=forward before: Finder opened (exit ${finder.exitCode}), '
+    'first copy ${await where()}',
+  );
+  expect(await windowManager.isVisible(), isFalse);
+
+  final bundle = File(Platform.resolvedExecutable).parent.parent.parent.path;
+  final opened = await Process.run('/usr/bin/open', ['-n', bundle]);
+  _log(
+    'case=forward open -n $bundle -> exit ${opened.exitCode} '
+    '${'${opened.stderr}'.trim()}',
+  );
+  expect(opened.exitCode, 0);
+
+  final answer = File('${meeting.path}/answer.json');
+  for (var i = 0; i < 240 && !answer.existsSync(); i++) {
+    await pause(500);
+  }
+  expect(answer.existsSync(), isTrue, reason: 'the second copy answered');
+  final said = jsonDecode(answer.readAsStringSync()) as Map;
+  _log('case=forward second copy found $said');
+  expect(said['lock'], OneCopyLock.elsewhere.name);
+
+  // The second copy says yes only once it has seen this copy in front, and
+  // quits on it; give the system a few seconds past its own wait.
+  final refused = File('${meeting.path}/refused.json');
+  final waited = Stopwatch()..start();
+  var front = false;
+  while (waited.elapsed < const Duration(seconds: 10) &&
+      !refused.existsSync()) {
+    front = await windowManager.isVisible() && await windowManager.isFocused();
+    if (front) break;
+    await pause(250);
+  }
+  _log(
+    'case=forward after ${waited.elapsedMilliseconds} ms: first copy '
+    '${await where()}; second copy refused: ${refused.existsSync()}',
+  );
+  expect(refused.existsSync(), isFalse, reason: 'showOther said yes');
+  expect(front, isTrue, reason: 'the first copy came forward, window shown');
 }
