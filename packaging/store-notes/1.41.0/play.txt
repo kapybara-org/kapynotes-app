@@ -1,6 +1,6 @@
 Kapy AI answers with sums, charts, diagrams and your pictures. A list or letter it writes opens as a draft you can change and save as a note, and Make a post turns a note into a post for LinkedIn, X, Instagram or Threads.
 
-- One Share: email a note, or make it a page anyone can open in a browser.
+- One Share: invite people to a note, or make it a page anyone can open in a browser.
 - Calendar and Tasks have a new look, and a task you add waits in sight, ready for Do now.
-- “4 x €450” and “3 hours × $80” come out right.
+- “Design 4 x €450” and “3 hours × $80” add up.
 - Share text and links from any app into a note.
