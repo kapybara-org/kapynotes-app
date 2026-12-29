@@ -547,7 +547,7 @@ void main() {
         await tester.pump();
         await tester.tap(_key('kapy-ai-draft-send'));
         await tester.pump();
-        expect(ai.calls.last, 'askAboutDraft:c1:s4t1:Shorter');
+        expect(ai.calls.last, 'askAboutDraft:c1:s4t1:Shorter:a3');
 
         await _keyboardDown(tester);
         expect(tester.getRect(_fieldCard).bottom, _screen.height - _homeBar);
@@ -1045,7 +1045,7 @@ void main() {
         await tester.pump();
         await tester.tap(_key('kapy-ai-draft-send'));
         await tester.pump();
-        expect(ai.calls.last, 'askAboutDraft:c1:s4t1:Add an umbrella');
+        expect(ai.calls.last, 'askAboutDraft:c1:s4t1:Add an umbrella:a3');
         // As the app does: the question shows in the chat first, and then
         // the notice holds its answer up.
         ai.set(

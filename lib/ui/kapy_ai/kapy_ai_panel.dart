@@ -500,6 +500,9 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     );
   }
 
+  /// The version the draft beside the field has on screen.
+  final _draftShown = KapyDraftShown();
+
   /// A post's way out, from the one Share: its main button, beside Copy.
   Widget _postOut(BuildContext context, String text, PostNetwork network) =>
       PostOpenButton(network: network, text: text, phone: AppPlatform.isMobile);
@@ -720,7 +723,14 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
         (period != null || widget.controller.mentions.isEmpty)) {
       _askedFromDraft = true;
       _draftAnswerStarted = false;
-      unawaited(_ai.askAboutDraft(chat, drafting, question));
+      unawaited(
+        _ai.askAboutDraft(
+          chat,
+          drafting,
+          question,
+          version: _draftShown.version,
+        ),
+      );
       return;
     }
     unawaited(
@@ -2015,6 +2025,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       changing: _askedFromDraft && _ai.answering,
       noteBeside: _draftNote,
       share: _postOut,
+      shown: _draftShown,
       now: widget.now,
       onClose: widget.controller.closeDraft,
       onOpenNote: _openNote,

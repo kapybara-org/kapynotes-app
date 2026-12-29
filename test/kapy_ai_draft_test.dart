@@ -448,8 +448,23 @@ void main() {
       await tester.pump();
       await tester.tap(_key('kapy-ai-send'));
       await tester.pump();
-      expect(ai.calls.last, 'askAboutDraft:c1:k7f2:Add an umbrella');
+      expect(ai.calls.last, 'askAboutDraft:c1:k7f2:Add an umbrella:a1');
       expect(ai.calls.where((call) => call.startsWith('ask:')), isEmpty);
+    });
+
+    testWidgets('a question asked beside an earlier version changes that '
+        'version', (tester) async {
+      final ai = _ai(_twoVersions);
+      await tester.pumpWidget(_app(_panel(ai, _controller())));
+      await tester.tap(_card.last);
+      await tester.pumpAndSettle();
+      await tester.tap(_key('kapy-ai-draft-version-back'));
+      await tester.pumpAndSettle();
+      await tester.enterText(_key('kapy-ai-field'), 'Add an umbrella');
+      await tester.pump();
+      await tester.tap(_key('kapy-ai-send'));
+      await tester.pump();
+      expect(ai.calls.last, 'askAboutDraft:c1:k7f2:Add an umbrella:a1');
     });
 
     testWidgets('the version asked for streams in beside the chat', (

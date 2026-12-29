@@ -307,6 +307,7 @@ class KapyDraftView extends StatefulWidget {
     this.version,
     this.changing = false,
     this.share,
+    this.shown,
     this.now = DateTime.now,
   });
 
@@ -336,15 +337,31 @@ class KapyDraftView extends StatefulWidget {
   final Widget Function(BuildContext context, String text, PostNetwork network)?
   share;
 
+  /// Where the version on screen is kept for the field beside the draft,
+  /// so a question asked there changes the version being looked at.
+  final KapyDraftShown? shown;
+
   final DateTime Function() now;
 
   @override
   State<KapyDraftView> createState() => _KapyDraftViewState();
 }
 
+/// The version a [KapyDraftView] has on screen, as the answer holding it;
+/// null for the latest.
+class KapyDraftShown {
+  String? version;
+}
+
 class _KapyDraftViewState extends State<KapyDraftView> {
-  /// The answer holding the version on screen; null for the latest.
-  late String? _shown = widget.version;
+  /// The answer holding the version on screen; null for the latest. It is
+  /// what [KapyDraftView.shown] holds, for a question asked beside it.
+  late String? _shownVersion = widget.version;
+  String? get _shown => _shownVersion;
+  set _shown(String? version) {
+    _shownVersion = version;
+    widget.shown?.version = version;
+  }
 
   /// How many versions there were when last drawn: a new one shows itself.
   int? _count;
@@ -372,6 +389,7 @@ class _KapyDraftViewState extends State<KapyDraftView> {
     _ask.addListener(_typed);
     _edit.addListener(_typed);
     _ai.addListener(_followAsked);
+    widget.shown?.version = _shown;
   }
 
   @override
