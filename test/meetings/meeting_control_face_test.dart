@@ -990,6 +990,12 @@ void main() {
       expect(askingLines(_meeting('Ana’s review', ['Ana Lima'])), [
         'Written down on this Mac',
       ]);
+      expect(askingLines(_meeting('Luc and Jean sync', ['Jean-Luc Picard'])), [
+        'Jean-Luc · written down on this Mac',
+      ]);
+      expect(askingLines(_meeting('Sync with Jean-Luc', ['Jean-Luc Picard'])), [
+        'Written down on this Mac',
+      ]);
     });
 
     test('a title with accents', () {
