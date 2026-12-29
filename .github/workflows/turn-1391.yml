@@ -2,7 +2,8 @@
 # and an iPad on iOS 27.2, with AXe 2.3.0 turning the simulator, which the
 # Phones run can't do, with the photo and video opened from inside a note,
 # then the phone files that open a photo or video. Runs only on a push to
-# kapy303/turn-1391.
+# kapy303/turn-1391. Each step has its own time limit, and the driver gives
+# every host command one too, so a stuck tool can't hold a Mac for hours.
 name: Turn check
 on:
   push:
@@ -25,6 +26,7 @@ jobs:
       # The pub cache's key, taken before the simulators boot: hashFiles has a
       # hard 120 s limit, which it ran past in phones.yml with one booting.
       - name: Hash the lockfile
+        timeout-minutes: 2
         id: lock
         shell: bash
         run: |
@@ -32,6 +34,7 @@ jobs:
           echo "hash=$hash" >> "$GITHUB_OUTPUT"
 
       - name: Create an iPhone 17 and an iPad on iOS 27.2
+        timeout-minutes: 5
         id: sims
         run: |
           set -euo pipefail
@@ -52,15 +55,19 @@ jobs:
           echo "ipad=$ipad" >> "$GITHUB_OUTPUT"
 
       - uses: ./.github/actions/flutter
+        timeout-minutes: 25
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           lock-hash: ${{ steps.lock.outputs.hash }}
 
       - run: flutter pub get --enforce-lockfile
+        timeout-minutes: 10
 
       - run: bash tool/ci/gemma_natives.sh ios_sim_arm64
+        timeout-minutes: 5
 
       - name: Wait for both
+        timeout-minutes: 10
         env:
           PHONE: ${{ steps.sims.outputs.phone }}
           IPAD: ${{ steps.sims.outputs.ipad }}
@@ -70,6 +77,7 @@ jobs:
           xcrun simctl list devices booted
 
       - name: Install AXe 2.3.0
+        timeout-minutes: 10
         env:
           PHONE: ${{ steps.sims.outputs.phone }}
           IPAD: ${{ steps.sims.outputs.ipad }}
@@ -89,6 +97,7 @@ jobs:
           done
 
       - name: Turn the iPhone
+        timeout-minutes: 30
         env:
           KAPYNOTES_DEVICE_SHOTS: ${{ steps.sims.outputs.phone }}
         run: |
@@ -100,6 +109,7 @@ jobs:
             --dart-define=KAPYNOTES_DEVICE_SHOTS="$KAPYNOTES_DEVICE_SHOTS" 2>&1 | tee build/screenshots/drive-iphone.log
 
       - name: Turn the iPad
+        timeout-minutes: 30
         if: ${{ !cancelled() }}
         env:
           KAPYNOTES_DEVICE_SHOTS: ${{ steps.sims.outputs.ipad }}
@@ -114,6 +124,7 @@ jobs:
       # The phone files that open a photo or video, as the Phones run has
       # them on the iPhone, at this head (build 116's viewer fix).
       - name: Build the phone tests
+        timeout-minutes: 25
         if: ${{ !cancelled() }}
         env:
           UDID: ${{ steps.sims.outputs.phone }}
@@ -125,6 +136,7 @@ jobs:
           --dart-define=KAPYNOTES_PHONE_TEST_FILE="$RUNNER_TEMP/phone-test"
 
       - name: Phone files with a photo or video on the iPhone
+        timeout-minutes: 45
         if: ${{ !cancelled() }}
         env:
           UDID: ${{ steps.sims.outputs.phone }}
@@ -138,6 +150,7 @@ jobs:
           bash tool/ci/phone_screenshots.sh "$UDID"
 
       - if: ${{ !cancelled() }}
+        timeout-minutes: 10
         uses: actions/upload-artifact@v4
         with:
           name: turn-screenshots

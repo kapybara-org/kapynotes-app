@@ -29,11 +29,50 @@ Future<void> main() async {
     log.writeAsStringSync('$stamped\n', mode: FileMode.append);
   }
 
-  Future<(int, String)> run(String executable, List<String> arguments) async {
-    final result = await Process.run(executable, arguments);
-    final said = '${result.stdout}${result.stderr}'.trim();
-    note('\$ $executable ${arguments.join(' ')} -> ${result.exitCode}\n$said');
-    return (result.exitCode, said);
+  // Every host command has a time limit, and one AXe says "timed out" on
+  // (52486700981: "Display enumeration timed out", then nothing for 18
+  // minutes) is tried again, so a stuck tool can't hold the Mac.
+  Future<(int, String)> once(
+    String executable,
+    List<String> arguments,
+    Duration limit,
+  ) async {
+    final process = await Process.start(executable, arguments);
+    final out = process.stdout.transform(systemEncoding.decoder).join();
+    final err = process.stderr.transform(systemEncoding.decoder).join();
+    final code = await process.exitCode.timeout(
+      limit,
+      onTimeout: () {
+        process.kill(ProcessSignal.sigkill);
+        return 124;
+      },
+    );
+    final said = code == 124
+        ? 'no answer within ${limit.inSeconds} s'
+        : '${await out}${await err}'.trim();
+    return (code, said);
+  }
+
+  Future<(int, String)> run(
+    String executable,
+    List<String> arguments, {
+    Duration limit = const Duration(seconds: 60),
+    bool quiet = false,
+  }) async {
+    var (code, said) = (0, '');
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      (code, said) = await once(executable, arguments, limit);
+      if (!quiet || code != 0) {
+        note(
+          '\$ $executable ${arguments.join(' ')} -> $code'
+          '${attempt > 1 ? ' (try $attempt)' : ''}\n$said',
+        );
+      }
+      final stuck = code == 124 || said.toLowerCase().contains('timed out');
+      if (!stuck) break;
+      await Future<void>.delayed(const Duration(seconds: 3));
+    }
+    return (code, said);
   }
 
   Future<String?> displays(String name, {String? wanted}) async {
@@ -92,8 +131,11 @@ Future<void> main() async {
         // which a link from Safari or an App Store event never does.
         for (var attempt = 0; attempt < 12; attempt++) {
           await Future<void>.delayed(const Duration(milliseconds: 500));
-          final screen =
-              '${(await Process.run('axe', ['describe-ui', '--udid', device])).stdout}';
+          final (_, screen) = await run('axe', [
+            'describe-ui',
+            '--udid',
+            device,
+          ], quiet: true);
           if (!screen.contains('Open in “Kapy Notes”?')) continue;
           final (tapped, said) = await run('axe', [
             'tap',
