@@ -203,14 +203,18 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
   );
 
   /// The room above [block]: a list's items sit close, a heading has more
-  /// above it than under it.
-  static double _gap(AnswerBlock before, AnswerBlock block) =>
-      switch ((before, block)) {
-        (AnswerItem(), AnswerItem()) => 4,
-        (_, AnswerHeading()) => 14,
-        (AnswerHeading(), _) => 6,
-        _ => 10,
-      };
+  /// above it than under it, and one drawing after another stands apart, so
+  /// two never read as one.
+  static double _gap(AnswerBlock before, AnswerBlock block) => switch ((
+    before,
+    block,
+  )) {
+    (AnswerItem(), AnswerItem()) => 4,
+    (AnswerChart() || AnswerDiagram(), AnswerChart() || AnswerDiagram()) => 24,
+    (_, AnswerHeading()) => 14,
+    (AnswerHeading(), _) => 6,
+    _ => 10,
+  };
 
   Widget _block(AnswerBlock block, TextStyle body) {
     if (block is AnswerPage) {
