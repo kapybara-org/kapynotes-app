@@ -857,9 +857,8 @@ class _ImportNotesState extends State<ImportNotes> {
         'Locked notes, tables and how your words looked, which Apple’s copy '
             'leaves out',
       if (parts.isNotEmpty)
-        '${_names(parts)} of Apple’s copy, which you didn’t choose. Choose '
-            '${parts.length == 1 ? 'it' : 'them'} too to bring the notes in '
-            '${parts.length == 1 ? 'it' : 'them'}.',
+        '${_names(parts)} of Apple’s copy, which you didn’t choose: go back '
+            'and choose every part',
       if (locked > 0)
         '$locked locked ${locked == 1 ? 'note' : 'notes'}. Unlock $them in '
             '$short and $again again to bring $them.',

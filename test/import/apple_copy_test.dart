@@ -398,6 +398,36 @@ void main() {
     },
   );
 
+  test('another part with a text file in it is named, not read', () async {
+    await expectLater(
+      source.read([
+        _zip('iCloud Drive Part 1 of 1.zip', {
+          'iCloud Drive Part 1 of 1/Documents/Taxes/readme.txt': 'hello',
+          'iCloud Drive Part 1 of 1/Documents/Taxes/return.pdf': _png,
+        }),
+      ]),
+      throwsA(
+        isA<ImportNotThisApp>().having((e) => e.holds, 'holds', 'iCloud Drive'),
+      ),
+    );
+    await expectLater(
+      source.read([
+        _zip('notes.zip', {'Recipes/Soup/Soup.txt': 'Soup'}),
+      ]),
+      throwsA(isA<ImportNotThisApp>()),
+    );
+  });
+
+  test('a folder that holds the copy reads only the copy', () async {
+    final read = await source.read([
+      _folder('Downloads', {
+        'iCloud Notes/Notes/A/A.txt': 'A',
+        'Recipes/Soup/Soup.txt': 'Soup',
+      }),
+    ]);
+    expect([for (final n in read.notes) n.content.text], ['A']);
+  });
+
   test('a copy cut off in the download is named, not refused', () async {
     final file = File('${_temp().path}/iCloud Notes.zip')
       ..writeAsBytesSync([0x50, 0x4B, 3, 4, 0, 0]);

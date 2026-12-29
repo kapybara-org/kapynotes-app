@@ -1455,6 +1455,7 @@ class ImportAppWords {
       ImportApp.reminders => 'tasks, dates and repeats',
       ImportApp.microsoftTodo => 'steps, dates, reminders and repeats',
       ImportApp.appleNotes when AppPlatform.isMacOS => 'dates and tags',
+      ImportApp.appleCopy => 'pictures, files and dates',
       _ => 'dates, tags and pictures',
     };
     final untouched = plan.read.app == ImportApp.microsoftTodo

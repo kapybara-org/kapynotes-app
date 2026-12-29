@@ -911,9 +911,9 @@ void main() {
       });
       await chooseCopy(tester, [path]);
       expect(
-        find.textContaining(
-          'Part 2 of 2 of Apple’s copy, which you didn’t '
-          'choose',
+        find.text(
+          'Part 2 of 2 of Apple’s copy, which you didn’t choose: go back and '
+          'choose every part',
         ),
         findsOneWidget,
       );

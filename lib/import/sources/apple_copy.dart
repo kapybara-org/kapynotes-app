@@ -101,7 +101,15 @@ class AppleCopySource extends ImportCountingSource {
         continue;
       }
       open.add(entries);
+      // In a folder that holds the copy among other things, only the copy.
+      bool rooted(String name) {
+        final cut = name.indexOf('/');
+        return cut > 0 && _copyRoot.hasMatch(name.substring(0, cut));
+      }
+
+      final inCopy = names.any(rooted);
       for (final name in names) {
+        if (inCopy && !rooted(name)) continue;
         var path = name.split('/');
         if (path.length > 1 && _copyRoot.hasMatch(path.first)) {
           isCopy = true;
@@ -162,11 +170,13 @@ class AppleCopySource extends ImportCountingSource {
       }
     }
 
-    if (noteDirs.isEmpty && rows.isEmpty && !isCopy) {
+    // Nothing named for the copy and no Notes Details table: another part
+    // of Apple's copy, or files of some other kind.
+    if (!isCopy && (rows.isEmpty || holds != null)) {
       for (final entries in open) {
         entries.release();
       }
-      if (cutOff.isEmpty) throw ImportNotThisApp(app, holds: holds);
+      throw ImportNotThisApp(app, holds: holds);
     }
 
     final within = <String, List<String>>{};
