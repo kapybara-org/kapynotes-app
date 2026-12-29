@@ -632,7 +632,11 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         widget.meetingAudio ??
         (AppPlatform.isDesktop && !AppPlatform.isFlutterTest
             ? (AppPlatform.isLinux
-                  ? LinuxMeetingAudio()
+                  ? LinuxMeetingAudio(
+                      microphoneAllowed: () async =>
+                          !AppPlatform.isSnap ||
+                          await AppPlatform.snapConnected('audio-record'),
+                    )
                   : PlatformMeetingAudio())
             : null);
     if (meetingAudio != null) {

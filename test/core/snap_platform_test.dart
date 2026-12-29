@@ -1,11 +1,13 @@
 import 'package:flutter/foundation.dart' show TargetPlatform;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/audio/linux_voice_recorder.dart';
 import 'package:kapy_notes/core/platform.dart';
 
 void main() {
   tearDown(() {
     AppPlatform.debugTargetPlatformOverride = null;
     AppPlatform.debugIsSnapOverride = null;
+    AppPlatform.debugSnapConnectedOverride = null;
   });
 
   const snap = {'SNAP_NAME': 'kapy-notes', 'SNAP': '/snap/kapy-notes/x3'};
@@ -53,6 +55,14 @@ void main() {
       AppPlatform.runsInSnap(const {}, '/usr/lib/kapynotes/kapynotes'),
       isFalse,
     );
+    expect(
+      AppPlatform.runsInSnap(const {
+        'SNAP_NAME': 'another-notes-app',
+        'SNAP': '/snap/kapy-notes/x3',
+      }, '/snap/kapy-notes/x3/lib/kapynotes/kapynotes'),
+      isFalse,
+      reason: 'a snap of another name',
+    );
   });
 
   test('the Snap Store updates its copy, and the app does not', () {
@@ -75,5 +85,31 @@ void main() {
       AppPlatform.debugTargetPlatformOverride = platform;
       expect(AppPlatform.isSnap, isFalse, reason: '$platform');
     }
+  });
+
+  test('the snap records only once audio-record is connected', () async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+    final asked = <String>[];
+    var connected = false;
+    AppPlatform.debugSnapConnectedOverride = (plug) {
+      asked.add(plug);
+      return connected;
+    };
+    final recorder = LinuxVoiceRecorder();
+
+    AppPlatform.debugIsSnapOverride = true;
+    expect(await recorder.hasPermission(), isFalse);
+    connected = true;
+    expect(await recorder.hasPermission(), isTrue);
+    expect(asked, ['audio-record', 'audio-record']);
+
+    AppPlatform.debugIsSnapOverride = false;
+    connected = false;
+    expect(
+      await recorder.hasPermission(),
+      isTrue,
+      reason: 'the .deb asks nothing',
+    );
+    expect(asked, hasLength(2));
   });
 }

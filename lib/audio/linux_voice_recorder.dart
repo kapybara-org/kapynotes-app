@@ -65,18 +65,8 @@ class LinuxVoiceRecorder implements VoiceRecorderBackend {
   /// lets it record only once its audio-record interface is connected, which
   /// the store or the person does, and snapd says whether it is.
   @override
-  Future<bool> hasPermission() async {
-    if (!AppPlatform.isSnap) return true;
-    try {
-      final result = await Process.run('snapctl', [
-        'is-connected',
-        'audio-record',
-      ]);
-      return result.exitCode == 0;
-    } on ProcessException {
-      return true;
-    }
-  }
+  Future<bool> hasPermission() async =>
+      !AppPlatform.isSnap || await AppPlatform.snapConnected('audio-record');
 
   /// Asks the sound server, through the ffmpeg that would record, what it
   /// can record from. Anything short of a definite "nothing" records as

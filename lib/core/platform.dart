@@ -1,5 +1,6 @@
 import 'dart:ffi';
-import 'dart:io' show File, FileSystemException, Platform;
+import 'dart:io'
+    show File, FileSystemException, Platform, Process, ProcessException;
 
 import 'package:flutter/foundation.dart';
 
@@ -20,6 +21,9 @@ class AppPlatform {
 
   @visibleForTesting
   static bool? debugIsSnapOverride;
+
+  @visibleForTesting
+  static bool Function(String plug)? debugSnapConnectedOverride;
 
   @visibleForTesting
   static bool? debugIsReplaceableAppImageOverride;
@@ -87,6 +91,20 @@ class AppPlatform {
   static bool get isSnap => isLinux && (debugIsSnapOverride ?? _inSnap);
 
   static const String snapName = 'kapy-notes';
+
+  /// Whether snapd has connected the snap's [plug], such as audio-record,
+  /// which the store or the person does. snapctl says, and a strictly
+  /// confined app may ask it. True where it can't say.
+  static Future<bool> snapConnected(String plug) async {
+    final override = debugSnapConnectedOverride;
+    if (override != null) return override(plug);
+    try {
+      final result = await Process.run('snapctl', ['is-connected', plug]);
+      return result.exitCode == 0;
+    } on ProcessException {
+      return true;
+    }
+  }
 
   static final bool _inSnap =
       !kIsWeb &&

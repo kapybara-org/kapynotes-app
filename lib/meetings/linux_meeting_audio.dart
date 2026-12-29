@@ -44,7 +44,9 @@ typedef FreeBytes = int Function(String path);
 /// - Below [reserveBytes] of free space the recording stops with every piece
 ///   closed, and a recording won't start.
 ///
-/// Linux asks nothing: no permission guards the microphone or the monitor.
+/// Linux asks nothing: no permission guards the microphone or the monitor,
+/// except in the snap, where [microphoneAllowed] says whether the store or
+/// the person has connected its audio-record interface.
 /// The monitor holds Kapy Notes' own sound too, a voice note played during
 /// the call, since the sound server mixes it in before the monitor.
 class LinuxMeetingAudio implements MeetingAudio {
@@ -60,7 +62,9 @@ class LinuxMeetingAudio implements MeetingAudio {
     this.settle = const Duration(milliseconds: 500),
     this.tick = const Duration(milliseconds: 250),
     this.reserveBytes = 200 * 1024 * 1024,
-  }) : _pulse = pulse ?? Pulse(),
+    Future<bool> Function()? microphoneAllowed,
+  }) : _microphoneAllowed = microphoneAllowed ?? _always,
+       _pulse = pulse ?? Pulse(),
        _start = start ?? Process.start,
        _run = run ?? Process.run,
        _sleep = sleep ?? LogindSleep(),
@@ -68,6 +72,9 @@ class LinuxMeetingAudio implements MeetingAudio {
        _clock = clock ?? _monotonic;
 
   static Duration _monotonic() => _stopwatch.elapsed;
+  static Future<bool> _always() async => true;
+
+  final Future<bool> Function() _microphoneAllowed;
   static final Stopwatch _stopwatch = Stopwatch()..start();
 
   static const int sampleRate = 16000;
@@ -172,6 +179,12 @@ class LinuxMeetingAudio implements MeetingAudio {
   Future<void> start(String folder) => _serial(() async {
     if (_folder != null) {
       throw const MeetingAudioException(MeetingAudioError.other, 'busy');
+    }
+    if (!await _microphoneAllowed()) {
+      throw const MeetingAudioException(
+        MeetingAudioError.microphoneRefused,
+        'microphoneRefused',
+      );
     }
     if (_freeBytes(folder) < reserveBytes) {
       throw const MeetingAudioException(MeetingAudioError.noSpace, 'noSpace');
