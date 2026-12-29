@@ -1182,7 +1182,7 @@ jobs:
 
           step "5. Leave the call: the recording must stop by itself"
           echo "leave: $(rig zoom/leave)"; l0=$(date +%s); stopped=""
-          after() { for t in 'kept in a note' 'Writing' 'ready'; do r=$(ax find "$t" 2>/dev/null) && { echo "$r"; return 0; }; done; return 1; }
+          after() { for t in 'kept in a note' 'Writing' 'written down' 'ready'; do r=$(ax find "$t" 2>/dev/null) && { echo "$r"; return 0; }; done; return 1; }
           for i in $(seq 1 40); do face=$(after) && { stopped=$(( $(date +%s) - l0 )); echo "   control: $face"; break; }; sleep 1; done
           pic m9-after-leave
           echo "meeting: stopped by itself: $([ -n "$stopped" ] && echo "yes, ${stopped} s after Leave" || echo 'NO, still recording 40 s after Leave')" | tee -a "$GITHUB_STEP_SUMMARY"
