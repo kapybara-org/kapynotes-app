@@ -231,7 +231,7 @@ class CalendarDay extends StatelessWidget {
           ),
           Text(
             today && style.forPhone
-                ? '${weekdayName(day)}, ${day.day} ${monthName(day)}'
+                ? '${weekdayName(day)} ${day.day} ${monthName(day)}'
                 : today
                 ? shortDate(day)
                 : dayAndMonth(day),

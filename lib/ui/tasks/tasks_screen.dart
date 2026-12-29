@@ -2998,11 +2998,17 @@ class _RowBox extends StatelessWidget {
             width: size + (finger ? 0 : 8),
             height: size,
             child: Stack(
-              alignment: Alignment.center,
+              alignment: phone
+                  ? AlignmentDirectional.centerStart
+                  : Alignment.center,
               children: [
                 if (picked)
-                  Positioned(
-                    left: finger ? 5 : 0,
+                  PositionedDirectional(
+                    start: phone
+                        ? 29
+                        : finger
+                        ? 5
+                        : 0,
                     child: Tooltip(
                       message: 'Picked',
                       child: Container(
@@ -3020,7 +3026,7 @@ class _RowBox extends StatelessWidget {
                   padding: EdgeInsets.only(left: finger ? 0 : 8),
                   child: Opacity(
                     opacity: onPressed == null ? lockedBoxOpacity : 1,
-                    child: TaskTick(done: checked),
+                    child: TaskTick(done: checked, size: phone ? 20 : 16),
                   ),
                 ),
               ],

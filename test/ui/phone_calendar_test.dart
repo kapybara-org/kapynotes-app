@@ -90,7 +90,7 @@ void main() {
         tester.widget<Text>(find.text('Today')).style!.color,
         palette.accentText,
       );
-      expect(find.text('Thursday, 10 December'), findsOneWidget);
+      expect(find.text('Thursday 10 December'), findsOneWidget);
       final month = tester.widget<Container>(
         find
             .descendant(

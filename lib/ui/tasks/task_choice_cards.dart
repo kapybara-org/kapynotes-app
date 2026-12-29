@@ -371,6 +371,7 @@ class _TaskPairCardState extends State<TaskPairCard> {
               done: pair.seen,
               total: pair.total,
               fill: ink.quiet,
+              track: ink.quiet,
               check: ink.card,
             ),
           ),

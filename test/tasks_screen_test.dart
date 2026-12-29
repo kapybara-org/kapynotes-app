@@ -411,10 +411,9 @@ void main() {
       });
     }
 
-    testWidgets("every task's box is the 16 px circle, open or ticked on the "
-        'page and ticked in the Done view, on a phone and on the desktop', (
-      tester,
-    ) async {
+    testWidgets("every task's box is one circle, open or ticked on the page "
+        'and ticked in the Done view: 20 px on a phone, as its board draws '
+        'it, and 16 px on the desktop', (tester) async {
       await setUpTasks(tester, errands);
       await tester.runAsync(
         () => tasks.setDone(item('Pay the rent'), done: true),
@@ -438,7 +437,7 @@ void main() {
             reason: reason,
           );
           for (final tick in ticks) {
-            expect(tick.size, const Size.square(16), reason: reason);
+            expect(tick.size, Size.square(phone ? 20 : 16), reason: reason);
           }
         }
       }
@@ -729,6 +728,35 @@ void main() {
       }
       await settle(tester);
     });
+
+    for (final theme in [KapyTheme.light(), KapyTheme.dark()]) {
+      testWidgets('${theme.brightness.name}: the "seen" ring is drawn whole in '
+          'its wedge\'s ink, so it stands out on the grey panel', (
+        tester,
+      ) async {
+        await setUpTasks(tester, errands);
+        for (final phone in [false, true]) {
+          await pumpScreen(tester, phone: phone, theme: theme);
+          final pie = find.descendant(
+            of: find.byKey(const ValueKey('tasks-pair')),
+            matching: find.byType(ChecklistPie),
+          );
+          final ink = TaskInk.of(tester.element(pie.last));
+          expect(
+            tester.renderObject(
+              find.descendant(of: pie.last, matching: find.byType(CustomPaint)),
+            ),
+            paints..circle(
+              color: ink.quiet,
+              strokeWidth: 1.5,
+              style: PaintingStyle.stroke,
+            ),
+            reason: 'phone: $phone',
+          );
+        }
+        await settle(tester);
+      });
+    }
 
     testWidgets('every round\'s first pair says how choosing works until a '
         'pick', (tester) async {
@@ -2912,6 +2940,35 @@ void main() {
       of: find.byKey(ValueKey('phone-task-${item.id}')),
       matching: find.text(item.words),
     );
+
+    testWidgets("Up next's circles line up with its heading and the pair's "
+        'panel, at the start of their 44 pt targets, and a tap at the '
+        'target\'s outer edge ticks', (tester) async {
+      await setUpTasks(tester, errands);
+      await pumpScreen(tester, phone: true);
+      final heading = tester.getRect(find.text('Up next'));
+      final panel = tester.getRect(find.byKey(const ValueKey('tasks-pair')));
+      final open = tasks.read().open.firstWhere(
+        (item) => phoneBox(item).evaluate().isNotEmpty,
+      );
+      final tick = tester.getRect(
+        find.descendant(of: phoneBox(open), matching: find.byType(TaskTick)),
+      );
+      expect(tick.left, moreOrLessEquals(heading.left, epsilon: 0.5));
+      expect(tick.size, const Size(20, 20), reason: "the board's circle");
+      expect(tick.left, moreOrLessEquals(panel.left, epsilon: 0.5));
+      final target = tester.getRect(phoneBox(open));
+      expect(target.size, const Size(44, 44));
+      expect(target.left, moreOrLessEquals(panel.left, epsilon: 0.5));
+      expect(
+        tester.getRect(find.byKey(ValueKey('phone-task-${open.id}'))).right,
+        moreOrLessEquals(panel.right, epsilon: 0.5),
+        reason: "the row's end stays at the page's",
+      );
+      await tester.tapAt(target.centerLeft + const Offset(2, 0));
+      await settle(tester);
+      expect(tasks.read().done.map((item) => item.id), contains(open.id));
+    });
 
     testWidgets("Done's untick is the open rows' 44 pt target, in their "
         'place, with the words where theirs start', (tester) async {

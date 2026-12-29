@@ -15,18 +15,20 @@ const double lockedBoxOpacity = 0.4;
 
 /// A task's tick wherever a task is ticked, as every Refine D · v2 board
 /// draws it (2L9H-0, 2MND-0): a 16 px circle with a 1.5 px ring, filled with
-/// the accent and a white tick once done.
+/// the accent and a white tick once done. A phone's Tasks list draws it at
+/// 20, as the phone's Tasks board does.
 class TaskTick extends StatelessWidget {
-  const TaskTick({super.key, required this.done});
+  const TaskTick({super.key, required this.done, this.size = 16});
 
   final bool done;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     return Container(
-      width: 16,
-      height: 16,
+      width: size,
+      height: size,
       decoration: BoxDecoration(
         color: done ? palette.accentFill : null,
         border: done
@@ -35,7 +37,11 @@ class TaskTick extends StatelessWidget {
         shape: BoxShape.circle,
       ),
       child: done
-          ? KapyIcon(KapyIcons.checkRounded, size: 12, color: palette.onAccent)
+          ? KapyIcon(
+              KapyIcons.checkRounded,
+              size: size * 0.75,
+              color: palette.onAccent,
+            )
           : null,
     );
   }
