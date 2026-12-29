@@ -32,7 +32,8 @@ Plan your day, write things down as they happen, and ask Kapy AI about anything 
 
 **On your computer and your phone**
 
-* With Pro, sync keeps every device up to date
+* Linux, Windows, Mac, iPhone, iPad and Android
+* With Pro, sync keeps them all up to date
 * With Pro, share a note with the people you invite; they can view it or edit it
 * Drawings, photos, videos and files in any note
 * Opens at login and waits in the tray, if you like
