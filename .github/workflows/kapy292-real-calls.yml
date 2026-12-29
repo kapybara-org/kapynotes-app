@@ -93,6 +93,10 @@ jobs:
 
       - run: bash tool/ci/mac_microphone.sh
 
+      - name: A call after a start at login
+        continue-on-error: true
+        run: bash tool/ci/mac_login_launch.sh 2>&1 | tee login-launch.log; exit "${PIPESTATUS[0]}"
+
       - name: MiroTalk, the far side and the driver
         env:
           OUT: ${{ github.workspace }}/out
@@ -108,6 +112,10 @@ jobs:
       - name: The call tracks
         if: always()
         run: cp -R "$HOME"/Library/Containers/com.kapybara.kapynotes/Data/tmp/kapy292-a2 out/ 2>/dev/null && ls -l out/kapy292-a2 || echo 'no tracks'
+
+      - name: The login check's log and pictures
+        if: always()
+        run: mkdir -p out/login && cp login-launch.log out/login/ 2>/dev/null; cp build/screenshots/login-launch-* out/login/ 2>/dev/null; ls out/login
 
       - uses: actions/upload-artifact@v4
         if: always()
