@@ -1861,7 +1861,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
             ),
           ),
         if (justAdded.isNotEmpty) ...[
-          _Heading('Just added', phone: phone),
+          _Heading('Just added', phone: phone, start: 14),
           _PhoneRows(
             key: const ValueKey('tasks-just-added'),
             phone: phone,
@@ -2393,10 +2393,13 @@ TextStyle _headingStyle(TaskInk ink, {required bool phone}) => phone
     : taskText(15, 20, ink.text, AppWeight.semibold);
 
 class _Heading extends StatelessWidget {
-  const _Heading(this.text, {required this.phone});
+  const _Heading(this.text, {required this.phone, this.start = 10});
 
   final String text;
   final bool phone;
+
+  /// Its inset on a computer: Up next's own, where it stands over that.
+  final double start;
 
   @override
   Widget build(BuildContext context) {
@@ -2406,7 +2409,7 @@ class _Heading extends StatelessWidget {
       child: Padding(
         padding: phone
             ? const EdgeInsets.only(top: 16, bottom: 2)
-            : const EdgeInsets.only(left: 10, top: 24, bottom: 6),
+            : EdgeInsets.only(left: start, top: 24, bottom: 6),
         child: Text(text, style: _headingStyle(ink, phone: phone)),
       ),
     );
