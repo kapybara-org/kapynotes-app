@@ -167,6 +167,7 @@ void main() {
     final versions = draftVersions(chat.messages, draft);
     expect(versions.single.network, PostNetwork.linkedin);
     expect(ai.postSources(chat, draft), ['day']);
+    expect(ai.postFromDay(chat, draft), isTrue);
     expect(ai.postNoteText(chat, draft), _day);
     expect(anotherPostIn(chat.messages.last.text), 'the export fix');
   });
@@ -310,6 +311,7 @@ void main() {
       final draft = draftOf(chat);
       expect(latestDraft(chat.messages, draft)!.title, 'Post from Lisbon trip');
       expect(ai.postSources(chat, draft), ['lisbon']);
+      expect(ai.postFromDay(chat, draft), isFalse);
       expect(ai.postNoteText(chat, draft), contains('sardines'));
     });
 

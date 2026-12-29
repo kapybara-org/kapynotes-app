@@ -1555,6 +1555,13 @@ class KapyAiController extends KapyAi {
   }
 
   @override
+  bool postFromDay(KapyChat chat, String draftId) =>
+      switch (_postNotes(postSourceOf(chat.messages, draftId))) {
+        [final note] => isDayEntry(note),
+        _ => false,
+      };
+
+  @override
   String? postNoteText(KapyChat chat, String draftId) {
     final notes = _postNotes(postSourceOf(chat.messages, draftId));
     return notes == null ? null : _postText(notes);

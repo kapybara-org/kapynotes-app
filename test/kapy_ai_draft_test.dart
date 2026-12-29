@@ -750,6 +750,16 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    testWidgets("a note's post offers another from this note", (tester) async {
+      final ai = postAi(posts())..postsFromDay = false;
+      await openPost(tester, ai);
+      expect(
+        find.text('Another post from this note: the export fix'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('from this day'), findsNothing);
+    });
+
     testWidgets('chooses its network, marks what the note never said, and '
         'offers the story it left out, for a credit', (tester) async {
       final ai = postAi(posts());

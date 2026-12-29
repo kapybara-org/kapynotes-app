@@ -1562,6 +1562,10 @@ abstract class KapyAi extends ChangeNotifier {
   /// gone since.
   List<String> postSources(KapyChat chat, String draftId) => const [];
 
+  /// Whether the post draft [draftId] of [chat] came from a day's My day,
+  /// whose "Another post" is "from this day" rather than "from this note".
+  bool postFromDay(KapyChat chat, String draftId) => false;
+
   /// Those notes' words, for the check that marks a sentence "Not in your
   /// note" and traces "Another post"; null while one can't be read.
   String? postNoteText(KapyChat chat, String draftId) => null;

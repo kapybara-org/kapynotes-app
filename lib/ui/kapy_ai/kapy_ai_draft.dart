@@ -1033,6 +1033,11 @@ class _KapyDraftViewState extends State<KapyDraftView> {
         const SizedBox(height: 10),
         AnotherPostRow(
           label: another,
+          from: _ai.postFromDay(chat, widget.draftId)
+              ? 'this day'
+              : _ai.postSources(chat, widget.draftId).length > 1
+              ? 'these notes'
+              : 'this note',
           credit: chat.model.kind == KapyModelKind.cloud,
           onTap: _ai.answering
               ? null

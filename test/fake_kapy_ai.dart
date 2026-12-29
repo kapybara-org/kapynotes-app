@@ -260,6 +260,13 @@ class FakeKapyAi extends KapyAi {
   List<String> postSources(KapyChat chat, String draftId) =>
       postNotesText.containsKey(draftId) ? const ['day'] : const [];
 
+  /// Whether a post with [postNotesText] came from a day's My day.
+  bool postsFromDay = true;
+
+  @override
+  bool postFromDay(KapyChat chat, String draftId) =>
+      postsFromDay && postNotesText.containsKey(draftId);
+
   @override
   String? postNoteText(KapyChat chat, String draftId) => postNotesText[draftId];
 

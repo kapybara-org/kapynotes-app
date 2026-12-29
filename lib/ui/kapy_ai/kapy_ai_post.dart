@@ -381,8 +381,9 @@ class NotInNoteMark extends StatelessWidget {
 }
 
 /// "Another post from this day: the run after work · 1 credit ›": one
-/// quiet grey line under a post's draft. The label, the model's, keeps to
-/// the line and ends in "…" rather than being reworded; the cost stays in
+/// quiet grey line under a post's draft, "from this note" or "from these
+/// notes" for a post of any other. The label, the model's, keeps to the
+/// line and ends in "…" rather than being reworded; the cost stays in
 /// sight.
 class AnotherPostRow extends StatelessWidget {
   const AnotherPostRow({
@@ -390,17 +391,21 @@ class AnotherPostRow extends StatelessWidget {
     required this.label,
     required this.credit,
     required this.onTap,
+    this.from = 'this day',
   });
 
   final String label;
   final bool credit;
   final VoidCallback? onTap;
 
+  /// Where the post came from, as the row names it.
+  final String from;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final style = kapyText(12, 16, palette.textTertiary);
-    final words = 'Another post from this day: $label';
+    final words = 'Another post from $from: $label';
     return Semantics(
       button: onTap != null,
       label: '$words${credit ? ' · 1 credit' : ''}',
