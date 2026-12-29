@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
@@ -24,6 +25,7 @@ import 'package:kapy_notes/ui/hidden_notes_gate.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/home_page.dart';
 import 'package:kapy_notes/ui/note_tabs.dart';
+import 'package:kapy_notes/ui/page_toolbar.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
@@ -409,6 +411,24 @@ void main() {
       closeTo(tester.getSize(top).height, 0.5),
       reason: 'moved down by the row alone',
     );
+    final edge = find.descendant(
+      of: find.byType(RowEdge),
+      matching: find.byType(Container),
+    );
+    final fade =
+        (tester.widget<Container>(edge).decoration! as BoxDecoration).gradient!
+            as LinearGradient;
+    final edgeRect = tester.getRect(edge);
+    expect(
+      edgeRect.top + edgeRect.height * fade.stops![1],
+      greaterThanOrEqualTo(tester.getRect(top).bottom - 0.5),
+      reason: 'a note scrolled under the row is hidden behind it',
+    );
+    expect(
+      edgeRect.bottom,
+      closeTo(tester.getRect(top).bottom + RowEdge.gap, 0.5),
+      reason: 'and fades out where its words start',
+    );
     expect(tester.takeException(), isNull);
     await tester.tap(inTop('Stop'));
     await until(tester, () => audio.calledLog.contains('stop'));
@@ -453,6 +473,32 @@ void main() {
     await quit(tester);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
+  testWidgets("at 400 wide a meeting's note recording goes under its line, "
+      'which keeps its time whole', (tester) async {
+    await notes.load();
+    meetingNote('Design sync');
+    final audio = await launch(
+      tester,
+      platform: TargetPlatform.windows,
+      size: const Size(400, 700),
+    );
+    await tester.tap(besideLine('note-meeting-record'));
+    await until(tester, () => audio.capturing);
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    final words = find.descendant(of: line, matching: find.byType(Text));
+    final paragraph = tester.renderObject<RenderParagraph>(
+      find.descendant(of: words, matching: find.byType(RichText)),
+    );
+    expect(paragraph.didExceedMaxLines, isFalse, reason: 'its time whole');
+    final stop = tester.getRect(besideLine('note-meeting-stop'));
+    expect(stop.top, greaterThanOrEqualTo(tester.getRect(line).bottom));
+    expect(stop.right, lessThanOrEqualTo(400));
+    await tester.tap(besideLine('note-meeting-stop'));
+    await until(tester, () => audio.calledLog.contains('stop'));
+    await quit(tester);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
   testWidgets("another meeting's note shows nothing of a call it isn't; the "
       "top row has it, and the meeting's note looks as before after", (
     tester,
@@ -467,7 +513,7 @@ void main() {
     expect(besideLine('note-meeting-record'), findsNothing);
     expect(
       find.descendant(
-        of: find.ancestor(of: line, matching: find.byType(Row)).first,
+        of: find.ancestor(of: line, matching: find.byType(Wrap)).first,
         matching: find.text('Stop'),
       ),
       findsNothing,
