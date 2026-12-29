@@ -296,57 +296,76 @@ void main() {
     expect(_panel, findsNothing, reason: 'what Hidden Notes hold is put away');
   }, variant: mac);
 
-  for (final panel in [false, true]) {
-    testWidgets('a recording from Hidden Notes, played from '
-        '${panel ? 'the panel beside its note' : 'its note'}, stops '
-        'when they lock', (tester) async {
-      final backend = _QuietBackend();
-      final player = VoicePlayer(
-        backend: backend,
-        files: (_) async => File('recording.m4a'),
-      );
-      notes.updateDocument(notes.create().id, 'Plain', const [], const []);
-      final secret = _noteWithRecording('Secret');
-      notes.hide(secret);
-      await _pump(
+  for (final archive in [false, true]) {
+    for (final panel in [false, true]) {
+      testWidgets('a recording from Hidden Notes, played from '
+          '${panel ? 'the panel beside its note' : 'its note'}, stops '
+          'when they lock${archive ? ' by going to Archive' : ''}', (
         tester,
-        sidebar: true,
-        hiddenNotesGate: _OpenGate(),
-        player: player,
-      );
-      await _press(tester, ShortcutAction.toggleHiddenFolder);
-      expect(find.text('Secret'), findsWidgets);
-      if (panel) await _openChip(tester);
-      await tester.tap(
-        panel
-            ? find.descendant(of: _panel, matching: find.byTooltip('Play'))
-            : find
-                  .descendant(
-                    of: find.byType(NoteVoiceChip),
-                    matching: find.bySemanticsLabel('Play'),
-                  )
-                  .first,
-      );
-      await tester.pumpAndSettle();
-      expect(player.playing, isTrue);
-      expect(player.activeHash, _hash);
+      ) async {
+        final backend = _QuietBackend();
+        final player = VoicePlayer(
+          backend: backend,
+          files: (_) async => File('recording.m4a'),
+        );
+        notes.updateDocument(notes.create().id, 'Plain', const [], const []);
+        final secret = _noteWithRecording('Secret');
+        notes.hide(secret);
+        await _pump(
+          tester,
+          sidebar: true,
+          hiddenNotesGate: _OpenGate(),
+          player: player,
+        );
+        await _press(tester, ShortcutAction.toggleHiddenFolder);
+        expect(find.text('Secret'), findsWidgets);
+        if (panel) await _openChip(tester);
+        await tester.tap(
+          panel
+              ? find.descendant(of: _panel, matching: find.byTooltip('Play'))
+              : find
+                    .descendant(
+                      of: find.byType(NoteVoiceChip),
+                      matching: find.bySemanticsLabel('Play'),
+                    )
+                    .first,
+        );
+        await tester.pumpAndSettle();
+        expect(player.playing, isTrue);
+        expect(player.activeHash, _hash);
 
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-      await tester.pumpAndSettle();
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      await tester.pumpAndSettle();
+        if (archive) {
+          // Archive, as Recently deleted, a day's entry or a note made outside
+          // them, leaves Hidden Notes without their way out.
+          await _press(tester, ShortcutAction.showArchive);
+        } else {
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.inactive,
+          );
+          await tester.pumpAndSettle();
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+        }
+        await tester.pumpAndSettle();
 
-      // The player lets go of the engine's streams on the real event loop,
-      // which a widget test's clock doesn't turn.
-      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-      await tester.pumpAndSettle();
-      expect(find.text('Secret'), findsNothing);
-      expect(player.playing, isFalse, reason: 'it says nothing more aloud');
-      expect(player.activeHash, isNull);
-      expect(backend.stops, greaterThan(0));
-      // Released here: the test binding looks for timers before tearDowns.
-      player.dispose();
-    }, variant: mac);
+        // The player lets go of the engine's streams on the real event loop,
+        // which a widget test's clock doesn't turn.
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pumpAndSettle();
+        expect(find.text('Secret'), findsNothing);
+        expect(
+          _panel,
+          findsNothing,
+          reason: 'what Hidden Notes hold is put away',
+        );
+        expect(player.playing, isFalse, reason: 'it says nothing more aloud');
+        expect(player.activeHash, isNull);
+        expect(backend.stops, greaterThan(0));
+        // Released here: the test binding looks for timers before tearDowns.
+        player.dispose();
+      }, variant: mac);
+    }
   }
 
   testWidgets('opens beside the note, which stays in view and keeps the '
