@@ -45,6 +45,7 @@ import '../speech/summarizer.dart';
 import '../speech/transcriber.dart';
 import '../speech/transcription_queue.dart';
 import '../core/app_zoom.dart';
+import '../core/deep_links.dart';
 import '../core/desktop_integration.dart';
 import '../core/escape_key.dart';
 import '../core/haptics.dart';
@@ -290,6 +291,7 @@ class HomePage extends StatefulWidget {
     this.folders,
     this.days,
     this.reminderTaps,
+    this.deepLinks,
     this.openingNoteId,
     required this.store,
     this.welcomeNoteId,
@@ -342,6 +344,10 @@ class HomePage extends StatefulWidget {
   /// Taps on reminders, for a phone's page to open: its note, or Tasks with
   /// the task's Details. Null on a desktop, whose window opens them.
   final ReminderTaps? reminderTaps;
+
+  /// Links that open the app: the places in it they lead to (`kapynotes://
+  /// notebooks`) are opened here, once nothing is left over the page.
+  final DeepLinks? deepLinks;
 
   /// The note this launch opens on, ahead of the one it would: a reminder's,
   /// tapped with the app closed, on its own day and, on a phone, over the
@@ -638,16 +644,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Whether Import is showing, so a second drop doesn't open another.
   bool _importOpen = false;
   bool _archiveMode = false;
-  bool _hiddenOpen = false;
-
-  /// Whether Hidden Notes are open. Leaving them, as the app goes to the
-  /// background too, closes a hidden note's photo or video open full screen
-  /// over the app.
-  bool get _hiddenMode => _hiddenOpen;
-  set _hiddenMode(bool open) {
-    if (_hiddenOpen && !open) FullScreenMedia.closeAll();
-    _hiddenOpen = open;
-  }
+  bool _hiddenMode = false;
 
   bool _trashMode = false;
   bool _hiddenAuthBusy = false;
@@ -1022,6 +1019,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.recording?.onFinished = _deliverRecording;
     widget.recording?.addListener(_onRecordingChanged);
     widget.reminderTaps?.addListener(_openReminderTap);
+    widget.deepLinks?.addListener(_onLinkedPlace);
     _reconcileSelection();
     // Keep timers and mascot work behind the first editable frame.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1047,6 +1045,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     NoteDraggable.carrying.removeListener(_onCarrying);
     CalendarDraggable.carrying.removeListener(_onCalendarCarrying);
     widget.reminderTaps?.removeListener(_openReminderTap);
+    widget.deepLinks?.removeListener(_onLinkedPlace);
     _tasksScroll.dispose();
     _writingBack?.cancel();
     widget.account?.sync?.leaveNote(_selectedId);
@@ -2698,44 +2697,46 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return windowLayoutOf(zoomedSizeOf(view), view.displayFeatures);
   }
 
-  bool get _windowSideways {
-    final size =
-        WidgetsBinding.instance.platformDispatcher.views.first.physicalSize;
-    return size.width > size.height;
-  }
+  Size get _windowPixels =>
+      WidgetsBinding.instance.platformDispatcher.views.first.physicalSize;
 
   /// The layout kept under a full-screen photo or video on a phone or
   /// tablet, and the window's size and insets with it, while the phone turns
   /// with it. So the note under it is the same page, laid out as it was, at
   /// the same place, when it closes: built again for the turned window, or
   /// only laid out at its width, the note would come back somewhere else.
-  /// Held after it closes until the window has its layout again, as a phone
-  /// stands upright, or has turned since.
+  /// Held only while the window is its size then or that size turned, and
+  /// after it closes only until a phone stands upright again: a window that
+  /// unfolds or is resized under it, or a tablet left turned, is laid out
+  /// at its own size at once.
   WindowLayout? _heldLayout;
   MediaQueryData? _heldWindow;
-
-  /// Whether the window was on its side as the photo or video closed.
-  bool? _sidewaysAtClose;
+  Size? _heldPixels;
 
   void _onFullScreenMedia() {
     if (!mounted || !AppPlatform.isMobile) return;
     if (FullScreenMedia.isOpen) {
-      _heldLayout ??= _layoutOfWindow;
-      _heldWindow ??= MediaQuery.of(context);
-      _sidewaysAtClose = null;
-    } else if (_heldLayout != null) {
-      _sidewaysAtClose = _windowSideways;
+      if (_heldLayout != null) return;
+      _heldLayout = _layoutOfWindow;
+      _heldWindow = MediaQuery.of(context);
+      _heldPixels = _windowPixels;
+    } else {
       _releaseHeldLayout();
     }
   }
 
   void _releaseHeldLayout() {
     final held = _heldLayout;
-    if (held == null || FullScreenMedia.isOpen) return;
-    if (_layoutOfWindow != held && _windowSideways == _sidewaysAtClose) {
+    final pixels = _heldPixels;
+    if (held == null || pixels == null) return;
+    final now = _windowPixels;
+    final turned = now == pixels.flipped && now != pixels;
+    if (FullScreenMedia.isOpen
+        ? now == pixels || turned
+        : turned && _layoutOfWindow != held) {
       return;
     }
-    _heldLayout = _sidewaysAtClose = _heldWindow = null;
+    _heldLayout = _heldWindow = _heldPixels = null;
     if (!mounted) return;
     if (SchedulerBinding.instance.schedulerPhase ==
         SchedulerPhase.persistentCallbacks) {
@@ -4330,6 +4331,57 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // The page coming back on top, as the first-run steps or a dialog over
+    // it close, is when a link that waited behind them is opened.
+    if (ModalRoute.isCurrentOf(context) ?? false) _onLinkedPlace();
+  }
+
+  void _onLinkedPlace() {
+    if (mounted && widget.deepLinks?.place != null) {
+      unawaited(_openLinkedPlace());
+    }
+  }
+
+  bool _openingLinkedPlace = false;
+
+  /// The place a link leads to, opened as the person would open it: Settings
+  /// or a sheet over the page goes, as for a widget's tap, but the first-run
+  /// steps and anything being typed in stay, and the link waits behind them.
+  Future<void> _openLinkedPlace() async {
+    if (_openingLinkedPlace) return;
+    _openingLinkedPlace = true;
+    try {
+      // After the frame, so the first-run steps a first start opens are up.
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !await _uncoverPage() || !mounted) return;
+      switch (widget.deepLinks?.takePlace()) {
+        case AppPlace.notebooks:
+          _showNotebooksFromLink();
+        case null:
+          return;
+      }
+    } finally {
+      _openingLinkedPlace = false;
+    }
+  }
+
+  /// Notebooks from `kapynotes://notebooks`: the rail's Notebooks on a
+  /// tablet, and on a phone the sidebar ☰ opens, over Notes unless a note or
+  /// a list is open, which stays as it is under it.
+  void _showNotebooksFromLink() {
+    if (widget.folders == null) return;
+    if (_notebooksOnRail) return _showNotebooks();
+    final open = _sidebarMenu;
+    if (open == null) return;
+    if (!_phonePageShown && _phoneLevelPage == null) {
+      if (_phoneTab != PhoneTab.notes) _selectPhoneTab(PhoneTab.notes);
+    }
+    open();
+  }
+
   /// A phone's tapped reminder, once the page is up: its note, Tasks with
   /// the task's Details, or its meeting's note.
   void _openReminderTap() {
@@ -5282,8 +5334,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.prefs.lastOpenedNoteId = _selectedId;
   }
 
+  /// Leaves Hidden Notes, as the app goes to the background too, which locks
+  /// them: a hidden note's photo or video open full screen over the app goes
+  /// with them.
   void _leaveHiddenNotes() {
     if (!_hiddenMode || !mounted) return;
+    FullScreenMedia.closeAll();
     final previous = _selectedId;
     _picks.clear();
     setState(() {

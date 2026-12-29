@@ -1423,6 +1423,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                     reminderTaps: widget.desktopIntegration == null
                         ? widget.reminders?.taps
                         : null,
+                    deepLinks: widget.deepLinks,
                     openingNoteId: _launchNoteId,
                     store: widget.store,
                     welcomeNoteId: _welcomeNoteId,

@@ -309,6 +309,31 @@ void main() {
       expect(asked.last, ['DeviceOrientation.portraitUp']);
     });
 
+    testWidgets('the note lets go of the keyboard as its $what opens full '
+        'screen', (tester) async {
+      seed();
+      await pump(tester);
+      await openTrip(tester);
+      await tester.tapAt(
+        tester.getTopLeft(find.byType(NoteEditor)) + const Offset(120, 260),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.isVisible, isTrue, reason: 'typing');
+
+      await open(tester);
+      expect(viewer, findsOneWidget);
+      expect(tester.testTextInput.isVisible, isFalse);
+      expect(tester.testTextInput.hasAnyClients, isFalse);
+
+      await window(tester, _turned);
+      await window(tester, _upright);
+      expect(tester.testTextInput.isVisible, isFalse);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(viewer, findsNothing);
+      expect(tester.testTextInput.isVisible, isFalse);
+    });
+
     testWidgets('Back closes only the full-screen $what', (tester) async {
       seed();
       await pump(tester);
@@ -320,6 +345,29 @@ void main() {
       await tester.pumpAndSettle();
       expect(viewer, findsNothing);
       expect(_noteBack, findsOneWidget);
+      expect(find.byType(NoteEditor), findsOneWidget);
+    });
+
+    testWidgets("a hidden note's full-screen $what stays open as the phone "
+        'turns', (tester) async {
+      seed(hidden: true);
+      await pump(tester);
+      await openPageFilters(tester);
+      await tester.tap(find.byKey(const ValueKey('sidebar-notes-filter')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('notes-filter-hidden')));
+      await tester.pumpAndSettle();
+      await openTrip(tester);
+      await open(tester);
+      expect(viewer, findsOneWidget);
+
+      await window(tester, _turned);
+      expect(viewer, findsOneWidget, reason: 'turning keeps it open');
+      await window(tester, _upright);
+      expect(viewer, findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(viewer, findsNothing);
       expect(find.byType(NoteEditor), findsOneWidget);
     });
 
@@ -369,6 +417,39 @@ void main() {
       expect(find.textContaining('Pack the charger'), findsNothing);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 5));
+    });
+  }
+
+  /// The size the note page under the viewers is laid out at.
+  Size pageSize(WidgetTester tester) => MediaQuery.sizeOf(
+    tester.element(find.byType(NoteEditor, skipOffstage: false).first),
+  );
+
+  Future<void> closeViewer(WidgetTester tester) async {
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+  }
+
+  for (final (change, size) in [
+    ('a foldable opened', const Size(841, 701)),
+    ('a window made narrower', const Size(320, 844)),
+  ]) {
+    testWidgets('$change under a full-screen photo lays the app out at its '
+        'new size at once, and once the photo closes', (tester) async {
+      seed();
+      await pump(tester);
+      await openTrip(tester);
+      await openers['photo']!.$1(tester);
+      await window(tester, size);
+      expect(_photoViewer, findsOneWidget);
+      expect(pageSize(tester), size);
+
+      await closeViewer(tester);
+      expect(_photoViewer, findsNothing);
+      expect(pageSize(tester), size);
+      expect(tester.takeException(), isNull);
     });
   }
 }
