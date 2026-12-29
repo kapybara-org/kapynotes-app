@@ -26,6 +26,7 @@ class MeetingNoteScope extends InheritedWidget {
     this.writeAgain,
     this.hasSound,
     this.taskIn,
+    this.taskExists,
     this.displayTime = _local,
     required super.child,
   });
@@ -50,6 +51,10 @@ class MeetingNoteScope extends InheritedWidget {
 
   /// Whether the task [taskId] is a line of the note [noteId].
   final bool Function(String noteId, String taskId)? taskIn;
+
+  /// Whether the task [taskId] is still in Tasks, in any note; null while
+  /// Tasks can't say.
+  final bool Function(String taskId)? taskExists;
 
   /// What this computer is called, to tell whether it holds the sound.
   final String Function() thisDevice;
@@ -85,6 +90,7 @@ class MeetingNoteScope extends InheritedWidget {
       openTranscript != oldWidget.openTranscript ||
       addTodos != oldWidget.addTodos ||
       taskIn != oldWidget.taskIn ||
+      taskExists != oldWidget.taskExists ||
       setUpSpeech != oldWidget.setUpSpeech ||
       chooseLanguage != oldWidget.chooseLanguage ||
       languageGap != oldWidget.languageGap ||
@@ -148,6 +154,7 @@ class MeetingBlock extends StatelessWidget {
     required this.width,
     this.readOnly = false,
     this.apart = const {},
+    this.gone = const {},
   });
 
   final NoteMeetingRef ref;
@@ -158,6 +165,10 @@ class MeetingBlock extends StatelessWidget {
   /// The places of the to-dos that are lines of their own in the note,
   /// which the block leaves out so none shows twice.
   final Set<int> apart;
+
+  /// The places of the to-dos added to Tasks whose task is gone since, which
+  /// the block offers to add again.
+  final Set<int> gone;
 
   /// How tall the block is at [width], before the field's text scale.
   static double heightOf(
@@ -267,7 +278,7 @@ class MeetingBlock extends StatelessWidget {
     if (parts.todos.isNotEmpty) {
       final open = [
         for (final (i, todo) in parts.todos)
-          if (todo.task == null) i,
+          if (todo.task == null || gone.contains(i)) i,
       ];
       final add = readOnly ? null : scope?.addTodos;
       section([
@@ -291,9 +302,10 @@ class MeetingBlock extends StatelessWidget {
         for (final (i, todo) in parts.todos)
           _TodoRow(
             todo: todo,
+            added: todo.task != null && !gone.contains(i),
             height: m.row,
             today: shown(clock.now()),
-            onAdd: add == null || todo.task != null
+            onAdd: add == null || (todo.task != null && !gone.contains(i))
                 ? null
                 : () => add(noteId, ref, [i]),
           ),
@@ -759,12 +771,14 @@ class _Row extends StatelessWidget {
 class _TodoRow extends StatefulWidget {
   const _TodoRow({
     required this.todo,
+    required this.added,
     required this.height,
     required this.today,
     required this.onAdd,
   });
 
   final MeetingTodo todo;
+  final bool added;
   final double height;
   final DateTime today;
   final VoidCallback? onAdd;
@@ -780,7 +794,7 @@ class _TodoRowState extends State<_TodoRow> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final todo = widget.todo;
-    final added = todo.task != null;
+    final added = widget.added;
     final onAdd = widget.onAdd;
     final meta = [
       ?todo.who,

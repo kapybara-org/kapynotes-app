@@ -78,17 +78,43 @@ String meetingTodoWords(MeetingTodo todo) {
 
 /// Where the next of a meeting's to-dos goes in [body] as a line of its own:
 /// on the line under the meeting at [offset], after the checkbox lines
-/// already there, so they read in the order they were added.
+/// already there, empty lines between them too, so they read in the order
+/// they were added. The person's own text ends the search.
 int meetingTodoAt(String body, int offset) {
   final end = body.indexOf('\n', offset);
   if (end < 0) return body.length;
   var at = end + 1;
-  for (final line in taskLines(body)) {
-    if (line.start < at) continue;
-    if (line.start > at) break;
-    at = line.end < body.length ? line.end + 1 : body.length;
+  final tasks = {for (final line in taskLines(body)) line.start};
+  for (var line = at; line < body.length;) {
+    final next = body.indexOf('\n', line);
+    final lineEnd = next < 0 ? body.length : next;
+    if (tasks.contains(line)) {
+      at = next < 0 ? body.length : next + 1;
+    } else if (body.substring(line, lineEnd).trim().isNotEmpty) {
+      break;
+    }
+    if (next < 0) break;
+    line = next + 1;
   }
   return at;
+}
+
+/// Which of [ref]'s to-dos were added to Tasks and are there no more: not
+/// lines of their own in the note ([apart]), and their task gone, as
+/// [exists] says. The block offers them again.
+Set<int> meetingTodosGone(
+  NoteMeetingRef ref,
+  Set<int> apart, {
+  bool Function(String task)? exists,
+}) {
+  if (exists == null) return const {};
+  final todos = ref.outline?.todos ?? const <MeetingTodo>[];
+  return {
+    for (var i = 0; i < todos.length; i++)
+      if (todos[i].task case final task?
+          when !apart.contains(i) && !exists(task))
+        i,
+  };
 }
 
 /// Which of [ref]'s to-dos are lines of their own in [body]: added to

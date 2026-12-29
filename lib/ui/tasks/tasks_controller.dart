@@ -511,10 +511,16 @@ class TasksController extends ChangeNotifier {
     } else {
       final body = target.body;
       put = (at ?? body.length).clamp(0, body.length);
-      if (put < body.length) {
+      if (at != null && put > 0 && body.codeUnitAt(put - 1) == 0x0A) {
+        // Written from the end of the line above rather than at the start of
+        // its own, so a blank line an open editor holds for typing at the
+        // note's end stays below it.
         final next = body.indexOf('\n', put);
         final below = body.substring(put, next < 0 ? body.length : next);
-        line = '$uncheckedPrefix$text\n${below.trim().isEmpty ? '' : '\n'}';
+        put--;
+        line = '\n$uncheckedPrefix$text${below.trim().isEmpty ? '' : '\n'}';
+      } else if (put < body.length) {
+        line = '$uncheckedPrefix$text\n';
       } else {
         final glue = body.isEmpty || body.endsWith('\n') ? '' : '\n';
         line = '$glue$uncheckedPrefix$text';

@@ -7545,6 +7545,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     openTranscript: _openMeetingTranscript,
     addTodos: _addMeetingTodos,
     taskIn: _taskController == null ? null : _meetingTaskIn,
+    taskExists: _taskController == null ? null : _meetingTaskExists,
     thisDevice: () => widget.meetingNotes?.device() ?? '',
     displayTime: widget.prefs.displayTime,
     setUpSpeech: widget.meetingNotes == null
@@ -7857,6 +7858,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   bool _meetingTaskIn(String noteId, String taskId) =>
       _taskController?.read().byId(taskId)?.note.id == noteId;
 
+  /// Whether [taskId] is still in Tasks: true too while Tasks hasn't read
+  /// its records, so nothing is offered again before it can tell.
+  bool _meetingTaskExists(String taskId) {
+    final tasks = _taskController;
+    if (tasks == null || !tasks.library.isLoaded) return true;
+    return tasks.read().byId(taskId) != null;
+  }
+
   /// Where the next to-do of the meeting [hash] goes in [noteId] as a line
   /// of its own, or null once the note or the meeting is gone.
   int? _meetingTodoAt(String noteId, String hash) {
@@ -7888,7 +7897,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     for (final index in indices) {
       if (index < 0 || index >= outline.todos.length) continue;
       final todo = outline.todos[index];
-      if (todo.task != null) continue;
+      if (todo.task case final task? when _meetingTaskExists(task)) continue;
       final at = here ? _meetingTodoAt(noteId, ref.hash) : null;
       if (here && at == null) break;
       if (at != null && !gapped) {

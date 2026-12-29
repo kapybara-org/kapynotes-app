@@ -1,6 +1,6 @@
-import 'dart:typed_data';
-
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -81,6 +81,9 @@ void main() {
     AppPlatform.debugTargetPlatformOverride = size == _phone
         ? TargetPlatform.iOS
         : TargetPlatform.macOS;
+    debugDefaultTargetPlatformOverride =
+        AppPlatform.debugTargetPlatformOverride;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     await notes.load();
     before?.call();
     final body = '$_title\n$_p\n$below';
@@ -135,7 +138,7 @@ void main() {
           "meeting's own note, under its block, on its day", (tester) async {
         final note = await pumpMeeting(tester, size: size);
         await addAll(tester);
-        expect(body(note), '$_title\n$_p\n☐ $_deck\n☐ $_arjunCall');
+        expect(body(note), '$_title\n$_p\n☐ $_deck\n☐ $_arjunCall\n');
         final deck = entryOf(_deck)!;
         final call = entryOf(_arjunCall)!;
         expect(deck.noteId, note.id);
@@ -189,7 +192,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(now[1].task, isNull);
-        expect(body(note), '$_title\n$_p\n☐ $_call');
+        expect(body(note), '$_title\n$_p\n☐ $_call\n');
         expect(inBlock(_deck), findsOneWidget);
         expect(inBlock(_call), findsNothing);
         expect(inBlock('Add to Tasks'), findsOneWidget);
@@ -202,7 +205,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(
           body(note),
-          '$_title\n$_p\n☐ $_call\n☐ $_deck',
+          '$_title\n$_p\n☐ $_call\n☐ $_deck\n',
           reason: 'the next goes after those already added',
         );
         expect(inBlock('To-dos'), findsNothing);
@@ -303,11 +306,79 @@ void main() {
         await tester.tap(find.text('Undo'));
         await tester.pumpAndSettle();
 
-        expect(body(note), '$_title\n$_p');
+        expect(body(note), '$_title\n$_p\n');
         expect(todosOf(note), _todos);
         expect(entryOf(_deck), isNull);
         expect(inBlock(_deck), findsOneWidget);
         expect(inBlock('Add 2 to Tasks'), findsOneWidget);
+      });
+
+      testWidgets('a line deleted later stands in the block again with Add, '
+          'and taking the deletion back leaves it a line again', (
+        tester,
+      ) async {
+        final note = await pumpMeeting(tester, size: size);
+        await addAll(tester);
+        await tester.pump(const Duration(seconds: 10));
+        await tester.pumpAndSettle();
+        final field = tester.widget<NoteField>(find.byType(NoteField));
+        final added = field.controller.text;
+        final line = '☐ $_deck\n';
+        expect(added, contains(line));
+
+        if (size == _phone) {
+          field.controller.text = added.replaceFirst(line, '');
+        } else {
+          // Selected and deleted with the keyboard, so ⌘Z can take it back.
+          await tester.tap(find.byType(NoteField));
+          await tester.pumpAndSettle();
+          final start = added.indexOf(line);
+          field.controller.selection = TextSelection(
+            baseOffset: start,
+            extentOffset: start + line.length,
+          );
+          await tester.pump();
+          await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+        }
+        await tester.pumpAndSettle();
+        await library.reconcileNow();
+        await tester.pumpAndSettle();
+        expect(body(note), isNot(contains(_deck)));
+        expect(entryOf(_deck), isNull);
+        expect(inBlock(_deck), findsOneWidget);
+        expect(inBlock('Add to Tasks'), findsOneWidget, reason: 'the heading');
+        expect(find.byTooltip('In Tasks'), findsNothing);
+        expect(inBlock(_arjunCall), findsNothing);
+
+        if (size == _phone) {
+          field.controller.text = added;
+        } else {
+          // The editor's own Undo, ⌘Z.
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+          await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+        }
+        await tester.pumpAndSettle();
+        await library.reconcileNow();
+        await tester.pumpAndSettle();
+        expect(body(note), contains(line));
+        expect(inBlock(_deck), findsNothing);
+        expect(find.byKey(const ValueKey('meeting-add-todos')), findsNothing);
+
+        field.controller.text = added.replaceFirst(line, '');
+        await tester.pumpAndSettle();
+        await library.reconcileNow();
+        await tester.pumpAndSettle();
+        await addAll(tester);
+        expect(
+          body(note),
+          matches(RegExp('^$_title\n$_p\n\n?☐ $_arjunCall\n☐ $_deck\n?\$')),
+          reason:
+              'added again, after the line still there, past the empty '
+              'line a computer opens for typing at the end',
+        );
+        expect(todosOf(note).first.task, entryOf(_deck)!.id);
+        expect(inBlock('To-dos'), findsNothing);
       });
 
       testWidgets('a note with text under the meeting gets the lines right '

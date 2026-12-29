@@ -173,6 +173,12 @@ void main() {
       expect(meetingTodoAt('Sync\n$_p\n☐ One', 5), 12);
       expect(meetingTodoAt('Sync\n$_p', 5), 6, reason: 'the end, no line');
       expect(
+        meetingTodoAt('Sync\n$_p\n\n☐ One\n\nAgenda', 5),
+        14,
+        reason: 'past an empty line an open editor left above them',
+      );
+      expect(meetingTodoAt('Sync\n$_p\n\nAgenda', 5), 7);
+      expect(
         meetingTodoAt('Sync\n$_p\nAgenda\n☐ Mine', 5),
         7,
         reason: 'a to-do further down is the person’s own',
