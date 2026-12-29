@@ -1182,15 +1182,19 @@ jobs:
 
           step "5. Leave the call: the recording must stop by itself"
           echo "leave: $(rig zoom/leave)"; l0=$(date +%s); stopped=""
-          for i in $(seq 1 40); do ax find 'Recording' >/dev/null || { stopped=$(( $(date +%s) - l0 )); break; }; sleep 1; done
+          after() { for t in 'kept in a note' 'Writing' 'ready'; do r=$(ax find "$t" 2>/dev/null) && { echo "$r"; return 0; }; done; return 1; }
+          for i in $(seq 1 40); do face=$(after) && { stopped=$(( $(date +%s) - l0 )); echo "   control: $face"; break; }; sleep 1; done
           pic m9-after-leave
           echo "meeting: stopped by itself: $([ -n "$stopped" ] && echo "yes, ${stopped} s after Leave" || echo 'NO, still recording 40 s after Leave')" | tee -a "$GITHUB_STEP_SUMMARY"
           [ -z "$stopped" ] && { ax xpress Stop; sleep 3; }
 
           step "6. The note"
           ready=""; w0=$(date +%s)
-          for i in $(seq 1 180); do ax exact Open >/dev/null && { ready=$(( $(date +%s) - w0 )); break; }; [ $((i % 12)) = 0 ] && echo "   $(( $(date +%s) - w0 )) s: $(ax find 'Writing' | head -1 | cut -c1-100)"; sleep 5; done
-          pic m10-ready; echo "meeting: note ready: $([ -n "$ready" ] && echo "Open offered ${ready} s after it stopped" || echo 'NO Open in 15 min')" | tee -a "$GITHUB_STEP_SUMMARY"
+          for i in $(seq 1 900); do
+            if ax exact Open >/dev/null; then ready=$(( $(date +%s) - w0 )); kept=$(ax find 'kept in a note' 2>/dev/null); break; fi
+            [ $((i % 60)) = 0 ] && echo "   $(( $(date +%s) - w0 )) s: $(ax find 'Writing' | head -1 | cut -c1-100)"; sleep 1; done
+          pic m10-ready
+          echo "meeting: note: $([ -z "$ready" ] && echo 'NO Open in 15 min' || { [ -n "$kept" ] && echo "NOT written down, only kept (${ready} s): $kept" || echo "written, Open offered ${ready} s after it stopped"; })" | tee -a "$GITHUB_STEP_SUMMARY"
           ax xpress Open; sleep 4; front; pic m11-note
           ax press 'Show what was said' >/dev/null; sleep 2; pic m12-words
           AX_MAX=5000 ax dump > "$O/note-ax.txt"
