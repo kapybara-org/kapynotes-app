@@ -85,6 +85,7 @@ class OneCopy {
       try {
         await file.lock(FileLock.exclusive);
         _held = file;
+        await _holding(true);
         return OneCopyLock.ours;
       } on FileSystemException catch (error) {
         if (!_heldByAnother(error)) {
@@ -129,6 +130,7 @@ class OneCopy {
     final held = _held;
     _held = null;
     await held?.close();
+    if (held != null) await _holding(false);
   }
 
   static const MethodChannel _channel = MethodChannel('kapynotes/one_copy');
@@ -145,6 +147,19 @@ class OneCopy {
       return false;
     } on MissingPluginException {
       return false;
+    }
+  }
+
+  /// Only the copy that holds the lock says it is staying: not one showing
+  /// "already open", nor one still waiting for the lock itself.
+  static Future<void> _holding(bool value) async {
+    if (!Platform.isMacOS) return;
+    try {
+      await _channel.invokeMethod<void>('holding', value);
+    } on PlatformException {
+      return;
+    } on MissingPluginException {
+      return;
     }
   }
 

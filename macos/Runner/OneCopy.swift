@@ -16,7 +16,8 @@ import FlutterMacOS
 ///
 /// Before that, a copy that finds the lock taken asks the one holding it
 /// whether it is staying (askStaying), and every copy from 1.39.2 answers
-/// from its main thread unless a quit has begun (`quitting`): an answer
+/// from its main thread while it holds the notes' lock and no quit has
+/// begun (`holding`, `quitting`): an answer
 /// ends the second copy's wait for the lock at once, and silence, from a
 /// copy that is quitting or frozen, leaves the wait as it was.
 enum OneCopy {
@@ -44,6 +45,9 @@ enum OneCopy {
   /// Quit (lib/core/one_copy.dart), and the app's last moment.
   private static var quitting = false
 
+  /// Set while this copy holds the notes' lock: only that copy is staying.
+  private static var holding = false
+
   private static var showObserver: NSObjectProtocol?
   private static var askObserver: NSObjectProtocol?
   private static var terminateObserver: NSObjectProtocol?
@@ -62,6 +66,9 @@ enum OneCopy {
       case "quitting":
         quitting = (call.arguments as? Bool) ?? true
         result(nil)
+      case "holding":
+        holding = (call.arguments as? Bool) ?? false
+        result(nil)
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -69,13 +76,19 @@ enum OneCopy {
     return channel
   }
 
-  /// Another copy of Kapy Notes, the one that has the notes open if any
-  /// copy does.
-  static func otherCopy() -> NSRunningApplication? {
+  /// Every other copy of Kapy Notes that is running.
+  static func otherCopies() -> [NSRunningApplication] {
     let me = ProcessInfo.processInfo.processIdentifier
-    guard let id = Bundle.main.bundleIdentifier else { return nil }
+    guard let id = Bundle.main.bundleIdentifier else { return [] }
     return NSRunningApplication.runningApplications(withBundleIdentifier: id)
-      .first(where: { $0.processIdentifier != me && !$0.isTerminated })
+      .filter { $0.processIdentifier != me && !$0.isTerminated }
+  }
+
+  /// Another copy of Kapy Notes: the one that said it is staying, which
+  /// holds the notes' lock, else the first there is.
+  static func otherCopy() -> NSRunningApplication? {
+    let others = otherCopies()
+    return others.first(where: { answered.contains($0.processIdentifier) }) ?? others.first
   }
 
   /// Comes forward when a second copy asks: active, and the window on
@@ -86,7 +99,7 @@ enum OneCopy {
     askObserver = DistributedNotificationCenter.default().addObserver(
       forName: askName, object: me, queue: .main
     ) { _ in
-      guard !quitting else { return }
+      guard holding, !quitting else { return }
       DistributedNotificationCenter.default().postNotificationName(
         stayingName, object: me, userInfo: nil, deliverImmediately: true)
     }
@@ -121,24 +134,27 @@ enum OneCopy {
   /// [askPatience] or since it was last asked; false when there is none or
   /// it hasn't said so yet.
   private static func askStaying(_ done: @escaping (Bool) -> Void) {
-    guard let other = otherCopy() else { return done(false) }
-    let pid = other.processIdentifier
-    if stayingObservers[pid] == nil {
+    let others = otherCopies()
+    guard !others.isEmpty else { return done(false) }
+    let pids = Set(others.map { $0.processIdentifier })
+    for pid in pids where stayingObservers[pid] == nil {
       stayingObservers[pid] = DistributedNotificationCenter.default().addObserver(
         forName: stayingName, object: String(pid), queue: .main
       ) { _ in answered.insert(pid) }
     }
-    if answered.contains(pid) { return done(true) }
-    DistributedNotificationCenter.default().postNotificationName(
-      askName, object: String(pid), userInfo: nil, deliverImmediately: true)
+    if !answered.isDisjoint(with: pids) { return done(true) }
+    for pid in pids {
+      DistributedNotificationCenter.default().postNotificationName(
+        askName, object: String(pid), userInfo: nil, deliverImmediately: true)
+    }
     let asked = Date()
     func look() {
-      if answered.contains(pid) {
+      if !answered.isDisjoint(with: pids) {
         NSLog("KapyNotes: the other copy says it is staying, after %.0f ms",
           Date().timeIntervalSince(asked) * 1000)
         return done(true)
       }
-      if other.isTerminated || Date().timeIntervalSince(asked) >= askPatience {
+      if Date().timeIntervalSince(asked) >= askPatience {
         return done(false)
       }
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.02, execute: look)
