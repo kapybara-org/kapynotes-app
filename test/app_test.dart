@@ -4501,6 +4501,32 @@ void main() {
     );
   });
 
+  testWidgets('the times beside notes follow a change of the device\'s time '
+      'zone within a minute, without a restart', (tester) async {
+    final device = _DeviceZonePrefs(store);
+    prefs = device;
+    AppTimeZones.debugDeviceZone = () => device.zone;
+    addTearDown(() => AppTimeZones.debugDeviceZone = null);
+    final edited = DateTime.utc(2026, 12, 23, 9, 10);
+    notes = NotesStore(store, now: () => edited);
+    notes.create(body: 'Standup\nNotes');
+    await pumpApp(tester, size: const Size(1400, 800));
+    final before = clockTime(device.displayTime(edited));
+    expect(find.text(before), findsWidgets);
+
+    device
+      ..zone = 'IST+05:30'
+      ..offset = const Duration(hours: 5, minutes: 30);
+    await tester.pump(const Duration(minutes: 1));
+    await tester.pump();
+
+    final after = clockTime(device.displayTime(edited));
+    expect(after, isNot(before));
+    expect(find.text(after), findsWidgets);
+    expect(find.text(before), findsNothing);
+    expect(find.textContaining('· $after'), findsOneWidget);
+  });
+
   testWidgets('selects and persists the note time zone from settings', (
     tester,
   ) async {
@@ -23558,4 +23584,16 @@ Rect pageRect(WidgetTester tester) {
     page.right,
     page.bottom,
   );
+}
+
+/// The device's own zone, as a test moves it: the zone its clock names, and
+/// the offset the times shown beside notes are read at.
+class _DeviceZonePrefs extends LayoutPrefs {
+  _DeviceZonePrefs(super.store);
+
+  String zone = 'UTC+00:00';
+  Duration offset = Duration.zero;
+
+  @override
+  DateTime displayTime(DateTime instant) => instant.toUtc().add(offset);
 }
