@@ -7889,7 +7889,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// checkbox lines of the meeting's own note under its block, and marks
   /// them added there. A note this person can't change, or one whose lines
   /// Tasks leaves out (archived, hidden), has them go to the note for tasks
-  /// with no note instead, as before. Undo takes the lines back out.
+  /// with no note instead, as before. Undo takes the lines back out, and
+  /// that note too when these made it.
   Future<void> _addMeetingTodos(
     String noteId,
     NoteMeetingRef ref,
@@ -7901,6 +7902,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final note = widget.notes.byId(noteId);
     final here = note != null && tasks.canEdit(note) && TaskBoard.counts(note);
     final added = <int, String>{};
+    final homeBefore = here ? null : tasks.read().home?.id;
     var gapped = false;
     for (final index in indices) {
       if (index < 0 || index >= outline.todos.length) continue;
@@ -7971,13 +7973,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           tasks.removeEmptyLine(noteId, at);
         }
       }
+      // The note for tasks with no note goes again if these made it and
+      // nothing else came to it.
+      if (!here && homeBefore == null) {
+        if (tasks.read().home case final home?
+            when home.body.trim() == TaskBoard.homeTitle) {
+          widget.notes.delete(home.id);
+        }
+      }
     }
 
     Toast.show(
       context,
       added.length == 1 ? 'Added to Tasks' : 'Added ${added.length} to Tasks',
-      action: here ? 'Undo' : null,
-      onAction: here ? () => unawaited(undo()) : null,
+      action: 'Undo',
+      onAction: () => unawaited(undo()),
     );
   }
 

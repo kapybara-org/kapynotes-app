@@ -406,7 +406,9 @@ void main() {
       });
 
       testWidgets('an archived meeting note, whose lines Tasks leaves out, '
-          'sends them to the note Tasks as before', (tester) async {
+          'sends them to the note Tasks as before, and Undo takes them back', (
+        tester,
+      ) async {
         final note = await pumpMeeting(tester, size: size);
         final scope = tester.widget<MeetingNoteScope>(
           find.byType(MeetingNoteScope),
@@ -430,7 +432,16 @@ void main() {
           entryOf(_arjunCall)!.id,
         ]);
         expect(find.text('Added 2 to Tasks'), findsOneWidget);
-        expect(find.text('Undo'), findsNothing);
+
+        await tester.tap(find.text('Undo'));
+        await tester.pumpAndSettle();
+        expect(
+          notes.notes.where((n) => n.title == 'Tasks'),
+          isEmpty,
+          reason: 'the note these made goes with them',
+        );
+        expect(todosOf(note), _todos);
+        expect(entryOf(_deck), isNull);
       });
 
       testWidgets('what 1.40.0 put into the note Tasks stays there, and the '
