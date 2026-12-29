@@ -164,6 +164,19 @@ func windowRoles(_ pid: pid_t) -> [String: Int] {
   return roles
 }
 
+/// Presses the main window's close button, as a person would; the app keeps
+/// running in the menu bar while Keep running is on.
+func closeMainWindow(_ pid: pid_t) -> Bool {
+  guard mayUseAccessibility else { return false }
+  let app = AXUIElementCreateApplication(pid)
+  for window in attribute(app, kAXWindowsAttribute) as? [AXUIElement] ?? [] {
+    if let close = attribute(window, kAXCloseButtonAttribute) {
+      return AXUIElementPerformAction(close as! AXUIElement, kAXPressAction as CFString) == .success
+    }
+  }
+  return false
+}
+
 /// Presses Allow on macOS's question whether [name] may use the
 /// microphone, in whichever process shows it, and says which process that
 /// was and whether the press took. Reads only the other apps' window texts
@@ -263,64 +276,12 @@ func watch(atLogin: Bool, seconds: Double, untilWindow: Bool) -> (Launch, Seen) 
   return (launch, seen)
 }
 
-say(
-  mayUseAccessibility
-    ? "this process may use accessibility"
-    : "this process may not use accessibility, so the app's menu bar items and window contents go unread")
-
-quitAll()
-emptyData()
-clearMarks()
-let (ordinary, ordinarySeen) = watch(atLogin: false, seconds: 90, untilWindow: true)
-if let error = ordinary.error {
-  say("FAIL the ordinary launch didn't start: \(error)")
-  exit(1)
-}
-if let first = ordinarySeen.firstWindow {
-  say("ordinary launch: the window came on screen at \(first) ms")
-} else {
-  fail("ordinary launch: no window in 90 s, so the login launch below proves nothing")
-}
-// The first run gets to finish starting, as a person's would, before it quits.
-spin(10)
-say("ordinary launch: the app marked \(marks().joined(separator: ", "))")
-quitAll()
-
-let loginSeconds = max(20, 2 * Double(ordinarySeen.firstWindow ?? 0) / 1000)
-clearMarks()
-let (login, loginSeen) = watch(atLogin: true, seconds: loginSeconds, untilWindow: false)
-if let error = login.error {
-  say("FAIL the login launch didn't start: \(error)")
-  exit(1)
-}
-if let first = loginSeen.firstWindow, let last = loginSeen.lastWindow {
-  let still = loginSeen.windowAtEnd ? ", and it's still there: the launch wasn't taken as one at login" : ""
-  fail("login launch: the window was on screen from \(first) to \(last) ms\(still)")
-} else {
-  say("login launch: the window never came on screen in \(Int(loginSeconds)) s")
-}
-let loginMarks = marks()
-say("login launch: the app marked \(loginMarks.isEmpty ? "nothing" : loginMarks.joined(separator: ", "))")
-let pid = login.app?.processIdentifier
-if pid == nil || login.app?.isTerminated == true {
-  fail("login launch: the app isn't running")
-} else if !loginMarks.contains("desktop-ready") {
-  fail("login launch: the app never finished starting, so it has no menu bar icon, shortcut or reminders")
-} else if !loginMarks.contains("tray-icon") {
-  fail("login launch: the app runs with no menu bar icon, so nothing brings the window back")
-} else if mayUseAccessibility, let pid, ownMenuBarItems(pid) == 0 {
-  fail("login launch: the app says its menu bar icon is up, but accessibility lists none of its own")
-} else {
-  say("login launch: running, with its menu bar icon")
-}
-
-// A call while the app runs from its login launch, with no window, as most
-// people will have it when a call starts (KAP-1009): the call watcher must
-// notice it and the meeting control ask about it, in its own panel, while
-// the window stays off screen. The call is an app Kapy Notes doesn't know,
-// listening and playing (integration_test/login_call_helper.swift), given
-// as the second argument when the runner has a microphone.
-if CommandLine.arguments.count > 2, pid != nil, login.app?.isTerminated == false {
+/// A call the app doesn't know, listening and playing
+/// (integration_test/login_call_helper.swift, the second argument when the
+/// runner has a microphone): the call watcher must notice it and the meeting
+/// control ask about it, in its own panel. [label] names the case in every
+/// line; [windowAllowed] is whether the app's window may be on screen.
+func callCheck(_ label: String, windowAllowed: Bool) {
   let helperURL = URL(fileURLWithPath: CommandLine.arguments[2])
   let helperLog = NSTemporaryDirectory() + "kapy-call-helper.log"
   try? FileManager.default.removeItem(atPath: helperLog)
@@ -384,22 +345,22 @@ if CommandLine.arguments.count > 2, pid != nil, login.app?.isTerminated == false
   }
   let said = helperSaid().split(separator: "\n").map { $0.split(separator: " ", maxSplits: 1).last ?? "" }
   if let error = helper.error {
-    fail("call after the login launch: the call couldn't open: \(error)")
+    fail("\(label): the call couldn't open: \(error)")
   } else if said.contains("no input") {
-    say("SKIP call after the login launch: the call found no microphone on this runner")
+    say("SKIP \(label): the call found no microphone on this runner")
   } else if let asked {
     let from = listening.map { ", \(asked - $0) ms after the call began" } ?? ""
-    say("call after the login launch: the control asked about it at \(asked) ms\(from)")
+    say("\(label): the control asked about it at \(asked) ms\(from)")
     spin(1)
     if let panel = panels().first, let id = number(panel, kCGWindowNumber) {
       try? FileManager.default.createDirectory(
         atPath: "build/screenshots", withIntermediateDirectories: true)
       let capture = Process()
       capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-      capture.arguments = ["-x", "-o", "-l\(id)", "build/screenshots/login-launch-call-asked.png"]
+      capture.arguments = ["-x", "-o", "-l\(id)", "build/screenshots/\(label.replacingOccurrences(of: " ", with: "-"))-asked.png"]
       try? capture.run()
       capture.waitUntilExit()
-      say("picture: build/screenshots/login-launch-call-asked.png")
+      say("picture: build/screenshots/\(label.replacingOccurrences(of: " ", with: "-"))-asked.png")
     }
   } else {
     let waited = Int(Date().timeIntervalSince(start) * 1000)
@@ -407,7 +368,7 @@ if CommandLine.arguments.count > 2, pid != nil, login.app?.isTerminated == false
       "the call had the microphone from \($0) ms and was watched \(waited - $0) ms after that"
     } ?? "the call never had the microphone\(allowed.map { " (Allow pressed at \($0) ms)" } ?? " (no question from macOS found to allow)")"
     fail(
-      "call after the login launch: no question in \(waited) ms; \(microphone); the call said \(said.isEmpty ? "nothing" : said.joined(separator: ", "))")
+      "\(label): no question in \(waited) ms; \(microphone); the call said \(said.isEmpty ? "nothing" : said.joined(separator: ", "))")
     // What the app and the call logged meanwhile, for whoever looks next.
     let logs = Process()
     let pipe = Pipe()
@@ -429,12 +390,12 @@ if CommandLine.arguments.count > 2, pid != nil, login.app?.isTerminated == false
       atPath: "build/screenshots", withIntermediateDirectories: true)
     let capture = Process()
     capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-    capture.arguments = ["-x", "build/screenshots/login-launch-call-not-asked.png"]
+    capture.arguments = ["-x", "build/screenshots/\(label.replacingOccurrences(of: " ", with: "-"))-not-asked.png"]
     try? capture.run()
     capture.waitUntilExit()
-    say("picture: build/screenshots/login-launch-call-not-asked.png")
+    say("picture: build/screenshots/\(label.replacingOccurrences(of: " ", with: "-"))-not-asked.png")
   }
-  if windowDuringCall { fail("call after the login launch: the window came on screen") }
+  if windowDuringCall && !windowAllowed { fail("\(label): the window came on screen") }
   helper.app?.terminate()
   let end = Date().addingTimeInterval(10)
   while helper.app?.isTerminated == false && Date() < end { spin(0.1) }
@@ -443,14 +404,91 @@ if CommandLine.arguments.count > 2, pid != nil, login.app?.isTerminated == false
     let gone = Date()
     while panels().count > panelsBefore && Date().timeIntervalSince(gone) < 20 { spin(0.1) }
     if panels().count > panelsBefore {
-      fail("call after the login launch: the question was still up 20 s after the call ended")
+      fail("\(label): the question was still up 20 s after the call ended")
     } else {
-      say("call after the login launch: the question went \(Int(Date().timeIntervalSince(gone) * 1000)) ms after the call ended")
+      say("\(label): the question went \(Int(Date().timeIntervalSince(gone) * 1000)) ms after the call ended")
     }
   }
-  if onScreen().contains(where: isMainWindow) {
-    fail("call after the login launch: the window came on screen")
+  if !windowAllowed && onScreen().contains(where: isMainWindow) {
+    fail("\(label): the window came on screen")
   }
+}
+
+say(
+  mayUseAccessibility
+    ? "this process may use accessibility"
+    : "this process may not use accessibility, so the app's menu bar items and window contents go unread")
+
+quitAll()
+emptyData()
+clearMarks()
+let (ordinary, ordinarySeen) = watch(atLogin: false, seconds: 90, untilWindow: true)
+if let error = ordinary.error {
+  say("FAIL the ordinary launch didn't start: \(error)")
+  exit(1)
+}
+if let first = ordinarySeen.firstWindow {
+  say("ordinary launch: the window came on screen at \(first) ms")
+} else {
+  fail("ordinary launch: no window in 90 s, so the login launch below proves nothing")
+}
+// The first run gets to finish starting, as a person's would, before it quits.
+spin(10)
+say("ordinary launch: the app marked \(marks().joined(separator: ", "))")
+// The same call, as a control for the one after the login launch: first
+// with the window open, then with it closed and the app kept in the menu
+// bar, as people who keep it running have it.
+if CommandLine.arguments.count > 2, ordinary.app?.isTerminated == false {
+  callCheck("call with the window open", windowAllowed: true)
+  spin(3)
+  if let pid = ordinary.app?.processIdentifier, closeMainWindow(pid) {
+    let gone = Date()
+    while onScreen().contains(where: isMainWindow) && Date().timeIntervalSince(gone) < 10 { spin(0.1) }
+    if onScreen().contains(where: isMainWindow) {
+      fail("closing the window: it was still on screen 10 s later")
+    } else {
+      say("closing the window: it went, and the app keeps running: \(ordinary.app?.isTerminated == false)")
+      spin(5)
+      callCheck("call with the window closed", windowAllowed: false)
+    }
+  } else {
+    fail("closing the window: found no close button to press")
+  }
+}
+quitAll()
+
+let loginSeconds = max(20, 2 * Double(ordinarySeen.firstWindow ?? 0) / 1000)
+clearMarks()
+let (login, loginSeen) = watch(atLogin: true, seconds: loginSeconds, untilWindow: false)
+if let error = login.error {
+  say("FAIL the login launch didn't start: \(error)")
+  exit(1)
+}
+if let first = loginSeen.firstWindow, let last = loginSeen.lastWindow {
+  let still = loginSeen.windowAtEnd ? ", and it's still there: the launch wasn't taken as one at login" : ""
+  fail("login launch: the window was on screen from \(first) to \(last) ms\(still)")
+} else {
+  say("login launch: the window never came on screen in \(Int(loginSeconds)) s")
+}
+let loginMarks = marks()
+say("login launch: the app marked \(loginMarks.isEmpty ? "nothing" : loginMarks.joined(separator: ", "))")
+let pid = login.app?.processIdentifier
+if pid == nil || login.app?.isTerminated == true {
+  fail("login launch: the app isn't running")
+} else if !loginMarks.contains("desktop-ready") {
+  fail("login launch: the app never finished starting, so it has no menu bar icon, shortcut or reminders")
+} else if !loginMarks.contains("tray-icon") {
+  fail("login launch: the app runs with no menu bar icon, so nothing brings the window back")
+} else if mayUseAccessibility, let pid, ownMenuBarItems(pid) == 0 {
+  fail("login launch: the app says its menu bar icon is up, but accessibility lists none of its own")
+} else {
+  say("login launch: running, with its menu bar icon")
+}
+
+// A call while the app runs from its login launch, with no window, as most
+// people will have it when a call starts (KAP-1009).
+if CommandLine.arguments.count > 2, pid != nil, login.app?.isTerminated == false {
+  callCheck("call after the login launch", windowAllowed: false)
 }
 
 if let pid, login.app?.isTerminated == false {
