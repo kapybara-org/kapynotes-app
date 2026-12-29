@@ -1,3 +1,13 @@
+# One-off (KAPY-116): 1.40.0's Mac release check (build 117), on the release's own
+# signed DMG. Job `open`: everything 1.39.2's check did (kapy116/mac-check-1392-rel).
+# Job `meeting`, after it on a second Mac: one real meeting on the same DMG, with
+# Kapy Notes given no grant, so macOS asks for the microphone and the Mac's sound
+# with the real signature: the speech model through Settings › Voice, Zoom's test
+# meeting noticed and asked about, Record, macOS's questions (pictures, words,
+# Allow), five sentences from each side, Leave, stopped by itself, the note's words
+# for each side, call.m4a and room.m4a, Play beside the note.
+# Not pushed until the Captain says so: a push starts both Mac jobs.
+#
 # One-off (KAPY-116): does a Mac download open on an ordinary Mac?
 # Started only by a push to its own branch; it ships nothing and uses no
 # secrets. Delete with the branch.
@@ -32,14 +42,18 @@ name: Mac open check
 on:
   push:
     branches:
-      - kapy116/mac-check-1392-rel
+      - kapy116/mac-check-140-rel
 
 permissions:
   actions: read
   contents: read
 
 env:
-  RUN_ID: '52436554321'
+  # Release day: the v1.40.0 tag's Desktop release run, whose `macos` artifact is the signed DMG.
+  RUN_ID: 'SET-ON-RELEASE-DAY'
+  EXPECT: 1.40.0 (117)
+  # KAPY-292's real-call rig (Zoom's test meeting, driven over 127.0.0.1:47393).
+  RIG_REF: 138d3add5b4d6504a15d8ccc9cd78c5fb0c8450e
   ARTIFACT: macos
   # yes for a release's notarized DMG; no for Desktop CI's macos-dmg-unsigned,
   # which opens without the quarantine mark and skips the control.
@@ -224,7 +238,7 @@ jobs:
                 print(String(repeating: " ", count: min(d, 30)) + "\(role) [\(show(rect(e)))] \(t.prefix(90))")
                 lines += 1
               }
-              return lines > 300
+              return lines > (Int(ProcessInfo.processInfo.environment["AX_MAX"] ?? "") ?? 300)
             }
           case "exact":
             let role = args.count > 2 ? args[2] : nil
@@ -368,7 +382,7 @@ jobs:
           if within 20 /tmp/wins | grep -qE "pid=$pid[[:space:]]+layer=0"; then echo "its window is on screen"; else echo "NO WINDOW of pid $pid on screen"; ok=0; fi
           after=$(reports)
           if [ "$before" != "$after" ]; then echo "NEW CRASH REPORT:"; comm -13 <(echo "$before") <(echo "$after"); ok=0; else echo "no crash report"; fi
-          step "1.39.2 release checks: setting up"
+          step "1.40.0 release checks: setting up"
           after_reports=$(reports)
           r_keycode_2=Tasks; r_keycode_1=Notes
           echo "first open: window $(haswin && echo shown || echo 'NOT SHOWN')" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -627,17 +641,17 @@ jobs:
           setontop() { quitall; python3 -c 'import json,sys;p=sys.argv[1];d=json.load(open(p));d["alwaysOnTop.v1"]=(sys.argv[2]=="1");json.dump(d,open(p,"w"))' "$prefs" "$1" && echo "   alwaysOnTop.v1 = $1 in kapy-notes.json" || echo "   COULD NOT SET alwaysOnTop.v1 ($prefs)"; }
 
 
-          step "Opened as a person opens it, clean profile (1.39.2)"
+          step "Opened as a person opens it, clean profile (1.40.0)"
           front; skipwelcome; front
           se 'set position of window 1 to {0, 31}'; sleep 1; se 'set size of window 1 to {900, 600}'; sleep 2
-          keys n "command down"; sleep 2; typed "Written in 1.39.2"; sleep 3; bar 40-bar-ordinary
+          keys n "command down"; sleep 2; typed "Written in 1.40.0"; sleep 3; bar 40-bar-ordinary
           for how in open Finder Dock; do quitapp; openby $how clean-$how; done
           quitapp; openby open clean-again
 
-          step "Started at login, clean profile, Keep running on (1.39.2)"
+          step "Started at login, clean profile, Keep running on (1.40.0)"
           quitapp; loginlaunch clean; iconopen clean
 
-          step "⌘H, Finder and back, ⌃⌘H (1.39.2)"
+          step "⌘H, Finder and back, ⌃⌘H (1.40.0)"
           pinclose() {
             local tag=$1
             ax find 'Create a Hidden Notes PIN' >/dev/null || { echo "   no PIN dialog"; return; }
@@ -650,7 +664,7 @@ jobs:
           }
           hcheck() {
             local tag=$1 v w
-            front; sleep 1; ax click "Written in 1.39.2" >/dev/null; sleep 1
+            front; sleep 1; ax click "Written in 1.40.0" >/dev/null; sleep 1
             keys h "command down"; sleep 3; v=$(visible); w=$(haswin && echo "still on screen" || echo "off screen"); shot "42-$tag-cmd-h"
             echo "⌘H ($tag): process visible $v, window $w, frontmost $(frontapp)" | tee -a "$GITHUB_STEP_SUMMARY"
             [ "$v" = false ] || ok=0
@@ -665,7 +679,7 @@ jobs:
           hcheck after-finder
 
 
-          step "0. Keep on top by its key, the Window menu and More (1.39.2)"
+          step "0. Keep on top by its key, the Window menu and More (1.40.0)"
           start_plain >/dev/null; ensurewin; front; se 'set position of window 1 to {0, 31}' >/dev/null; sleep 1
           lay() { kwin $(firstpid); }
           echo "   the Window menu's item: $(osa 'tell application "System Events" to tell process "Kapy Notes" to get {enabled, value of attribute "AXMenuItemCmdChar", value of attribute "AXMenuItemCmdModifiers"} of menu item "Keep on Top" of menu 1 of menu bar item "Window" of menu bar 1')"
@@ -690,7 +704,7 @@ jobs:
           code 53; sleep 1
 
 
-          step "The second copy in a few states, translocated and not (1.39.2)"
+          step "The second copy in a few states, translocated and not (1.40.0)"
           start_plain >/dev/null
           for st in open closed hidden; do for how in Finder open-n; do sc plain $st $how; done; done
           quitall; loginlaunch p-login; sc plain login Finder
@@ -702,7 +716,7 @@ jobs:
           setontop 1; start_plain >/dev/null; ensurewin; echo "Keep on top (plain): first copy's window $(kwin $(firstpid))" | tee -a "$GITHUB_STEP_SUMMARY"
           sc ontop closed Finder; setontop 0
 
-          step "Keep running in the menu bar off, started at login (1.39.2)"
+          step "Keep running in the menu bar off, started at login (1.40.0)"
           start_plain >/dev/null; ensurewin
           dockclick >/dev/null; winup 10 >/dev/null; front; code 53; sleep 1
           keys "," "command down"; sleep 4
@@ -712,28 +726,28 @@ jobs:
           if winup 5; then echo "keep running off: at login the window came up" | tee -a "$GITHUB_STEP_SUMMARY"; else echo "keep running off: at login NO WINDOW (running: $(pids))" | tee -a "$GITHUB_STEP_SUMMARY"; ok=0; dockclick >/dev/null; winup 10; fi
           shot 45-keep-running-off-login
 
-          step "Started at login on a 1.39.0 profile (1.39.2)"
+          step "Started at login on a 1.39.2 profile (1.40.0)"
           quitapp; pkill -x "$exe"; sleep 2
           rm -rf "$app" ~/Library/Containers/com.kapybara.kapynotes 2>&1 | tail -2
-          within 300 curl -fsSL -o /tmp/k139.dmg https://dl.kapynotes.com/downloads/KapyNotes-1.39.0.dmg && ls -l /tmp/k139.dmg
-          m0=$(within 120 hdiutil attach -nobrowse /tmp/k139.dmg | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1)
+          within 300 curl -fsSL -o /tmp/k1392.dmg https://dl.kapynotes.com/downloads/KapyNotes-1.39.2.dmg && ls -l /tmp/k1392.dmg
+          m0=$(within 120 hdiutil attach -nobrowse /tmp/k1392.dmg | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1)
           ditto "$m0/Kapy Notes.app" "$app"; hdiutil detach "$m0" -quiet || true; xattr -cr "$app"
           echo "installed: $(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")"
-          open "$app"; winup 40 && echo "1.39.0 up with its window" || echo "1.39.0: no window"
+          open "$app"; winup 40 && echo "1.39.2 up with its window" || echo "1.39.2: no window"
           sleep 5; front; skipwelcome; front
           se 'set position of window 1 to {0, 31}'; sleep 1; se 'set size of window 1 to {900, 600}'; sleep 2
-          keys n "command down"; sleep 2; typed "Kept from 1.39.0"; sleep 4; bar 44-bar-1.39.0; shot 44-1.39.0-note
-          echo "-- the same Open Kapy Notes on 1.39.0, its window closed"; front; closewin; osa 'tell application "Finder" to activate' >/dev/null; sleep 2; iconopen 1.39.0
+          keys n "command down"; sleep 2; typed "Kept from 1.39.2"; sleep 4; bar 44-bar-1.39.2; shot 44-1.39.2-note
+          echo "-- the same Open Kapy Notes on 1.39.2, its window closed"; front; closewin; osa 'tell application "Finder" to activate' >/dev/null; sleep 2; iconopen 1.39.2
           quitapp
           m1=$(within 120 hdiutil attach -nobrowse "$dmg" | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1)
           rm -rf "$app"; ditto "$m1/Kapy Notes.app" "$app"; hdiutil detach "$m1" -quiet || true; xattr -cr "$app"
           echo "installed: $(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist") ($(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Contents/Info.plist"))"
           openby open v139-open
-          n1=$(ax find 'Kept from 1.39.0' | head -1); echo "1.39.0 profile: note $([[ "$n1" == found* ]] && echo kept || echo MISSING), welcome $(ax exact 'Get started' >/dev/null && echo BACK || echo none)" | tee -a "$GITHUB_STEP_SUMMARY"
+          n1=$(ax find 'Kept from 1.39.2' | head -1); echo "1.39.2 profile: note $([[ "$n1" == found* ]] && echo kept || echo MISSING), welcome $(ax exact 'Get started' >/dev/null && echo BACK || echo none)" | tee -a "$GITHUB_STEP_SUMMARY"
           for how in Finder Dock open; do quitapp; openby $how v139-$how; done
           quitapp; loginlaunch v139; iconopen v139
           after=$(reports); [ "$after_reports" != "$after" ] && { echo "CRASH REPORT during the checks:"; comm -13 <(echo "$after_reports") <(echo "$after"); ok=0; }
-          step "C. Opened from the disk image, window closed, dragged to Applications, opened there (1.39.2)"
+          step "C. Opened from the disk image, window closed, dragged to Applications, opened there (1.40.0)"
           quitall; rm -rf "$app"
           dq=/tmp/k1392.dmg; cp "$dmg" "$dq"; xattr -w com.apple.quarantine "00c3;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$dq"
           mq=$(within 120 hdiutil attach "$dq" | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1); echo "mounted at $mq"
@@ -815,3 +829,397 @@ jobs:
           name: mac-open-check
           path: out
           retention-days: 3
+
+  meeting:
+    needs: open
+    if: always()
+    runs-on: xcode-27
+    timeout-minutes: 75
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.ARTIFACT }}
+          run-id: ${{ env.RUN_ID }}
+          github-token: ${{ github.token }}
+          path: dmg
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RIG_REF }}
+          path: rig
+          sparse-checkout: tool/ci/real_calls
+
+      - name: One real meeting on the release's own app
+        shell: bash
+        timeout-minutes: 68
+        run: |
+          set +e -uo pipefail
+          O="$GITHUB_WORKSPACE/out"; mkdir -p "$O"
+          exec > >(tee "$O/run.txt") 2>&1
+          step() { echo; echo "==> $*"; }
+          within() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+          shot() { sleep 1; if within 15 screencapture -x "$O/$1.png"; then echo "picture: $1.png"; else echo "no picture: $1"; fi; }
+          osa() { within 8 osascript -e "$1" 2>&1; }
+          logs_saved=0
+          save_logs() {
+            [ "$logs_saved" = 1 ] && return; logs_saved=1
+            echo; echo "==> System log"
+            pred='process IN {"amfid", "taskgated-helper", "syspolicyd"}'
+            within 90 log show --start "$start" --info --debug --style compact --predicate "$pred AND (eventMessage CONTAINS[c] \"com.kapybara.kapynotes\" OR eventMessage CONTAINS[c] \"Kapy Notes\")" > "$O/policy-log.txt" 2>&1
+            within 90 log show --start "$start" --info --debug --style compact --predicate "$pred" > "$O/policy-log-all.txt" 2>&1
+            within 90 log show --start "$start" --info --style compact --predicate 'process == "kernel" AND (eventMessage CONTAINS "AMFI" OR eventMessage CONTAINS[c] "kapy")' > "$O/kernel-amfi-log.txt" 2>&1
+            wc -l "$O"/*log*.txt; echo "-- about com.kapybara.kapynotes:"; tail -60 "$O/policy-log.txt"; echo "-- kernel:"; grep -i kapy "$O/kernel-amfi-log.txt" | tail -30
+          }
+          trap 'echo "stopped early"; save_logs' TERM INT
+          start=$(date '+%Y-%m-%d %H:%M:%S')
+          ok=1
+
+          cat > /tmp/wins.swift <<'SWIFT'
+          import CoreGraphics
+          let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+          for w in list {
+            let owner = w[kCGWindowOwnerName as String] as? String ?? "?"
+            let pid = w[kCGWindowOwnerPID as String] as? Int ?? 0
+            let layer = w[kCGWindowLayer as String] as? Int ?? 0
+            let b = w[kCGWindowBounds as String] as? [String: Any] ?? [:]
+            let size = "\(b["Width"] ?? 0)x\(b["Height"] ?? 0)"
+            if layer == 0 || owner.contains("Kapy") || owner.contains("CoreServicesUIAgent") { print("\(owner)\tpid=\(pid)\tlayer=\(layer)\t\(size)") }
+          }
+          SWIFT
+          within 180 xcrun swiftc -O -o /tmp/wins /tmp/wins.swift && echo "window lister built"
+          wins() { echo "-- windows on screen:"; within 20 /tmp/wins; }
+
+          cat > /tmp/ax.swift <<'SWIFT'
+          import Cocoa
+          import ApplicationServices
+          import ImageIO
+
+          func get(_ e: AXUIElement, _ name: String) -> CFTypeRef? {
+            var v: CFTypeRef?
+            return AXUIElementCopyAttributeValue(e, name as CFString, &v) == .success ? v : nil
+          }
+          func text(_ e: AXUIElement) -> String {
+            var parts: [String] = []
+            for n in ["AXTitle", "AXDescription", "AXValue", "AXHelp"] {
+              if let s = get(e, n) as? String, !s.isEmpty { parts.append(s) }
+            }
+            return parts.joined(separator: " | ")
+          }
+          func rect(_ e: AXUIElement) -> CGRect? {
+            guard let p = get(e, "AXPosition"), let s = get(e, "AXSize") else { return nil }
+            var pt = CGPoint.zero
+            var sz = CGSize.zero
+            AXValueGetValue(p as! AXValue, .cgPoint, &pt)
+            AXValueGetValue(s as! AXValue, .cgSize, &sz)
+            return CGRect(origin: pt, size: sz)
+          }
+          func show(_ r: CGRect?) -> String {
+            guard let r = r else { return "-" }
+            return "\(Int(r.minX)),\(Int(r.minY)) \(Int(r.width))x\(Int(r.height))"
+          }
+          func walk(_ e: AXUIElement, _ depth: Int, _ visit: (AXUIElement, Int) -> Bool) -> Bool {
+            if visit(e, depth) { return true }
+            if depth > 60 { return false }
+            guard let kids = get(e, "AXChildren") as? [AXUIElement] else { return false }
+            for k in kids { if walk(k, depth + 1, visit) { return true } }
+            return false
+          }
+          func mouse(_ type: CGEventType, _ p: CGPoint) {
+            CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
+            usleep(80_000)
+          }
+          func click(_ p: CGPoint) {
+            mouse(.mouseMoved, p); mouse(.leftMouseDown, p); mouse(.leftMouseUp, p)
+          }
+
+          let args = Array(CommandLine.arguments.dropFirst())
+          guard let cmd = args.first else { print("usage: ax dump | find T | press T | click T | at X Y | move X Y"); exit(2) }
+          if cmd == "key", args.count == 3, let code = UInt16(args[1]) {
+            var flags: CGEventFlags = []
+            for m in args[2].split(separator: ",") {
+              switch m {
+              case "cmd": flags.insert(.maskCommand)
+              case "opt": flags.insert(.maskAlternate)
+              case "shift": flags.insert(.maskShift)
+              case "ctrl": flags.insert(.maskControl)
+              default: break
+              }
+            }
+            for down in [true, false] {
+              let e = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)
+              e?.flags = flags
+              e?.post(tap: .cghidEventTap)
+              usleep(60_000)
+            }
+            exit(0)
+          }
+          if cmd == "at" || cmd == "move", args.count == 3, let x = Double(args[1]), let y = Double(args[2]) {
+            let p = CGPoint(x: x, y: y)
+            if cmd == "at" { click(p) } else { mouse(.mouseMoved, p) }
+            exit(0)
+          }
+          func image(_ path: String) -> (buf: [UInt8], w: Int, h: Int, scale: Double)? {
+            guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
+              let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+            let w = img.width, h = img.height
+            var buf = [UInt8](repeating: 0, count: w * h * 4)
+            buf.withUnsafeMutableBytes { raw in
+              let ctx = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+              ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+            }
+            let screen = NSScreen.screens.first?.frame.width ?? CGFloat(w)
+            return (buf, w, h, Double(w) / Double(screen))
+          }
+          func hex(_ b: [UInt8], _ i: Int) -> String { String(format: "#%02X%02X%02X", b[i], b[i + 1], b[i + 2]) }
+          if cmd == "px", args.count == 6, let im = image(args[1]), let x = Double(args[2]), let y = Double(args[3]), let w = Double(args[4]), let h = Double(args[5]) {
+            var counts: [String: Int] = [:]
+            let s = im.scale
+            for py in Int(y * s)..<min(im.h, Int((y + h) * s)) {
+              for px in Int(x * s)..<min(im.w, Int((x + w) * s)) { counts[hex(im.buf, (py * im.w + px) * 4), default: 0] += 1 }
+            }
+            let total = counts.values.reduce(0, +)
+            let top = counts.sorted { $0.value > $1.value }.prefix(3).map { "\($0.key) \(total > 0 ? $0.value * 100 / total : 0)%" }
+            print(top.joined(separator: ", "))
+            exit(0)
+          }
+          if cmd == "row", args.count == 5, let im = image(args[1]), let x0 = Double(args[2]), let x1 = Double(args[3]), let y = Double(args[4]) {
+            let s = im.scale, py = Int(y * s)
+            var runs: [String] = []
+            var start = Int(x0 * s), last = ""
+            for px in Int(x0 * s)...min(im.w - 1, Int(x1 * s)) {
+              let c = hex(im.buf, (py * im.w + px) * 4)
+              if c != last {
+                if !last.isEmpty, px - start >= 4 { runs.append("\(last) \(Int(Double(start) / s))-\(Int(Double(px) / s))") }
+                start = px; last = c
+              }
+            }
+            runs.append("\(last) \(Int(Double(start) / s))-\(Int(x1))")
+            print(runs.joined(separator: " | "))
+            exit(0)
+          }
+          guard let running = (ProcessInfo.processInfo.environment["AX_PID"].flatMap { Int32($0) }.flatMap { NSRunningApplication(processIdentifier: $0) }) ?? NSRunningApplication.runningApplications(withBundleIdentifier: "com.kapybara.kapynotes").first else {
+            print("Kapy Notes isn't running"); exit(1)
+          }
+          let root = AXUIElementCreateApplication(running.processIdentifier)
+          AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+          usleep(700_000)
+          let want = args.count > 1 ? args[1].lowercased() : ""
+          var lines = 0
+          var found: AXUIElement? = nil
+          switch cmd {
+          case "dump":
+            _ = walk(root, 0) { e, d in
+              let t = text(e)
+              if !t.isEmpty || d < 3 {
+                let role = (get(e, "AXRole") as? String) ?? "?"
+                print(String(repeating: " ", count: min(d, 30)) + "\(role) [\(show(rect(e)))] \(t.prefix(90))")
+                lines += 1
+              }
+              return lines > (Int(ProcessInfo.processInfo.environment["AX_MAX"] ?? "") ?? 300)
+            }
+          case "exact":
+            let role = args.count > 2 ? args[2] : nil
+            var hits = 0
+            _ = walk(root, 0) { e, _ in
+              let r = (get(e, "AXRole") as? String) ?? "?"
+              if let role = role, r != role { return false }
+              for n in ["AXTitle", "AXDescription", "AXValue"] {
+                if let s = get(e, n) as? String, s.lowercased() == want {
+                  print("exact \(r) '\(s.prefix(60))' at \(show(rect(e)))"); hits += 1; break
+                }
+              }
+              return hits >= 5
+            }
+            if hits == 0 { print("no exact: \(args[1])"); exit(1) }
+          case "xpress":
+            var hit: AXUIElement? = nil
+            _ = walk(root, 0) { e, _ in
+              for n in ["AXTitle", "AXDescription", "AXValue"] {
+                if let s = get(e, n) as? String, s.lowercased() == want { hit = e; return true }
+              }
+              return false
+            }
+            guard let h = hit else { print("no exact: \(args[1])"); exit(1) }
+            let err = AXUIElementPerformAction(h, kAXPressAction as CFString)
+            print("pressed exact '\(args[1])' at \(show(rect(h))): \(err == .success ? "done" : "error \(err.rawValue)")")
+            if err != .success, let r = rect(h) { click(CGPoint(x: r.midX, y: r.midY)); print("clicked its centre instead") }
+          case "find", "press", "click":
+            _ = walk(root, 0) { e, _ in
+              if text(e).lowercased().contains(want) { found = e; return true }
+              return false
+            }
+            guard let e = found else { print("not found: \(args[1])"); exit(1) }
+            let r = rect(e)
+            print("found \((get(e, "AXRole") as? String) ?? "?") '\(text(e).prefix(90))' at \(show(r))")
+            if cmd == "press" {
+              let err = AXUIElementPerformAction(e, kAXPressAction as CFString)
+              print("AXPress: \(err == .success ? "done" : "error \(err.rawValue)")")
+              if err != .success, let r = r { click(CGPoint(x: r.midX, y: r.midY)); print("clicked its centre instead") }
+            }
+            if cmd == "click", let r = r { click(CGPoint(x: r.midX, y: r.midY)); print("clicked its centre") }
+          default:
+            exit(2)
+          }
+          SWIFT
+          within 180 xcrun swiftc -O -o /tmp/ax /tmp/ax.swift && echo "ax built" || echo "AX HELPER DID NOT BUILD; clicks fall back to System Events"
+          ax() { within 30 /tmp/ax "$@" 2>&1; }
+          se() { osa "tell application \"System Events\" to tell process \"Kapy Notes\" to $1"; }
+          frame() { se 'get {position, size} of window 1'; }
+          keys() { osa "tell application \"System Events\" to keystroke \"$1\" using {$2}"; }
+          typed() { osa "tell application \"System Events\" to keystroke \"$1\""; }
+          code() { osa "tell application \"System Events\" to key code $1"; }
+          front() { se 'set frontmost to true' >/dev/null; sleep 1; }
+          away() { [ -x /tmp/ax ] && /tmp/ax move 5 760; }
+          pic() { away; shot "$1"; echo "   frame: $(frame)"; }
+
+          step "The Mac"
+          sw_vers; uname -m; spctl --status
+
+          step "Letting the runner take pictures, click, and drive Zoom (not Kapy Notes: macOS must ask it itself)"
+          now=$(date +%s); grants=""
+          se_app='/System/Library/CoreServices/System Events.app'
+          req=$(mktemp); codesign -d -r- "$se_app" 2>/dev/null | sed -n 's/^designated => //p' | csreq -r- -b "$req"; seid=$(xxd -p "$req" | tr -d '\n')
+          py=$(python3 -c 'import sys, os; print(os.path.realpath(sys.executable))')
+          for client in /bin/bash /usr/bin/osascript /usr/sbin/screencapture /usr/bin/python3 "$py" /opt/hca/hosted-compute-agent /usr/local/opt/runner/provisioner/provisioner; do
+            for svc in kTCCServiceAccessibility kTCCServiceScreenCapture; do
+              grants+="INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier_type, indirect_object_identifier, flags, last_modified) VALUES ('$svc', '$client', 1, 2, 3, 1, 0, 'UNUSED', 0, $now);"
+            done
+            grants+="INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier_type, indirect_object_identifier, indirect_object_code_identity, flags, last_modified) VALUES ('kTCCServiceAppleEvents', '$client', 1, 2, 3, 1, 0, 'com.apple.systemevents', X'$seid', 0, $now);"
+            grants+="INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier_type, indirect_object_identifier, flags, last_modified) VALUES ('kTCCServiceAppleEvents', '$client', 1, 2, 3, 1, 0, 'us.zoom.xos', 0, $now);"
+          done
+          user_db="$HOME/Library/Application Support/com.apple.TCC/TCC.db"; sys_db='/Library/Application Support/com.apple.TCC/TCC.db'
+          [ -f "$user_db" ] && sqlite3 "$user_db" "$grants" && echo "granted (user)"
+          sudo sqlite3 "$sys_db" "$grants" && echo "granted"
+
+          step "Sound: BlackHole as the microphone; Zoom"
+          within 600 brew install --cask blackhole-2ch >/tmp/bh.log 2>&1 && within 300 brew install switchaudio-osx >>/tmp/bh.log 2>&1 || tail -5 /tmp/bh.log
+          sudo launchctl kickstart -k system/com.apple.audio.coreaudiod
+          for i in $(seq 30); do SwitchAudioSource -a -t input 2>/dev/null | grep -q 'BlackHole 2ch' && break; sleep 1; done
+          SwitchAudioSource -t input -s 'BlackHole 2ch'
+          speaker=$(SwitchAudioSource -a -t output | grep -v 'BlackHole 2ch' | head -1)
+          if [ -n "$speaker" ]; then SwitchAudioSource -t output -s "$speaker"; else SwitchAudioSource -t output -s 'BlackHole 2ch'; echo "no output but BlackHole: the others' voices reach the microphone too, as on speakers"; fi
+          echo "input: $(SwitchAudioSource -c -t input); output: $(SwitchAudioSource -c -t output)"
+          within 900 brew install --cask zoom > "$O/brew-zoom.log" 2>&1; ls -d /Applications/zoom.us.app || { echo "ZOOM NOT INSTALLED"; tail -20 "$O/brew-zoom.log"; }
+          zr=$(mktemp); codesign -d -r- /Applications/zoom.us.app 2>/dev/null | sed -n 's/^.*designated => //p' | csreq -r- -b "$zr"; zreq="X'$(xxd -p "$zr" | tr -d '\n')'"
+          zg=""; for svc in kTCCServiceMicrophone kTCCServiceCamera kTCCServiceScreenCapture; do zg+="INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, flags, last_modified) VALUES ('$svc', 'us.zoom.xos', 0, 2, 3, 1, $zreq, 0, $now);"; done
+          sudo sqlite3 "$sys_db" "$zg"; [ -f "$user_db" ] && sqlite3 "$user_db" "$zg"
+          for db in "$sys_db" "$user_db"; do [ -f "$db" ] && echo "Kapy Notes' rows in $(basename "$(dirname "$(dirname "$db")")"): '$(sudo sqlite3 "$db" "SELECT service || '=' || auth_value FROM access WHERE client = 'com.kapybara.kapynotes';" | tr '\n' ' ')' (none expected)"; done
+          sudo killall tccd 2>/dev/null || true; launchctl kickstart -k "gui/$(id -u)/com.apple.tccd" 2>/dev/null || true; sleep 3
+          nohup python3 -I rig/tool/ci/real_calls/driver.py "$O/rig" 47393 > "$O/driver.log" 2>&1 &
+          for i in $(seq 20); do curl -s -o /dev/null http://127.0.0.1:47393/ && break; sleep 0.5; done; echo "rig: $(curl -s http://127.0.0.1:47393/)"
+          rig() { within 120 curl -s "http://127.0.0.1:47393/$1"; }
+
+          step "The release's own app, from the signed disk image"
+          dmg=$(ls dmg/*.dmg | head -1); xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$dmg"
+          mnt=$(within 120 hdiutil attach -nobrowse "$dmg" | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1)
+          app="/Applications/Kapy Notes.app"; ditto "$mnt/Kapy Notes.app" "$app"; hdiutil detach "$mnt" -quiet || true
+          xattr -p com.apple.quarantine "$app" >/dev/null 2>&1 || xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$app"
+          exe="Kapy Notes"; ver() { echo "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist") ($(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Contents/Info.plist"))"; }
+          echo "meeting: app $(ver), expected $EXPECT: $([ "$(ver)" = "$EXPECT" ] && echo right || echo WRONG)" | tee -a "$GITHUB_STEP_SUMMARY"; codesign -dvv "$app" 2>&1 | grep -E '^(Authority|TeamIdentifier|Notarization)' | head -3
+          within 60 spctl --assess --type execute -vvv "$app"; echo "spctl exit $?"
+          for k in NSMicrophoneUsageDescription NSAudioCaptureUsageDescription NSSpeechRecognitionUsageDescription; do echo "Info.plist $k: $(/usr/libexec/PlistBuddy -c "Print $k" "$app/Contents/Info.plist" 2>&1)"; done
+          codesign -d --entitlements - --xml "$app" 2>/dev/null | plutil -p - | grep -iE "audio|microphone|sandbox"
+          open "$app"; sleep 8
+          for i in 1 2 3 4 5 6; do osa 'tell application "System Events" to tell process "CoreServicesUIAgent" to click button "Open" of window 1' >/dev/null && { echo "pressed Open on Gatekeeper's question"; break; }; sleep 1; done
+          pid=""; haswin() { [ -n "$pid" ] && within 20 /tmp/wins | grep -qE "pid=$pid[[:space:]]+layer=0"; }
+          winup() { local i; for i in $(seq 1 ${1:-30}); do pid=$(pgrep -x "$exe" | head -1); haswin && return 0; sleep 1; done; return 1; }
+          winup 40 && echo "up with its window as pid $pid" || echo "NO WINDOW"
+          sleep 5; front; if ax exact Skip >/dev/null; then echo "welcome screen; Skip"; ax press Skip >/dev/null; sleep 4; fi; front
+          se 'set position of window 1 to {0, 31}'; sleep 1; se 'set size of window 1 to {1100, 760}'; sleep 2; pic m1-started
+
+          step "1. The speech model, through Settings › Voice"
+          front; keys "," "command down"; sleep 4
+          for v in "Voice" "Voice notes" "Voice & meetings"; do ax xpress "$v" >/dev/null && { echo "opened Settings › $v"; break; }; done
+          sleep 3; pic m2-settings-voice; ax dump > "$O/m2-settings-voice-ax.txt"
+          echo "offline speech row: $(ax find 'Offline speech' | head -1 | cut -c1-120)"
+          model=none
+          if ax xpress Download >/dev/null; then
+            t0=$(date +%s); echo "Download pressed"
+            for i in $(seq 1 240); do ax exact Remove >/dev/null && { model="downloaded in $(( $(date +%s) - t0 )) s"; break; }; [ $((i % 12)) = 0 ] && echo "   $(( $(date +%s) - t0 )) s: $(ax find 'Download' | head -1 | cut -c1-100)"; sleep 5; done
+            [ "$model" = none ] && model="NOT downloaded in 20 min"
+          else model="NO Download in Settings › Voice ($(ax find 'speech' | head -2 | tr '\n' ' ' | cut -c1-160))"; fi
+          pic m3-model; echo "meeting: speech model: $model" | tee -a "$GITHUB_STEP_SUMMARY"
+          code 53; sleep 2; front
+
+          step "2. A real call: Zoom's test meeting"
+          prompts() { # every window of a process that can be macOS asking, with its words and buttons
+            for p in UserNotificationCenter CoreServicesUIAgent tccd universalAccessAuthWarn SecurityAgent "System Settings"; do
+              pgrep -x "$p" >/dev/null || continue
+              w=$(osa "tell application \"System Events\" to tell process \"$p\" to get {name of every window, value of every static text of every window, name of every button of every window}" | tr '\n' ' ' | cut -c1-400)
+              [ -n "$w" ] && [ "$w" != "{{}, {}, {}}" ] && echo "$p: $w"
+            done; }
+          allow() { for p in UserNotificationCenter CoreServicesUIAgent tccd universalAccessAuthWarn; do pgrep -x "$p" >/dev/null || continue
+              for b in Allow OK "Allow While Using App"; do osa "tell application \"System Events\" to tell process \"$p\" to click button \"$b\" of window 1" >/dev/null && { echo "clicked $b in $p"; return 0; }; done; done; return 1; }
+          echo "join: $(rig zoom/join)"
+          for i in $(seq 1 12); do r=$(rig zoom/yes); echo "   zoom/yes: $r"; sleep 5; done
+          rig shot/m4-zoom-in >/dev/null; rig zoom/ui > "$O/zoom-ui.txt"
+          asked=""; t0=$(date +%s)
+          for i in $(seq 1 60); do q=$(ax exact Record 2>/dev/null); [[ "$q" == exact* ]] && { asked=$(( $(date +%s) - t0 )); break; }; sleep 1; done
+          pic m5-asked; ax dump > "$O/m5-asked-ax.txt"
+          echo "meeting: noticed and asked: $([ -n "$asked" ] && echo "yes, Record offered (${asked} s after Zoom had joined): $(ax find 'call' | head -1 | cut -c1-140)" || echo 'NO question in 60 s')" | tee -a "$GITHUB_STEP_SUMMARY"
+
+          step "3. Record: what macOS asks, with the real signature"
+          ax xpress Record; r0=$(date +%s)
+          seen=""; : > "$O/prompts.txt"
+          for i in $(seq 1 45); do
+            p=$(prompts)
+            if [ -n "$p" ] && [ "$p" != "$seen" ]; then echo "$(( $(date +%s) - r0 )) s: $p" | tee -a "$O/prompts.txt"; seen=$p; shot "m6-macos-asks-$i"; allow; sleep 2; fi
+            [ -z "$p" ] && ax find 'Recording' >/dev/null && [ $i -gt 12 ] && break
+            sleep 1
+          done
+          echo "meeting: macOS asked: $( [ -s "$O/prompts.txt" ] && cut -c1-300 "$O/prompts.txt" | tr '\n' ' ' || echo 'NOTHING seen' )" | tee -a "$GITHUB_STEP_SUMMARY"
+          for db in "$sys_db" "$user_db"; do [ -f "$db" ] && echo "grants now ($(basename "$(dirname "$(dirname "$db")")")): $(sudo sqlite3 "$db" "SELECT service || '=' || auth_value FROM access WHERE client = 'com.kapybara.kapynotes';" | tr '\n' ' ')"; done
+          pic m7-recording; echo "meeting: recording: $(ax find 'Recording' | head -1 | cut -c1-120)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+          step "4. Both sides talk (the others on the Mac's output, you into the microphone)"
+          others=("Good morning everyone, shall we start with the launch plan?" "Priya, can you take the release notes this week?" "The new pricing page goes live on Thursday." "Any blockers before we wrap up?" "Thanks all, see you on Monday.")
+          mine=("Morning, yes, let us start with the launch." "Sure, I will take the release notes." "I will check the pricing page with the designers." "No blockers from me today." "Bye, see you Monday.")
+          printf '%s\n' "${others[@]}" > "$O/others.txt"; printf '%s\n' "${mine[@]}" > "$O/mine.txt"
+          for i in 0 1 2 3 4; do say -v Daniel -o "/tmp/o$i.aiff" "${others[$i]}" 2>/dev/null || say -o "/tmp/o$i.aiff" "${others[$i]}"; done
+          for i in 0 1 2 3 4; do afplay "/tmp/o$i.aiff"; sleep 1; say -v Samantha -a 'BlackHole 2ch' "${mine[$i]}" 2>/dev/null || say -a 'BlackHole 2ch' "${mine[$i]}"; sleep 1; done
+          pic m8-talked
+
+          step "5. Leave the call: the recording must stop by itself"
+          echo "leave: $(rig zoom/leave)"; l0=$(date +%s); stopped=""
+          for i in $(seq 1 40); do ax find 'Recording' >/dev/null || { stopped=$(( $(date +%s) - l0 )); break; }; sleep 1; done
+          pic m9-after-leave
+          echo "meeting: stopped by itself: $([ -n "$stopped" ] && echo "yes, ${stopped} s after Leave" || echo 'NO, still recording 40 s after Leave')" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ -z "$stopped" ] && { ax xpress Stop; sleep 3; }
+
+          step "6. The note"
+          ready=""; w0=$(date +%s)
+          for i in $(seq 1 180); do ax exact Open >/dev/null && { ready=$(( $(date +%s) - w0 )); break; }; [ $((i % 12)) = 0 ] && echo "   $(( $(date +%s) - w0 )) s: $(ax find 'Writing' | head -1 | cut -c1-100)"; sleep 5; done
+          pic m10-ready; echo "meeting: note ready: $([ -n "$ready" ] && echo "Open offered ${ready} s after it stopped" || echo 'NO Open in 15 min')" | tee -a "$GITHUB_STEP_SUMMARY"
+          ax xpress Open; sleep 4; front; pic m11-note
+          ax press 'Show what was said' >/dev/null; sleep 2; pic m12-words
+          AX_MAX=5000 ax dump > "$O/note-ax.txt"
+          python3 -I - "$O/note-ax.txt" "$O/others.txt" "$O/mine.txt" <<'PYW' | tee -a "$GITHUB_STEP_SUMMARY"
+          import re, sys
+          text = re.sub(r"[^a-z0-9' ]", " ", open(sys.argv[1]).read().lower())
+          def heard(s):
+              words = [w for w in re.sub(r"[^a-z0-9' ]", " ", s.lower()).split() if len(w) > 2]
+              return sum(1 for w in words if re.search(r"\b" + re.escape(w) + r"\b", text)) / max(1, len(words))
+          for side, f in (("the others", sys.argv[2]), ("you", sys.argv[3])):
+              lines = [l.strip() for l in open(f) if l.strip()]
+              got = [heard(l) for l in lines]
+              print(f"meeting: {side}' words in the note: {sum(g >= 0.6 for g in got)} of {len(lines)} sentences ({', '.join(f'{g:.0%}' for g in got)})")
+          PYW
+
+          step "7. The sound beside the note"
+          mf=$(find "$HOME/Library/Containers/com.kapybara.kapynotes" -type d -path '*meetings/*' -maxdepth 9 2>/dev/null | sort | tail -1); echo "meeting folder: $mf"
+          mkdir -p "$O/kept"; for t in call room; do f="$mf/$t.m4a"
+            if [ -f "$f" ]; then cp "$f" "$O/kept/"; d=$(afinfo "$f" | awk '/estimated duration/{print $3}'); afconvert -f WAVE -d LEI16 "$f" "/tmp/$t.wav" 2>/dev/null
+              lv=$(python3 -I -c "import wave,array,math,sys; w=wave.open('/tmp/$t.wav'); a=array.array('h', w.readframes(w.getnframes())); print('%.1f dBFS' % (20*math.log10(max(math.sqrt(sum(x*x for x in a)/max(1,len(a)))/32768,1e-9))))")
+              echo "meeting: $t.m4a: ${d} s, level $lv" | tee -a "$GITHUB_STEP_SUMMARY"
+            else echo "meeting: $t.m4a MISSING" | tee -a "$GITHUB_STEP_SUMMARY"; fi; done
+          cp "$mf/meeting.json" "$O/kept/" 2>/dev/null
+          if ax xpress Play >/dev/null || ax press Play >/dev/null; then sleep 3; pic m13-playing; echo "meeting: Play beside the note: $(ax exact Pause >/dev/null && echo 'playing (Pause shown)' || echo 'NO Pause after Play')" | tee -a "$GITHUB_STEP_SUMMARY"; ax xpress Pause >/dev/null
+          else echo "meeting: NO Play beside the note" | tee -a "$GITHUB_STEP_SUMMARY"; fi
+          rig zoom/quit >/dev/null; curl -s http://127.0.0.1:47393/log > "$O/rig-log.txt"; pkill -x "$exe"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-meeting-check
+          path: out
+          retention-days: 5
