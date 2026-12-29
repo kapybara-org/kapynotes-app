@@ -17,6 +17,7 @@ import 'package:kapy_notes/export/archive_service.dart';
 import 'package:kapy_notes/import/apple_channel.dart';
 import 'package:kapy_notes/import/import_model.dart';
 import 'package:kapy_notes/import/sources/microsoft_todo.dart';
+import 'package:kapy_notes/ui/import/import_drop_target.dart';
 import 'package:kapy_notes/ui/import/import_notes.dart';
 import 'package:kapy_notes/ui/import/import_parts.dart';
 import 'package:material_ui/material_ui.dart';
@@ -836,24 +837,37 @@ void main() {
       expect(find.textContaining('“iCloud Notes”'), findsOneWidget);
       expect(find.byKey(const ValueKey('import-open-link')), findsOneWidget);
       expect(find.text('Choose files…'), findsOneWidget);
-      expect(find.byKey(const ValueKey('import-choose-folder')), findsNothing);
       expect(find.textContaining('Advanced Data Protection'), findsOneWidget);
     });
 
-    testWidgets('on a Mac, the folder Safari unzipped it to can be chosen', (
-      tester,
-    ) async {
+    testWidgets('on a Mac, the folders Safari unzipped the parts to can be '
+        'dropped on the open window', (tester) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
-      final root = Directory('${temp.path}/iCloud Notes/Notes/Plans')
-        ..createSync(recursive: true);
-      File('${root.path}/Plans.txt').writeAsStringSync('Plans\nPaint the shed');
-      await open(tester, picks: ['${temp.path}/iCloud Notes']);
+      for (final part in [1, 2]) {
+        final root = Directory(
+          '${temp.path}/iCloud Notes Part $part of 2/Notes/Plan $part',
+        )..createSync(recursive: true);
+        File('${root.path}/Plan $part.txt').writeAsStringSync('Plan $part');
+      }
+      await open(tester);
       await tester.tap(find.byKey(const ValueKey('import-app-appleCopy')));
       await tester.pumpAndSettle();
-      expect(find.textContaining('opened it into a folder'), findsOneWidget);
-      await tapKey(tester, 'import-choose-folder');
-      expect(find.text('1 note'), findsOneWidget);
+      expect(
+        find.textContaining(
+          'If your Mac opened it into a folder, drop the folder here, or '
+          'every part’s folder.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Choose a folder…'), findsNothing);
+      tester.widget<ImportDropTarget>(find.byType(ImportDropTarget)).onFiles([
+        for (final part in [1, 2])
+          ImportInput('${temp.path}/iCloud Notes Part $part of 2'),
+      ]);
+      await settle(tester);
+      expect(find.text('2 notes'), findsOneWidget);
+      expect(find.textContaining('didn’t choose'), findsNothing);
     });
 
     testWidgets('counts the notes, imports them once and names what stayed', (
@@ -917,9 +931,25 @@ void main() {
       expect(find.text('Nothing to import here'), findsOneWidget);
       expect(
         find.text(
-          'Apple’s copy holds no notes. With Advanced Data Protection on, it '
-          'can’t include them.',
+          'Apple’s copy has no notes to bring. With Advanced Data Protection '
+          'on, it can’t include them.',
         ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a cut-off copy asks for it to be downloaded again', (
+      tester,
+    ) async {
+      final path = copy('iCloud Notes.zip', {
+        'iCloud Notes/Notes/Plans/Plans.txt':
+            'Plans\n${'Paint the shed ' * 400}',
+      });
+      final bytes = File(path).readAsBytesSync();
+      File(path).writeAsBytesSync(bytes.sublist(0, bytes.length ~/ 2));
+      await chooseCopy(tester, [path]);
+      expect(
+        find.text('It may have been cut off, so try downloading it again.'),
         findsOneWidget,
       );
     });

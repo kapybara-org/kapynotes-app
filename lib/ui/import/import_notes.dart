@@ -23,6 +23,7 @@ import '../../sync/account.dart';
 import '../billing/pro_sheet.dart';
 import '../checklist_pie.dart';
 import '../sharing_sheet.dart';
+import 'import_drop_target.dart';
 import 'import_parts.dart';
 
 /// Picks the files or folder an import reads; a test passes its own.
@@ -211,6 +212,12 @@ class _ImportNotesState extends State<ImportNotes> {
     setState(() => _app = _session.app ?? app ?? _app);
   }
 
+  void _dropped(List<ImportInput> inputs) {
+    if (_picking || _session.stage != null || _backup != null) return;
+    if (_restored != null) return;
+    unawaited(_read(inputs));
+  }
+
   Future<void> _choose(ImportApp app, {bool folder = false}) async {
     if (_picking) return;
     if (app == ImportApp.kapyBackup) return _chooseBackup();
@@ -299,13 +306,16 @@ class _ImportNotesState extends State<ImportNotes> {
   @override
   Widget build(BuildContext context) {
     final writing = _session.stage == ImportStage.writing;
+    final frame = ImportFrame(
+      asSheet: widget.asSheet,
+      view: _view(),
+      onClose: writing ? null : _close,
+    );
     return PopScope(
       canPop: !writing,
-      child: ImportFrame(
-        asSheet: widget.asSheet,
-        view: _view(),
-        onClose: writing ? null : _close,
-      ),
+      child: widget.asSheet
+          ? frame
+          : ImportDropTarget(onFiles: _dropped, child: frame),
     );
   }
 
@@ -331,6 +341,9 @@ class _ImportNotesState extends State<ImportNotes> {
   );
 
   ImportView _list() => ImportView(title: 'Import notes', body: _appList());
+
+  String _fetching(ImportApp app) =>
+      app == ImportApp.appleCopy ? 'downloading' : 'exporting';
 
   ImportView _steps(ImportApp app, {bool reading = false}) {
     final words = ImportAppWords.of(app);
@@ -384,14 +397,6 @@ class _ImportNotesState extends State<ImportNotes> {
             key: const ValueKey('import-choose-files'),
             label: 'Choose files…',
             onPressed: busy ? null : () => unawaited(_choose(app)),
-          ),
-        if (app == ImportApp.appleCopy && AppPlatform.isMacOS)
-          ImportAction(
-            key: const ValueKey('import-choose-folder'),
-            label: 'Choose a folder…',
-            onPressed: busy
-                ? null
-                : () => unawaited(_choose(app, folder: true)),
           ),
         ImportAction(
           key: const ValueKey('import-choose'),
@@ -561,10 +566,10 @@ class _ImportNotesState extends State<ImportNotes> {
               ? 'Nothing to import here'
               : 'Everything here is already in Kapy Notes',
           detail: broken
-              ? 'It may have been cut off, so try exporting it again.'
+              ? 'It may have been cut off, so try ${_fetching(app)} it again.'
               : nothing && app == ImportApp.appleCopy
-              ? 'Apple’s copy holds no notes. With Advanced Data Protection '
-                    'on, it can’t include them.'
+              ? 'Apple’s copy has no notes to bring. With Advanced Data '
+                    'Protection on, it can’t include them.'
               : nothing && _session.readsHere(app)
               ? '${ImportAppWords.of(app).short} has nothing to import.'
               : nothing
@@ -596,7 +601,7 @@ class _ImportNotesState extends State<ImportNotes> {
         lines: [
           if (cut.isNotEmpty)
             '$count ${count == 1 ? 'note is' : 'notes are'} ready. The rest '
-                'may have been cut off, so try exporting '
+                'may have been cut off, so try ${_fetching(app)} '
                 '${cut.length == 1 ? 'that' : 'those'} again.'
           else
             ImportAppWords.of(app).goes(plan),

@@ -1265,7 +1265,7 @@ class ImportAppWords {
             'days. Download it, then choose the file named “iCloud Notes” '
             'here. If it came in parts, choose every part.'
             '${AppPlatform.isMacOS ? ' If your Mac opened it into a folder, '
-                      'choose the folder.' : ''}',
+                      'drop the folder here, or every part’s folder.' : ''}',
       ],
       phoneSteps: [
         'Go to Apple’s privacy page and sign in with your Apple Account.',
