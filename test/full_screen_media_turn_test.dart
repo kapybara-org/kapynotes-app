@@ -371,4 +371,37 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
     });
   }
+
+  /// The size the note page under the viewers is laid out at.
+  Size pageSize(WidgetTester tester) => MediaQuery.sizeOf(
+    tester.element(find.byType(NoteEditor, skipOffstage: false).first),
+  );
+
+  Future<void> closeViewer(WidgetTester tester) async {
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+  }
+
+  for (final (change, size) in [
+    ('a foldable opened', const Size(841, 701)),
+    ('a window made narrower', const Size(320, 844)),
+  ]) {
+    testWidgets('$change under a full-screen photo lays the app out at its '
+        'new size at once, and once the photo closes', (tester) async {
+      seed();
+      await pump(tester);
+      await openTrip(tester);
+      await openers['photo']!.$1(tester);
+      await window(tester, size);
+      expect(_photoViewer, findsOneWidget);
+      expect(pageSize(tester), size);
+
+      await closeViewer(tester);
+      expect(_photoViewer, findsNothing);
+      expect(pageSize(tester), size);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

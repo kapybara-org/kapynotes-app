@@ -2698,44 +2698,46 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return windowLayoutOf(zoomedSizeOf(view), view.displayFeatures);
   }
 
-  bool get _windowSideways {
-    final size =
-        WidgetsBinding.instance.platformDispatcher.views.first.physicalSize;
-    return size.width > size.height;
-  }
+  Size get _windowPixels =>
+      WidgetsBinding.instance.platformDispatcher.views.first.physicalSize;
 
   /// The layout kept under a full-screen photo or video on a phone or
   /// tablet, and the window's size and insets with it, while the phone turns
   /// with it. So the note under it is the same page, laid out as it was, at
   /// the same place, when it closes: built again for the turned window, or
   /// only laid out at its width, the note would come back somewhere else.
-  /// Held after it closes until the window has its layout again, as a phone
-  /// stands upright, or has turned since.
+  /// Held only while the window is its size then or that size turned, and
+  /// after it closes only until a phone stands upright again: a window that
+  /// unfolds or is resized under it, or a tablet left turned, is laid out
+  /// at its own size at once.
   WindowLayout? _heldLayout;
   MediaQueryData? _heldWindow;
-
-  /// Whether the window was on its side as the photo or video closed.
-  bool? _sidewaysAtClose;
+  Size? _heldPixels;
 
   void _onFullScreenMedia() {
     if (!mounted || !AppPlatform.isMobile) return;
     if (FullScreenMedia.isOpen) {
-      _heldLayout ??= _layoutOfWindow;
-      _heldWindow ??= MediaQuery.of(context);
-      _sidewaysAtClose = null;
-    } else if (_heldLayout != null) {
-      _sidewaysAtClose = _windowSideways;
+      if (_heldLayout != null) return;
+      _heldLayout = _layoutOfWindow;
+      _heldWindow = MediaQuery.of(context);
+      _heldPixels = _windowPixels;
+    } else {
       _releaseHeldLayout();
     }
   }
 
   void _releaseHeldLayout() {
     final held = _heldLayout;
-    if (held == null || FullScreenMedia.isOpen) return;
-    if (_layoutOfWindow != held && _windowSideways == _sidewaysAtClose) {
+    final pixels = _heldPixels;
+    if (held == null || pixels == null) return;
+    final now = _windowPixels;
+    final turned = now == pixels.flipped && now != pixels;
+    if (FullScreenMedia.isOpen
+        ? now == pixels || turned
+        : turned && _layoutOfWindow != held) {
       return;
     }
-    _heldLayout = _sidewaysAtClose = _heldWindow = null;
+    _heldLayout = _heldWindow = _heldPixels = null;
     if (!mounted) return;
     if (SchedulerBinding.instance.schedulerPhase ==
         SchedulerPhase.persistentCallbacks) {
