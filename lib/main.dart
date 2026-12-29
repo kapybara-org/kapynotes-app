@@ -276,18 +276,24 @@ Future<void> main([List<String> args = const []]) async {
       args,
       keepRunning: prefs.keepRunningInBackground,
     );
+    final platform = PlatformDispatcher.instance;
+    final look = KapyTheme.window(
+      mode: prefs.appearance,
+      theme: prefs.theme,
+      night: prefs.nightTheme,
+      wallClock: notes.now(),
+      increaseContrast:
+          prefs.increaseContrast ?? platform.accessibilityFeatures.highContrast,
+    );
+    final titleBar = titleBarBrightness(look.mode, platform.platformBrightness);
     await _configureWindow(
       prefs,
       hidden: hidden,
-      titleBar: titleBarBrightness(
-        KapyTheme.window(
-          mode: prefs.appearance,
-          theme: prefs.theme,
-          night: prefs.nightTheme,
-          wallClock: notes.now(),
-        ).mode,
-        PlatformDispatcher.instance.platformBrightness,
-      ),
+      titleBar: titleBar,
+      paper: switch (titleBar) {
+        Brightness.dark => look.dark,
+        Brightness.light => look.light,
+      }.scaffoldBackgroundColor,
     );
     StartupLog.mark('show-requested');
     final integration = desktopIntegration = DesktopIntegration(
@@ -387,6 +393,7 @@ Future<void> rescheduleReminders() async {
 Future<void> _configureWindow(
   LayoutPrefs prefs, {
   required Brightness titleBar,
+  required Color paper,
   bool hidden = false,
 }) async {
   final options = WindowOptions(
@@ -410,8 +417,10 @@ Future<void> _configureWindow(
   await windowManager.waitUntilReadyToShow(options);
   StartupLog.mark('window-ready');
   // Before the window is seen: the runner starts it on Windows' own light or
-  // dark, and the first frame should already wear the app's.
+  // dark and on Linux's light paper, and the first frame should already wear
+  // the app's.
   await WindowMaterial.setTitleBar(titleBar);
+  await WindowMaterial.setPaper(paper);
   await placeInitialDesktopWindow(prefs);
   // Linux and Windows never showed it, and a Mac shows it only for a launch
   // that isn't at login (AppDelegate.applicationDidFinishLaunching).
