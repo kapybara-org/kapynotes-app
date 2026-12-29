@@ -259,12 +259,27 @@ void main() {
       );
     });
 
-    test("with the app's own boxes, a title is never a task", () {
-      final body = addTodosNoteBody(
-        const AddTodos(from: '☐ Call', items: [AddTodo('Send the deck')]),
-        markdown: false,
+    test('in either way of writing, a title is never a task', () {
+      String titleOf(String from, {required bool markdown}) => addTodosNoteBody(
+        AddTodos(from: from, items: const [AddTodo('Send the deck')]),
+        markdown: markdown,
+      ).split('\n').first;
+      for (final markdown in [false, true]) {
+        expect(titleOf('☐ Call', markdown: markdown), 'Call');
+        expect(titleOf('☐ ☐ Call', markdown: markdown), 'Call');
+        expect(titleOf('☑ - [ ] ☐ Call', markdown: markdown), 'Call');
+        expect(
+          titleOf('☐ ☐', markdown: markdown),
+          'Your to-dos from Kapy Notes',
+        );
+      }
+      expect(
+        addTodosNoteBody(
+          const AddTodos(from: '☐ Call', items: [AddTodo('Send the deck')]),
+          markdown: false,
+        ),
+        'Call\n☐ Send the deck',
       );
-      expect(body, 'Call\n☐ Send the deck');
     });
   });
 
@@ -361,6 +376,41 @@ void main() {
       );
       expect(dayOf('Send Arjun the deck'), isNull);
       expect(find.text('Added to Tasks'), findsOneWidget);
+    });
+
+    testWidgets('without markdown, a title of boxes keeps every day on its '
+        'to-do', (tester) async {
+      prefs.markdownEnabled = false;
+      await open(tester);
+      links.offer(
+        addUri(
+          list([
+            {'t': 'Send the deck', 'due': '2027-01-12'},
+            {'t': 'Book the room', 'due': '2027-01-13'},
+          ], from: '☐ ☐ Call'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add 2 to-dos'));
+      await tester.pumpAndSettle();
+      final note = notes.notes.singleWhere(
+        (n) => n.body.contains('Book the room'),
+      );
+      expect(note.body, 'Call\n☐ Send the deck\n☐ Book the room');
+      await library.reconcileNow();
+      final entries = {
+        for (final entry in library.index.entries)
+          if (entry.noteId == note.id) entry.words.v: entry,
+      };
+      expect(entries, hasLength(2));
+      expect(
+        entries[wordsDigest('Send the deck')]!.day.v,
+        DateTime(2027, 1, 12),
+      );
+      expect(
+        entries[wordsDigest('Book the room')]!.day.v,
+        DateTime(2027, 1, 13),
+      );
     });
 
     testWidgets('one to-do is asked about as one', (tester) async {

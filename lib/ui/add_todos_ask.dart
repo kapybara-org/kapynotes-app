@@ -29,20 +29,21 @@ Future<bool> askToAddTodos(
   return ok == true;
 }
 
-/// A checklist mark at the start of a line, which would make a plain
-/// note's title a task.
-final _leadingBox = RegExp(r'^(?:[☐☑]|[-*+] \[[ xX]\])\s*');
+/// Checklist marks at the start of a line, any number of them, which would
+/// make a note's title a task in either way of writing.
+final _leadingBoxes = RegExp(r'^(?:(?:[☐☑]|[-*+] \[[ xX]\])\s*)+');
 
 /// The note Add writes: named after what the to-dos came from, then a
 /// checklist line for each, in markdown when new notes are ([markdown]) or
-/// with the app's own boxes. The words stay plain words either way.
+/// with the app's own boxes. The words stay plain words either way, and the
+/// title is never a task.
 String addTodosNoteBody(AddTodos todos, {required bool markdown}) {
-  String plain(String text) => switch (text.replaceFirst(_leadingBox, '')) {
-    '' => text,
+  final title = switch (todos.from.replaceFirst(_leadingBoxes, '').trim()) {
+    '' => 'Your to-dos from Kapy Notes',
     final rest => rest,
   };
   return [
-    markdown ? markdownOfPlainLine(todos.from) : plain(todos.from),
+    markdown ? markdownOfPlainLine(title) : title,
     for (final item in todos.items)
       markdown ? '- [ ] ${markdownOfPlainLine(item.text)}' : '☐ ${item.text}',
   ].join('\n');
