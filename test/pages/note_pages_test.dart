@@ -137,6 +137,53 @@ void main() {
     expect(alicesPhone.pages.pageOf(two.id)!.link, isNull);
   });
 
+  test('a key moved from a switched-off page onto the same note\'s new page '
+      'opens nothing', () async {
+    final note = alice.notes.create(body: 'Lisbon trip');
+    final first = await alice.pages.make(
+      note,
+      kind: PageKind.note,
+      draft: drafted(note),
+    );
+    final old = server.pages[first.pathSegments.last]!.ownerKey;
+    await alice.pages.switchOff(note.id);
+    final second = await alice.pages.make(
+      note,
+      kind: PageKind.note,
+      draft: drafted(note),
+    );
+    server.pages[second.pathSegments.last]!.ownerKey = old;
+    await alicesPhone.pages.refresh();
+    expect(alicesPhone.pages.pageOf(note.id)!.link, isNull);
+  });
+
+  test('a page the server files under another note opens nothing', () async {
+    final one = alice.notes.create(body: 'One');
+    final two = alice.notes.create(body: 'Two');
+    final link = await alice.pages.make(
+      one,
+      kind: PageKind.note,
+      draft: drafted(one),
+    );
+    final page = server.pages[link.pathSegments.last]!;
+    server.pages[page.id] =
+        FakePage(
+            id: page.id,
+            userId: page.userId,
+            spaceId: page.spaceId,
+            noteId: two.id,
+            kind: page.kind,
+            createdAt: page.createdAt,
+          )
+          ..updatedAt = page.updatedAt
+          ..document = page.document
+          ..ownerKey = page.ownerKey
+          ..pictures = page.pictures;
+    await alicesPhone.pages.refresh();
+    expect(alicesPhone.pages.pageOf(two.id)!.link, isNull);
+    expect(alicesPhone.pages.pageOf(one.id), isNull);
+  });
+
   test('Update keeps the link and the key, counts one more, and sends only '
       'the pictures that changed', () async {
     final note = alice.notes.create(body: 'Quote\n£400');
