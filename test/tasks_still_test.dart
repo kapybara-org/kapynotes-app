@@ -618,4 +618,36 @@ void main() {
       });
     }
   }
+
+  for (final (from, to) in [(700.0, 650.0), (700.0, 450.0), (450.0, 700.0)]) {
+    testWidgets('a window dragged from ${from.toInt()} to ${to.toInt()} wide '
+        'keeps the tasks scrolled where they were', (tester) async {
+      await openTasks(
+        tester,
+        size: Size(from, 460),
+        platform: TargetPlatform.linux,
+        list: false,
+        clearOfBar: false,
+      );
+      ScrollableState list() => tester.state<ScrollableState>(
+        find
+            .ancestor(
+              of: find.text('Call the bank').first,
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      list().position.jumpTo(list().position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      final offset = list().position.pixels;
+      expect(offset, greaterThan(0));
+      tester.view.physicalSize = Size(to, 460) * tester.view.devicePixelRatio;
+      await tester.pumpAndSettle();
+      expect(
+        list().position.pixels,
+        closeTo(offset.clamp(0, list().position.maxScrollExtent), 1),
+      );
+      await settle(tester);
+    });
+  }
 }

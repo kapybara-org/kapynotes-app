@@ -916,15 +916,18 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               : _detailsWidth;
           final toolbar = widget.toolbar;
           // In a page of one column the task takes the page under the bar,
-          // the list kept as it was under it for the way back.
-          final shown = !taken
+          // the list kept as it was under it for the way back. The page
+          // stands in the same place either side of the line, so a window
+          // dragged across it keeps the list where it was.
+          final shown = !box.hasBoundedHeight
               ? page
               : _takesSecondClick(
                   PageTaken(
                     paneKey: const ValueKey('task-page-pane'),
-                    pane: details == null ? null : _pagePane(details),
+                    pane: taken && details != null ? _pagePane(details) : null,
                     under: page,
                   ),
+                  over: taken,
                 )!;
           final main = KeyedSubtree(
             key: _mainKey,
@@ -1307,10 +1310,11 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
   }
 
   /// [editor] over the page, where a click that lands on it as it slides in
-  /// is a double-click's second on the row that opened it.
-  Widget? _takesSecondClick(Widget? editor) {
+  /// is a double-click's second on the row that opened it. Unless it is
+  /// [over] the page, clicks reach what's under as ever.
+  Widget? _takesSecondClick(Widget? editor, {bool over = true}) {
     if (editor == null) return null;
-    final opening = _opening?.isActive ?? false;
+    final opening = over && (_opening?.isActive ?? false);
     final id = _openedBy;
     return Listener(
       onPointerDown: opening && id != null ? (_) => _editInPlace(id) : null,
