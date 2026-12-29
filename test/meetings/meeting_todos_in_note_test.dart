@@ -405,6 +405,34 @@ void main() {
         );
       });
 
+      testWidgets('an archived meeting note, whose lines Tasks leaves out, '
+          'sends them to the note Tasks as before', (tester) async {
+        final note = await pumpMeeting(tester, size: size);
+        final scope = tester.widget<MeetingNoteScope>(
+          find.byType(MeetingNoteScope),
+        );
+        notes.archive(note.id);
+        await tester.pumpAndSettle();
+        // As the block's Add would, from the note open in Archive.
+        await scope.addTodos(
+          note.id,
+          notes.byId(note.id)!.attachments.whereType<NoteMeetingRef>().single,
+          [0, 1],
+        );
+        await tester.pumpAndSettle();
+        addTearDown(() => tester.pump(const Duration(seconds: 10)));
+
+        expect(body(note), '$_title\n$_p\n');
+        final home = notes.notes.singleWhere((n) => n.title == 'Tasks');
+        expect(home.body, 'Tasks\n☐ $_deck\n☐ $_arjunCall');
+        expect(todosOf(note).map((todo) => todo.task), [
+          entryOf(_deck)!.id,
+          entryOf(_arjunCall)!.id,
+        ]);
+        expect(find.text('Added 2 to Tasks'), findsOneWidget);
+        expect(find.text('Undo'), findsNothing);
+      });
+
       testWidgets('what 1.40.0 put into the note Tasks stays there, and the '
           'block still shows it in Tasks', (tester) async {
         late Note tasks;

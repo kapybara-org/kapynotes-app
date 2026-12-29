@@ -77,20 +77,29 @@ String meetingTodoWords(MeetingTodo todo) {
 }
 
 /// Where the next of a meeting's to-dos goes in [body] as a line of its own:
-/// on the line under the meeting at [offset], after the checkbox lines
-/// already there, empty lines between them too, so they read in the order
-/// they were added. The person's own text ends the search.
-int meetingTodoAt(String body, int offset) {
+/// on the line under the meeting at [offset], after the checkbox lines right
+/// under it, so they read in the order they were added. Past an empty line
+/// only the meeting's own to-dos, in [ours] words, count: a list the person
+/// wrote further down is theirs, and so is any other text.
+int meetingTodoAt(String body, int offset, {Set<String> ours = const {}}) {
   final end = body.indexOf('\n', offset);
   if (end < 0) return body.length;
   var at = end + 1;
-  final tasks = {for (final line in taskLines(body)) line.start};
+  final tasks = {
+    for (final line in taskLines(body))
+      line.start: body.substring(line.textStart, line.end).trim(),
+  };
+  var gap = false;
   for (var line = at; line < body.length;) {
     final next = body.indexOf('\n', line);
     final lineEnd = next < 0 ? body.length : next;
-    if (tasks.contains(line)) {
+    final words = tasks[line];
+    if (words != null && (!gap || ours.contains(words))) {
       at = next < 0 ? body.length : next + 1;
-    } else if (body.substring(line, lineEnd).trim().isNotEmpty) {
+      gap = false;
+    } else if (words == null && body.substring(line, lineEnd).trim().isEmpty) {
+      gap = true;
+    } else {
       break;
     }
     if (next < 0) break;

@@ -7856,14 +7856,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   );
 
   bool _meetingTaskIn(String noteId, String taskId) =>
-      _taskController?.read().byId(taskId)?.note.id == noteId;
+      _taskController?.index.byId(taskId)?.noteId == noteId;
 
-  /// Whether [taskId] is still in Tasks: true too while Tasks hasn't read
+  /// Whether [taskId] is still a task: true too while Tasks hasn't read
   /// its records, so nothing is offered again before it can tell.
   bool _meetingTaskExists(String taskId) {
     final tasks = _taskController;
     if (tasks == null || !tasks.library.isLoaded) return true;
-    return tasks.read().byId(taskId) != null;
+    return tasks.index.byId(taskId) != null;
   }
 
   /// Where the next to-do of the meeting [hash] goes in [noteId] as a line
@@ -7875,13 +7875,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         .where((ref) => ref.hash == hash)
         .firstOrNull;
     if (note == null || ref == null) return null;
-    return meetingTodoAt(note.body, ref.offset);
+    return meetingTodoAt(
+      note.body,
+      ref.offset,
+      ours: {
+        for (final todo in ref.outline?.todos ?? const <MeetingTodo>[])
+          if (todo.task != null) meetingTodoWords(todo),
+      },
+    );
   }
 
   /// Adds the to-dos at [indices] of [ref] to Tasks, each on its day, as
   /// checkbox lines of the meeting's own note under its block, and marks
-  /// them added there. A note this person can't change has them go to the
-  /// note for tasks with no note instead. Undo takes the lines back out.
+  /// them added there. A note this person can't change, or one whose lines
+  /// Tasks leaves out (archived, hidden), has them go to the note for tasks
+  /// with no note instead, as before. Undo takes the lines back out.
   Future<void> _addMeetingTodos(
     String noteId,
     NoteMeetingRef ref,
@@ -7891,7 +7899,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final outline = ref.outline;
     if (tasks == null || outline == null) return;
     final note = widget.notes.byId(noteId);
-    final here = note != null && tasks.canEdit(note);
+    final here = note != null && tasks.canEdit(note) && TaskBoard.counts(note);
     final added = <int, String>{};
     var gapped = false;
     for (final index in indices) {
