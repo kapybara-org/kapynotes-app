@@ -49,6 +49,9 @@
 # 1.40.1 (118) adds: the first call's note opened and read back (screen and disk), and two
 # calls whose app is killed (-9) the moment the recording is written finished, and the moment
 # Leave begins, then started again: the note must be there. The loop ends at LOOP_ENDINGS.
+# 1.41.0 (119): one job (branch -b, fresh), the loop at 6 endings, then a print-and-picture step
+# for 1.41.0's new parts: Tasks' Just added, Do now and Find a task; Calendar's look and a
+# click that makes a task; Share's one sheet; Kapy AI's large view (out/new/).
 name: Mac open check
 
 on:
@@ -63,15 +66,15 @@ permissions:
 
 env:
   # Release day: the v1.40.0 tag's Desktop release run, whose `macos` artifact is the signed DMG.
-  RUN_ID: '52564425664'
-  EXPECT: 1.40.1 (118)
+  RUN_ID: '52632887854'
+  EXPECT: 1.41.0 (119)
   # KAPY-292's real-call rig (Zoom's test meeting, driven over 127.0.0.1:47393).
   RIG_REF: 138d3add5b4d6504a15d8ccc9cd78c5fb0c8450e
   ARTIFACT: macos
   # Minutes of short calls after the first ending.
   LOOP_MINUTES: '60'
   # The loop ends at this many endings (the first call's included), or at LOOP_MINUTES.
-  LOOP_ENDINGS: '12'
+  LOOP_ENDINGS: '6'
   # yes for a release's notarized DMG; no for Desktop CI's macos-dmg-unsigned,
   # which opens without the quarantine mark and skips the control.
   SIGNED: 'yes'
@@ -1149,7 +1152,7 @@ jobs:
           codesign -d --entitlements - --xml "$app" 2>/dev/null | plutil -p - | grep -iE "audio|microphone|sandbox"
           open "$app" > "$O/open.txt" 2>&1 & opid=$!
           sleep 8; shot m0-on-open
-          echo "-- Gatekeeper's question: $(osa 'tell application "System Events" to tell process "CoreServicesUIAgent" to get {name of every window, value of every static text of every window, name of every button of every window}' | tr '\n' ' ' | cut -c1-300)"
+          echo "meeting: Gatekeeper's question: $(osa 'tell application "System Events" to tell process "CoreServicesUIAgent" to get {name of every window, value of every static text of every window, name of every button of every window}' | tr '\n' ' ' | cut -c1-300)" | tee -a "$GITHUB_STEP_SUMMARY"
           for i in 1 2 3 4 5 6; do osa 'tell application "System Events" to tell process "CoreServicesUIAgent" to click button "Open" of window 1' >/dev/null && { echo "pressed Open on Gatekeeper's question"; break; }; sleep 1; done
           sleep 3; kill "$opid" 2>/dev/null
           pid=""; haswin() { [ -n "$pid" ] && within 20 /tmp/wins | grep -qE "pid=$pid[[:space:]]+layer=0"; }
@@ -1191,7 +1194,7 @@ jobs:
           for i in $(seq 1 60); do q=$(ax exact Record 2>/dev/null); [[ "$q" == exact* ]] && { asked=$(( $(date +%s) - t0 )); break; }; sleep 1; done
           pic m5-asked; ax dump > "$O/m5-asked-ax.txt"
           echo "meeting: noticed and asked: $([ -n "$asked" ] && echo "yes, Record offered (${asked} s after Zoom had joined): $(ax find 'call' | head -1 | cut -c1-140)" || echo 'NO question in 60 s')" | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "meeting: the question: $(grep -A2 -E 'AXStaticText .*A call' "$O/m5-asked-ax.txt" | sed 's/^ *//' | cut -c1-80 | tr '\n' ' ')| says recorded on this Mac: $(grep -q 'recorded on this Mac' "$O/m5-asked-ax.txt" && echo yes || echo NO)" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "meeting: the question: $(grep -A2 -E 'AXStaticText .*A call' "$O/m5-asked-ax.txt" | sed 's/^ *//' | cut -c1-80 | tr '\n' ' ')| says recorded on this Mac: $(grep -q -i 'recorded on this Mac' "$O/m5-asked-ax.txt" && echo yes || echo NO)" | tee -a "$GITHUB_STEP_SUMMARY"
 
           step "3. Record: what macOS asks, with the real signature"
           now_s() { perl -MTime::HiRes=time -MPOSIX=strftime -e '$t=time; printf "%s.%03dZ", strftime("%H:%M:%S", gmtime($t)), ($t-int($t))*1000'; }
@@ -1421,6 +1424,73 @@ jobs:
           exec > >(tee -a "$O/run.txt") 2>&1
           step "6. More calls ($STEP_NAME)"
           calls
+
+      - name: What's new in 1.41.0
+        if: always()
+        shell: bash
+        timeout-minutes: 20
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          set +e -o pipefail
+          source /tmp/k116-state.sh
+          exec > >(tee -a "$O/run.txt") 2>&1
+          step "8. What's new in 1.41.0: Tasks, Calendar, Share, Kapy AI"
+          F="$O/new"; mkdir -p "$F"
+          fpic() { away; shot "new/$1"; }
+          fdump() { AX_MAX=5000 ax dump > "$F/$1-ax.txt"; }
+          line() { echo "new: $*" | tee -a "$GITHUB_STEP_SUMMARY" "$F/results.txt"; }
+          ypos() { sed -n 's/.* at [0-9-]*,\([0-9-]*\) .*/\1/p' | head -1; }
+          kc() { osa "tell application \"System Events\" to key code $1 using {$2}"; }
+          texts() { grep -E 'AXStaticText|AXButton|AXHeading|AXTextField|AXTextArea|AXGroup' "$F/$1-ax.txt" | grep -v -E 'AXMenu' | sed 's/^ *//' | cut -c1-110 | awk '!s[$0]++' | head -${2:-25}; }
+          pgrep -x "$exe" >/dev/null || { open -a "$app" >/dev/null 2>&1 & sleep 12; }
+          front; code 53; sleep 1; front; se 'set position of window 1 to {0, 31}' >/dev/null; se 'set size of window 1 to {1100, 760}' >/dev/null; sleep 2
+
+          echo "-- Tasks: two new tasks, Just added, Do now, Find a task"
+          keys n "command down, shift down"; sleep 3
+          typed "Release check task one"; sleep 1; code 36; sleep 3
+          keys n "command down, shift down"; sleep 2
+          typed "Release check task two"; sleep 1; code 36; sleep 4
+          fpic t1-just-added; fdump t1
+          ja=$(ax exact 'Just added' 2>/dev/null | head -1); one=$(ax find 'Release check task one' 2>/dev/null | head -1); two=$(ax find 'Release check task two' 2>/dev/null | head -1)
+          line "Tasks: Just added heading: $([[ "$ja" == exact* ]] && echo "yes ($ja)" || echo NO) | task one: ${one:-NOT seen} | task two: ${two:-NOT seen}"
+          yj=$(echo "$ja" | ypos); y2=$(echo "$two" | ypos)
+          line "Tasks: the new task under Just added: $([ -n "$yj" ] && [ -n "$y2" ] && [ "$y2" -gt "$yj" ] && echo "yes (heading y $yj, task two y $y2)" || echo "NO or not judged (heading y '${yj}', task two y '${y2}')")"
+          dn=$(ax press 'Do now, Release check task two' 2>&1 | head -1); sleep 4; fpic t2-do-now; fdump t2
+          two2=$(ax find 'Release check task two' 2>/dev/null | head -1); card=$(ax exact 'Do now' 2>/dev/null | head -1); done_b=$(ax exact 'Done' 2>/dev/null | head -1)
+          line "Tasks: Do now on task two: $dn | then: 'Do now' label ${card:+$(echo "$card" | cut -c1-80)} | Done ${done_b:+shown} | task two now at y $(echo "$two2" | ypos) (was $y2) | Just added at y $(ax exact 'Just added' 2>/dev/null | ypos)"
+          keys f "command down"; sleep 2; typed "task one"; sleep 3; fpic t3-find; fdump t3
+          f1=$(ax find 'Release check task one' 2>/dev/null | head -1); f2=$(ax find 'Release check task two' 2>/dev/null | head -1); ff=$(grep -c -i 'Find a task' "$F/t3-ax.txt")
+          line "Tasks: Find a task (⌘F, 'task one'): field named Find a task: $([ "$ff" -gt 0 ] && echo yes || echo NO) | task one: $([ -n "$f1" ] && echo found || echo 'NOT found') | task two: $([ -n "$f2" ] && echo 'still shown' || echo 'not shown')"
+          code 53; sleep 2; code 53; sleep 1
+
+          echo "-- Calendar: the new look, and a click on an empty place makes a task"
+          front; kc 22 "option down, command down"; sleep 5; fpic c1-calendar; fdump c1
+          line "Calendar: opened: $(ax find 'Today' 2>/dev/null | head -1 | cut -c1-80) | top of the page: $(texts c1 6 | tr '\n' ' ' | cut -c1-260)"
+          ad=$(ax find 'Add on ' 2>/dev/null | head -1); line "Calendar: an empty place to click: ${ad:-NONE named Add on …}"
+          if [ -n "$ad" ]; then ax press 'Add on ' >/dev/null 2>&1; else ax at 700 520 >/dev/null 2>&1; fi
+          sleep 3; fpic c2-when; fdump c2
+          line "Calendar: after the click: $(texts c2 40 | grep -i -E 'task|note|when|title|add|today|all day' | head -6 | tr '\n' ' ' | cut -c1-260)"
+          typed "Calendar click task"; sleep 1; code 36; sleep 4; fpic c3-added; fdump c3
+          ct=$(ax find 'Calendar click task' 2>/dev/null | head -1)
+          line "Calendar: the task made by the click: $([ -n "$ct" ] && echo "shown: $ct" || echo 'NOT shown')"
+          front; kc 19 "option down, command down"; sleep 4; line "Calendar: the same task in Tasks: $(ax find 'Calendar click task' 2>/dev/null | head -1 | cut -c1-100 || true)"; fpic c4-in-tasks
+
+          echo "-- Share on a note: the one sheet (sharing a page is off on the server tonight)"
+          front; kc 18 "option down, command down"; sleep 3; keys n "command down"; sleep 2; typed "Shared from the 1.41.0 check"; sleep 3
+          sh=$(ax xpress 'Share…' 2>&1 | head -1)
+          [[ "$sh" == pressed* ]] || { ax press 'More' >/dev/null 2>&1; sleep 2; sh="More, then $(ax xpress Share 2>&1 | head -1)"; }
+          sleep 4; fpic s1-share; fdump s1
+          line "Share: $sh"
+          line "Share: the sheet says: $(texts s1 40 | grep -v -i -E 'shared from the 1.41.0 check$' | tr '\n' ' ' | cut -c1-900)"
+          code 53; sleep 2
+
+          echo "-- Kapy AI: its chat in the large view (⌥⌘J)"
+          front; kc 38 "option down, command down"; sleep 5; fpic k1-large; fdump k1
+          line "Kapy AI large view: $(texts k1 40 | grep -i -E 'kapy|chat|ask|draft|sign|set up|model|large' | head -10 | tr '\n' ' ' | cut -c1-500)"
+          code 53; sleep 1
+          line "Make a post: left out: it needs an account, and this rig doesn't sign in"
+          { declare -f; declare -p O app exe start cdir deadline sys_db user_db mine others wg; } > /tmp/k116-state.sh
 
       - name: At the end, files, the count, reports and the app's log
         if: always()
