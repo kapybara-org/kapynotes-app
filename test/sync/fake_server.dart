@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/pages/page_document.dart' show PageKind;
+import 'package:kapy_notes/pages/page_wire.dart';
 import 'package:kapy_notes/sync/auth_api.dart';
 import 'package:kapy_notes/sync/identity.dart';
 import 'package:kapy_notes/sync/key_bundle.dart';
@@ -38,6 +41,16 @@ class FakeServer {
   /// moment another device's change can land between a read and a write.
   void Function(FakeUser user)? beforeKeyChange;
   final Map<String, FakeSpace> spaces = {};
+
+  /// Pages (KAP-1080), by id, switched off ones kept as the server keeps
+  /// their row.
+  final Map<String, FakePage> pages = {};
+
+  /// The server's PAGES switch.
+  bool pagesOn = true;
+
+  /// Set to refuse the next pages made, as a limit or a block would.
+  SyncRefusedException? pageRefusal;
 
   /// Requests recorded in order, so a test can assert on what was sent.
   /// HTTP calls by name (`pushOps`, `pullOps:<after>`, `spaces`, ...), socket
@@ -2585,6 +2598,137 @@ class FakeApi implements SyncApi {
   }
 
   @override
+  Future<String> createPage({
+    required PageKind kind,
+    required String spaceId,
+    required String noteId,
+  }) async {
+    _gate();
+    _record('pages.create');
+    if (!server.pagesOn) {
+      throw const SyncRefusedException(404, pagesOffCode, {
+        'error': pagesOffCode,
+      });
+    }
+    if (server.pageRefusal case final refusal?) throw refusal;
+    final id = base64Url
+        .encode(List.generate(16, (i) => server.pages.length * 31 + i + 7))
+        .replaceAll('=', '');
+    server.pages[id] = FakePage(
+      id: id,
+      userId: userId,
+      spaceId: spaceId,
+      noteId: noteId,
+      kind: kind,
+      createdAt: DateTime.now().toUtc(),
+    );
+    return id;
+  }
+
+  FakePage _ownPage(String id) {
+    final page = server.pages[id];
+    if (page == null || page.userId != userId) {
+      throw const SyncRefusedException(404, 'not-found', {});
+    }
+    if (page.off) {
+      throw const SyncRefusedException(410, 'gone', {'state': 'off'});
+    }
+    return page;
+  }
+
+  @override
+  Future<void> putPagePicture(String id, int n, Uint8List sealed) async {
+    _gate();
+    _record('pages.picture');
+    if (!server.pagesOn) {
+      throw const SyncRefusedException(404, pagesOffCode, {
+        'error': pagesOffCode,
+      });
+    }
+    _ownPage(id).waiting[n] = Uint8List.fromList(sealed);
+  }
+
+  @override
+  Future<void> putPageDocument(
+    String id, {
+    required SealedBox document,
+    required int pictures,
+    required SealedBox? ownerKey,
+  }) async {
+    _gate();
+    _record('pages.doc');
+    if (!server.pagesOn) {
+      throw const SyncRefusedException(404, pagesOffCode, {
+        'error': pagesOffCode,
+      });
+    }
+    final page = _ownPage(id);
+    final next = <int, Uint8List>{};
+    for (var n = 0; n < pictures; n++) {
+      final picture = page.waiting[n] ?? page.pictures[n];
+      if (picture == null) {
+        throw const SyncRefusedException(409, 'missing-pictures', {
+          'error': 'missing-pictures',
+        });
+      }
+      next[n] = picture;
+    }
+    page
+      ..document = document
+      ..pictures = next
+      ..waiting.clear()
+      ..ownerKey = ownerKey ?? page.ownerKey
+      ..updatedAt = DateTime.now().toUtc()
+      ..updates += 1;
+  }
+
+  @override
+  Future<List<WirePage>> fetchPages() async {
+    _gate();
+    _record('pages');
+    return [
+      for (final page in server.pages.values)
+        if (page.userId == userId && !page.off) page.wire,
+    ];
+  }
+
+  @override
+  Future<WirePageLimits> fetchPageLimits() async {
+    _gate();
+    _record('pages.limits');
+    final live = server.pages.values
+        .where((page) => page.userId == userId && !page.off)
+        .length;
+    return WirePageLimits(
+      on: server.pagesOn,
+      needsPro: false,
+      allowed: server.pagesOn,
+      live: live,
+      liveMax: 50,
+      newToday: 0,
+      newPerDay: 20,
+      updatesToday: 0,
+      updatesPerDay: 200,
+      pictureBytes: 0,
+      pictureBytesMax: 200 * 1024 * 1024,
+    );
+  }
+
+  @override
+  Future<void> deletePage(String id) async {
+    _gate();
+    _record('pages.delete');
+    final page = server.pages[id];
+    if (page == null || page.userId != userId) {
+      throw const SyncRefusedException(404, 'not-found', {});
+    }
+    page
+      ..off = true
+      ..document = null
+      ..pictures = {};
+  }
+
+  @override
   Future<List<Space>> fetchSpaces() async {
     _gate();
     _record('spaces');
@@ -3171,4 +3315,42 @@ Future<void> _pumpEventQueue([int times = 20]) async {
   for (var i = 0; i < times; i++) {
     await Future<void>(() {});
   }
+}
+
+/// A page as the fake server keeps it: only sealed bytes.
+class FakePage {
+  FakePage({
+    required this.id,
+    required this.userId,
+    required this.spaceId,
+    required this.noteId,
+    required this.kind,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String userId;
+  final String spaceId;
+  final String noteId;
+  final PageKind kind;
+  final DateTime createdAt;
+  DateTime? updatedAt;
+  SealedBox? document;
+  SealedBox? ownerKey;
+  Map<int, Uint8List> pictures = {};
+
+  /// Pictures put for the next document.
+  final Map<int, Uint8List> waiting = {};
+  int updates = 0;
+  bool off = false;
+
+  WirePage get wire => WirePage(
+    id: id,
+    spaceId: spaceId,
+    noteId: noteId,
+    kind: kind,
+    createdAt: createdAt,
+    updatedAt: updatedAt,
+    ownerKey: ownerKey,
+  );
 }

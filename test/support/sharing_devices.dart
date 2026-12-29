@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/blob_store.dart';
+import 'package:kapy_notes/pages/note_pages.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/notes_store.dart';
@@ -82,6 +83,11 @@ class Device {
       sync: sync,
       images: images,
     );
+    pages = NotePages(
+      api: api,
+      vault: vault,
+      personalSpace: () => keyring.personal?.id,
+    );
   }
 
   final FakeServer server;
@@ -92,6 +98,7 @@ class Device {
   late final SpaceKeyring keyring;
   late final SyncService sync;
   late final Sharing sharing;
+  late final NotePages pages;
   late final ImageSync? images;
 
   String get email => server.user(userId).email;
@@ -109,6 +116,7 @@ class Device {
     if (_disposed) return;
     _disposed = true;
     sharing.dispose();
+    pages.dispose();
     sync.dispose();
     images?.dispose();
   }

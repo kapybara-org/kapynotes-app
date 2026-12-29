@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
 import '../core/network.dart';
+import '../pages/page_document.dart' show PageKind, pageIdPattern;
+import '../pages/page_wire.dart';
 import 'identity.dart';
 import 'key_bundle.dart';
 import 'key_wrap.dart';
@@ -754,6 +756,41 @@ abstract class SyncApi {
   /// shared space.
   Future<void> deleteAccount(String confirmation);
 
+  // Pages (KAP-1080): a note as a page anyone can open in a browser. Every
+  // byte here is sealed under the page's own key, which never reaches the
+  // server. While pages are off for everyone, making and updating answer 404
+  // `pages-off`.
+
+  /// A new page for [noteId] in [spaceId]: its id. One more of these
+  /// switches a page on again, under a new key.
+  Future<String> createPage({
+    required PageKind kind,
+    required String spaceId,
+    required String noteId,
+  });
+
+  /// Picture [n] for the page's next document: its nonce, then its
+  /// ciphertext and tag.
+  Future<void> putPagePicture(String id, int n, Uint8List sealed);
+
+  /// Makes or updates the page: its sealed document, how many pictures it
+  /// has, and with the first document [ownerKey].
+  Future<void> putPageDocument(
+    String id, {
+    required SealedBox document,
+    required int pictures,
+    required SealedBox? ownerKey,
+  });
+
+  /// The account's pages that are switched on.
+  Future<List<WirePage>> fetchPages();
+
+  /// Whether pages are on, need Pro, and what is left of each limit.
+  Future<WirePageLimits> fetchPageLimits();
+
+  /// Switches a page off: its link stops opening, for good.
+  Future<void> deletePage(String id);
+
   // Spaces.
 
   Future<List<Space>> fetchSpaces();
@@ -1223,6 +1260,64 @@ class HttpSyncApi implements SyncApi {
   );
 
   @override
+  Future<String> createPage({
+    required PageKind kind,
+    required String spaceId,
+    required String noteId,
+  }) async {
+    final body = await _send(
+      'POST',
+      _baseUrl.resolve('pages'),
+      payload: {'kind': kind.name, 'spaceId': spaceId, 'noteId': noteId},
+    );
+    final id = body['id'];
+    if (id is! String || !pageIdPattern.hasMatch(id)) {
+      throw const SyncProtocolException('no page id');
+    }
+    return id;
+  }
+
+  @override
+  Future<void> putPagePicture(String id, int n, Uint8List sealed) => _send(
+    'PUT',
+    _baseUrl.resolve('pages/${Uri.encodeComponent(id)}/pictures/$n'),
+    bytes: sealed,
+  );
+
+  @override
+  Future<void> putPageDocument(
+    String id, {
+    required SealedBox document,
+    required int pictures,
+    required SealedBox? ownerKey,
+  }) => _send(
+    'PUT',
+    _baseUrl.resolve('pages/${Uri.encodeComponent(id)}/doc'),
+    payload: {
+      'doc': document.toJson(),
+      'pictures': pictures,
+      'ownerKey': ownerKey?.toJson(),
+    },
+  );
+
+  @override
+  Future<List<WirePage>> fetchPages() async {
+    final body = await _send('GET', _baseUrl.resolve('pages'));
+    final pages = body['pages'];
+    if (pages is! List) throw const SyncProtocolException('no pages');
+    return [for (final page in pages) ?WirePage.fromJson(page)];
+  }
+
+  @override
+  Future<WirePageLimits> fetchPageLimits() async => WirePageLimits.fromJson(
+    await _send('GET', _baseUrl.resolve('pages/limits')),
+  );
+
+  @override
+  Future<void> deletePage(String id) =>
+      _send('DELETE', _baseUrl.resolve('pages/${Uri.encodeComponent(id)}'));
+
+  @override
   Future<List<Space>> fetchSpaces() async {
     final body = await _send('GET', _baseUrl.resolve('spaces'));
     return _spaces(body['spaces']);
@@ -1644,6 +1739,7 @@ class HttpSyncApi implements SyncApi {
     String method,
     Uri url, {
     Map<String, Object?>? payload,
+    Uint8List? bytes,
     bool absentIsNull = false,
   }) async {
     final token = await _token();
@@ -1663,6 +1759,9 @@ class HttpSyncApi implements SyncApi {
     if (payload != null) {
       request.headers['content-type'] = 'application/json';
       request.body = jsonEncode(payload);
+    } else if (bytes != null) {
+      request.headers['content-type'] = 'application/octet-stream';
+      request.bodyBytes = bytes;
     }
 
     final http.Response response;
