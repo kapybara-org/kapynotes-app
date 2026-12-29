@@ -290,6 +290,7 @@ Future<void> main([List<String> args = const []]) async {
       prefs,
       hidden: hidden,
       titleBar: titleBar,
+      followsSystem: look.mode == ThemeMode.system,
       paper: switch (titleBar) {
         Brightness.dark => look.dark,
         Brightness.light => look.light,
@@ -393,6 +394,7 @@ Future<void> rescheduleReminders() async {
 Future<void> _configureWindow(
   LayoutPrefs prefs, {
   required Brightness titleBar,
+  required bool followsSystem,
   required Color paper,
   bool hidden = false,
 }) async {
@@ -416,10 +418,10 @@ Future<void> _configureWindow(
 
   await windowManager.waitUntilReadyToShow(options);
   StartupLog.mark('window-ready');
-  // Before the window is seen: the runner starts it on Windows' own light or
-  // dark and on Linux's light paper, and the first frame should already wear
-  // the app's.
-  await WindowMaterial.setTitleBar(titleBar);
+  // Before the window is seen: the runner starts it with Windows' own light or
+  // dark title bar, on white on Windows and on a light paper on Linux, and the
+  // window should already wear the app's look.
+  await WindowMaterial.setTitleBar(titleBar, followsSystem: followsSystem);
   await WindowMaterial.setPaper(paper);
   await placeInitialDesktopWindow(prefs);
   // Linux and Windows never showed it, and a Mac shows it only for a launch

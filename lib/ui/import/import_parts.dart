@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -27,7 +28,9 @@ class ImportView {
     required this.body,
     this.app,
     this.list,
+    this.listOnly = false,
     this.back,
+    this.toApps,
     this.close,
     this.footerNote,
     this.actions = const [],
@@ -42,8 +45,17 @@ class ImportView {
   /// The list of apps beside the body, on a desktop.
   final Widget? list;
 
+  /// Whether [list] takes the whole dialog, in a window too narrow for it
+  /// beside the steps ([importOneColumn]).
+  final bool listOnly;
+
   /// A phone's way back to the list.
   final VoidCallback? back;
+
+  /// The way back to the apps from an app's steps that took the list's
+  /// place in a narrow window, as Calendar's and Tasks' panes have
+  /// (KAP-1055).
+  final VoidCallback? toApps;
 
   /// A phone's corner button in place of Cancel, such as Done.
   final String? close;
@@ -63,6 +75,22 @@ class ImportAction {
   final String label;
   final VoidCallback? onPressed;
   final bool primary;
+}
+
+/// The list of apps beside a desktop's steps, and the least room the
+/// steps need beside it to stay readable at the default text; that room
+/// grows with the reader's text.
+const double _listWidth = 268;
+const double _stepsRoom = 200;
+
+/// Whether a desktop's Import is too narrow for its list beside the steps,
+/// where the list takes the whole dialog and an app's steps take its place
+/// (KAP-1055): the dialog, 20 in from each side of the window, would leave
+/// the steps beside the list less than [_stepsRoom] at the reader's text.
+bool importOneColumn(BuildContext context) {
+  final width = math.min(720, MediaQuery.sizeOf(context).width - 40);
+  final growth = math.max(1.0, MediaQuery.textScalerOf(context).scale(13) / 13);
+  return width - _listWidth - 48 < _stepsRoom * growth;
 }
 
 /// The dialog on a desktop, the sheet on a phone. [onClose] is null while
@@ -123,14 +151,17 @@ class ImportFrame extends StatelessWidget {
       ),
     );
     final Widget content;
-    if (list != null) {
+    final toApps = view.toApps;
+    if (list != null && view.listOnly) {
+      content = SizedBox(height: math.min(520, media.height - 82), child: list);
+    } else if (list != null) {
       content = SizedBox(
         height: math.min(520, media.height - 82),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Container(
-              width: 268,
+              width: _listWidth,
               decoration: BoxDecoration(
                 border: Border(right: BorderSide(color: palette.paneEdge)),
               ),
@@ -158,19 +189,42 @@ class ImportFrame extends StatelessWidget {
         ),
       );
     } else {
-      content = Column(
+      final column = Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Flexible(
-            child: SingleChildScrollView(
+            child: FadingScroll(
+              fadeKey: const ValueKey('import-body-fade'),
               padding: const EdgeInsets.fromLTRB(22, 6, 22, 22),
-              child: view.body,
+              child: toApps == null
+                  ? view.body
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: _ToApps(onBack: toApps),
+                        ),
+                        const SizedBox(height: 14),
+                        view.body,
+                      ],
+                    ),
             ),
           ),
           if (view.actions.isNotEmpty) _footer(context, view, edge: true),
         ],
       );
+      // Esc goes back to the apps from their place, as it does from
+      // Calendar's and Tasks' panes, before it closes Import.
+      content = toApps == null
+          ? column
+          : CallbackShortcuts(
+              bindings: {
+                const SingleActivator(LogicalKeyboardKey.escape): toApps,
+              },
+              child: FocusScope(autofocus: true, child: column),
+            );
     }
     return Dialog(
       insetPadding: const EdgeInsets.all(20),
@@ -535,6 +589,52 @@ class ImportAppMark extends StatelessWidget {
     return SizedBox.square(
       dimension: size,
       child: Center(child: mark),
+    );
+  }
+}
+
+/// Back to the apps, over an app's steps in their place: a chevron and the
+/// list's name, quiet, as at the head of Calendar's and Tasks' panes.
+class _ToApps extends StatelessWidget {
+  const _ToApps({required this.onBack});
+
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return InkWell(
+      key: const ValueKey('import-to-apps'),
+      onTap: onBack,
+      borderRadius: BorderRadius.circular(AppRadii.small),
+      child: Semantics(
+        button: true,
+        label: 'Back to Apps',
+        excludeSemantics: true,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 4,
+            children: [
+              KapyIcon(
+                KapyIcons.chevronLeftRounded,
+                size: 14,
+                color: palette.textTertiary,
+              ),
+              Text(
+                'Apps',
+                style: chromeStyle(
+                  size: AppTypeScale.body,
+                  line: AppTypeScale.body + 4,
+                  weight: AppWeight.regular,
+                  color: palette.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

@@ -71,7 +71,8 @@ String meetingMention(
 
 /// The meeting line under a meeting note's title (V08, P04): a quiet chip
 /// with the meeting's time and people that opens its Details, and
-/// [recorded], the meeting's recording, after it. Only [recorded] for a
+/// [recorded], the meeting's recording, after it, or under it where they
+/// don't fit side by side. Only [recorded] for a
 /// note made from no meeting, and null without either.
 Widget? noteMeetingLine(
   BuildContext context, {
@@ -92,11 +93,14 @@ Widget? noteMeetingLine(
   );
   final recording = scope.recording;
   if (recording == null && recorded == null) return line;
-  return Row(
-    mainAxisSize: MainAxisSize.min,
+  // Where they don't fit side by side, the recording goes under the line,
+  // so the meeting's time and its chips stay whole.
+  return Wrap(
     spacing: 6,
+    runSpacing: 6,
+    crossAxisAlignment: WrapCrossAlignment.center,
     children: [
-      Flexible(child: line),
+      line,
       if (recording != null)
         MeetingNoteRecord(control: recording, meeting: meeting, phone: phone),
       ?recorded,

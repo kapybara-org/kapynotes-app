@@ -3,17 +3,28 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../calendar/meeting_notes.dart';
+import '../core/platform.dart';
 import '../core/theme.dart';
 import '../data/note_days.dart';
 import '../meetings/meeting_audio.dart';
 import '../meetings/meeting_control.dart';
 import '../meetings/meeting_recorder.dart';
 import 'meeting_control.dart' show controlTime, meetingRed;
+import 'split_view.dart' show PageStart;
+
+/// Whether [control] is recording [meeting], the one a note was made from,
+/// or a copy of it in another calendar.
+bool recordsMeeting(MeetingControl control, NoteMeeting meeting) {
+  final recorded = control.meeting;
+  return recorded != null &&
+      eventMeetingKeys(recorded).contains(meetingKey(meeting));
+}
 
 /// Record beside a meeting note's meeting line, for a meeting not over yet,
-/// and while anything records, the same recording as the live control at
-/// the top of the screen: its time, Off the record or Resume, Stop, and
-/// Stop and delete.
+/// and while that meeting records, the same recording as the live control
+/// at the top of the screen: its time, Off the record or Resume, Stop, and
+/// Stop and delete. Any other recording is [MeetingPageRow]'s.
 class MeetingNoteRecord extends StatelessWidget {
   const MeetingNoteRecord({
     super.key,
@@ -26,19 +37,16 @@ class MeetingNoteRecord extends StatelessWidget {
   final NoteMeeting meeting;
   final bool phone;
 
-  /// Off the record's amber, dark enough on a light chip and light enough
-  /// on a dark one to read at 4.5:1.
-  static Color _amber(BuildContext context) =>
-      context.palette.brightness == Brightness.dark
-      ? const Color(0xFFE0A040)
-      : const Color(0xFF8F5D14);
-
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: control,
     builder: (context, _) {
       final state = control.recorder.value;
-      if (state is InProgress) return _live(context, state);
+      if (state is InProgress) {
+        return recordsMeeting(control, meeting)
+            ? MeetingLiveChips(control: control, phone: phone)
+            : const SizedBox.shrink();
+      }
       if (meeting.allDay || clock.now().millisecondsSinceEpoch >= meeting.end) {
         return const SizedBox.shrink();
       }
@@ -48,72 +56,12 @@ class MeetingNoteRecord extends StatelessWidget {
         label: 'Record',
         semantics: 'Record this meeting',
         lead: const _Dot(meetingRed),
-        onTap: () => unawaited(_quietly(control.record)),
+        onTap: () => unawaited(
+          _quietly(() => control.record(meeting: eventFromCopy(meeting))),
+        ),
       );
     },
   );
-
-  Widget _live(BuildContext context, InProgress state) {
-    final off = state is OffTheRecord;
-    final time = switch (control.face) {
-      ControlStarted(:final recorded) => recorded,
-      ControlLive(:final time) => time,
-      ControlStillThere(:final recorded) => recorded,
-      _ => Duration.zero,
-    };
-    final words = controlTime(time);
-    final amber = _amber(context);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 6,
-      children: [
-        _Chip(
-          key: const ValueKey('note-meeting-off-the-record'),
-          phone: phone,
-          label: off ? 'Off the record · $words' : words,
-          semantics: off
-              ? 'Off the record, $words. Resume'
-              : 'Recording, $words. Off the record',
-          tooltip: off ? 'Resume' : 'Go off the record',
-          color: off ? amber : null,
-          lead: off
-              ? KapyIcon(KapyIcons.pauseRounded, size: 13, color: amber)
-              : const _Dot(meetingRed),
-          tabular: true,
-          onTap: () =>
-              unawaited(off ? control.resume() : control.offTheRecord()),
-        ),
-        _Chip(
-          key: const ValueKey('note-meeting-stop'),
-          phone: phone,
-          label: 'Stop',
-          semantics: 'Stop recording',
-          lead: KapyIcon(
-            KapyIcons.stopRounded,
-            size: 13,
-            color: context.palette.textSecondary,
-          ),
-          onTap: () => unawaited(control.stop()),
-        ),
-        _Chip(
-          key: const ValueKey('note-meeting-stop-and-delete'),
-          phone: phone,
-          label: 'Stop and delete',
-          semantics:
-              'Stop and delete. Deletes what was recorded so far. Your own '
-              'notes stay',
-          tooltip: 'Deletes what was recorded so far. Your own notes stay',
-          color: context.palette.dangerText,
-          lead: KapyIcon(
-            KapyIcons.deleteOutlined,
-            size: 13,
-            color: context.palette.dangerText,
-          ),
-          onTap: () => unawaited(control.stopAndDelete()),
-        ),
-      ],
-    );
-  }
 
   /// A recorder that can't start says so through the control, not as an
   /// error nobody sees.
@@ -123,6 +71,144 @@ class MeetingNoteRecord extends StatelessWidget {
     } on MeetingAudioException {
       return;
     }
+  }
+}
+
+/// The recording under way, as the live control shows it: its time with Off
+/// the record or Resume, Stop, and Stop and delete. In a row, or where room
+/// may run short ([wraps]), onto as many lines as it needs.
+class MeetingLiveChips extends StatelessWidget {
+  const MeetingLiveChips({
+    super.key,
+    required this.control,
+    required this.phone,
+    this.wraps = false,
+  });
+
+  final MeetingControl control;
+  final bool phone;
+  final bool wraps;
+
+  /// Off the record's amber, dark enough on a light chip and light enough
+  /// on a dark one to read at 4.5:1.
+  static Color _amber(BuildContext context) =>
+      context.palette.brightness == Brightness.dark
+      ? const Color(0xFFE0A040)
+      : const Color(0xFF8F5D14);
+
+  @override
+  Widget build(BuildContext context) {
+    final off = control.recorder.value is OffTheRecord;
+    final time = switch (control.face) {
+      ControlStarted(:final recorded) => recorded,
+      ControlLive(:final time) => time,
+      ControlStillThere(:final recorded) => recorded,
+      _ => Duration.zero,
+    };
+    final words = controlTime(time);
+    final amber = _amber(context);
+    final chips = <Widget>[
+      _Chip(
+        key: const ValueKey('note-meeting-off-the-record'),
+        phone: phone,
+        label: off ? 'Off the record · $words' : words,
+        semantics: off
+            ? 'Off the record, $words. Resume'
+            : 'Recording, $words. Off the record',
+        tooltip: off ? 'Resume' : 'Go off the record',
+        color: off ? amber : null,
+        lead: off
+            ? KapyIcon(KapyIcons.pauseRounded, size: 13, color: amber)
+            : const _Dot(meetingRed),
+        tabular: true,
+        onTap: () => unawaited(off ? control.resume() : control.offTheRecord()),
+      ),
+      _Chip(
+        key: const ValueKey('note-meeting-stop'),
+        phone: phone,
+        label: 'Stop',
+        semantics: 'Stop recording',
+        lead: KapyIcon(
+          KapyIcons.stopRounded,
+          size: 13,
+          color: context.palette.textSecondary,
+        ),
+        onTap: () => unawaited(control.stop()),
+      ),
+      _Chip(
+        key: const ValueKey('note-meeting-stop-and-delete'),
+        phone: phone,
+        label: 'Stop and delete',
+        semantics:
+            'Stop and delete. Deletes what was recorded so far. Your own '
+            'notes stay',
+        tooltip: 'Deletes what was recorded so far. Your own notes stay',
+        color: context.palette.dangerText,
+        lead: KapyIcon(
+          KapyIcons.deleteOutlined,
+          size: 13,
+          color: context.palette.dangerText,
+        ),
+        onTap: () => unawaited(control.stopAndDelete()),
+      ),
+    ];
+    return wraps
+        ? Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            alignment: WrapAlignment.center,
+            children: chips,
+          )
+        : Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: chips);
+  }
+}
+
+/// The recording at the top of the page, on Notes, Tasks and Calendar
+/// alike, while one goes on that the note in front ([ownInFront]) doesn't
+/// show under its meeting line: a call Kapy noticed by itself has no note
+/// until it ends. Not on a Mac whose live control is its own window, which
+/// stands over every other and can't be covered.
+class MeetingPageRow extends StatelessWidget {
+  const MeetingPageRow({
+    super.key,
+    required this.control,
+    required this.ownInFront,
+  });
+
+  final MeetingControl? control;
+
+  /// Whether the note in front is the recorded meeting's own.
+  final bool Function() ownInFront;
+
+  /// Whether the row stands at the top of the page now.
+  static bool shows(MeetingControl? control, {required bool ownInFront}) =>
+      control != null &&
+      control.recorder.value is InProgress &&
+      !ownInFront &&
+      !(AppPlatform.isMacOS && !control.prefs.controlIsNotification);
+
+  @override
+  Widget build(BuildContext context) {
+    final control = this.control;
+    return ListenableBuilder(
+      listenable: Listenable.merge([?control]),
+      builder: (context, _) {
+        if (!shows(control, ownInFront: ownInFront())) {
+          return const SizedBox.shrink();
+        }
+        return Padding(
+          key: const ValueKey('page-meeting-row'),
+          padding: EdgeInsets.fromLTRB(PageStart.of(context) + 16, 6, 16, 6),
+          child: Center(
+            child: MeetingLiveChips(
+              control: control!,
+              phone: !AppPlatform.hasPointer,
+              wraps: true,
+            ),
+          ),
+        );
+      },
+    );
   }
 }
 

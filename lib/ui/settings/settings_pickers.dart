@@ -523,26 +523,67 @@ class _PictureChoices<T> extends StatelessWidget {
 
   /// How wide they are on one line, beside a pointer: each as wide as its
   /// picture or its name, whichever is wider, with its ring's room.
-  double naturalWidth(BuildContext context) {
+  double naturalWidth(BuildContext context) =>
+      _lineWidth(_widths(context, size.width));
+
+  /// How wide each is beside a pointer, its picture [pictureWidth] across.
+  List<double> _widths(BuildContext context, double pictureWidth) {
     final scaler = MediaQuery.textScalerOf(context);
     final palette = context.palette;
-    var width = 0.0;
-    for (final option in options) {
-      final chosen = option == selected;
-      final painter = TextPainter(
-        text: TextSpan(
-          text: labelFor(option),
-          style: _labelStyle(palette.textPrimary, chosen: chosen),
-        ),
-        textDirection: TextDirection.ltr,
-        textScaler: scaler,
-        maxLines: 1,
-      )..layout();
-      width += math.max(size.width, painter.width) + 2 * ring;
-      painter.dispose();
-    }
-    return width + (options.length - 1) * (gap - 2 * ring);
+    return [
+      for (final option in options)
+        () {
+          final painter = TextPainter(
+            text: TextSpan(
+              text: labelFor(option),
+              style: _labelStyle(
+                palette.textPrimary,
+                chosen: option == selected,
+              ),
+            ),
+            textDirection: TextDirection.ltr,
+            textScaler: scaler,
+            maxLines: 1,
+          )..layout();
+          final width = math.max(pictureWidth, painter.width) + 2 * ring;
+          painter.dispose();
+          return width;
+        }(),
+    ];
   }
+
+  double _lineWidth(Iterable<double> widths) =>
+      widths.fold(0.0, (sum, width) => sum + width) +
+      (widths.length - 1) * (gap - 2 * ring);
+
+  /// How many go on each line where they wrap under their name in [room]:
+  /// as many lines as they need, each as full as the others, so none is
+  /// left alone on the last (KAP-1049). Zero where they can't be even, as
+  /// three on two lines; null where an even line is too wide, as with the
+  /// longer names on one, and they wrap as they come.
+  int? _evenLine(List<double> widths, double room) {
+    var lines = 1;
+    var line = <double>[];
+    for (final width in widths) {
+      if (line.isNotEmpty && _lineWidth([...line, width]) > room) {
+        lines++;
+        line = [];
+      }
+      line.add(width);
+    }
+    final each = (widths.length / lines).ceil();
+    if (each > 1 && widths.length - (lines - 1) * each == 1) return 0;
+    for (var start = 0; start < widths.length; start += each) {
+      final end = math.min(start + each, widths.length);
+      if (_lineWidth(widths.sublist(start, end)) > room) return null;
+    }
+    return each;
+  }
+
+  /// The least a picture shrinks to so that all of them keep to one line,
+  /// rather than one going alone onto the next: a theme's size beside a
+  /// mode's.
+  static const double _leastScale = 0.7;
 
   TextStyle _labelStyle(Color color, {required bool chosen}) => chromeStyle(
     size: 12,
@@ -573,7 +614,8 @@ class _PictureChoices<T> extends StatelessWidget {
       width = math.max(width ?? size.width, painter.width.ceilToDouble());
       painter.dispose();
     }
-    Widget choice(T option) {
+    Widget choice(T option, {Size? pictureSize}) {
+      final picture = pictureSize ?? size;
       final chosen = option == selected;
       final label = labelFor(option);
       final button = Semantics(
@@ -595,8 +637,8 @@ class _PictureChoices<T> extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
-                    width: size.width,
-                    height: size.height,
+                    width: picture.width,
+                    height: picture.height,
                     clipBehavior: Clip.antiAlias,
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(7),
@@ -609,7 +651,7 @@ class _PictureChoices<T> extends StatelessWidget {
                         strokeAlign: BorderSide.strokeAlignOutside,
                       ),
                     ),
-                    child: picture(option),
+                    child: this.picture(option),
                   ),
                   const SizedBox(height: 6),
                   ExcludeSemantics(
@@ -636,10 +678,60 @@ class _PictureChoices<T> extends StatelessWidget {
 
     // On one line wherever they have the room or scroll; under a name with
     // too little, they wrap.
-    return Wrap(
+    Widget wrap() => Wrap(
       spacing: gap - 2 * ring,
       runSpacing: 8,
       children: [for (final option in options) choice(option)],
+    );
+    if (!AppPlatform.hasPointer) return wrap();
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final room = constraints.maxWidth;
+        final widths = _widths(context, size.width);
+        if (!room.isFinite || _lineWidth(widths) <= room) return wrap();
+        // Wrapped, the lines are even: six as three and three, not five
+        // and one.
+        final each = _evenLine(widths, room);
+        if (each == null) return wrap();
+        if (each > 0) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 8,
+            children: [
+              for (var start = 0; start < options.length; start += each)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: gap - 2 * ring,
+                  children: [
+                    for (final option in options.skip(start).take(each))
+                      choice(option),
+                  ],
+                ),
+            ],
+          );
+        }
+        // Where they can't be, as Auto, Light and Dark would be two and
+        // one, the pictures shrink a little to keep all of them on one
+        // line, and past that each goes on its own.
+        for (var scale = 0.98; scale >= _leastScale - 0.001; scale -= 0.02) {
+          if (_lineWidth(_widths(context, size.width * scale)) > room) {
+            continue;
+          }
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: gap - 2 * ring,
+            children: [
+              for (final option in options)
+                choice(option, pictureSize: size * scale),
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 8,
+          children: [for (final option in options) choice(option)],
+        );
+      },
     );
   }
 }

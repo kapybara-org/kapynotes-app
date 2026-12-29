@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme.dart';
 import '../../recaps/recap_period.dart';
 import '../../recaps/recap_story.dart';
+import '../app_logo.dart';
 import '../sidebar_timestamp.dart';
 import '../tag_ui.dart' show TagDot, tagColourOf;
 
@@ -185,8 +186,28 @@ double _tracking(double size) => switch (size) {
   _ => 0.15,
 };
 
+/// Where a shared recap picture comes from, at its foot: the mark and the
+/// name, quiet. Share draws it; the viewer never shows it.
+class RecapMark extends StatelessWidget {
+  const RecapMark({super.key, required this.tones});
+
+  final RecapTones tones;
+
+  static const double height = 16;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    spacing: 6,
+    children: [
+      const AppLogo(size: height, excludeFromSemantics: true),
+      Text('Kapy Notes', style: recapText(12, height, 600, tones.secondary)),
+    ],
+  );
+}
+
 /// One of [story]'s cards, without the viewer's progress, header or the
-/// closing card's buttons: what Share draws.
+/// closing card's buttons: what Share draws, with [RecapMark].
 class RecapCardBody extends StatelessWidget {
   const RecapCardBody({
     super.key,

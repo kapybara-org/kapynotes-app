@@ -366,14 +366,28 @@ jobs:
           rm -f "$RUNNER_TEMP/asc-key.p8"
 
       # release.sh leaves the Dart symbols under build/release/symbols/
-      # <version>/macos; zipped here so the publish job can attach them.
-      - name: Bundle the Dart symbols
+      # <version>/macos, and the archive keeps the dSYMs of our own Swift
+      # (Runner.app.dSYM) and of the plugins' frameworks, without which a Mac
+      # crash report shows their frames as bare addresses. Zipped together
+      # here so the publish job can attach them. App.framework's Dart is in
+      # the Dart symbols already, so its dSYM stays out. The zip is public:
+      # symbols only, no build log or build settings.
+      - name: Bundle the Dart symbols and the dSYMs
         env:
           VERSION: ${{ needs.verify.outputs.version }}
         run: |
           set -euo pipefail
-          cd "build/release/symbols/$VERSION"
-          zip -qr "../../KapyNotes-$VERSION-symbols-macos.zip" macos
+          zip="$GITHUB_WORKSPACE/build/release/KapyNotes-$VERSION-symbols-macos.zip"
+          (cd "build/release/symbols/$VERSION" && zip -qr "$zip" macos)
+          archive=build/archives/kapy-developerid.xcarchive
+          # A missing dSYM never holds up publish, which waits for this job.
+          if [ ! -d "$archive/dSYMs/Runner.app.dSYM" ]; then
+            echo "::warning::$archive has no Runner.app.dSYM, so our own frames in a Mac crash report would stay addresses"
+          fi
+          if [ -d "$archive/dSYMs" ]; then
+            (cd "$archive" && zip -qry "$zip" dSYMs -x 'dSYMs/App.framework.dSYM/*')
+            echo "dSYMs kept:"; ls "$archive/dSYMs" | grep -vx 'App.framework.dSYM' || true
+          fi
 
       - uses: actions/upload-artifact@v4
         if: ${{ !inputs.beta }}

@@ -467,9 +467,12 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
 
   /// Finishes the recordings a quit, a crash or a full disk left unfinished,
   /// oldest first. One that still can't be finished stays for next time.
+  /// What is left of one thrown away goes, and never comes back.
   Future<List<MeetingTracks>> recover() async {
     final finished = <MeetingTracks>[];
-    for (final folder in await MeetingFolder.unfinishedIn(await _folders())) {
+    final root = await _folders();
+    await MeetingFolder.sweepThrownAway(root);
+    for (final folder in await MeetingFolder.unfinishedIn(root)) {
       if (folder.path == _folder?.path) continue;
       try {
         final tracks = await MeetingFolder(folder.dir, write: _write).finish();
@@ -493,19 +496,21 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
     if (stopAudio) await _audio.stop();
     await _events?.cancel();
     _events = null;
-    final folder = _folder!;
+    final folder = _folder;
     _folder = null;
     MeetingTracks? tracks;
-    if (reason == EndReason.deleted) {
-      await folder.delete();
-    } else {
-      if (reason == EndReason.quiet) await folder.noteStoppedQuiet();
-      try {
+    // The recording is over whatever its folder says: what a held file or a
+    // full disk keeps of it is finished by [recover], or, thrown away,
+    // removed by it.
+    try {
+      if (folder != null && reason == EndReason.deleted) {
+        await folder.throwAway();
+      } else if (folder != null) {
+        if (reason == EndReason.quiet) await folder.noteStoppedQuiet();
         tracks = await folder.finish();
-      } catch (_) {
-        // The pieces stay for [recover]; the recording is over either way.
-        tracks = null;
       }
+    } catch (_) {
+      tracks = null;
     }
     _set(Ended(reason, tracks));
   }

@@ -118,6 +118,7 @@ class MainFlutterWindow: NSWindow {
     let visualEffectView = WindowRootView()
     visualEffectView.blendingMode = .behindWindow
     WindowMaterial.apply(glass: false, amount: 0, to: visualEffectView)
+    WindowMaterial.restoreAppearance(to: visualEffectView)
 
     let hostViewController = NSViewController()
     hostViewController.view = visualEffectView

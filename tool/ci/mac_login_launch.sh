@@ -23,6 +23,10 @@ flutter build macos --debug --no-pub --dart-define=KAPYNOTES_SYNC=false
 # that when this script is named. Without one, the probe says it skips it.
 helper=()
 if command -v SwitchAudioSource >/dev/null && [[ -n $(SwitchAudioSource -a -t input) ]]; then
+  # The runner's only sound device is BlackHole, for input and output alike,
+  # so the helper's tone plays on the device it listens on, which CallSense
+  # takes for a headset and never asks about. Under Zoom's bundle id it is a
+  # known call app, which counts on the microphone alone.
   app=build/CallHelper.app
   rm -rf "$app"
   mkdir -p "$app/Contents/MacOS"
@@ -31,7 +35,7 @@ if command -v SwitchAudioSource >/dev/null && [[ -n $(SwitchAudioSource -a -t in
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleIdentifier</key><string>com.kapybara.ci.callhelper</string>
+  <key>CFBundleIdentifier</key><string>us.zoom.xos</string>
   <key>CFBundleName</key><string>CallHelper</string>
   <key>CFBundleExecutable</key><string>CallHelper</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -46,7 +50,7 @@ PLIST
   codesign -d -r- "$app" 2>/dev/null | sed -n 's/^.*designated => //p' | csreq -r- -b "$req"
   grant="INSERT OR REPLACE INTO access
     (service, client, client_type, auth_value, auth_reason, auth_version, csreq)
-    VALUES ('kTCCServiceMicrophone', 'com.kapybara.ci.callhelper', 0, 2, 4, 1,
+    VALUES ('kTCCServiceMicrophone', 'us.zoom.xos', 0, 2, 4, 1,
       X'$(xxd -p "$req" | tr -d '\n')');"
   sudo sqlite3 '/Library/Application Support/com.apple.TCC/TCC.db' "$grant"
   user_db="$HOME/Library/Application Support/com.apple.TCC/TCC.db"

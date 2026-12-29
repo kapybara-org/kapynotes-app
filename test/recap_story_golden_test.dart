@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/recaps/recap_story.dart';
+import 'package:kapy_notes/ui/recaps/recap_cards.dart' show RecapMark;
 import 'package:kapy_notes/ui/recaps/recap_story_view.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -12,7 +13,8 @@ import 'test_fonts.dart';
 /// Every card of each kind of recap, side by side on phones the size of the
 /// boards (Paper p-2-0), and one card of each in the desktop's frame over
 /// the dimmed app, in dark and light, and the month's cover in the frame on
-/// an iPad 13", an iPad mini and a 10" Android tablet, in dark and light.
+/// an iPad 13", an iPad mini and a 10" Android tablet, in dark and light,
+/// and the year's closing card as Share draws it, with its mark.
 void main() {
   setUpAll(loadTestFonts);
 
@@ -135,6 +137,51 @@ void main() {
         );
       }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
     }
+  }
+
+  for (final brightness in Brightness.values) {
+    testWidgets('year recap, shared picture, ${brightness.name}', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      tester.view
+        ..physicalSize = const Size(786, 1704)
+        ..devicePixelRatio = 2
+        ..padding = const FakeViewPadding(top: 108, bottom: 68);
+      addTearDown(() {
+        tester.view.reset();
+        AppPlatform.debugTargetPlatformOverride = null;
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: theme(brightness),
+          home: Builder(
+            builder: (context) => GestureDetector(
+              onTap: () => showRecapStory(
+                context,
+                story: sampleYear(),
+                actions: actions,
+              ),
+              child: const Text('My notes'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('My notes'));
+      await tester.pump(const Duration(milliseconds: 500));
+      for (var i = 0; i < 6; i++) {
+        await tester.tapAt(const Offset(300, 400));
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+      await settle(tester);
+      await expectLater(
+        find.byType(RecapMark),
+        matchesGoldenFile(
+          'goldens/recap_story_year_picture_${brightness.name}.png',
+        ),
+      );
+    });
   }
 
   for (final (device, platform, size) in [

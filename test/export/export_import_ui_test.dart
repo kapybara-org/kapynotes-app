@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
@@ -161,4 +162,68 @@ void main() {
       findsOneWidget,
     );
   });
+
+  // Apple Notes reads on every platform now, from the copy Apple sends, yet
+  // Windows, Linux and Android named only Evernote and Google Keep.
+  for (final platform in const [
+    TargetPlatform.windows,
+    TargetPlatform.linux,
+    TargetPlatform.android,
+    TargetPlatform.macOS,
+    TargetPlatform.iOS,
+  ]) {
+    testWidgets('on ${platform.name}, Import names Apple Notes first', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final backing = _MemoryStore();
+      final notes = NotesStore(backing);
+      await notes.load();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Scaffold(
+            body: SettingsDialog(
+              layoutPrefs: LayoutPrefs(backing),
+              shortcuts: ShortcutPrefs(backing),
+              rates: RatesRepository(backing),
+              notes: notes,
+              section: SettingsSection.privacy,
+              onImportNotes: () {},
+              asSheet: !AppPlatform.hasPointer,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining(
+          'Import from Apple Notes, Evernote, Google Keep and more.',
+          skipOffstage: false,
+        ),
+        findsOneWidget,
+      );
+      // And so does what a search finds for it, where a section shows the
+      // search field.
+      if (AppPlatform.hasPointer) {
+        await tester.enterText(
+          find.byKey(const ValueKey('settings-search')),
+          'import',
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byKey(
+              const ValueKey('settings-search-result-import-notes'),
+            ),
+            matching: find.textContaining(
+              'from Apple Notes, Evernote, Google Keep and more',
+            ),
+          ),
+          findsOneWidget,
+        );
+      }
+    });
+  }
 }
