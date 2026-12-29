@@ -332,10 +332,12 @@ void main() {
       if (way == 'arrow') {
         await tester.tap(find.byKey(const ValueKey('page-back')));
       } else if (way == 'edge swipe') {
-        // In from the very edge, as iOS's back swipe starts, beside a card.
+        // In from the very edge, as iOS's back swipe starts, beside a card,
+        // and past the middle: iOS goes back on a quick swipe or one let go
+        // past the middle, and a slow simulator can read 200 pt as slow.
         await tester.timedDragFrom(
           Offset(2, tester.getCenter(row('Lisbon trip')).dy),
-          const Offset(200, 0),
+          const Offset(300, 0),
           const Duration(milliseconds: 300),
         );
       } else {
@@ -533,9 +535,10 @@ void main() {
       expect(homeTitle, findsNothing, reason: way);
 
       if (way == 'edge swipe') {
+        // Past the middle, as the Pinned page's: see above.
         await tester.timedDragFrom(
           const Offset(2, 420),
-          const Offset(200, 0),
+          const Offset(300, 0),
           const Duration(milliseconds: 300),
         );
       } else {

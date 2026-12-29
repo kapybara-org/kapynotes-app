@@ -73,12 +73,19 @@
 # Before the first file, and each time it judges the emulator bad, the script
 # logs what holds the emulator's focus, its last ANRs and the runner's load.
 # When, during a file, the app's own "Kapy Notes isn't responding" dialog holds
-# the focus, the script saves the screen, /data/anr (read through the image's
-# su, so adbd and flutter drive's connection stay up) and the device's log in
-# build/screenshots/anr-<file>-<n>, says what the ANR was and where the app's
-# main thread was in one warning and in the job summary, and presses Wait. A
-# file whose app hasn't come back PHONE_ANR_SECONDS (60) after Wait is stopped
-# and counts as failed; one that passes anyway gets a warning saying so.
+# the focus over an ANR Android has newly recorded for the app, the script
+# saves the screen, /data/anr (read through the image's su, so adbd and
+# flutter drive's connection stay up) and the device's log in
+# build/screenshots/anr-<file>-<n>, says what that ANR was and where the app's
+# main thread was, from the app's own trace, in one warning and in the job
+# summary, and presses Wait. A file whose app hasn't come back
+# PHONE_ANR_SECONDS (60) after Wait is stopped and counts as failed; one that
+# passes anyway gets a warning saying so. The same dialog with no new ANR
+# behind it is Android showing an old one again: after Wait on an input ANR it
+# shows it every five seconds until that process's input resumes, which never
+# comes once the app came back before the dialog showed, not even after the
+# process is gone. That is logged once, not counted, and closed with Close app
+# when its process has gone, or Wait while it still runs.
 # A file whose app the run lost touch with while the emulator stayed online
 # (its VM Service refused, never answered or disappeared) gets adb restarted
 # instead. A VM Service that isn't answering is given up on within about a
@@ -118,7 +125,7 @@ limit=$(( ${PHONE_FIRST_FILE_MINUTES:-35} * 60 ))
 launch=${PHONE_LAUNCH_SECONDS:-150}
 stall=${PHONE_STALL_SECONDS:-240}
 anr_seconds=${PHONE_ANR_SECONDS:-60}
-anrs=0
+anrs=0 anr_known=0 anr_pid= anr_when= anr_mark= reshown=0 wait_bounds= close_bounds=
 stopped_files=
 
 wanted() {
@@ -126,7 +133,7 @@ wanted() {
 }
 
 tests=(phone_v2 phone_back phone_format_bar phone_sharing phone_home kapy_ask_box phone_ask_bar phone_notebooks_sidebar kapy_ai_sheet kapy_ai_notice phone_keyboard phone_cursor phone_tasks phone_note_page phone_when phone_about phone_note_swipe phone_trash phone_voice_chip phone_card_move phone_voice_window phone_time_line phone_video phone_video_shrink ai_media_native phone_camera phone_page_turn phone_glass_motion phone_recap_story phone_note_open phone_recap_rail phone_update_notice phone_calendar phone_link phone_tab_swipe link_pill_emoji phone_share)
-phone_tests=" ${tests[*]} phone_reminders_refused phone_reminders phone_talk phone_remove_noise phone_recording_away phone_bar_android "
+phone_tests=" ${tests[*]} phone_reminders_refused phone_reminders phone_talk phone_remove_noise phone_recording_away phone_bar_android phone_upright "
 picked=
 set -f
 for name in ${PHONE_TESTS:-}; do
@@ -290,9 +297,26 @@ app_responsive() {
     END { exit !hung }'
 }
 
+# When Android's newest ANR of the app's was, from am_anr in the events
+# log, which it writes before the dialog shows; empty if none is there.
+app_anr_mark() {
+  timeout 15 adb -s "$device" logcat -d -b events 2>/dev/null | tr -d '\r' |
+    grep -E 'am_anr *: *\[[0-9]+,[0-9]+,com\.kapybara\.kapynotes,' | tail -1 | cut -d' ' -f1-2
+}
+
+# How many ANRs Android has recorded for the app, in its drop box, which
+# keeps them past the log's reach but writes them after the dialog shows;
+# empty if it can't be read.
+app_anrs() {
+  local listed
+  listed=$(timeout 30 adb -s "$device" shell dumpsys dropbox --print data_app_anr 2>/dev/null) || return 0
+  tr -d '\r' <<< "$listed" | grep -c '^Process: com\.kapybara\.kapynotes$'
+}
+
 # Saves what the app's "isn't responding" dialog at file $1 left behind in
 # build/screenshots/anr-$1-$2, and says what the ANR was and where the app's
-# main thread was.
+# main thread was, from the newest trace of the app's own: another app's ANR
+# may be newer.
 anr_evidence() {
   local dir=build/screenshots/anr-$1-$2 trace when subject main
   mkdir -p "$dir"
@@ -300,11 +324,13 @@ anr_evidence() {
   timeout 60 adb -s "$device" exec-out su 0 tar -cf - -C /data anr 2>/dev/null | tar -xf - -C "$dir" 2>/dev/null
   timeout 30 adb -s "$device" shell dumpsys dropbox --print data_app_anr > "$dir/dropbox-anr.txt" 2>/dev/null
   timeout 30 adb -s "$device" logcat -d -t 5000 -b main,system,events,crash > "$dir/logcat.txt" 2>/dev/null
-  trace=$(ls -t "$dir"/anr/anr_* 2>/dev/null | head -1)
+  trace=$(grep -lx 'Cmd line: com\.kapybara\.kapynotes' $(ls -t "$dir"/anr/anr_* 2>/dev/null) /dev/null 2>/dev/null | head -1)
   [[ -n $trace ]] || trace=$dir/dropbox-anr.txt
+  anr_pid=$(tr -d '\r' < "$trace" | grep -m1 -oE '^(----- pid|PID:) [0-9]+' | grep -oE '[0-9]+$')
   when=$(grep -oE 'anr_[0-9]{4}(-[0-9]{2}){5}' <<< "$trace" | cut -d- -f4-6 | tr - :)
   [[ -n $when ]] || when=$(grep -m1 -oE '^Timestamp: [0-9-]+ [0-9:]{8}' "$trace" 2>/dev/null | cut -d' ' -f3)
   when=${when:-$(date -u +%H:%M:%S)}
+  anr_when=$when
   subject=$(grep -m1 '^Subject: ' "$trace" 2>/dev/null | cut -c10- | sed 's/ (.*//' | tr -d '\r')
   main=$(tr -d '\r' < "$trace" 2>/dev/null | awk '
     /^"main" / { state = $NF; on = 1; next }
@@ -319,12 +345,24 @@ anr_evidence() {
   echo "- Kapy Notes wasn't responding at $1_test.dart ($when UTC): ${subject:-no reason recorded}. Main thread: ${main:-not in the trace}. See anr-$1-$2 in the screenshots" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 }
 
-# Presses Wait on the app's "isn't responding" dialog.
+# Presses Wait, or with $1 close, Close app, on the app's "isn't responding"
+# dialog. Its buttons are found once, with uiautomator, which turns the
+# phone's accessibility on for a while, and with it the app's semantics, so a
+# test ending then fails with "A SemanticsHandle was active"; after that the
+# dialog, which looks the same each time, is tapped where they were, once
+# it's seen to be still up.
 press_wait() {
-  local bounds
-  timeout 30 adb -s "$device" shell uiautomator dump /sdcard/anr-dialog.xml >/dev/null 2>&1
-  bounds=$(timeout 15 adb -s "$device" shell cat /sdcard/anr-dialog.xml 2>/dev/null | tr -d '\r' |
-    grep -oE 'resource-id="android:id/aerr_wait"[^>]*bounds="[^"]*"' | grep -oE 'bounds="[^"]*"')
+  local bounds dump
+  if [[ -z $wait_bounds ]]; then
+    timeout 30 adb -s "$device" shell uiautomator dump /sdcard/anr-dialog.xml >/dev/null 2>&1
+    dump=$(timeout 15 adb -s "$device" shell cat /sdcard/anr-dialog.xml 2>/dev/null | tr -d '\r')
+    wait_bounds=$(grep -oE 'resource-id="android:id/aerr_wait"[^>]*bounds="[^"]*"' <<< "$dump" | grep -oE 'bounds="[^"]*"')
+    close_bounds=$(grep -oE 'resource-id="android:id/aerr_close"[^>]*bounds="[^"]*"' <<< "$dump" | grep -oE 'bounds="[^"]*"')
+  elif ! app_dialog; then
+    return 0
+  fi
+  bounds=$wait_bounds
+  if [[ ${1:-} == close ]]; then bounds=$close_bounds; fi
   [[ $bounds =~ \[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\] ]] || return 1
   timeout 15 adb -s "$device" shell input tap \
     $(( (BASH_REMATCH[1] + BASH_REMATCH[3]) / 2 )) $(( (BASH_REMATCH[2] + BASH_REMATCH[4]) / 2 ))
@@ -334,7 +372,29 @@ press_wait() {
 # what it left behind, presses Wait, and notes when the app comes back.
 # Fails once the app hasn't come back PHONE_ANR_SECONDS after Wait.
 anr_watch() {
+  local known mark
   if app_dialog; then
+    known=$(app_anrs) mark=$(app_anr_mark)
+    # Only a dialog this script has pressed Wait on can come back, and a new
+    # ANR is in the events log by the time its dialog shows, if not yet in
+    # the drop box; one old enough to have left the log is judged by the box.
+    if [[ -n $anr_pid && -n $known && ( -z $mark || $mark == "$anr_mark" ) ]] && (( known <= anr_known )); then
+      reshown=$(( reshown + 1 ))
+      if (( reshown == 1 )); then
+        echo "::warning::Android showed Kapy Notes' \"isn't responding\" dialog again at $1_test.dart for the ANR at ${anr_when:-an earlier time}, with no new ANR recorded. It does that after Wait until the app's input resumes; later showings go uncounted"
+        echo "- Android showed Kapy Notes' \"isn't responding\" dialog again for the ANR at ${anr_when:-an earlier time} with no new ANR recorded; those showings weren't counted" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+      fi
+      if [[ -n $anr_pid && " $(timeout 15 adb -s "$device" shell pidof com.kapybara.kapynotes 2>/dev/null | tr -d '\r') " != *" $anr_pid "* ]]; then
+        press_wait close || echo "::warning::found no Close app button on the old \"isn't responding\" dialog"
+        note "$1_test.dart: an old \"isn't responding\" dialog shown again, its app gone, Close app pressed"
+      else
+        press_wait || echo "::warning::found no Wait button on the old \"isn't responding\" dialog"
+        note "$1_test.dart: an old \"isn't responding\" dialog shown again, Wait pressed"
+      fi
+      return 0
+    fi
+    if [[ -n $known ]] && (( known > anr_known )); then anr_known=$known; else anr_known=$(( anr_known + 1 )); fi
+    anr_mark=$mark
     if [[ -z $anr_at ]]; then
       anrs=$(( anrs + 1 )) anr_seen=$(( anr_seen + 1 ))
       anr_evidence "$1" "$anrs"
@@ -375,6 +435,8 @@ emulator_fail() {
 restart_emulator() {
   local sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}} began=$SECONDS
   restarts=$(( restarts + 1 ))
+  # A wiped emulator has no ANRs recorded and no old dialog to show again.
+  anr_known=0 anr_pid= anr_mark=
   if [[ -z $sdk || ! -x $sdk/emulator/emulator ]]; then
     emulator_fail lost "there is no emulator at \$ANDROID_HOME/emulator to restart"
   fi
@@ -712,6 +774,20 @@ for test in phone_talk phone_remove_noise phone_recording_away; do
   fi
   drive "$test"
 done
+
+# phone_upright starts with the emulator held on its side, auto-rotate on,
+# and stands it up and puts auto-rotate back as it was afterwards: the app
+# has to stay upright on its own, and turn for a full-screen photo or video.
+if { $android || adb -s "$device" get-state >/dev/null 2>&1; } && wanted phone_upright; then
+  turn=$(timeout 30 adb -s "$device" shell wm user-rotation | tr -d '\r')
+  timeout 30 adb -s "$device" shell wm user-rotation free
+  timeout 30 adb -s "$device" emu sensor set acceleration 9.81:0:0
+  sleep 3
+  drive phone_upright
+  timeout 30 adb -s "$device" emu sensor set acceleration 0:9.81:0
+  # shellcheck disable=SC2086 # "free" or "lock 1", as two words.
+  timeout 30 adb -s "$device" shell wm user-rotation ${turn:-free}
+fi
 
 if { $android || adb -s "$device" get-state >/dev/null 2>&1; } && wanted phone_bar_android; then
   mode=$(timeout 30 adb -s "$device" shell settings get secure navigation_mode | tr -d '\r')

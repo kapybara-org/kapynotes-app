@@ -340,6 +340,54 @@ void main() {
     expect(find.text('Review video'), findsOneWidget);
   });
 
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('on ${platform.name} a phone held upright '
+        '${platform == TargetPlatform.android ? 'turns' : 'stays upright'} '
+        'with the camera open', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.view.display.size = const Size(1080, 2400);
+      tester.view.display.devicePixelRatio = 2.625;
+      addTearDown(tester.view.display.reset);
+      final asked = <String>[];
+      for (final channel in const [
+        SystemChannels.platform,
+        MethodChannel('kapynotes/upright'),
+      ]) {
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          (call) async {
+            if (call.method == 'SystemChrome.setPreferredOrientations' ||
+                call.method == 'letTurn') {
+              asked.add('${call.method} ${call.arguments}');
+            }
+            return null;
+          },
+        );
+        addTearDown(
+          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            channel,
+            null,
+          ),
+        );
+      }
+
+      await open(tester);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(
+        asked,
+        platform == TargetPlatform.android
+            ? [
+                'SystemChrome.setPreferredOrientations []',
+                'SystemChrome.setPreferredOrientations '
+                    '[DeviceOrientation.portraitUp]',
+              ]
+            : isEmpty,
+      );
+    });
+  }
+
   testWidgets('the microphone is never asked for a photo', (tester) async {
     camera.soundError = CameraException('AudioAccessDenied', 'denied');
     await open(tester);
