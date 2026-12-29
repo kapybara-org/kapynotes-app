@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/answer_engine.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/notes_store.dart';
@@ -799,6 +800,236 @@ void main() {
       // Its words go on being written from the folder: Windows can't delete
       // a file still open.
       await _until(() => made.jobs.isEmpty);
+    });
+  });
+
+  group('a crash in the moment after a recording ended', () {
+    /// A recording finished on disk whose note never reached it: the app
+    /// went before the notes were written. [note] is the note it was going
+    /// into, as the folder says.
+    Future<Directory> ended({String? note}) async {
+      final dir = await _finishedFolder(root);
+      final manifest = File('${dir.path}/meeting.json');
+      manifest.writeAsStringSync(
+        jsonEncode({
+          ...jsonDecode(manifest.readAsStringSync()) as Map<String, dynamic>,
+          'placed': false,
+          'note': ?note,
+        }),
+      );
+      return dir;
+    }
+
+    Future<void> nextLaunch(
+      MeetingNotes writer, {
+      Future<CalendarEvent?> Function(DateTime)? meetingAt,
+    }) => writer.placeUnplaced(
+      about: (startedAt, event) => MeetingAbout(
+        title: event?.title ?? 'Call at 10:15',
+        startedAt: startedAt,
+      ),
+      meetingAt: meetingAt,
+    );
+
+    Future<void> placed(Directory dir) async {
+      for (var i = 0; i < 200 && await MeetingFolder(dir).unplaced; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(await MeetingFolder(dir).unplaced, isFalse);
+    }
+
+    test('no sweep takes it, the next launch writes its note, quietly, and '
+        'the recording is still there afterwards', () async {
+      now = DateTime.now().add(const Duration(hours: 1));
+      final dir = await ended();
+      final next = writer(withFolders: true);
+      final news = <MeetingNoteNews>[];
+      next.onNews = news.add;
+      expect(await next.sweep(const {}), 0);
+
+      await nextLaunch(next);
+      expect(notes.notes.single.title, 'Call at 10:15');
+      expect(only().stage, MeetingNoteStage.done);
+      expect(only().transcript!.segments, hasLength(6));
+      expect(
+        only().folder,
+        dir.uri.pathSegments.lastWhere((s) => s.isNotEmpty),
+      );
+      expect(news, isEmpty, reason: 'the note is simply there');
+      await placed(dir);
+      expect(await next.sweep(notes.liveMeetingFolders), 0);
+      expect(File('${dir.path}/call.m4a').existsSync(), isTrue);
+      expect(File('${dir.path}/room.m4a').existsSync(), isTrue);
+
+      await nextLaunch(writer(withFolders: true));
+      expect(notes.notes, hasLength(1), reason: 'placed once');
+    });
+
+    /// The next launch's store: what the last one flushed, all it has.
+    _HeldStore launchAfter(_HeldStore? last) => _HeldStore()
+      ..data.addAll(last?.onDisk ?? const {})
+      ..onDisk.addAll(last?.onDisk ?? const {});
+
+    test('gone again at the next launch while writing it: the launch after '
+        'makes the note with the recording in it, and leaves its words for '
+        'Try again', () async {
+      await ended();
+      words.never = true;
+      final gone = launchAfter(null);
+      final first = writer(on: gone, disposedAfter: false, withFolders: true);
+      unawaited(nextLaunch(first));
+      await _until(() => words.heard.isNotEmpty);
+      first.dispose();
+      expect(only().stage, MeetingNoteStage.words);
+
+      words
+        ..never = false
+        ..heard.clear();
+      final last = writer(on: launchAfter(gone), withFolders: true);
+      await nextLaunch(last);
+      await last.placerReady();
+      expect(notes.notes, hasLength(1));
+      expect(only().stage, MeetingNoteStage.unwritten);
+      expect(words.heard, isEmpty, reason: 'not tried a third time');
+      expect(last.jobs, isEmpty);
+      expect(await last.hasSound(only()), isTrue);
+
+      expect(await last.writeAgain(notes.notes.single.id, only()), isTrue);
+      await _until(() => only().stage == MeetingNoteStage.done);
+      expect(only().transcript!.segments, hasLength(6));
+    });
+
+    test('a recording that takes the launch it ends in and the next with it '
+        'as it is written up is given up on at the third', () async {
+      words.never = true;
+      _HeldStore? last;
+      for (var launch = 0; launch < 2; launch++) {
+        final store = launchAfter(last);
+        final made = writer(on: store, disposedAfter: false, withFolders: true);
+        words.heard.clear();
+        unawaited(launch == 0 ? record(made) : made.placerReady());
+        await _until(() => words.heard.isNotEmpty);
+        made.dispose();
+        last = store;
+      }
+      words
+        ..never = false
+        ..heard.clear();
+      final third = writer(on: launchAfter(last), withFolders: true);
+      await third.placerReady();
+      expect(only().stage, MeetingNoteStage.unwritten);
+      expect(words.heard, isEmpty);
+    });
+
+    test('a quit while it is written up is no crash: the next launch writes '
+        'it up as ever', () async {
+      words.never = true;
+      _HeldStore? last;
+      for (var launch = 0; launch < 3; launch++) {
+        final store = launchAfter(last);
+        final made = writer(on: store, disposedAfter: false, withFolders: true);
+        words.heard.clear();
+        unawaited(launch == 0 ? record(made) : made.placerReady());
+        await _until(() => words.heard.isNotEmpty);
+        await made.flush();
+        made.dispose();
+        last = store;
+      }
+      words.never = false;
+      final next = writer(on: launchAfter(last), withFolders: true);
+      await next.placerReady();
+      expect(only().stage, MeetingNoteStage.done);
+    });
+
+    test('its note deleted on purpose stays deleted', () async {
+      final dir = await ended();
+      final made = writer(withFolders: true);
+      await nextLaunch(made);
+      await placed(dir);
+      notes.delete(notes.notes.single.id);
+
+      await nextLaunch(writer(withFolders: true));
+      expect(notes.notes, isEmpty);
+    });
+
+    test('its note deleted on purpose before the folder could say it had '
+        'one stays deleted too', () async {
+      final note = notes.create(body: 'Call at 10:15\n', authored: false);
+      notes.delete(note.id);
+      final dir = await ended(note: note.id);
+
+      await nextLaunch(writer(withFolders: true));
+      expect(notes.notes, isEmpty);
+      expect(await MeetingFolder(dir).unplaced, isFalse);
+    });
+
+    test('one whose note reached the disk is noted as placed, not placed '
+        'again', () async {
+      final dir = await ended();
+      await record(writer(withFolders: true), folder: dir);
+      expect(notes.notes, hasLength(1));
+      // Gone before its folder could say so.
+      await ended();
+
+      await nextLaunch(writer(withFolders: true));
+      expect(await MeetingFolder(dir).unplaced, isFalse);
+      expect(notes.notes, hasLength(1));
+    });
+
+    test('one of a meeting on the calendar goes into that meeting’s note, '
+        'not a second one', () async {
+      final work = calendar(outlookAccount, 'work', 'Work');
+      final sync = event(
+        work,
+        'sync',
+        DateTime(2027, 1, 8, 10),
+        length: const Duration(hours: 1),
+      );
+      final meetingNote = notes.create(body: 'Event sync\n', authored: false);
+      final dir = await ended();
+      final made = writer(withFolders: true);
+      final into = <String?>[];
+      made.placer = (ref, about, event) async {
+        into.add(event?.eventId);
+        final id = event?.eventId == 'sync'
+            ? meetingNote.id
+            : notes.create(body: '${about.title}\n', authored: false).id;
+        final note = notes.byId(id)!;
+        notes.updateDocument(
+          id,
+          '${note.body}${NoteAttachmentRef.placeholder}\n',
+          const [],
+          [ref.copyWith(offset: note.body.length)],
+        );
+        return id;
+      };
+      DateTime? asked;
+      await nextLaunch(
+        made,
+        meetingAt: (startedAt) async {
+          asked = startedAt;
+          return sync;
+        },
+      );
+      expect(asked, DateTime(2027, 1, 8, 10, 15));
+      expect(into, ['sync']);
+      expect(notes.notes, hasLength(1));
+      expect(
+        notes.byId(meetingNote.id)!.attachments.whereType<NoteMeetingRef>(),
+        hasLength(1),
+      );
+      await placed(dir);
+    });
+
+    test('one waiting for room for its note is left to wait', () async {
+      await ended();
+      final made = writer(withFolders: true)
+        ..placer = ((_, _, _) async => null);
+      await nextLaunch(made);
+      expect(made.waiting, hasLength(1));
+      await nextLaunch(made);
+      expect(made.waiting, hasLength(1));
+      expect(notes.notes, isEmpty);
     });
   });
 
