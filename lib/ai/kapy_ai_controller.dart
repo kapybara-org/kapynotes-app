@@ -13,6 +13,7 @@ import 'package:path_provider/path_provider.dart';
 import '../audio/audio_decode.dart';
 import '../billing/billing.dart';
 import '../core/haptics.dart';
+import '../core/keyring.dart';
 import '../core/platform.dart';
 import '../core/talk_in_build.dart';
 import '../data/local_store.dart';
@@ -305,6 +306,7 @@ class KapyAiController extends KapyAi {
 
   Future<void> _start() async {
     try {
+      await KeyringStatus.probe();
       await Future.wait([_device.refresh(), _openRouter.load()]);
     } catch (error) {
       debugPrint(

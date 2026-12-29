@@ -6954,11 +6954,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   List<KapyPageSuggestion> get _barSuggestions {
     final ai = _kapyAi;
     final id = _kapyNoteOnScreen;
-    if (!_kapyAiOn || ai == null || id == null || !kapyAnyoneAnswers(ai)) {
-      return const [];
-    }
+    if (!_kapyAiOn || ai == null || id == null) return const [];
     final note = widget.notes.byId(id);
-    return note != null && _meetingWritten(note)
+    return note != null && _meetingWritten(note) && kapyAnyoneAnswers(ai)
         ? kapyMeetingSuggestions(person: _meetingPerson(id))
         : const [];
   }
