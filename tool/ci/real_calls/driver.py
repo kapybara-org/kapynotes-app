@@ -11,6 +11,13 @@ so the integration test asks this, over loopback, on 127.0.0.1:47393:
   /say/<words>    says <words> into the microphone, BlackHole
   /tcc/reset/<service>  takes Kapy Notes' <service> grant away mid-call
   /shot/<name>    a screenshot into OUT
+  /browser/far    the far side joins the MiroTalk room, playing SENTENCES
+  /browser/join/<kind>  our side joins in chrome, edge, firefox or safari
+  /browser/heard  both sides' WebRTC counters
+  /browser/leave  our side leaves with the room's Leave button
+  /browser/close  our side closes the call's tab, the browser stays open
+  /browser/quit   our side's browser quits
+  /output/<name>  the Mac's sound output: speaker or blackhole
   /log            everything above, as it went
 
 Usage: python3 driver.py OUT PORT
@@ -27,6 +34,7 @@ import time
 import urllib.parse
 import urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 OUT = sys.argv[1]
 PORT = int(sys.argv[2])
 APP_ID = "com.kapybara.kapynotes"
@@ -275,6 +283,74 @@ def tcc_reset(service):
     return "reset " + service
 
 
+MIROTALK_PORT = int(os.environ.get("MIROTALK_PORT", "47394"))
+ROOM = "kapy-a2"
+SIDES = {}
+BROWSER_APPS = {"chrome": "Google Chrome", "edge": "Microsoft Edge",
+                "firefox": "Firefox", "safari": "Safari"}
+
+
+def browser(parts):
+    import browser_call  # only the browser calls need Selenium
+    action = parts[1]
+    if action == "far":
+        if "far" not in SIDES:
+            SIDES["far"] = browser_call.Side(
+                "far", MIROTALK_PORT, ROOM, "Far", wav=os.environ["SENTENCES"],
+                binary=os.environ.get("FAR_CHROME"),
+                chromedriver=os.environ.get("FAR_CHROMEDRIVER"), headless=True)
+            SIDES["far"].join()
+        return "far joined"
+    if action == "join":
+        kind = parts[2]
+        side = SIDES.get("ours")
+        if side is None or side.kind != kind:
+            if side is not None:
+                side.quit()
+            side = SIDES["ours"] = browser_call.Side(
+                kind, MIROTALK_PORT, ROOM, "Kapy", binary=os.environ.get("OUR_BINARY"))
+        if kind == "safari":
+            import threading
+            def allow():
+                for _ in range(20):
+                    if "clicked" in click(["Allow", "Allow While Visiting"], processes=("Safari",))[1]:
+                        return
+                    time.sleep(1)
+            threading.Thread(target=allow, daemon=True).start()
+        side.join()
+        if browser_call.MAC:
+            osa(f'tell application "{BROWSER_APPS[kind]}" to activate')
+        return json.dumps({"ours": side.wait_connected(60), "far": SIDES["far"].heard()})
+    if action == "heard":
+        return json.dumps({name: side.heard() for name, side in SIDES.items()})
+    side = SIDES.get("ours")
+    if side is None:
+        return "no browser of ours"
+    if action == "leave":
+        return "left to " + side.leave()
+    if action == "close":
+        return f"closed the tab, {side.close_tab()} left"
+    if action == "quit":
+        SIDES.pop("ours").quit()
+        return "quit"
+    return "no such step"
+
+
+def output(name):
+    devices = run(["SwitchAudioSource", "-a", "-t", "output"])[1].splitlines()
+    if name == "blackhole":
+        device = "BlackHole 2ch"
+    else:
+        device = next((d for d in devices if "BlackHole" not in d), None)
+    if device is None:
+        return "no output but BlackHole"
+    run(["SwitchAudioSource", "-t", "output", "-s", device])
+    return "output " + device
+
+
+LOCK = __import__("threading").Lock()
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -306,6 +382,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 body = "saying"
             elif parts[:2] == ["tcc", "reset"]:
                 body = tcc_reset(parts[2])
+            elif parts[0] == "browser":
+                with LOCK:
+                    body = browser(parts)
+                log(f"browser {'/'.join(parts[1:])}: {body[:600]}")
+            elif parts[0] == "output":
+                body = output(parts[1])
             elif parts[0] == "shot":
                 run(["screencapture", "-x", os.path.join(OUT, parts[1] + ".png")])
                 body = "shot"
