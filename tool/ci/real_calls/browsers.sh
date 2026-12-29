@@ -11,17 +11,19 @@ set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 out="${OUT:?}"
 work="${RUNNER_TEMP:?}/a2"
+plistbuddy="${PLISTBUDDY:-/usr/libexec/PlistBuddy}"
+apps_root="${APPLICATIONS:-/Applications}"
 mkdir -p "$out" "$work"
 
 # The browsers, where the image lacks one.
 for cask in google-chrome microsoft-edge firefox; do
   case $cask in
-    google-chrome) app='/Applications/Google Chrome.app' ;;
-    microsoft-edge) app='/Applications/Microsoft Edge.app' ;;
-    firefox) app='/Applications/Firefox.app' ;;
+    google-chrome) app="$apps_root/Google Chrome.app" ;;
+    microsoft-edge) app="$apps_root/Microsoft Edge.app" ;;
+    firefox) app="$apps_root/Firefox.app" ;;
   esac
   [[ -d $app ]] || brew install --cask "$cask" >> "$out/brew-browsers.log" 2>&1 || echo "no $cask" >&2
-  [[ -d $app ]] && echo "$app $(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")"
+  [[ -d $app ]] && echo "$app $("$plistbuddy" -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")"
 done
 sudo safaridriver --enable || echo 'safaridriver --enable failed' >&2
 python3 -m pip install --quiet --break-system-packages selenium==4.55.0 2>/dev/null \
@@ -61,13 +63,13 @@ for _ in $(seq 40); do curl -s -o /dev/null http://localhost:47394/ && break; sl
 curl -s -o /dev/null -w 'MiroTalk %{http_code}\n' http://localhost:47394/
 
 user_db="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
-system_db="/Library/Application Support/com.apple.TCC/TCC.db"
+system_db="${TCC_ROOT:-}/Library/Application Support/com.apple.TCC/TCC.db"
 grant() { # $1 database, $2 service, $3 client, $4 client type, $5 csreq or NULL, $6 indirect type, $7 indirect id
   sudo sqlite3 "$1" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, indirect_object_identifier_type, indirect_object_identifier, flags, last_modified) VALUES ('$2', '$3', $4, 2, 3, 1, $5, ${6:-0}, '${7:-UNUSED}', 0, $(date +%s));"
 }
 designated() { # app $1's designated requirement, as TCC stores it
   local req; req="$(mktemp)"
-  if codesign -d -r- "$1" 2>/dev/null | sed -n 's/^.*designated => //p' | /usr/bin/csreq -r- -b "$req" 2>/dev/null; then
+  if codesign -d -r- "$1" 2>/dev/null | sed -n 's/^.*designated => //p' | csreq -r- -b "$req" 2>/dev/null; then
     echo "X'$(xxd -p "$req" | tr -d '\n')'"
   else
     echo NULL
@@ -75,11 +77,11 @@ designated() { # app $1's designated requirement, as TCC stores it
 }
 python="$(python3 -c 'import sys, os; print(os.path.realpath(sys.executable))')"
 apps=(
-  'com.google.Chrome:/Applications/Google Chrome.app'
-  'com.microsoft.edgemac:/Applications/Microsoft Edge.app'
-  'org.mozilla.firefox:/Applications/Firefox.app'
-  'com.apple.Safari:/Applications/Safari.app'
-  "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "${far_chrome%/MacOS/*}/Info.plist"):${far_chrome%/Contents/MacOS/*}"
+  "com.google.Chrome:$apps_root/Google Chrome.app"
+  "com.microsoft.edgemac:$apps_root/Microsoft Edge.app"
+  "org.mozilla.firefox:$apps_root/Firefox.app"
+  "com.apple.Safari:$apps_root/Safari.app"
+  "$("$plistbuddy" -c 'Print CFBundleIdentifier' "${far_chrome%/MacOS/*}/Info.plist"):${far_chrome%/Contents/MacOS/*}"
 )
 for db in "$system_db" "$user_db"; do
   [[ -f $db ]] || continue
