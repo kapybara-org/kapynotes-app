@@ -4120,14 +4120,21 @@ class _PageRow extends StatelessWidget {
                         '${pageAsItWas(at.toLocal(), now: DateTime.now())} · ',
                         style: quiet,
                       ),
-                      _InlineAction(
-                        key: const ValueKey('share-link-update'),
-                        label: 'Update',
-                        onTap: enabled ? onUpdate : null,
+                      // Update and Switch off wrap together, never apart.
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _InlineAction(
+                            key: const ValueKey('share-link-update'),
+                            label: 'Update',
+                            onTap: enabled ? onUpdate : null,
+                          ),
+                          Text(' · ', style: quiet),
+                          off,
+                        ],
                       ),
-                      Text(' · ', style: quiet),
-                    ],
-                    off,
+                    ] else
+                      off,
                   ],
                 ),
           // A page whose key this device can't open can only go off.
