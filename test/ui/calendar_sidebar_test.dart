@@ -156,6 +156,63 @@ void main() {
     expect(find.text('Wrap the gift'), findsOneWidget);
   }, variant: onMac);
 
+  group('Add a task says where the task went', () {
+    Future<void> add(WidgetTester tester, String words, {DateTime? on}) async {
+      await tester.enterText(key('tasks-add-field'), words);
+      await tester.pump();
+      if (on != null) {
+        await tester.tap(key('tasks-add-when'));
+        await tester.pumpAndSettle();
+        await tester.tap(key('when-day-${on.month}-${on.day}'));
+        await tester.pump();
+        await tester.tap(key('when-time-${9 * 60}'));
+        await tester.pump();
+        await tester.tap(key('when-save'));
+        await tester.pumpAndSettle();
+        await tester.showKeyboard(key('tasks-add-field'));
+      }
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+    }
+
+    testWidgets('in Today\'s list: Added to Today, from To plan', (
+      tester,
+    ) async {
+      await setUpTasks();
+      final memory = await pump(tester);
+      memory.showTaskList(CalendarTaskList.toPlan);
+      await tester.pumpAndSettle();
+      await add(tester, 'Buy milk');
+      expect(find.text('Added to Today'), findsOneWidget);
+    }, variant: onMac);
+
+    testWidgets('on a day: Added for tomorrow, or for the day by its name', (
+      tester,
+    ) async {
+      await setUpTasks();
+      // As the page has it: a task on a later day waits for it.
+      tasks.waits = (item) =>
+          item.entry.due?.day.isAfter(DateTime(2026, 12, 10)) ?? false;
+      await pump(tester);
+      await add(tester, 'Post the parcel', on: DateTime(2026, 12, 11));
+      expect(find.text('Added for tomorrow'), findsOneWidget);
+      await tester.pumpAndSettle(const Duration(seconds: 6));
+      await add(tester, 'Water the plants', on: DateTime(2026, 12, 12));
+      expect(find.text('Added for Sat 12 Dec'), findsOneWidget);
+    }, variant: onMac);
+
+    testWidgets('with no day, off today\'s list: Added to To plan', (
+      tester,
+    ) async {
+      await setUpTasks();
+      tasks.waits = (item) => item.words == 'Pack the tent';
+      await pump(tester);
+      await add(tester, 'Pack the tent');
+      expect(find.text('Added to To plan'), findsOneWidget);
+    }, variant: onMac);
+  });
+
   testWidgets('a note folded in the sidebar stays folded on this device, '
       'and only here: the note itself is untouched', (tester) async {
     await setUpTasks();
