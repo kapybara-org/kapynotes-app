@@ -24,6 +24,7 @@ import 'package:flutter/gestures.dart'
         kTouchSlop;
 import 'package:flutter/rendering.dart'
     show RenderAbstractViewport, RenderProxyBox;
+import 'package:flutter/scheduler.dart' show SchedulerPhase;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -10325,7 +10326,13 @@ class NoteEditorState extends State<NoteEditor>
   bool _lineSightScheduled = false;
 
   void _scheduleLineSight() {
-    if (_lineSightScheduled || _lineSight == null) return;
+    if (_lineSight == null) return;
+    // Told after a frame, the line moves in the next one, so a check still to
+    // come after this frame would find it where it was.
+    final afterFrame =
+        WidgetsBinding.instance.schedulerPhase ==
+        SchedulerPhase.postFrameCallbacks;
+    if (_lineSightScheduled && !afterFrame) return;
     _lineSightScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _lineSightScheduled = false;
