@@ -390,8 +390,21 @@ class CalcEngine {
         // the place of what it builds on.
         final builds = _continuation(pass.lines[i].trim());
         final carries = builds != _Builds.none && scope.prev != null;
+        // A tax line's tax is kept, so that no later tax is worked out on it.
+        final before = carries && _isTax(pass.lines[i].trim())
+            ? scope.runningSum
+            : null;
         if (carries && builds != _Builds.onTop) {
           carried.addAll(scope.carryOn(i, all: builds == _Builds.onTotal));
+        }
+        final value = evaluated.result.value;
+        if (before != null &&
+            (value is QuantityValue || value is NumberValue) &&
+            (builds != _Builds.onTop ||
+                (before is QuantityValue && before.unit.isCurrency))) {
+          scope.addTax(
+            builds == _Builds.onTop ? value : Arith.subtract(value, before),
+          );
         }
         scope.record(
           i,
@@ -1708,7 +1721,11 @@ class CalcEngine {
       case _Builds.onLine when scope.prev != null:
         line = 'prev $line';
       case _Builds.onTotal when scope.prev != null:
-        line = 'total $line';
+        // `+ 9% CGST` names a tax, which [_charged] works out on the total
+        // without the taxes in it, where there is a total.
+        if (!_isTax(line) || scope.runningSum == null) {
+          line = '${_isTax(line) ? 'prev' : 'total'} $line';
+        }
       default:
         break;
     }
@@ -1747,27 +1764,53 @@ class CalcEngine {
 
   static final _percent = RegExp(r'^[0-9]+(?:\.[0-9]+)?\s*%');
 
-  static const _chargeWords =
-      'vat|gst|tax|sales tax|service charge|service|tip|discount';
+  static const _taxWords = 'vat|gst|cgst|sgst|igst|hst|pst|qst|sales tax|tax';
 
-  /// `VAT 20%`, `20% GST`, `Discount 10%`, as a list item or not.
+  static const _chargeWords = '$_taxWords|service charge|service|tip|discount';
+
+  /// `VAT 20%`, `20% GST`, `Discount 10%`, `+ 9% CGST`, as a list item or
+  /// not.
   static final _charge = RegExp(
-    '^(?:[•◦▪☐☑]\\s+)?(?:($_chargeWords)\\s+([0-9]+(?:\\.[0-9]+)?)\\s*%|'
+    '^(?:[•◦▪☐☑]\\s+)?(?:([+\\-−])\\s*)?'
+    '(?:($_chargeWords)\\s+([0-9]+(?:\\.[0-9]+)?)\\s*%|'
     '([0-9]+(?:\\.[0-9]+)?)\\s*%\\s+($_chargeWords))\$',
     caseSensitive: false,
   );
 
-  /// `VAT 20%` under a price: the tax on everything above it, which the
-  /// total takes in, or for a discount what it takes off. Read only where
-  /// the total so far is money; otherwise the line reads as it always did.
+  static final _tax = RegExp('^(?:$_taxWords)\$', caseSensitive: false);
+
+  /// Whether [line] adds or takes off a tax it names, `+ 9% CGST`.
+  static bool _isTax(String line) {
+    final match = _charge.firstMatch(line);
+    return match != null && _tax.hasMatch(match[2] ?? match[5]!);
+  }
+
+  /// A tax, a tip or a discount as a percentage under a price. With no sign,
+  /// `VAT 20%`, the line is the tax on everything above it, which the total
+  /// takes in, or for a discount what it takes off; read only where the
+  /// total so far is money. With a sign, `+ 9% CGST`, it is the total so far
+  /// with the tax added. A tax is never worked out on another tax: its base
+  /// is the total so far less the taxes in it.
   _EvaluatedLine? _charged(String line, int index, CalcScope scope) {
     final match = _charge.firstMatch(line);
     if (match == null) return null;
+    final sign = match[1];
+    final word = (match[2] ?? match[5])!.toLowerCase();
+    final tax = _tax.hasMatch(word);
+    if (sign != null && !tax) return null;
     final total = scope.runningSum;
-    if (total is! QuantityValue || !total.unit.isCurrency) return null;
-    final word = (match[1] ?? match[4])!.toLowerCase();
-    final rate = double.parse(match[2] ?? match[3]!) / 100;
-    final value = Arith.scale(total, word == 'discount' ? -rate : rate);
+    if (total == null ||
+        (sign == null && (total is! QuantityValue || !total.unit.isCurrency))) {
+      return null;
+    }
+    final rate = double.parse(match[3] ?? match[4]!) / 100;
+    final taxed = tax ? scope.taxed : null;
+    final base = taxed == null ? total : Arith.subtract(total, taxed);
+    final charge = Arith.scale(
+      base,
+      word == 'discount' || sign == '-' || sign == '−' ? -rate : rate,
+    );
+    final value = sign == null ? charge : Arith.add(total, charge);
     return _EvaluatedLine(
       result: LineResult(
         line: index,
@@ -1781,22 +1824,24 @@ class CalcEngine {
     );
   }
 
-  /// A size, `Bed 140 x 200`: words, then two whole numbers of two digits or
-  /// more with `x` or `×` between them, and no price, colon, `at` or `each`
-  /// on the line. It is no sum: the line shows nothing and adds nothing.
+  /// A size, `Bed 140 x 200`: words, then two whole numbers of three digits
+  /// or more with `x` or `×` between them, and no price, colon, `=`, `at` or
+  /// `each` on the line. It is no sum: the line shows nothing and adds nothing.
   bool _isSize(List<Token> tokens) {
     if (tokens.isEmpty || tokens.first.type != TokenType.identifier) {
       return false;
     }
     bool whole(Token token) =>
         token.type == TokenType.number &&
-        RegExp(r'^[0-9][0-9,]*[0-9]$').hasMatch(token.text);
+        RegExp(r'^[0-9][0-9,]*$').hasMatch(token.text) &&
+        token.text.replaceAll(',', '').length >= 3;
     var sized = false;
     for (var i = 0; i < tokens.length; i++) {
       final token = tokens[i];
       final word = token.text.toLowerCase();
       if (token.type == TokenType.currencySymbol ||
-          (token.type == TokenType.operator && token.text == ':') ||
+          (token.type == TokenType.operator &&
+              (token.text == ':' || token.text == '=')) ||
           (token.type == TokenType.unknown && token.text == '@') ||
           (token.type == TokenType.identifier &&
               (word == 'at' ||

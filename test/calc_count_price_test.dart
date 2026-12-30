@@ -427,6 +427,62 @@ const builds = <Note>[
   Note('100\n-5', ['100', '-5', '95']),
   Note('100\n- 5', ['100', '-5', '95']),
   Note('- 1 x 100A isolator\n- 3 x 100A fuses', [null, null, null]),
+  Note(
+    '₹1000\n+ 9% CGST\n+ 9% SGST',
+    ['1,000.00 INR', '1,090.00 INR', '1,180.00 INR', '1,180.00 INR'],
+    was: ['1,000.00 INR', '1,090.00 INR', '1,188.10 INR', '1,000.00 INR'],
+  ),
+  Note(
+    '₹1000\nCGST 9%\nSGST 9%',
+    ['1,000.00 INR', '90.00 INR', '90.00 INR', '1,180.00 INR'],
+    was: ['1,000.00 INR', null, null, '1,000.00 INR'],
+  ),
+  Note(
+    '₹1000\n+ 9%\n+ 9%',
+    ['1,000.00 INR', '1,090.00 INR', '1,188.10 INR', '1,188.10 INR'],
+    was: ['1,000.00 INR', '1,090.00 INR', '1,188.10 INR', '1,000.00 INR'],
+  ),
+  Note(
+    'Design: €1800\nVAT 20%\nVAT 20%',
+    ['1,800.00 EUR', '360.00 EUR', '360.00 EUR', '2,520.00 EUR'],
+    was: ['1,800.00 EUR', null, null, '1,800.00 EUR'],
+  ),
+  Note(
+    'Design: €1800\nDiscount 10%\nVAT 20%',
+    ['1,800.00 EUR', '-180.00 EUR', '324.00 EUR', '1,944.00 EUR'],
+    was: ['1,800.00 EUR', null, null, '1,800.00 EUR'],
+  ),
+  Note(
+    'Dinner €100\nService charge 10%\nVAT 20%',
+    ['100.00 EUR', '10.00 EUR', '22.00 EUR', '132.00 EUR'],
+    was: ['100.00 EUR', null, null, '100.00 EUR'],
+  ),
+  Note(
+    'Dinner €100\nVAT 20%\nTip 10%',
+    ['100.00 EUR', '20.00 EUR', '12.00 EUR', '132.00 EUR'],
+    was: ['100.00 EUR', null, null, '100.00 EUR'],
+  ),
+  Note(
+    'Dinner €100\nTip 15%\nTip 15%',
+    ['100.00 EUR', '15.00 EUR', '17.25 EUR', '132.25 EUR'],
+    was: ['100.00 EUR', null, null, '100.00 EUR'],
+  ),
+  Note(
+    'Laptop \$1000\n+ 5% GST\n+ 7% PST',
+    ['1,000.00 USD', '1,050.00 USD', '1,120.00 USD', '1,120.00 USD'],
+    was: ['1,000.00 USD', '1,050.00 USD', '1,123.50 USD', '1,000.00 USD'],
+  ),
+  Note(
+    'Laptop \$1000\nHST 13%',
+    ['1,000.00 USD', '130.00 USD', '1,130.00 USD'],
+    was: ['1,000.00 USD', null, '1,000.00 USD'],
+  ),
+  Note('100\n+ 9% GST', ['100', '109', '109'], was: ['100', '109', '100']),
+  Note('Boxes 12 x 24', ['288', '288']),
+  Note('Tiles 12 x 12', ['144', '144']),
+  Note('Seats 12 x 30 rows', [null, null]),
+  Note('Bed area = 140 x 200', ['28,000', '28,000']),
+  Note('Kitchen floor = 12 x 15', ['180', '180']),
 ];
 
 late CalcEngine engine;
@@ -667,6 +723,8 @@ void main() {
         ('Design: €1800\nVAT 20%', '2,160.00 EUR'),
         ('Dinner €120\nTip 15%', '138.00 EUR'),
         ('Bed 140 x 200\nLamp €30', '30.00 EUR'),
+        ('₹1000\n+ 9% CGST\n+ 9% SGST', '1,180.00 INR'),
+        ('₹1000\nCGST 9%\nSGST 9%', '1,180.00 INR'),
         ('Rent \$1200/3 people', '400.00 USD'),
       ]) {
         expect(note(typed).totalText, total, reason: typed);
@@ -684,6 +742,13 @@ void main() {
         'Not in the total: used as a base by line 3',
       );
       expect(read.results[2]?.count, isNull);
+    });
+
+    test('works out a size given a name, with = or a colon', () {
+      expect(withTotal('Kitchen floor = 12 x 15'), ['180', '180']);
+      expect(withTotal('Bed area = 140 x 200'), ['28,000', '28,000']);
+      expect(withTotal('Bed: 140 x 200'), ['28,000', '28,000']);
+      expect(withTotal('kitchen = 12 x 15'), ['180', '180']);
     });
 
     test('leaves an item of a list written with dashes as it was', () {

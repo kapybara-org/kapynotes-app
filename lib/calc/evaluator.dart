@@ -131,6 +131,21 @@ class CalcScope {
     return _prev;
   }
 
+  /// The tax the lines so far have added, as `VAT 20%` and `+ 9% CGST` do,
+  /// which no later tax is worked out on.
+  CalcValue? get taxed {
+    _trace
+      ?.._readsTaxed = true
+      .._taxedSeen = _taxed;
+    return _taxed;
+  }
+
+  CalcValue? _taxed;
+
+  /// Adds [amount] to the tax so far.
+  void addTax(CalcValue amount) =>
+      _taxed = _taxed == null ? amount : Arith.add(_taxed!, amount);
+
   /// The note's total so far: what `total` and `sum` read.
   CalcValue? get runningSum {
     final sum = _total;
@@ -551,7 +566,8 @@ class CalcScope {
     }
     if ((trace._readsPrev && !_same(_prev, trace._prevSeen)) ||
         (trace._readsSum && !_same(_total, trace._sumSeen)) ||
-        (trace._readsCount && _totalCount != trace._countSeen)) {
+        (trace._readsCount && _totalCount != trace._countSeen) ||
+        (trace._readsTaxed && !_same(_taxed, trace._taxedSeen))) {
       return false;
     }
     if (trace._wrote.isNotEmpty) {
@@ -655,6 +671,8 @@ class ScopeTrace {
   CalcValue? _sumSeen;
   bool _readsCount = false;
   int _countSeen = 0;
+  bool _readsTaxed = false;
+  CalcValue? _taxedSeen;
   bool _unrepeatable = false;
 
   void _sawDefined(String name, bool defined) {
