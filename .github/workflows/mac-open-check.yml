@@ -59,6 +59,7 @@ on:
     branches:
       - kapy116/mac-check-140-a
       - kapy116/mac-check-140-b
+      - kapy116/mac-check-140-c
 
 permissions:
   actions: read
@@ -860,8 +861,11 @@ jobs:
       matrix:
         # A: Settings opened and its Download pressed first (Offline summaries, 2.6 GB, on a runner
         # where Offline speech is "Not available"). B: a fresh app, nothing opened or downloaded.
-        variant: ${{ fromJSON(endsWith(github.ref_name, '-b') && '["B-fresh"]' || '["A-settings-download"]') }}
+        variant: ${{ fromJSON(endsWith(github.ref_name, '-a') && '["A-settings-download"]' || '["B-fresh"]') }}
     runs-on: xcode-27
+    env:
+      # Branch -c: only the new parts' step, on the fresh app; no call.
+      ONLY_NEW: ${{ endsWith(github.ref_name, '-c') && '1' || '' }}
     timeout-minutes: 150
     steps:
       - uses: actions/download-artifact@v4
@@ -1178,6 +1182,7 @@ jobs:
           code 53; sleep 2; front
           fi
 
+          if [ "${ONLY_NEW:-}" = 1 ]; then echo "ONLY_NEW: no call; the new parts' step follows"; deadline=0; wg=""; { declare -f; declare -p O app exe start sys_db user_db 2>/dev/null; } > /tmp/k116-state.sh; echo 0 > /tmp/n_end; echo 0 > /tmp/n_quit; echo 0 > /tmp/n_call; : > "$O/endings.txt"; exit 0; fi
           step "2. A real call: Zoom's test meeting"
           prompts() { # every window of a process that can be macOS asking, with its words and buttons
             for p in UserNotificationCenter CoreServicesUIAgent tccd universalAccessAuthWarn SecurityAgent "System Settings"; do
@@ -1368,7 +1373,7 @@ jobs:
             while [ $(( $(date +%s) - r0 )) -lt 45 ]; do sleep 1; done
             if [ -n "${2:-}" ]; then forced "$n" "$kp" "$2"; else ending "$n" "$kp"; fi; }
           calls() { # more calls until the time is up; with STOP_AT_QUIT=1, also as soon as there has been a quit
-            local n; n=$(cat /tmp/n_call)
+            local n; n=$(cat /tmp/n_call); [ "${ONLY_NEW:-}" = 1 ] && return
             while [ $(( $(date +%s) + 150 )) -lt "$deadline" ]; do
               [ "${STOP_AT_QUIT:-0}" = 1 ] && [ "$(cat /tmp/n_quit)" -gt 0 ] && { echo "a quit is in: its files go up now"; return; }
               [ "$(grep -c 'NO Record offered' "$O/endings.txt")" -ge 4 ] && { echo "four calls with no question: stopping, the rig isn't joining"; return; }
@@ -1447,11 +1452,13 @@ jobs:
           front; code 53; sleep 1; front; se 'set position of window 1 to {0, 31}' >/dev/null; se 'set size of window 1 to {1100, 760}' >/dev/null; sleep 2
 
           echo "-- Tasks: two new tasks, Just added, Do now, Find a task"
-          keys n "command down, shift down"; sleep 3
+          front; echo "   to Tasks: $(ax xpress Tasks 2>&1 | head -1)"; sleep 3
+          newtask() { ax xpress 'New task' >/dev/null 2>&1 || keys n "command down, shift down"; sleep 2; }
+          newtask
           typed "Release check task one"; sleep 1; code 36; sleep 3
-          keys n "command down, shift down"; sleep 2
+          newtask
           typed "Release check task two"; sleep 1; code 36; sleep 3
-          keys n "command down, shift down"; sleep 2
+          newtask
           typed "Release check task three"; sleep 1; code 36; sleep 4
           fpic t1-just-added; fdump t1
           ja=$(ax exact 'Just added' 2>/dev/null | head -1); one=$(ax find 'Release check task one' 2>/dev/null | head -1); two=$(ax find 'Release check task three' 2>/dev/null | head -1)
@@ -1467,7 +1474,7 @@ jobs:
           code 53; sleep 2; code 53; sleep 1
 
           echo "-- Calendar: the new look, and a click on an empty place makes a task"
-          front; kc 22 "option down, command down"; sleep 5; fpic c1-calendar; fdump c1
+          front; echo "   to Calendar: $(ax xpress Calendar 2>&1 | head -1)"; sleep 5; fpic c1-calendar; fdump c1
           line "Calendar: opened: $(ax find 'Today' 2>/dev/null | head -1 | cut -c1-80) | top of the page: $(texts c1 6 | tr '\n' ' ' | cut -c1-260)"
           ad=$(ax find 'Add on ' 2>/dev/null | head -1); line "Calendar: an empty place to click: ${ad:-NONE named Add on …}"
           if [ -n "$ad" ]; then ax press 'Add on ' >/dev/null 2>&1; else ax at 700 520 >/dev/null 2>&1; fi
@@ -1476,10 +1483,10 @@ jobs:
           typed "Calendar click task"; sleep 1; code 36; sleep 4; fpic c3-added; fdump c3
           ct=$(ax find 'Calendar click task' 2>/dev/null | head -1)
           line "Calendar: the task made by the click: $([ -n "$ct" ] && echo "shown: $ct" || echo 'NOT shown')"
-          front; kc 19 "option down, command down"; sleep 4; line "Calendar: the same task in Tasks: $(ax find 'Calendar click task' 2>/dev/null | head -1 | cut -c1-100 || true)"; fpic c4-in-tasks
+          front; ax xpress Tasks >/dev/null 2>&1; sleep 4; line "Calendar: the same task in Tasks: $(ax find 'Calendar click task' 2>/dev/null | head -1 | cut -c1-100 || true)"; fpic c4-in-tasks
 
           echo "-- Share on a note: the one sheet (sharing a page is off on the server tonight)"
-          front; kc 18 "option down, command down"; sleep 3; keys n "command down"; sleep 2; typed "Shared from the 1.41.0 check"; sleep 3
+          front; ax xpress Notes >/dev/null 2>&1; sleep 3; keys n "command down"; sleep 2; typed "Shared from the 1.41.0 check"; sleep 3
           sh=$(ax xpress 'Share…' 2>&1 | head -1)
           [[ "$sh" == pressed* ]] || { ax xpress 'More' >/dev/null 2>&1; sleep 2; sh="More, then $(ax xpress Share 2>&1 | head -1)"; }
           sleep 4; fpic s1-share; fdump s1
