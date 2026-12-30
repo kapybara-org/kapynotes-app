@@ -826,6 +826,28 @@ void main() {
         CalendarWriteOutcome.refused,
         reason: 'a series with no zone of its own is never guessed at',
       );
+
+      // This Monday was moved to 09:00 on its own; three hours later is still
+      // Monday for it, but Tuesday 01:30 for the series.
+      sent.clear();
+      final moved = mine(
+        work,
+        id: 's1',
+        occurrenceId: 's1_20261208T033000Z',
+        occurrence: monday,
+        start: DateTime.utc(2026, 12, 7, 14),
+      );
+      answers.addAll([item('s1_20261208T033000Z', 'v1'), series()]);
+      expect(
+        (await (await writer()).change(
+          moved,
+          later(moved, by: const Duration(hours: 3)),
+          span: CalendarSpan.all,
+        )).outcome,
+        CalendarWriteOutcome.refused,
+        reason: 'the series\' own day decides, not the occurrence that is open',
+      );
+      expect(sent.map((r) => r.method), ['GET', 'GET']);
     });
 
     test('all of a series stops when the occurrence changed since', () async {

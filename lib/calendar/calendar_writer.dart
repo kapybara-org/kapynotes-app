@@ -161,14 +161,14 @@ CalendarWriteResult? calendarRefusal(
 Duration seriesShift(CalendarEvent event, CalendarChange to) =>
     to.start.difference(event.start);
 
-/// Whether [event] moved to [to] keeps its day in [zone], the IANA zone its
-/// series repeats in, so the series' rule still names its days; false for a
-/// zone this doesn't know.
-bool sameDayIn(String? zone, CalendarEvent event, CalendarChange to) {
+/// Whether a series' start [from] moved to [to] keeps its day in [zone], the
+/// IANA zone the series repeats in, so its rule still names its days; false
+/// for a zone this doesn't know.
+bool sameDayIn(String? zone, DateTime from, DateTime to) {
   final id = AppTimeZones.normalize(zone);
   if (id == null) return false;
-  return calendarDayText(AppTimeZones.convert(event.start, id)) ==
-      calendarDayText(AppTimeZones.convert(to.start, id));
+  return calendarDayText(AppTimeZones.convert(from, id)) ==
+      calendarDayText(AppTimeZones.convert(to, id));
 }
 
 /// `YYYY-MM-DD` for an all-day date.
