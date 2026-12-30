@@ -578,6 +578,23 @@ void main() {
       expect(find.text('Recording · 10 min'), findsOneWidget);
     });
 
+    testWidgets('a recording under a minute says its seconds', (tester) async {
+      final short = NoteMeetingRef(
+        offset: 0,
+        hash: 'meeting-20270108T101500-a9ee088e',
+        key: Uint8List(32),
+        startedAt: DateTime(2027, 1, 8, 10, 15).millisecondsSinceEpoch,
+        durationMs: 15000,
+        stage: MeetingNoteStage.done,
+        device: _device,
+      );
+      await pump(
+        tester,
+        MeetingRecordedChip(ref: short, noteId: 'n', phone: false),
+      );
+      expect(find.text('Recording · 15 sec'), findsOneWidget);
+    });
+
     test('a time after the start reads as a time into the sound, and back; '
         'the export\'s stamps are the sound\'s (KAP-1092)', () {
       final ref = _ref(durationMs: 58730, outline: _outline);

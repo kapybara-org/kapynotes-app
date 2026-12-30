@@ -541,6 +541,109 @@ void main() {
     });
   });
 
+  group('nothing heard from start to end', () {
+    Future<void> silence([int levels = 5]) async {
+      for (var i = 0; i < levels; i++) {
+        audio.soundLevel(0);
+      }
+      await settle();
+    }
+
+    test(
+      'a recording silent on both tracks keeps no file, and says why',
+      () async {
+        await recorder.record();
+        audio.play(const Duration(seconds: 15));
+        await silence();
+        await recorder.stop();
+
+        final ended = recorder.value as Ended;
+        expect(ended.tracks, isNull);
+        expect(root.listSync(recursive: true), isEmpty);
+        expect(ended.reason, EndReason.silent);
+      },
+    );
+
+    test('one that ends with its call, or unanswered, is the same', () async {
+      audio.startCall(_zoom);
+      await settle();
+      await recorder.record();
+      audio.play(const Duration(seconds: 3));
+      await silence();
+      audio.endCall(_zoom);
+      final ended = await whenEnded();
+      expect(ended.tracks, isNull);
+      expect(root.listSync(recursive: true), isEmpty);
+      expect(ended.reason, EndReason.silent);
+    });
+
+    test('any sound at all keeps it, however late or faint', () async {
+      await recorder.record();
+      audio.play(const Duration(seconds: 15));
+      await silence();
+      audio.soundLevel(MeetingRecorder.silenceCeiling * 2);
+      await silence();
+      await recorder.stop();
+
+      final ended = recorder.value as Ended;
+      expect(ended.reason, EndReason.stopped);
+      expect(ended.tracks, isNotNull);
+    });
+
+    test('kept when the platform says nothing of how loud it is', () async {
+      await recorder.record();
+      audio.play(const Duration(seconds: 15));
+      await recorder.stop();
+      expect((recorder.value as Ended).tracks, isNotNull);
+    });
+
+    test('stop and delete still says Deleted', () async {
+      await recorder.record();
+      await silence();
+      await recorder.stopAndDelete();
+      expect((recorder.value as Ended).reason, EndReason.deleted);
+    });
+
+    test('is said while recording, and unsaid once a sound comes', () async {
+      recorder.dispose();
+      recorder = MeetingRecorder(
+        audio: audio,
+        folders: () async => root,
+        sense: CallSense(hold: Duration.zero),
+        nothingHeardFor: const Duration(milliseconds: 40),
+      );
+      await recorder.init();
+      await recorder.record();
+      audio.play(const Duration(seconds: 3));
+      await silence();
+      expect((recorder.value as Recording).nothingHeard, isFalse);
+      await settle(const Duration(milliseconds: 60));
+      expect((recorder.value as Recording).nothingHeard, isTrue);
+
+      audio.soundLevel(0.2);
+      await settle();
+      expect((recorder.value as Recording).nothingHeard, isFalse);
+      await settle(const Duration(milliseconds: 60));
+      expect((recorder.value as Recording).nothingHeard, isFalse);
+      await recorder.stop();
+      expect((recorder.value as Ended).tracks, isNotNull);
+    });
+
+    test('is not said where the platform sends no levels', () async {
+      recorder.dispose();
+      recorder = MeetingRecorder(
+        audio: audio,
+        folders: () async => root,
+        sense: CallSense(hold: Duration.zero),
+        nothingHeardFor: const Duration(milliseconds: 20),
+      );
+      await recorder.init();
+      await recorder.record();
+      await settle(const Duration(milliseconds: 60));
+      expect((recorder.value as Recording).nothingHeard, isFalse);
+    });
+  });
+
   group('a call moving to a new process', () {
     const helper = CallApp(
       pid: 778,

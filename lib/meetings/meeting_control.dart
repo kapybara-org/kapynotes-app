@@ -79,6 +79,7 @@ class ControlLive extends ControlFace {
     required this.meeting,
     required this.roomOnly,
     required this.callSilent,
+    this.nothingHeard = false,
     this.unwritten,
   });
 
@@ -105,6 +106,9 @@ class ControlLive extends ControlFace {
 
   /// The call's track hears only silence while others play.
   final bool callSilent;
+
+  /// Neither the microphone nor the computer's sound has been heard yet.
+  final bool nothingHeard;
 }
 
 /// Nobody has been heard for a while: "Still in the call?", with Keep
@@ -134,9 +138,17 @@ class ControlFailed extends ControlFace {
 }
 
 /// The recording was stopped and deleted: nothing is kept. Shown for
-/// [MeetingControl.deletedFor].
+/// [MeetingControl.deletedFor]. When [nothingHeard], it was thrown away
+/// for having heard no sound from start to end, and shows for
+/// [MeetingControl.nothingHeardShownFor]; [onlyMicrophone] when the
+/// computer's sound wasn't recorded.
 class ControlDeleted extends ControlFace {
-  const ControlDeleted();
+  const ControlDeleted({
+    this.nothingHeard = false,
+    this.onlyMicrophone = false,
+  });
+  final bool nothingHeard;
+  final bool onlyMicrophone;
 }
 
 /// A recording that just ended being written up: small, with how long it
@@ -266,6 +278,9 @@ class MeetingControl extends ChangeNotifier {
   /// How long Deleted stays.
   static const Duration deletedFor = Duration(seconds: 3);
 
+  /// How long Nothing was heard stays: long enough to read why.
+  static const Duration nothingHeardShownFor = Duration(seconds: 10);
+
   /// How long a recording that couldn't start says so, unless it offers
   /// Settings, which stays until closed. Paused while pointed at.
   static const Duration failedFor = Duration(seconds: 10);
@@ -301,6 +316,7 @@ class MeetingControl extends ChangeNotifier {
   bool _open = false;
   bool _menu = false;
   bool _deleted = false;
+  ({bool onlyMicrophone})? _nothingHeard;
   bool _copied = false;
   bool _splitting = false;
   ({MeetingAudioError error, bool splitKept})? _failure;
@@ -641,6 +657,9 @@ class MeetingControl extends ChangeNotifier {
           recheckLanguage();
         }
       case Recording():
+        if (state.nothingHeard && !(last is InProgress && last.nothingHeard)) {
+          _open = true;
+        }
         _stopsAt = state.stillThere
             ? (_stopsAt ?? now.add(recorder.stillThereFor))
             : null;
@@ -667,13 +686,24 @@ class MeetingControl extends ChangeNotifier {
         _unhover();
         _menu = false;
         _meeting = null;
-        if (reason == EndReason.deleted) {
+        if (reason == EndReason.deleted || reason == EndReason.silent) {
           _deleted = true;
+          _nothingHeard = reason == EndReason.silent
+              ? (
+                  onlyMicrophone:
+                      last is InProgress &&
+                      last.hearing == MeetingHearing.roomOnly,
+                )
+              : null;
           _deletedTimer?.cancel();
-          _deletedTimer = Timer(deletedFor, () {
-            _deleted = false;
-            _rebuild();
-          });
+          _deletedTimer = Timer(
+            _nothingHeard == null ? deletedFor : nothingHeardShownFor,
+            () {
+              _deleted = false;
+              _nothingHeard = null;
+              _rebuild();
+            },
+          );
         }
     }
     _rebuild();
@@ -686,6 +716,7 @@ class MeetingControl extends ChangeNotifier {
     _recordedBefore = Duration.zero;
     _since = now;
     _deleted = false;
+    _nothingHeard = null;
     _deletedTimer?.cancel();
     _failure = null;
     _failedTimer?.cancel();
@@ -771,7 +802,10 @@ class MeetingControl extends ChangeNotifier {
         failure.error,
         splitKept: failure.splitKept,
       ),
-      _ when _deleted && state is! InProgress => const ControlDeleted(),
+      _ when _deleted && state is! InProgress => ControlDeleted(
+        nothingHeard: _nothingHeard != null,
+        onlyMicrophone: _nothingHeard?.onlyMicrophone ?? false,
+      ),
       Asked(:final call) => ControlAsking(
         call,
         _meeting,
@@ -792,19 +826,21 @@ class MeetingControl extends ChangeNotifier {
         recorded: _recorded,
         unwritten: _unwritten,
       ),
-      InProgress(:final roomOnly, :final callSilent) => ControlLive(
-        offTheRecord: state is OffTheRecord,
-        time: state is OffTheRecord
-            ? clock.now().difference(_since ?? clock.now())
-            : _recorded,
-        open: _open || _hovered,
-        menu: _menu,
-        lineCopied: _copied,
-        meeting: _meeting,
-        roomOnly: roomOnly != null,
-        callSilent: callSilent,
-        unwritten: _unwritten,
-      ),
+      InProgress(:final roomOnly, :final callSilent, :final nothingHeard) =>
+        ControlLive(
+          offTheRecord: state is OffTheRecord,
+          time: state is OffTheRecord
+              ? clock.now().difference(_since ?? clock.now())
+              : _recorded,
+          open: _open || _hovered,
+          menu: _menu,
+          lineCopied: _copied,
+          meeting: _meeting,
+          roomOnly: roomOnly != null,
+          callSilent: callSilent,
+          nothingHeard: nothingHeard,
+          unwritten: _unwritten,
+        ),
       NotRecording() || Ended() when _ready != null => ControlReady(_ready!),
       NotRecording() ||
       Ended() when _writing != null => _writingFace(_writing!),

@@ -6,7 +6,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../meetings/meeting_control.dart';
+import '../meetings/meeting_recorder.dart';
 import '../meetings/meeting_prefs.dart';
+import 'platform.dart';
 
 /// The screen the control shows on: its notch, where it has one.
 class ControlScreen {
@@ -39,7 +41,8 @@ class ControlScreen {
 /// holding a view on this engine, which
 /// MeetingControlView draws into. It is on screen exactly while
 /// [MeetingControl.face] shows something, the size of what it shows, at the
-/// place the person chose.
+/// place the person chose; on Windows and Linux it steps aside for a
+/// recording under way while Kapy Notes is in front ([_stepsAside]).
 class MeetingControlPanel extends ChangeNotifier with WidgetsBindingObserver {
   MeetingControlPanel({
     required this.control,
@@ -48,6 +51,10 @@ class MeetingControlPanel extends ChangeNotifier with WidgetsBindingObserver {
   }) : _channel = channel {
     _channel.setMethodCallHandler(_onNativeCall);
     WidgetsBinding.instance.addObserver(this);
+    if (AppPlatform.isWindows) {
+      _front =
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    }
     control.addListener(_follow);
     prefs.addListener(_follow);
     _follow();
@@ -69,6 +76,27 @@ class MeetingControlPanel extends ChangeNotifier with WidgetsBindingObserver {
   ControlScreen _screen = const ControlScreen();
   Completer<void>? _arrival;
   bool? _supported;
+
+  /// Kapy Notes' own window is the one in front. Windows says so through
+  /// the app's lifecycle; Linux, where a window manager may call a window
+  /// in front that isn't, through the control's channel.
+  bool _front = false;
+
+  /// While Kapy Notes is in front, the recording under way is the window's
+  /// own, at the top of the page with its time and Stop, and the control
+  /// would only cover the window's title and tabs. It comes back as soon as
+  /// another app is in front. A Mac's control sits in the menu bar, clear
+  /// of every window.
+  bool get _stepsAside =>
+      _front &&
+      control.recorder.value is InProgress &&
+      switch (control.face) {
+        ControlStarted() || ControlLive() => true,
+        _ => false,
+      };
+
+  /// Whether the control should be on screen.
+  bool get _wanted => control.face is! ControlHidden && !_stepsAside;
 
   ControlScreen get screen => _screen;
 
@@ -122,7 +150,7 @@ class MeetingControlPanel extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _follow() {
-    final visible = control.face is! ControlHidden;
+    final visible = _wanted;
     if (visible && !_shown && !_showing) {
       unawaited(_show());
     } else if (!visible && (_shown || _showing)) {
@@ -153,8 +181,14 @@ class MeetingControlPanel extends ChangeNotifier with WidgetsBindingObserver {
     if (!_supported!) return _unseen();
     _showing = true;
     _place = prefs.place;
-    _screen = ControlScreen.from(await _ask<Object>('screen'));
+    final screen = await _ask<Object>('screen');
+    _screen = ControlScreen.from(screen);
+    if (screen case {'front': final bool front}) _front = front;
     notifyListeners();
+    if (!_wanted) {
+      _showing = false;
+      return;
+    }
     final id = await _ask<int>('show', _placement());
     if (id == null) {
       _showing = false;
@@ -163,7 +197,7 @@ class MeetingControlPanel extends ChangeNotifier with WidgetsBindingObserver {
     _viewId = id;
     final drawn = await _drawn().timeout(showTimeout, onTimeout: () => false);
     _showing = false;
-    if (!drawn || control.face is ControlHidden) {
+    if (!drawn || !_wanted) {
       await _ask<void>('hide');
       if (!drawn) await _unseen();
       return;
@@ -214,12 +248,25 @@ class MeetingControlPanel extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> _placeNow() => _ask<void>('place', _placement());
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!AppPlatform.isWindows) return;
+    _front = state == AppLifecycleState.resumed;
+    _follow();
+  }
+
+  @override
   void didChangeMetrics() {
     if (view != null && !(_arrival?.isCompleted ?? true)) _arrival!.complete();
   }
 
   Future<Object?> _onNativeCall(MethodCall call) async {
-    if (call.method == 'hover') control.hover(call.arguments == true);
+    switch (call.method) {
+      case 'hover':
+        control.hover(call.arguments == true);
+      case 'front':
+        _front = call.arguments == true;
+        _follow();
+    }
     return null;
   }
 

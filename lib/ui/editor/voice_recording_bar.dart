@@ -155,6 +155,7 @@ class _VoiceRecordingBarState extends State<VoiceRecordingBar> {
                 onKeep: widget.onKeep,
                 onChooseMicrophone: widget.onChooseMicrophone,
                 onDiscard: widget.onCancel,
+                onStop: widget.onStop,
               );
             }
             return Row(
@@ -225,7 +226,8 @@ class _VoiceRecordingBarState extends State<VoiceRecordingBar> {
 /// A microphone that has given no sound at all: the clock stops where it was
 /// and the bar asks what to do, rather than counting up over nothing. Never
 /// decided for the person, because the recording carries on underneath and
-/// sound arriving takes the bar back to recording by itself.
+/// sound arriving takes the bar back to recording by itself. Stop stays
+/// where it always is, so one press there still ends the recording.
 class _SilentHold extends StatelessWidget {
   const _SilentHold({
     required this.status,
@@ -234,6 +236,7 @@ class _SilentHold extends StatelessWidget {
     this.onKeep,
     this.onChooseMicrophone,
     this.onDiscard,
+    this.onStop,
   });
 
   final String status;
@@ -245,10 +248,12 @@ class _SilentHold extends StatelessWidget {
   final VoidCallback? onKeep;
   final VoidCallback? onChooseMicrophone;
   final VoidCallback? onDiscard;
+  final VoidCallback? onStop;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final stop = _StopButton(onPressed: onStop);
     final style = TextStyle(
       fontSize: AppTypeScale.control,
       fontWeight: AppWeight.font(AppWeight.regular),
@@ -321,6 +326,8 @@ class _SilentHold extends StatelessWidget {
                   child: FittedBox(fit: BoxFit.scaleDown, child: onward),
                 ),
               ),
+              SizedBox(width: AppControlMetrics.footerButtonGap),
+              stop,
             ],
           ),
         ],
@@ -333,6 +340,8 @@ class _SilentHold extends StatelessWidget {
         discard,
         const SizedBox(width: 6),
         onward,
+        SizedBox(width: AppControlMetrics.footerButtonGap),
+        stop,
       ],
     );
   }

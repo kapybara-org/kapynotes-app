@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/meeting_control_panel.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/meetings/meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_control.dart';
 import 'package:kapy_notes/meetings/meeting_prefs.dart';
@@ -177,6 +178,104 @@ void main() {
     await tester.pump();
     expect((calls.last.arguments as Map)['place'], 'corner');
     expect(panel.aroundNotch, isFalse);
+  });
+
+  group('Kapy Notes in front', () {
+    Future<void> shown(WidgetTester tester) async {
+      native(tester);
+      answers['isSupported'] = (_) => true;
+      answers['show'] = (_) => tester.view.viewId;
+      make();
+      await tester.pumpWidget(
+        wrapWithView: false,
+        MeetingControlView(
+          panel: panel,
+          control: control,
+          level: ValueNotifier(0),
+          onEditLine: () {},
+          onOpenNotes: (_) {},
+          onOpenNote: (_) {},
+          onShareNote: (_) {},
+          onMicrophoneSettings: () {},
+          increaseContrast: () => false,
+          contrastChanges: const _NoChanges(),
+        ),
+      );
+    }
+
+    Future<void> front(WidgetTester tester, bool front) async {
+      answers['screen'] = (_) => {'front': front};
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        _channel.name,
+        _channel.codec.encodeMethodCall(MethodCall('front', front)),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Recording recording() => Recording(
+      call: null,
+      startedAt: DateTime.now(),
+      hearing: MeetingHearing.callAndRoom,
+    );
+
+    testWidgets('on Linux a recording steps aside for the window’s own, never '
+        'over its title or tabs, and is back with another app in front', (
+      tester,
+    ) async {
+      await shown(tester);
+      answers['screen'] = (_) => {'front': true};
+      recorder.value = recording();
+      await tester.pumpAndSettle();
+      expect(control.face, isA<ControlStarted>());
+      expect(methods(), isNot(contains('reveal')));
+      expect(panel.isShown, isFalse);
+
+      calls.clear();
+      await front(tester, false);
+      expect(methods(), containsAllInOrder(['show', 'reveal']));
+      expect(panel.isShown, isTrue);
+
+      await tester.pump(MeetingControl.startedFor);
+      await tester.pumpAndSettle();
+      expect(control.face, isA<ControlLive>());
+      await front(tester, true);
+      expect(methods().last, 'hide');
+      expect(panel.isShown, isFalse);
+
+      calls.clear();
+      recorder.value = const Ended(EndReason.silent, null);
+      await tester.pumpAndSettle();
+      expect(
+        control.face,
+        isA<ControlDeleted>(),
+        reason: 'what the window doesn’t say still shows',
+      );
+      expect(methods(), containsAllInOrder(['show', 'reveal']));
+      await tester.pump(MeetingControl.nothingHeardShownFor);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('on Windows the app’s own lifecycle says when it is in front', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await shown(tester);
+      recorder.value = recording();
+      await tester.pumpAndSettle();
+      expect(methods(), isNot(contains('show')));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pumpAndSettle();
+      expect(methods(), containsAllInOrder(['show', 'reveal']));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(methods().last, 'hide');
+      await tester.pump(MeetingControl.startedFor);
+      recorder.value = const NotRecording();
+      await tester.pumpAndSettle();
+    });
   });
 
   testWidgets('the Mac says when the pointer is over it', (tester) async {

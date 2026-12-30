@@ -718,8 +718,6 @@ void main() {
             find.byKey(const ValueKey('recording-discard-silent')),
           );
         } else {
-          await tester.tap(find.byKey(const ValueKey('recording-keep')));
-          await tester.pump();
           await tester.tap(find.byKey(const ValueKey('recording-stop')));
         }
         final told = find.text('Nothing saved: the microphone was silent');

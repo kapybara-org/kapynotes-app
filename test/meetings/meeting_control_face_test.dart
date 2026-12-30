@@ -386,6 +386,23 @@ void main() {
     await end(tester);
   });
 
+  testWidgets('hearing nothing opens the recording to say so; ending so '
+      'says why nothing is kept', (tester) async {
+    recorder.value = _recording();
+    await pump(tester);
+    await tester.pump(MeetingControl.startedFor);
+    await flow(tester);
+    expect(find.text('Not hearing anything yet'), findsNothing);
+    recorder.value = (recorder.value as Recording).copyWith(nothingHeard: true);
+    await flow(tester);
+    expect(find.text('Not hearing anything yet'), findsOneWidget);
+    recorder.value = const Ended(EndReason.silent, null);
+    await flow(tester);
+    expect(find.text('Nothing was heard'), findsOneWidget);
+    whole(tester, 'were silent the whole time');
+    await tester.pump(MeetingControl.nothingHeardShownFor);
+  });
+
   testWidgets('the level bars move a dozen times a second at most, and '
       'not at all while the level holds', (tester) async {
     recorder.value = _recording();
@@ -914,19 +931,19 @@ void main() {
       );
       expect(readyWords(holding(NotesHold.notes, todos: 1)), (
         title: 'Notes are ready',
-        sub: 'Standup · 1 min · 1 to-do',
+        sub: 'Standup · 20 sec · 1 to-do',
       ));
       expect(readyWords(holding(NotesHold.notes)), (
         title: 'Notes are ready',
-        sub: 'Standup · 1 min',
+        sub: 'Standup · 20 sec',
       ));
       expect(readyWords(holding(NotesHold.words, todos: 2)), (
         title: 'What was said is written down',
-        sub: 'Standup · 1 min',
+        sub: 'Standup · 20 sec',
       ));
       expect(readyWords(holding(NotesHold.recording)), (
         title: 'The recording is kept in a note',
-        sub: 'Standup · 1 min',
+        sub: 'Standup · 20 sec',
       ));
     });
 
