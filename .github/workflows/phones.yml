@@ -389,6 +389,27 @@ jobs:
           PHONE_FILE_MINUTES: 12
         run: bash tool/ci/phone_screenshots.sh "$UDID"
 
+      - name: The same on an iPad
+        if: ${{ !cancelled() }}
+        env:
+          PHONE_APP: build/ios/iphonesimulator/Runner.app
+          PHONE_TEST_FILE: ${{ runner.temp }}/phone-test
+          PHONE_FIRST_FILE_MINUTES: 15
+          PHONE_FILE_MINUTES: 12
+        run: |
+          mv build/screenshots build/iphone
+          xcrun simctl shutdown all
+          udid=$(xcrun simctl create tablet "iPad Pro 13-inch (M5)" com.apple.CoreSimulator.SimRuntime.iOS-27-2)
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl spawn "$udid" defaults write com.apple.keyboard.ContinuousPath KeyboardContinuousPathEnabled -bool false
+          code=0
+          bash tool/ci/phone_screenshots.sh "$udid" || code=$?
+          mv build/screenshots build/ipad
+          mkdir build/screenshots
+          mv build/iphone build/ipad build/screenshots/
+          exit "$code"
+
       - name: List the screenshots
         if: ${{ !cancelled() }}
         run: |
