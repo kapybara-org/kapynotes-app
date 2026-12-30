@@ -459,14 +459,51 @@ class Note {
   /// An untitled note is found by what it shows, its [name] and the lines
   /// under it, never by the "New Note" it still opens with (KAP-894). One
   /// with nothing under it shows "New Note", so it is found by that.
-  bool matches(String query) {
+  ///
+  /// [wordStart] learns whether a match has them there, until one has.
+  bool matches(String query, {WordStartCheck? wordStart}) {
     final terms = noteSearchTerms(query);
     if (terms.isEmpty) return true;
     final candidates = _findable().toList(growable: false);
-    return terms.every(
+    if (!terms.every(
       (term) =>
           candidates.any((candidate) => candidate.normalized.contains(term)),
-    );
+    )) {
+      return false;
+    }
+    if (wordStart != null && !wordStart.found) {
+      wordStart.found = terms.every(
+        (term) => candidates.any(
+          (candidate) => _startsAWord(candidate.normalized, term),
+        ),
+      );
+    }
+    return true;
+  }
+
+  static final _wordCharacter = RegExp(r'[\p{L}\p{M}\p{N}]', unicode: true);
+
+  /// Walks [text] itself, which takes half as long as [String.indexOf]: a
+  /// search none of whose notes starts a word with [term] reads all of them.
+  static bool _startsAWord(String text, String term) {
+    final first = term.codeUnitAt(0);
+    final anywhere = !_inAWord(term, 0);
+    final last = text.length - term.length;
+    for (var at = 0; at <= last; at++) {
+      if (text.codeUnitAt(at) != first || !text.startsWith(term, at)) continue;
+      if (anywhere || at == 0 || !_inAWord(text, at - 1)) return true;
+    }
+    return false;
+  }
+
+  /// Whether the character at [index] belongs to a word. Plain letters and
+  /// digits answer without the pattern, which every keystroke would otherwise
+  /// run for each match inside a word.
+  static bool _inAWord(String text, int index) {
+    final unit = text.codeUnitAt(index);
+    if (unit >= 128) return _wordCharacter.hasMatch(text[index]);
+    final lower = unit | 0x20;
+    return (lower >= 0x61 && lower <= 0x7a) || (unit >= 0x30 && unit <= 0x39);
   }
 
   /// What [matches] looks through, each piece lower-cased with its runs of
@@ -824,6 +861,13 @@ class Note {
       return null;
     }
   }
+}
+
+/// Whether any note a search found has every word of it at the start of a
+/// word, not only inside one, as "rent" is inside "current". The search fills
+/// it in as it matches, so no note is gone through twice.
+class WordStartCheck {
+  bool found = false;
 }
 
 final RegExp _noteSearchToken = RegExp(r'"([^"]+)"|(\S+)');

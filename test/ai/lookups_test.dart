@@ -130,6 +130,26 @@ void main() {
     expect(lookups.read.keys, [world.ids['lease']]);
   });
 
+  test('find_notes without words keeps the latest changed first within a '
+      'day', () async {
+    final world = await _World.build();
+    for (var i = 0; i < 35; i++) {
+      final minute = i * 17 % 35;
+      world.now = DateTime(2026, 11, 29, 9, minute);
+      world.add('note $minute', 'Note $minute');
+    }
+    final (found, _) = await run(world.lookups(), 'find_notes', {'limit': 40});
+    expect(
+      [for (final note in found['notes']! as List) (note as Map)['title']],
+      [
+        for (var minute = 34; minute >= 0; minute--) 'Note $minute',
+        'Groceries',
+        'Lisbon trip',
+        'Rent agreement',
+      ],
+    );
+  });
+
   test(
     'a ref given out for a note that is Hidden since reads as not found',
     () async {
