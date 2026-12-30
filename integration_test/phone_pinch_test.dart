@@ -115,11 +115,14 @@ void main() {
     await screenshot('pinch-words-selected', device: true);
 
     final before = scroll.offset;
-    await tester.timedDragFrom(
-      box('Line 5 ').centerRight,
-      Offset(0, -note.rowHeight * 3),
-      const Duration(milliseconds: 600),
-    );
+    // The finger moves as it lands: a slow simulator can take so long over the
+    // first frame that a still finger counts as a long press.
+    final finger = await tester.startGesture(box('Line 5 ').centerRight);
+    for (var i = 0; i < 20; i++) {
+      await finger.moveBy(Offset(0, i == 0 ? -24 : -note.rowHeight / 5));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await finger.up();
     await tester.pumpAndSettle();
     expect(scroll.offset, greaterThan(before));
     expect(note.value.selection, selected);
@@ -147,7 +150,6 @@ void main() {
     final first = await tester.createGesture(pointer: 71);
     final second = await tester.createGesture(pointer: 72);
     await first.down(between - const Offset(50, 0));
-    await tester.pump(const Duration(milliseconds: 30));
     await second.down(between + const Offset(50, 0));
     for (var i = 1; i <= 20; i++) {
       await first.moveTo(between - Offset(50 + i * 2, 0));
