@@ -1282,8 +1282,14 @@ Future<String?> _tapByFeel(String device, String label) async {
 
   var seen = '';
   final until = DateTime.now().add(const Duration(seconds: 90));
-  for (var y = 400; y <= 850; y += 30) {
-    for (var x = 20; x <= 380; x += 40) {
+  // An iPhone's share sheet has its row of apps about two thirds down,
+  // under what is shared, so the rows from there down are read first. A
+  // cell there is 82 points wide, so a look every 80 across finds each.
+  for (final y in [
+    for (var y = 610; y <= 850; y += 30) y,
+    for (var y = 580; y >= 400; y -= 30) y,
+  ]) {
+    for (var x = 20; x <= 380; x += 80) {
       if (DateTime.now().isAfter(until)) {
         return 'no $label by feel in 90 s, up to $x,$y$seen';
       }
