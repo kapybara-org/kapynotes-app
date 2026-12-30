@@ -252,6 +252,22 @@ class _EvaluatedLine {
   );
 }
 
+/// What a note's taxes were worked out on so far, so that the same tax
+/// never counts an amount twice and no tax counts another.
+class _Charges {
+  /// The lines each name is built from, its own among them.
+  final built = <String, Set<int>>{};
+
+  /// The lines of the taxes the total took in.
+  final taxes = <int>{};
+
+  /// The lines each tax was worked out on.
+  final taxedOn = <String, Set<int>>{};
+
+  /// The lines each charge the total took in was worked out on.
+  final on = <int, Set<int>>{};
+}
+
 /// Evaluates a note, one line at a time, against a scope that carries
 /// forward — so `subtotal = 42` on line 1 is usable on line 7.
 ///
@@ -368,6 +384,9 @@ class CalcEngine {
     // The lines a later line carries on, which still show what they say.
     final carried = <int>{};
     final totalsAt = <int, bool>{};
+    // The names lines without a colon gave, as `rent 1200` does.
+    final plain = <String>{};
+    final charges = _Charges();
     final pass = _memo.begin(body);
     final cover = _coverByTotal(pass.lines, titled: titled);
 
@@ -408,17 +427,48 @@ class CalcEngine {
         // not count again.
         if (evaluated.tax case (:final name, :final amount, :final base)?) {
           scope.addTax(name, amount, base);
+          charges.taxes.add(i);
+          (charges.taxedOn[name] ??= {}).addAll([
+            for (final entry in scope.counted)
+              if (entry.line < i) entry.line,
+          ]);
+        }
+        var node = evaluated.node;
+        if (_plainName(pass.lines[i], evaluated, scope, plain)
+            case final name?) {
+          scope[name] = evaluated.result.value;
+          scope.markLabel(name);
+          plain.add(name);
+          node = AssignNode(name, node!, item: true);
+        } else if (node case AssignNode(:final name)) {
+          plain.remove(name);
+        }
+        if (node case AssignNode(:final name, :final value)) {
+          charges.built[name] = {
+            i,
+            for (final read in Contribution.namesIn(value))
+              ...?charges.built[read],
+          };
         }
         scope.record(
           i,
           evaluated.result.value,
-          Contribution.of(
-            evaluated.node,
-            evaluated.result.value,
-            readsAggregate: evaluated.readsAggregate && !carries,
-            owner: scope.liveOwner,
-            valueOf: (name) => scope[name],
-          ),
+          _percentCharge(
+                pass.lines[i],
+                i,
+                node,
+                evaluated,
+                evaluator,
+                scope,
+                charges,
+              ) ??
+              Contribution.of(
+                node,
+                evaluated.result.value,
+                readsAggregate: evaluated.readsAggregate && !carries,
+                owner: scope.liveOwner,
+                valueOf: (name) => scope[name],
+              ),
           counts: evaluated.counts,
         );
       }
@@ -449,19 +499,27 @@ class CalcEngine {
     // number is money in a total of money, as `rent: 1200` under `5 lakh
     // INR` is, and adds nothing to any other.
     if (lastTotal < 0) {
-      scope.drop({
+      final dropped = {
         for (final line in quiet)
           if (results[line]!.value case QuantityValue(
             :final unit,
           ) when !unit.isCurrency)
             line,
-      });
+      };
       if (!scope.totalsMoney) {
-        scope.drop({
+        dropped.addAll([
           for (final line in quiet)
             if (results[line]!.value is! QuantityValue) line,
-        });
+        ]);
       }
+      scope.drop(dropped);
+      // A charge goes with the amounts it was worked out on, where the
+      // total adds none of them.
+      final left = {for (final entry in scope.counted) entry.line};
+      scope.drop({
+        for (final MapEntry(key: line, value: on) in charges.on.entries)
+          if (on.any(dropped.contains) && !on.any(left.contains)) line,
+      });
     }
     for (final line in quiet) {
       final result = results[line]!;
@@ -1056,9 +1114,14 @@ class CalcEngine {
   bool _isExplicitLabelToken(Token token, CalcScope scope) {
     if (token.type == TokenType.unknown) return true;
     if (token.type != TokenType.identifier) return false;
-    final name = token.text.toLowerCase();
-    return !scope.defines(token.text) &&
-        !calcKeywords.contains(name) &&
+    return !scope.defines(token.text) && _isOwnWord(token.text);
+  }
+
+  /// Whether [word] means nothing to the calculator, so a note can make it
+  /// a name of its own.
+  bool _isOwnWord(String word) {
+    final name = word.toLowerCase();
+    return !calcKeywords.contains(name) &&
         !aggregateNames.contains(name) &&
         !mathConstants.contains(name) &&
         !temporalNames.contains(name) &&
@@ -1847,6 +1910,135 @@ class CalcEngine {
         tax: tax ? (name: word, amount: charge, base: base) : null,
       ),
     );
+  }
+
+  /// A tax, a service charge or a tip worked out as a percentage of amounts
+  /// above it, as `Tax: 10% of Subtotal` and `Tip 15% of Bill` are, with a
+  /// colon or without: the total takes it in, and a discount worked out so
+  /// it takes off. As with `VAT 20%`, the same tax never counts an amount
+  /// twice and no tax counts another. Null where [line] is no such charge.
+  Contribution? _percentCharge(
+    String line,
+    int index,
+    Node? node,
+    _EvaluatedLine evaluated,
+    Evaluator evaluator,
+    CalcScope scope,
+    _Charges charges,
+  ) {
+    if (evaluated.readsAggregate || !_isAmount(evaluated.result.value)) {
+      return null;
+    }
+    final (name, expression) = switch (node) {
+      AssignNode(:final name, :final value) => (name, value),
+      _ => (null, node),
+    };
+    final base = switch (expression) {
+      BinaryNode(op: 'of' || '*', left: PercentNode(), :final right) => right,
+      BinaryNode(op: '*', :final left, right: PercentNode()) => left,
+      _ => null,
+    };
+    if (base == null) return null;
+    final reads = Contribution.namesIn(base);
+    if (reads.isEmpty || reads.any((read) => scope[read] == null)) return null;
+    final word = _chargeName(line);
+    if (word == null) return null;
+    final value = evaluated.result.value;
+    final on = {for (final read in reads) ...?charges.built[read]};
+    if (_tax.hasMatch(word)) {
+      if (on.any(charges.taxes.contains)) {
+        return Contribution(
+          defines: name,
+          skipped: "Not added: tax isn't added on tax",
+        );
+      }
+      if (charges.taxedOn[word] case final taxed? when on.any(taxed.contains)) {
+        return Contribution(
+          defines: name,
+          skipped: 'Not added again: this amount is taxed above',
+        );
+      }
+      charges.taxes.add(index);
+      (charges.taxedOn[word] ??= {}).addAll(on);
+      try {
+        scope.addTax(word, value, evaluator.evaluate(base));
+      } on CalcError {
+        // What it is worked out on is a sum the note can't redo here.
+      }
+    }
+    charges.on[index] = on;
+    return Contribution(
+      amount: word == 'discount' ? Arith.negate(value) : value,
+      defines: name,
+    );
+  }
+
+  /// The tax, service charge, tip or discount [line] is named for, lower
+  /// case: the words before its colon, or without one before its amount.
+  static String? _chargeName(String line) {
+    final item = line.trim().replaceFirst(_listMarks, '');
+    final colon = item.indexOf(':');
+    final label = colon >= 0
+        ? item.substring(0, colon)
+        : item.substring(
+            0,
+            item.indexOf(RegExp(r'[0-9]')).clamp(0, item.length),
+          );
+    final word = label.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+    return _chargeNames.hasMatch(word) ? word : null;
+  }
+
+  static final _chargeNames = RegExp(
+    '^(?:$_taxWords|service charge|tip|discount)\$',
+  );
+
+  static bool _isAmount(CalcValue value) => switch (value) {
+    NumberValue(:final value) ||
+    FormattedNumberValue(:final value) ||
+    QuantityValue(:final value) => value.isFinite,
+    _ => false,
+  };
+
+  /// The name a line without a colon gives the amount it shows, as
+  /// `Rent 1200` gives `Rent` as much as `Rent: 1200` does: one word, then
+  /// the amount. A name given with a colon or `=` keeps its value, and the
+  /// word stays free to label a later line. Null where [line] gives none.
+  String? _plainName(
+    String line,
+    _EvaluatedLine evaluated,
+    CalcScope scope,
+    Set<String> plain,
+  ) {
+    final node = evaluated.node;
+    if (node == null ||
+        node is AssignNode ||
+        evaluated.readsAggregate ||
+        evaluated.counts ||
+        !_isAmount(evaluated.result.value)) {
+      return null;
+    }
+    final tokens = Lexer(line.trim())
+        .tokenize()
+        .where((t) => t.isSignificant && t.type != TokenType.eof)
+        .toList();
+    if (tokens.length < 2 ||
+        tokens[0].type != TokenType.identifier ||
+        (tokens[1].type != TokenType.number &&
+            tokens[1].type != TokenType.currencySymbol) ||
+        tokens.any(
+          (t) =>
+              t.type == TokenType.operator && (t.text == ':' || t.text == '='),
+        )) {
+      return null;
+    }
+    final name = tokens[0].text;
+    if (!isAssignableName(name, ':') ||
+        !_isOwnWord(name) ||
+        (scope.defines(name) && !plain.contains(name)) ||
+        Contribution.namesIn(node).contains(name)) {
+      return null;
+    }
+    return name;
   }
 
   /// Whether [amount] is more than nothing, give or take what adding up
