@@ -32,6 +32,9 @@ class CalcScope {
   final Map<String, CalcValue> _variables = {};
   CalcValue? _prev;
 
+  /// The line [_prev] is from.
+  int? _prevLine;
+
   /// Every amount some line has added to the note's total, in line order.
   final List<CountedAmount> _entries = [];
 
@@ -128,6 +131,37 @@ class CalcScope {
     return _prev;
   }
 
+  /// The tax the lines so far have added, as `VAT 20%` and `+ 9% CGST` do,
+  /// which no later tax is worked out on.
+  CalcValue? get taxed {
+    _trace
+      ?.._readsTaxed = true
+      .._taxedSeen = _taxed;
+    return _taxed;
+  }
+
+  CalcValue? _taxed;
+
+  /// What the lines of the tax [name] so far were worked out on, which no
+  /// later line of it counts again.
+  CalcValue? taken(String name) {
+    final taken = _taken[name];
+    _trace?._takenSeen.putIfAbsent(name, () => taken);
+    return taken;
+  }
+
+  final Map<String, CalcValue> _taken = {};
+
+  /// Adds [amount] of the tax [name], worked out on [base], to the tax so
+  /// far.
+  void addTax(String name, CalcValue amount, CalcValue base) {
+    _taxed = _taxed == null ? amount : Arith.add(_taxed!, amount);
+    _taken[name] = switch (_taken[name]) {
+      final taken? => Arith.add(taken, base),
+      null => base,
+    };
+  }
+
   /// The note's total so far: what `total` and `sum` read.
   CalcValue? get runningSum {
     final sum = _total;
@@ -212,6 +246,7 @@ class CalcScope {
     bool counts = false,
   }) {
     _prev = value;
+    _prevLine = line;
     if (claim.skipped case final reason?) _skipped[line] = CountNote(reason);
     final name = claim.defines;
     final standsFor = <CountedAmount>{
@@ -261,6 +296,27 @@ class CalcScope {
     } else {
       _owners[name] = holds;
     }
+  }
+
+  /// Takes out of the total what line [line] carries on, so that its own
+  /// amount stands in their place: the line above, as `+ 12` carries on
+  /// `100`, or with [all] every amount so far, as `+ 20% VAT` carries on
+  /// the whole quote.
+  /// Returns the lines it took out.
+  Set<int> carryOn(int line, {required bool all}) {
+    final carried = <int>{};
+    // Amounts are in line order, so the line above's are at the end.
+    for (var i = _entries.length - 1; i >= 0; i--) {
+      final entry = _entries[i];
+      if (!all && entry.line != _prevLine) {
+        if (entry.line < (_prevLine ?? 0)) break;
+        continue;
+      }
+      if (!entry.live) continue;
+      _retire(entry, line, 'used as a base by line ${line + 1}');
+      carried.add(entry.line);
+    }
+    return carried;
   }
 
   /// Whether the total holds nothing but headcounts that money was
@@ -526,8 +582,12 @@ class CalcScope {
     }
     if ((trace._readsPrev && !_same(_prev, trace._prevSeen)) ||
         (trace._readsSum && !_same(_total, trace._sumSeen)) ||
-        (trace._readsCount && _totalCount != trace._countSeen)) {
+        (trace._readsCount && _totalCount != trace._countSeen) ||
+        (trace._readsTaxed && !_same(_taxed, trace._taxedSeen))) {
       return false;
+    }
+    for (final MapEntry(key: name, value: seen) in trace._takenSeen.entries) {
+      if (!_same(_taken[name], seen)) return false;
     }
     if (trace._wrote.isNotEmpty) {
       trace._wrote.forEach(
@@ -630,6 +690,11 @@ class ScopeTrace {
   CalcValue? _sumSeen;
   bool _readsCount = false;
   int _countSeen = 0;
+  bool _readsTaxed = false;
+  CalcValue? _taxedSeen;
+
+  /// The taxes whose amounts taken so far the line read, and the amounts.
+  final Map<String, CalcValue?> _takenSeen = {};
   bool _unrepeatable = false;
 
   void _sawDefined(String name, bool defined) {
