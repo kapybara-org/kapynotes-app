@@ -468,7 +468,10 @@ Future<String?> _act(String device, String action) async {
     return null;
   }
   if (_isSimulator(device)) {
-    if (action.startsWith('share') || action == 'back') {
+    // Not before share: or back, which run while Kapy Notes is behind
+    // another app: a look there could outlast the time iOS gives it before
+    // suspending it, and the test in it could then never ask to come back.
+    if (action.startsWith('share-sheet')) {
       await _refusePhotosNotifications(device);
     }
     return switch (action) {
@@ -500,7 +503,10 @@ Future<String?> _act(String device, String action) async {
         'home',
       ).then((error) async => error ?? await press('home')),
       'other-app' => simctl(['launch', device, 'com.apple.Preferences']),
-      'back' => simctl(['launch', device, _app]),
+      'back' => simctl(['launch', device, _app]).then((error) async {
+        if (error == null) await _refusePhotosNotifications(device);
+        return error;
+      }),
       _ when action.startsWith('share:') => _shareInGroup(
         device,
         action.substring(6).split(','),
@@ -514,7 +520,6 @@ Future<String?> _act(String device, String action) async {
         device,
         action.substring(19),
         answer,
-        touch,
       ),
       _ when action.startsWith('share-sheet:') => _shareFromPhotos(
         device,
@@ -1149,15 +1154,14 @@ Future<String?> _shareFromSafari(
   String device,
   String request,
   Future<String?> Function(String label) answer,
-  Future<String?> Function(int x, int y) touch,
 ) async {
   final [button, mode, ...] = [...request.split('|'), '', ''];
-  final ({String what, int x, int y})? press = switch (button) {
-    'ask' => (what: 'pressing Ask Kapy', x: 201, y: 754),
-    'note' => (what: 'pressing Add to Notes', x: 201, y: 816),
+  final label = switch (button) {
+    'ask' => 'Ask Kapy',
+    'note' => 'Add to Notes',
     _ => null,
   };
-  if (press == null) return 'no button "$button"';
+  if (label == null) return 'no button "$button"';
   final shot = mode == 'dark'
       ? 'share-sheet-link-dark-iphone'
       : 'share-sheet-link-iphone';
@@ -1171,19 +1175,25 @@ Future<String?> _shareFromSafari(
   Future<String> screen() async =>
       '${(await Process.run('axe', ['describe-ui', '--udid', device])).stdout}';
 
-  Future<String?> step(String what, Future<String?> Function() act) async {
-    for (var attempt = 0; attempt < 5; attempt++) {
+  Future<String?> step(
+    String what,
+    Future<String?> Function() act, {
+    int attempts = 5,
+  }) async {
+    String? error;
+    for (var attempt = 0; attempt < attempts; attempt++) {
       await _refusePhotosNotifications(device);
-      if (await act() == null) {
-        await Future<void>.delayed(const Duration(seconds: 2));
-        return null;
-      }
+      error = await act();
       await Future<void>.delayed(const Duration(seconds: 2));
+      if (error == null) return null;
     }
     final labels = RegExp(
       r'"AXLabel" : "([^"]*)"',
     ).allMatches(await screen()).map((label) => label[1]).toSet();
-    stderr.writeln('The screen when $what failed: ${labels.join(' | ')}');
+    stderr.writeln(
+      'The screen when $what failed ($error): ${labels.join(' | ')}',
+    );
+    await _readScreen(device, 'share-sheet-safari-failed');
     return 'could not $what';
   }
 
@@ -1207,20 +1217,159 @@ Future<String?> _shareFromSafari(
         return answer('Share');
       }) ??
       await step('choose Kapy Notes', () async {
-        if (await answer('Kapy Notes') == null) return null;
-        // Past the apps in the row, under More at its end.
-        await answer('More');
-        await Future<void>.delayed(const Duration(seconds: 2));
-        return answer('Kapy Notes');
-      }) ??
+        final named = await answer('Kapy Notes');
+        if (named == null) return null;
+        final felt = await _tapByFeel(device, 'Kapy Notes');
+        return felt == null ? null : '$named; $felt';
+      }, attempts: 1) ??
       await Future<void>.delayed(
         const Duration(seconds: 4),
       ).then((_) => _readScreen(device, shot)) ??
-      await touch(press.x, press.y);
+      // A link's sheet keeps its buttons under its tile, wherever that
+      // ends, so they are found by their names.
+      await step('press $label', () async {
+        final named = await answer(label);
+        if (named == null) return null;
+        final felt = await _tapByFeel(
+          device,
+          label,
+          rows: [for (var y = 100; y <= 850; y += 30) y],
+        );
+        return felt == null ? null : '$named; $felt';
+      }, attempts: 1);
   final error = sent ?? await _waitForKapyNotes(device);
   if (error == null) return null;
   await _shareExtensionLog(device);
   return await xcrun(['simctl', 'launch', device, _app]) ?? error;
+}
+
+/// Taps what is labelled [label] on simulator [device], found by asking AXe
+/// what is at one point after another down the lower half of the screen.
+/// AXe's read of Safari's tree has left Safari's share sheet out while it was
+/// up, so a label tap could not find anything on it. What AXe gives for a
+/// point is the element there with everything inside it, so [label] inside it
+/// is tapped at the middle of its own frame, once a look there finds it.
+Future<String?> _tapByFeel(
+  String device,
+  String label, {
+  List<int>? rows,
+}) async {
+  bool named(Map<String, dynamic>? node) => node?['AXLabel'] == label;
+  Rectangle<num>? frameOf(Map<String, dynamic>? node) =>
+      switch (node?['frame']) {
+        {
+          'x': final num x,
+          'y': final num y,
+          'width': final num w,
+          'height': final num h,
+        } =>
+          Rectangle(x, y, w, h),
+        _ => null,
+      };
+  Point<num> middle(Rectangle<num> frame) =>
+      Point(frame.left + frame.width / 2, frame.top + frame.height / 2);
+
+  // A look after the tap only goes in the log: what came up over Safari
+  // can be missing from AXe's read, as Safari's sheet was, so a tap that
+  // worked could still read as [label].
+  Future<String?> tapAt(Point<num> point) async {
+    final where = '${point.x.round()},${point.y.round()}';
+    stderr.writeln('Tapping $label at $where');
+    final tapped = await Process.run('axe', [
+      'tap',
+      '-x',
+      '${point.x.round()}',
+      '-y',
+      '${point.y.round()}',
+      '--udid',
+      device,
+    ]);
+    if (tapped.exitCode != 0) return 'axe tap: ${tapped.stderr}'.trim();
+    await Future<void>.delayed(const Duration(seconds: 3));
+    final after = await _elementsAt(device, point);
+    if (named(after?.firstOrNull)) {
+      stderr.writeln('$label still reads at $where 3 s after the tap');
+    }
+    return null;
+  }
+
+  var seen = '';
+  final until = DateTime.now().add(const Duration(seconds: 90));
+  // An iPhone's share sheet has its row of apps about two thirds down,
+  // under what is shared, so the rows from there down are read first. A
+  // cell there is 82 points wide, so a look every 80 across finds each.
+  for (final y
+      in rows ??
+          [
+            for (var y = 610; y <= 850; y += 30) y,
+            for (var y = 580; y >= 400; y -= 30) y,
+          ]) {
+    for (var x = 20; x <= 380; x += 80) {
+      if (DateTime.now().isAfter(until)) {
+        return 'no $label by feel in 90 s, up to $x,$y$seen';
+      }
+      final there = await _elementsAt(device, Point(x, y));
+      if (there == null || there.isEmpty) continue;
+      if (named(there.first)) {
+        final frame = frameOf(there.first);
+        return tapAt(
+          frame != null && frame.containsPoint(Point(x, y))
+              ? middle(frame)
+              : Point(x, y),
+        );
+      }
+      for (final node in there.skip(1).where(named)) {
+        final frame = frameOf(node);
+        if (frame == null) continue;
+        final at = await _elementsAt(device, middle(frame));
+        final found = at?.firstOrNull;
+        final inside = frameOf(found);
+        if (named(found) ||
+            (inside != null && frame.containsRectangle(inside))) {
+          return tapAt(middle(frame));
+        }
+        seen =
+            '; $label is inside what is at $x,$y, framed $frame, but at its '
+            'middle is ${found?['AXLabel'] ?? found?['type']} framed $inside';
+        stderr.writeln(seen.substring(2));
+      }
+    }
+  }
+  return 'no $label by feel$seen';
+}
+
+/// Every element AXe finds at [point] of simulator [device]: the one there
+/// first, then what is inside it. Null if AXe gave nothing in 15 s.
+Future<List<Map<String, dynamic>>?> _elementsAt(
+  String device,
+  Point<num> point,
+) async {
+  final there = await _axeWithin([
+    'describe-ui',
+    '--point',
+    '${point.x.round()},${point.y.round()}',
+    '--udid',
+    device,
+  ]);
+  if (there == null) return null;
+  final Object? read;
+  try {
+    read = jsonDecode(there);
+  } on FormatException {
+    return null;
+  }
+  final all = <Map<String, dynamic>>[];
+  void visit(Object? node) {
+    if (node is List) {
+      node.forEach(visit);
+    } else if (node is Map<String, dynamic>) {
+      all.add(node);
+      visit(node['children']);
+    }
+  }
+
+  visit(read);
+  return all;
 }
 
 /// Answers Photos' question about sending notifications on simulator
