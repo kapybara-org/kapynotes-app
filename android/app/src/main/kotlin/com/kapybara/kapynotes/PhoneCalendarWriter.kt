@@ -26,7 +26,9 @@ import kotlin.math.roundToLong
  * Calendar ties an exception to its series only through the series' sync id,
  * so one occurrence of a series that never synced is refused; all
  * of a series is its own row, moved by `shiftMillis` and lasting
- * `lengthMillis`. The account's sync tells guests; nothing here can choose.
+ * `lengthMillis`, and never to another day in its `EVENT_TIMEZONE`, where
+ * its rule names its days. The account's sync tells guests; nothing here can
+ * choose.
  * [shape] reads the event as the channel's `events` would, for a change made
  * elsewhere.
  */
@@ -42,6 +44,7 @@ class PhoneCalendarWriter(
             val series = target.series
             val shift = (arguments["shiftMillis"] as? Number)?.toLong() ?: return@write null
             val length = (arguments["lengthMillis"] as? Number)?.toLong() ?: return@write null
+            if (!series.allDay && !sameDay(series.start, series.start + shift, series.timeZone)) return@write null
             val values = ContentValues().apply {
                 put(Events.TITLE, title)
                 put(Events.EVENT_LOCATION, location)
@@ -313,6 +316,19 @@ class PhoneCalendarWriter(
         }
 
         private fun eventUri(id: Long) = ContentUris.withAppendedId(Events.CONTENT_URI, id)
+
+        /** Whether [a] and [b] fall on one day in [zone]; false for a zone Android doesn't know. */
+        private fun sameDay(a: Long, b: Long, zone: String?): Boolean {
+            val timeZone = TimeZone.getTimeZone(zone ?: return false)
+            if (timeZone.id != zone) return false
+            val day = { at: Long ->
+                java.util.Calendar.getInstance(timeZone).run {
+                    timeInMillis = at
+                    get(java.util.Calendar.YEAR) * 1000 + get(java.util.Calendar.DAY_OF_YEAR)
+                }
+            }
+            return day(a) == day(b)
+        }
 
         /** `YYYY-MM-DD`'s UTC midnight. */
         private fun utcDay(value: Any?): Long? {

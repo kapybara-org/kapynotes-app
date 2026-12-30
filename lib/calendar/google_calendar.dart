@@ -298,8 +298,9 @@ CalendarResponse _googleResponse(Object? status) => switch (status) {
 /// it was read at: Google answers 412 to an `If-Match` that no longer holds,
 /// and nothing is written. All of a series is written to the series itself,
 /// after the occurrence the person has open is checked, since the series'
-/// etag is not one that was read. Guests are told as the person says,
-/// through `sendUpdates`.
+/// etag is not one that was read, and never moved to another day in the
+/// series' own zone, where its rule names its days. Guests are told as the
+/// person says, through `sendUpdates`.
 class GoogleCalendarWriter implements CalendarWriter {
   GoogleCalendarWriter(this._http);
 
@@ -355,7 +356,9 @@ class GoogleCalendarWriter implements CalendarWriter {
             length != event.end.difference(event.start))) {
       final zone = _text(start['timeZone']);
       final from = _when(start);
-      if (from == null) return CalendarWriteResult.refused;
+      if (from == null || (!from.allDay && !sameDayIn(zone, event, to))) {
+        return CalendarWriteResult.refused;
+      }
       final begins = from.at.add(shift);
       body['start'] = {..._time(begins, from.allDay), 'timeZone': ?zone};
       body['end'] = {

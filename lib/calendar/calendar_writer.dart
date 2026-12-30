@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../data/time_zones.dart';
 import 'calendar_http.dart';
 import 'calendar_model.dart';
 
@@ -134,8 +135,9 @@ CalendarSpan spanOf(CalendarEvent event, CalendarSpan span) =>
 
 /// Why [event] can't be written as [span], before asking its calendar, or
 /// null when it can: locked, cancelled or never given a version, and with
-/// [to], an end before the start, or a series sent to another day or made
-/// all day.
+/// [to], an end before the start, or a series made all day, or timed, or
+/// sent to other dates. A timed series sent to another day is refused by
+/// each writer, which alone knows the series' own zone.
 CalendarWriteResult? calendarRefusal(
   CalendarEvent event,
   CalendarSpan span, [
@@ -148,19 +150,26 @@ CalendarWriteResult? calendarRefusal(
     return CalendarWriteResult.refused;
   }
   if (spanOf(event, span) == CalendarSpan.all &&
-      (to.allDay != event.allDay ||
-          _day(to.start, to.allDay) != _day(event.start, event.allDay))) {
+      (to.allDay != event.allDay || (to.allDay && to.start != event.start))) {
     return CalendarWriteResult.refused;
   }
   return null;
 }
 
-DateTime _day(DateTime at, bool allDay) => allDay ? at : calendarDate(at);
-
-/// How far all of a series moves when the person moves [event] to [to]: the
-/// same day, so only its time.
+/// How far all of a series moves when the person moves [event] to [to]: only
+/// its time, as each writer refuses a move to another day.
 Duration seriesShift(CalendarEvent event, CalendarChange to) =>
     to.start.difference(event.start);
+
+/// Whether [event] moved to [to] keeps its day in [zone], the IANA zone its
+/// series repeats in, so the series' rule still names its days; false for a
+/// zone this doesn't know.
+bool sameDayIn(String? zone, CalendarEvent event, CalendarChange to) {
+  final id = AppTimeZones.normalize(zone);
+  if (id == null) return false;
+  return calendarDayText(AppTimeZones.convert(event.start, id)) ==
+      calendarDayText(AppTimeZones.convert(to.start, id));
+}
 
 /// `YYYY-MM-DD` for an all-day date.
 String calendarDayText(DateTime day) =>

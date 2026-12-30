@@ -46,8 +46,9 @@ func appleEventVersion(_ event: EKEvent) -> String {
 /// DeviceCalendarWriter): finds the event as Dart read it, writes only when
 /// its digest is still the version read, and answers `{outcome, version,
 /// event}`. All of a series is saved through its first occurrence with
-/// EventKit's future events, the only span that reaches every one. The
-/// account tells guests itself; nothing here can choose.
+/// EventKit's future events, the only span that reaches every one, and never
+/// moved to another day in the series' own zone, where its rule names its
+/// days. The account tells guests itself; nothing here can choose.
 final class AppleCalendarWriter {
   private let store: EKEventStore
   private let shape: (EKEvent) -> [String: Any]?
@@ -74,8 +75,10 @@ final class AppleCalendarWriter {
           target.endDate = Self.lastMoment(
             Calendar.current.date(byAdding: .day, value: days, to: start) ?? start)
         } else {
-          target.startDate = first.startDate.addingTimeInterval(shift)
-          target.endDate = target.startDate.addingTimeInterval(length)
+          let moved = first.startDate.addingTimeInterval(shift)
+          guard Self.sameDay(first.startDate, moved, in: first.timeZone) else { return nil }
+          target.startDate = moved
+          target.endDate = moved.addingTimeInterval(length)
         }
       } else {
         target = event
@@ -107,6 +110,14 @@ final class AppleCalendarWriter {
       try store.remove(target, span: all ? .futureEvents : .thisEvent, commit: true)
       return nil
     }
+  }
+
+  /// Whether [a] and [b] fall on one day in [zone], the series' own, or the
+  /// device's for a floating series, whose times follow the device.
+  static func sameDay(_ a: Date, _ b: Date, in zone: TimeZone?) -> Bool {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = zone ?? .current
+    return calendar.isDate(a, inSameDayAs: b)
   }
 
   /// The event Dart names: by its id alone, or for an occurrence, the one

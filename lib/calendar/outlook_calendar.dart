@@ -303,9 +303,12 @@ DateTime? _when(Object? json, {required bool allDay}) {
 /// change key is still the one it was read at, then sends that key as
 /// `If-Match`, which Graph answers with 412, or 409 for a change key that
 /// moved, when someone got there between the two. All of a series is written
-/// to the series itself, in its own time zone so its occurrences keep their
-/// time of day across a clock change. Graph tells a meeting's guests itself:
-/// an organizer's change sends them the new time, a delete cancels it.
+/// to the series itself, read and written in the zone it was made in
+/// (`originalStartTimeZone`, asked for through `Prefer: outlook.timezone`)
+/// so its occurrences keep their time of day across a clock change, and
+/// never moved to another day there, where its rule names its days. Graph
+/// tells a meeting's guests itself: an organizer's change sends them the new
+/// time, a delete cancels it.
 class OutlookCalendarWriter implements CalendarWriter {
   OutlookCalendarWriter(this._http);
 
@@ -357,7 +360,25 @@ class OutlookCalendarWriter implements CalendarWriter {
         body,
       );
     }
-    final master = await _http.send('GET', _uri(event.eventId));
+    final shift = seriesShift(event, to);
+    final length = to.end.difference(to.start);
+    final timed =
+        shift != Duration.zero || length != event.end.difference(event.start);
+    String? zone;
+    if (timed) {
+      final zones = await _http.send(
+        'GET',
+        _uri(event.eventId, select: 'originalStartTimeZone'),
+      );
+      if (zones.statusCode != 200) return _failure(zones);
+      zone = _text(writeAnswer(zones)['originalStartTimeZone']);
+      if (zone == null) return CalendarWriteResult.refused;
+    }
+    final master = await _http.send(
+      'GET',
+      _uri(event.eventId),
+      headers: {if (zone != null) 'Prefer': 'outlook.timezone="$zone"'},
+    );
     if (master.statusCode != 200) return _failure(master);
     final json = writeAnswer(master);
     final body = <String, Object?>{
@@ -365,18 +386,21 @@ class OutlookCalendarWriter implements CalendarWriter {
       if (to.location != event.location)
         'location': {'displayName': to.location ?? ''},
     };
-    final shift = seriesShift(event, to);
-    final length = to.end.difference(to.start);
-    if (shift != Duration.zero || length != event.end.difference(event.start)) {
+    if (zone != null) {
       final start = json['start'];
       final from = start is Map ? _wallClock(start['dateTime']) : null;
-      if (from == null) return CalendarWriteResult.refused;
-      final zone = _text((start as Map)['timeZone']) ?? 'UTC';
+      final answered = start is Map ? _text(start['timeZone']) : null;
+      if (from == null || answered?.toLowerCase() != zone.toLowerCase()) {
+        return CalendarWriteResult.refused;
+      }
       final begins = from.add(shift);
+      if (calendarDayText(begins) != calendarDayText(from)) {
+        return CalendarWriteResult.refused;
+      }
       body['start'] = {'dateTime': _wallText(begins), 'timeZone': zone};
       body['end'] = {
         'dateTime': _wallText(begins.add(length)),
-        'timeZone': _text((json['end'] as Map?)?['timeZone']) ?? zone,
+        'timeZone': zone,
       };
     }
     final version = _text(json['changeKey']) ?? '';

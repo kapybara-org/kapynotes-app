@@ -65,6 +65,7 @@ struct Check {
       ("changes all of a series", { try $0.changesAllOfSeries() }),
       ("deletes one of a series", { try $0.deletesOneOfSeries() }),
       ("deletes all of a series", { try $0.deletesAllOfSeries() }),
+      ("keeps all of a series on its day in its own zone", { try $0.keepsSeriesDay() }),
     ]
     for (index, (name, body)) in checks.enumerated() {
       day = index * 40
@@ -95,10 +96,13 @@ struct Check {
     if !ok { fail(name, why()) }
   }
 
-  func event(_ title: String, at start: Date, weekly count: Int? = nil) throws -> EKEvent {
+  func event(
+    _ title: String, at start: Date, weekly count: Int? = nil, in zone: TimeZone? = nil
+  ) throws -> EKEvent {
     let event = EKEvent(eventStore: store)
     event.calendar = calendar
     event.title = title
+    if let zone { event.timeZone = zone }
     event.startDate = start
     event.endDate = start.addingTimeInterval(3600)
     if let count {
@@ -296,5 +300,31 @@ struct Check {
     expect(answer["outcome"] as? String == "done", name, "answered \(answer)")
     let left = starts(events())
     expect(left.isEmpty, name, "left \(left)")
+  }
+
+  /// A weekly 22:30 in New York is the next day in much of the world: all of
+  /// it moves within its own day there, never onto the next, whatever the
+  /// phone's own zone.
+  mutating func keepsSeriesDay() throws {
+    let name = "keeps all of a series on its day in its own zone"
+    let newYork = TimeZone(identifier: "America/New_York")!
+    var there = Calendar(identifier: .gregorian)
+    there.timeZone = newYork
+    let late = there.date(bySettingHour: 22, minute: 30, second: 0, of: base)!
+    _ = try event("Late call", at: late, weekly: 4, in: newYork)
+    let before = events()
+    guard before.count == 4 else { return fail(name, "the series has \(before.count)") }
+    let midnight = writer.change(change(before[1], title: "Late call moved", by: 5400, span: "all"))
+    expect(midnight["outcome"] as? String == "refused", name, "past midnight answered \(midnight)")
+    let kept = events()
+    expect(titles(kept) == Array(repeating: "Late call", count: 4), name, "titles are \(titles(kept))")
+    expect(starts(kept) == starts(before), name, "starts are \(starts(kept))")
+    let answer = writer.change(change(before[1], title: "Late call earlier", by: -4 * 3600, span: "all"))
+    expect(answer["outcome"] as? String == "done", name, "earlier answered \(answer)")
+    let after = events()
+    let titled = titles(after)
+    expect(titled == Array(repeating: "Late call earlier", count: 4), name, "titles are \(titled)")
+    let moved = starts(before).map { $0.addingTimeInterval(-4 * 3600) }
+    expect(starts(after) == moved, name, "starts are \(starts(after))")
   }
 }

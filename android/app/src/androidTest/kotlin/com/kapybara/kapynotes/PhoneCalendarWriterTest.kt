@@ -213,6 +213,50 @@ class PhoneCalendarWriterTest {
         assertEquals(all.first().version, answer["version"])
     }
 
+    /**
+     * A daily 22:30 in New York is the next day in UTC: all of it moves
+     * within its own day there, never onto the next, whatever the phone's
+     * own zone.
+     */
+    @Test
+    fun keepsAllOfASeriesOnItsDayInItsOwnZone() {
+        val newYork = java.util.TimeZone.getTimeZone("America/New_York")
+        val first = java.util.Calendar.getInstance(newYork).apply {
+            timeInMillis = base + 340 * day
+            set(java.util.Calendar.HOUR_OF_DAY, 22)
+            set(java.util.Calendar.MINUTE, 30)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        fun on(days: Int): Long = (first.clone() as java.util.Calendar).run {
+            add(java.util.Calendar.DAY_OF_MONTH, days)
+            timeInMillis
+        }
+        val start = on(0)
+        val series = series("Late call", start, zone = "America/New_York")
+        val second = only(on(1))
+        val minutes = 60_000L
+        val midnight = writer.change(
+            target(series, second, "all") +
+                timed("Late call moved", second.begin + 90 * minutes, second.end + 90 * minutes) +
+                mapOf("shiftMillis" to 90 * minutes, "lengthMillis" to hour),
+        )
+        assertEquals("refused", midnight["outcome"])
+        val kept = instances(start - day, start + 6 * day)
+        assertEquals((0 until 5).map(::on), kept.map { it.begin })
+        assertTrue(kept.all { it.title == "Late call" })
+
+        val earlier = writer.change(
+            target(series, second, "all") +
+                timed("Late call earlier", second.begin - 4 * hour, second.end - 4 * hour) +
+                mapOf("shiftMillis" to -4 * hour, "lengthMillis" to hour),
+        )
+        assertEquals("done", earlier["outcome"])
+        val all = instances(start - day, start + 6 * day)
+        assertEquals((0 until 5).map { on(it) - 4 * hour }, all.map { it.begin })
+        assertTrue(all.all { it.title == "Late call earlier" })
+    }
+
     @Test
     fun deletesOneOfASeries() {
         val start = base + 360 * day
@@ -291,7 +335,7 @@ class PhoneCalendarWriterTest {
      * Five daily occurrences of an hour each, from [start], with the sync id
      * an account's sync gives a series unless it is [unsynced].
      */
-    private fun series(title: String, start: Long, unsynced: Boolean = false): Long = insert(
+    private fun series(title: String, start: Long, unsynced: Boolean = false, zone: String = "UTC"): Long = insert(
         ContentValues().apply {
             put(Events.CALENDAR_ID, calendar)
             put(Events.TITLE, title)
@@ -299,7 +343,7 @@ class PhoneCalendarWriterTest {
             put(Events.DURATION, "PT1H")
             put(Events.RRULE, "FREQ=DAILY;COUNT=5")
             if (!unsynced) put(Events._SYNC_ID, "series-${UUID.randomUUID()}")
-            put(Events.EVENT_TIMEZONE, "UTC")
+            put(Events.EVENT_TIMEZONE, zone)
         },
     )
 

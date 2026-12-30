@@ -195,7 +195,8 @@ void main() {
       );
     });
 
-    test('all of a series moves only within its day', () {
+    test('all of a series keeps all day or timed, and all-day dates; a '
+        'timed day is left to its writer, which knows the series\' zone', () {
       final third = mine(work, id: 's1', occurrence: standup);
       expect(calendarRefusal(third, CalendarSpan.all, later(third)), isNull);
       expect(
@@ -204,7 +205,46 @@ void main() {
           CalendarSpan.all,
           later(third, by: const Duration(days: 1)),
         ),
+        isNull,
+      );
+      final holiday = CalendarEvent(
+        kind: work.kind,
+        accountId: work.accountId,
+        calendarId: work.id,
+        eventId: 'h1',
+        title: 'Offsite',
+        start: DateTime.utc(2026, 12, 10),
+        end: DateTime.utc(2026, 12, 11),
+        allDay: true,
+        occurrence: DateTime.utc(2026, 12, 10),
+        version: 'v1',
+        response: CalendarResponse.organizer,
+      );
+      expect(
+        calendarRefusal(
+          holiday,
+          CalendarSpan.all,
+          CalendarChange(
+            title: 'Offsite',
+            start: DateTime.utc(2026, 12, 11),
+            end: DateTime.utc(2026, 12, 12),
+            allDay: true,
+          ),
+        ),
         CalendarWriteResult.refused,
+      );
+      expect(
+        calendarRefusal(
+          holiday,
+          CalendarSpan.all,
+          CalendarChange(
+            title: 'Offsite',
+            start: DateTime.utc(2026, 12, 10),
+            end: DateTime.utc(2026, 12, 12),
+            allDay: true,
+          ),
+        ),
+        isNull,
       );
       final day = DateTime.utc(2026, 12, 10);
       expect(
@@ -461,7 +501,10 @@ void main() {
         );
       }
       sent.add(request);
-      final answer = answers.removeAt(0);
+      final answer = switch (answers.removeAt(0)) {
+        final Object Function(http.Request) answering => answering(request),
+        final answer => answer,
+      };
       if (answer is http.ClientException) throw answer;
       if (answer is int) return http.Response('{}', answer);
       if (answer is http.Response) return answer;
@@ -717,6 +760,74 @@ void main() {
       });
     });
 
+    test('all of a series never moves to another day in its own zone, '
+        'whatever day it is here', () async {
+      // Monday 22:30 in New York, which is Tuesday in India.
+      final monday = DateTime.utc(2026, 12, 8, 3, 30);
+      final third = mine(
+        work,
+        id: 's1',
+        occurrenceId: 's1_20261208T033000Z',
+        occurrence: monday,
+      );
+      Map<String, Object?> series() => {
+        'id': 's1',
+        'etag': 's-1',
+        'start': {
+          'dateTime': '2026-12-07T22:30:00-05:00',
+          'timeZone': 'America/New_York',
+        },
+        'end': {
+          'dateTime': '2026-12-07T23:00:00-05:00',
+          'timeZone': 'America/New_York',
+        },
+      };
+      answers.addAll([item('s1_20261208T033000Z', 'v1'), series()]);
+      final midnight = await (await writer()).change(
+        third,
+        later(third, by: const Duration(minutes: 90)),
+        span: CalendarSpan.all,
+      );
+      expect(midnight.outcome, CalendarWriteOutcome.refused);
+      expect(sent.map((r) => r.method), ['GET', 'GET']);
+
+      sent.clear();
+      answers.addAll([
+        item('s1_20261208T033000Z', 'v1'),
+        series(),
+        {'etag': 's-2'},
+      ]);
+      final earlier = await (await writer()).change(
+        third,
+        later(third, by: const Duration(hours: -4)),
+        span: CalendarSpan.all,
+      );
+      expect(
+        earlier.outcome,
+        CalendarWriteOutcome.done,
+        reason: 'Monday 18:30 in New York, though the day before in UTC',
+      );
+      expect((jsonDecode(sent.last.body) as Map)['start'], {
+        'dateTime': '2026-12-07T23:30:00.000Z',
+        'date': null,
+        'timeZone': 'America/New_York',
+      });
+
+      sent.clear();
+      final floating = series()
+        ..['start'] = {'dateTime': '2026-12-07T22:30:00-05:00'};
+      answers.addAll([item('s1_20261208T033000Z', 'v1'), floating]);
+      expect(
+        (await (await writer()).change(
+          third,
+          later(third),
+          span: CalendarSpan.all,
+        )).outcome,
+        CalendarWriteOutcome.refused,
+        reason: 'a series with no zone of its own is never guessed at',
+      );
+    });
+
     test('all of a series stops when the occurrence changed since', () async {
       final third = mine(
         work,
@@ -878,6 +989,30 @@ void main() {
       expect(sent.last.headers['If-Match'], 'W/"v1"');
     });
 
+    /// The master as Graph answers it: in the zone `Prefer` asks for, or in
+    /// UTC without it.
+    Object Function(http.Request) master(
+      String zone,
+      String wall, {
+      required String utc,
+    }) => (request) {
+      final asked = request.headers['Prefer'] == 'outlook.timezone="$zone"';
+      String plus30(String at) =>
+          '${at.substring(0, 14)}${(int.parse(at.substring(14, 16)) + 30).toString().padLeft(2, '0')}:00';
+      return {
+        'id': 'master',
+        'changeKey': 'm-1',
+        'start': {
+          'dateTime': '${asked ? wall : utc}.0000000',
+          'timeZone': asked ? zone : 'UTC',
+        },
+        'end': {
+          'dateTime': '${plus30(asked ? wall : utc)}.0000000',
+          'timeZone': asked ? zone : 'UTC',
+        },
+      };
+    };
+
     test('all of a series moves the master in its own zone, over its '
         'change key', () async {
       final third = mine(
@@ -888,18 +1023,12 @@ void main() {
       );
       answers.addAll([
         item('occ', 'v1'),
-        {
-          'id': 'master',
-          'changeKey': 'm-1',
-          'start': {
-            'dateTime': '2026-12-08T09:00:00.0000000',
-            'timeZone': 'India Standard Time',
-          },
-          'end': {
-            'dateTime': '2026-12-08T09:30:00.0000000',
-            'timeZone': 'India Standard Time',
-          },
-        },
+        {'originalStartTimeZone': 'India Standard Time'},
+        master(
+          'India Standard Time',
+          '2026-12-08T09:00:00',
+          utc: '2026-12-08T03:30:00',
+        ),
         {'changeKey': 'm-2'},
       ]);
       final result = await (await writer()).change(
@@ -913,7 +1042,13 @@ void main() {
         'occ',
         'master',
         'master',
+        'master',
       ]);
+      expect(sent[1].url.queryParameters[r'$select'], 'originalStartTimeZone');
+      expect(
+        sent[2].headers['Prefer'],
+        'outlook.timezone="India Standard Time"',
+      );
       expect(sent.last.headers['If-Match'], 'W/"m-1"');
       expect(jsonDecode(sent.last.body), {
         'start': {
@@ -925,6 +1060,52 @@ void main() {
           'timeZone': 'India Standard Time',
         },
       });
+    });
+
+    test('all of a series never moves to another day in its own zone, nor '
+        'without that zone', () async {
+      // Monday 22:30 in New York, which is Tuesday in India.
+      final third = mine(
+        team,
+        id: 'master',
+        occurrenceId: 'occ',
+        occurrence: DateTime.utc(2026, 12, 8, 3, 30),
+      );
+      answers.addAll([
+        item('occ', 'v1'),
+        {'originalStartTimeZone': 'Eastern Standard Time'},
+        master(
+          'Eastern Standard Time',
+          '2026-12-07T22:30:00',
+          utc: '2026-12-08T03:30:00',
+        ),
+      ]);
+      expect(
+        (await (await writer()).change(
+          third,
+          later(third, by: const Duration(minutes: 90)),
+          span: CalendarSpan.all,
+        )).outcome,
+        CalendarWriteOutcome.refused,
+      );
+      expect(sent.map((r) => r.method), ['GET', 'GET', 'GET']);
+
+      sent.clear();
+      answers.addAll([
+        item('occ', 'v1'),
+        {'originalStartTimeZone': 'Eastern Standard Time'},
+        master('Elsewhere', '2026-12-07T22:30:00', utc: '2026-12-08T03:30:00'),
+      ]);
+      expect(
+        (await (await writer()).change(
+          third,
+          later(third, by: const Duration(minutes: -60)),
+          span: CalendarSpan.all,
+        )).outcome,
+        CalendarWriteOutcome.refused,
+        reason: 'an answer not in the series\' zone is never written back',
+      );
+      expect(sent.map((r) => r.method), ['GET', 'GET', 'GET']);
     });
 
     test('deleting all of a series deletes the master', () async {
