@@ -97,11 +97,17 @@ void main() {
     }
 
     // Two taps select a word on every phone. A long press on an iPhone moves
-    // the cursor instead when the note already has the keyboard.
-    final word = box('Line 9 ').centerLeft + const Offset(12, 0);
-    await tester.tapAt(word);
-    await tester.pump(const Duration(milliseconds: 60));
-    await tester.tapAt(word);
+    // the cursor instead when the note already has the keyboard. The keyboard
+    // is up before the two, as a simulator can take longer to raise it than
+    // two taps may be apart.
+    Offset word() => box('Line 9 ').centerLeft + const Offset(12, 0);
+    await tester.tapAt(word());
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    final twice = word();
+    await tester.tapAt(twice);
+    await tester.tapAt(twice);
     await tester.pumpAndSettle();
     final selected = note.value.selection;
     expect(selected.isCollapsed, isFalse);
@@ -111,7 +117,7 @@ void main() {
     final before = scroll.offset;
     await tester.timedDragFrom(
       box('Line 5 ').centerRight,
-      Offset(0, -note.rowHeight * 4),
+      Offset(0, -note.rowHeight * 3),
       const Duration(milliseconds: 600),
     );
     await tester.pumpAndSettle();
