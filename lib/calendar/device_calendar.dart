@@ -7,6 +7,7 @@ import '../import/apple_channel.dart';
 import 'android_calendar.dart';
 import 'apple_calendar.dart';
 import 'calendar_model.dart';
+import 'calendar_writer.dart';
 
 /// The calendars this device already has: on a Mac or an iPhone, Apple
 /// Calendar with iCloud and the accounts added in Settings; on Android, the
@@ -131,5 +132,92 @@ abstract class DeviceCalendarChannel implements DeviceCalendar {
     _onChange = null;
     _channel.setMethodCallHandler(null);
     await _call('unwatch');
+  }
+}
+
+/// Changes and deletes events in this device's own calendars, through
+/// [DeviceCalendarChannel]'s channel: `change` and `delete`, each with the
+/// event as it was read, `{calendar, id, occurrenceId, occurrenceMillis,
+/// atMillis, version, span}`, and for `change` what it becomes, `{title,
+/// location, allDay, startMillis, endMillis, startDay, endDay, shiftMillis,
+/// lengthMillis}`, all-day dates as `YYYY-MM-DD` with the end exclusive.
+/// The native side reads the event again and writes only when its digest is
+/// still the version read, and answers `{outcome, version, event}`, the
+/// event as the readers shape it. The calendar's own account tells guests;
+/// the app can't choose.
+class DeviceCalendarWriter implements CalendarWriter {
+  DeviceCalendarWriter(this._calendar);
+
+  final DeviceCalendarChannel _calendar;
+
+  @override
+  CalendarGuestNotice get guestNotice => CalendarGuestNotice.byCalendar;
+
+  @override
+  Future<CalendarWriteResult> change(
+    CalendarEvent event,
+    CalendarChange to, {
+    CalendarSpan span = CalendarSpan.one,
+    bool tellGuests = true,
+  }) async {
+    if (calendarRefusal(event, span, to) case final refusal?) return refusal;
+    return _call('change', {
+      ..._target(event, span),
+      'title': to.title,
+      'location': to.location,
+      'allDay': to.allDay,
+      'startMillis': to.start.millisecondsSinceEpoch,
+      'endMillis': to.end.millisecondsSinceEpoch,
+      'startDay': to.allDay ? calendarDayText(to.start) : null,
+      'endDay': to.allDay ? calendarDayText(to.end) : null,
+      'shiftMillis': seriesShift(event, to).inMilliseconds,
+      'lengthMillis': to.end.difference(to.start).inMilliseconds,
+    });
+  }
+
+  @override
+  Future<CalendarWriteResult> delete(
+    CalendarEvent event, {
+    CalendarSpan span = CalendarSpan.one,
+    bool tellGuests = true,
+  }) async {
+    if (calendarRefusal(event, span) case final refusal?) return refusal;
+    return _call('delete', _target(event, span));
+  }
+
+  Map<String, Object?> _target(CalendarEvent event, CalendarSpan span) => {
+    'calendar': event.calendarId,
+    'id': event.eventId,
+    'occurrenceId': event.occurrenceId,
+    'occurrenceMillis': event.occurrence?.millisecondsSinceEpoch,
+    'atMillis': event.start.millisecondsSinceEpoch,
+    'version': event.version,
+    'span': spanOf(event, span).name,
+  };
+
+  Future<CalendarWriteResult> _call(
+    String method,
+    Map<String, Object?> arguments,
+  ) async {
+    final Map<Object?, Object?>? answer;
+    try {
+      answer = await _calendar._channel.invokeMapMethod<Object?, Object?>(
+        method,
+        arguments,
+      );
+    } on PlatformException catch (error) {
+      debugPrint('KapyNotes: calendar write failed: ${error.code}');
+      return CalendarWriteResult.refused;
+    } on MissingPluginException {
+      return CalendarWriteResult.refused;
+    }
+    final outcome = CalendarWriteOutcome.values.asNameMap()[answer?['outcome']];
+    if (outcome == null) return CalendarWriteResult.refused;
+    final event = answer?['event'];
+    return CalendarWriteResult(
+      outcome,
+      version: appleText(answer?['version']),
+      event: event is Map ? _calendar.eventFrom(appleMap(event)) : null,
+    );
   }
 }

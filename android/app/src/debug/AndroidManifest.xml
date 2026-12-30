@@ -10,6 +10,10 @@
          the phone in call mode, so the echo of Kapy's voice is taken out of
          what the microphone hears. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+    <!-- Changing and deleting calendar events, which the app doesn't ask for
+         yet: debug builds carry it so PhoneCalendarWriterTest can write to a
+         scratch calendar of its own. -->
+    <uses-permission android:name="android.permission.WRITE_CALENDAR"/>
     <application>
         <!-- A talk with Kapy while the app is out of sight. Stops with the
              task, which ends the talk. -->

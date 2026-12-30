@@ -8,9 +8,11 @@
 # emulator and follows every tap on them into the app, as the android-widgets
 # artifact (tool/ci/android_widget_renders.sh). ios draws the extension's own
 # SwiftUI views on an iOS 27.2 iPhone, as ios-widgets
-# (tool/ci/ios_widget_renders.sh). The ios job holds one of the five macOS
-# jobs the organization can run at once, if only for minutes, so nothing here
-# runs on a push.
+# (tool/ci/ios_widget_renders.sh). The ios job also changes and deletes
+# events on a scratch calendar through the calendar's own writer, on that
+# iPhone (tool/ci/apple_calendar_writer.sh), and the android job through PhoneCalendarWriter's instrumented test. The ios job
+# holds one of the five macOS jobs the organization can run at once, if only
+# for minutes, so nothing here runs on a push.
 name: Widgets
 
 on:
@@ -112,6 +114,12 @@ jobs:
         env:
           UDID: ${{ steps.simulator.outputs.udid }}
         run: bash tool/ci/ios_widget_renders.sh "$UDID"
+
+      - name: Change and delete events on the iPhone
+        if: ${{ !cancelled() }}
+        env:
+          UDID: ${{ steps.simulator.outputs.udid }}
+        run: bash tool/ci/apple_calendar_writer.sh ios "$UDID"
 
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
