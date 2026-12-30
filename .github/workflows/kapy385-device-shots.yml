@@ -1,0 +1,84 @@
+# One-off (KAPY-385): pictures of the new icon on a Mac, an iPhone simulator
+# and Windows, from this branch's own builds. Started only by a push to its own
+# branch; it ships nothing, uses no secrets and fails nothing. Delete with the
+# branch.
+name: KAPY-385 device shots
+
+on:
+  push:
+    branches:
+      - kapy385/device-shots
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: '3.50.4'
+
+jobs:
+  apple:
+    runs-on: xcode-27
+    timeout-minutes: 80
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      FLUTTER_XCODE_CODE_SIGN_IDENTITY: '-'
+      FLUTTER_XCODE_CODE_SIGN_STYLE: Manual
+      FLUTTER_XCODE_DEVELOPMENT_TEAM: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/flutter
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+      - run: flutter pub get --enforce-lockfile
+      - run: bash ci/kapy385/apple.sh
+        timeout-minutes: 70
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kapy385-apple
+          path: out
+          retention-days: 5
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - shell: bash
+        run: command -v unzip >/dev/null || choco install unzip -y --no-progress
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - shell: bash
+        run: bash tool/ci/gemma_natives.sh
+      - run: flutter build windows --release --dart-define=KAPYNOTES_SYNC=false
+      - run: .\packaging\windows\stage_vc_runtime.ps1
+      - name: Build installer
+        run: |
+          $version = if ((Get-Content pubspec.yaml -Raw) -match '(?m)^version:\s*([\d.]+)\+') { $Matches[1] } else { throw 'no version' }
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc /DAppVersion=$version packaging\windows\kapynotes.iss
+          "SETUP=$env:GITHUB_WORKSPACE\build\release\KapyNotes-$version-setup.exe" >> $env:GITHUB_ENV
+      - name: Pictures
+        shell: powershell
+        timeout-minutes: 20
+        continue-on-error: true
+        run: .\ci\kapy385\win\shots.ps1 -Setup $env:SETUP -Out "$env:GITHUB_WORKSPACE\out"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kapy385-windows
+          path: out
+          retention-days: 5
