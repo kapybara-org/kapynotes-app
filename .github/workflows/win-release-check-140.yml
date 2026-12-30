@@ -30,14 +30,14 @@ env:
   ARTIFACT: windows
   TOOLS_REF: 9097023ce0cf07cf5c0fb3930bfcf5e230bfb0e4
   NEW_VERSION: 1.41.0.119
-  REAL_UPDATE: ''
+  REAL_UPDATE: '1'
 
 jobs:
   check:
     strategy:
       fail-fast: false
       matrix:
-        part: [features]
+        part: [update]
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
