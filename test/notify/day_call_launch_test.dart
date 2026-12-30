@@ -242,8 +242,8 @@ void main() {
       expect(ai.openings, [TalkOpening.day]);
     },
   );
-  testWidgets('Call Kapy pressed again during a call keeps the first call\'s '
-      'words in My day', (tester) async {
+  testWidgets('Call Kapy pressed again during a call shows that call, whose '
+      'words are in My day once it ends', (tester) async {
     final (:ai, account: _, :host, :payload, :checkIn) = await _launchedByCall(
       tester,
       talks: true,
@@ -272,8 +272,14 @@ void main() {
       await tester.runAsync(pumpEventQueue);
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(ai.openings, [TalkOpening.day, TalkOpening.day]);
-    expect(first.stopped, isNotNull);
+    expect(ai.openings, [TalkOpening.day]);
+    expect(first.stopped, isNull);
+    expect(find.byKey(const ValueKey('kapy-talk-view')), findsOneWidget);
+    ai.connections.single.say({'t': 'end', 'reason': 'ended', 'usage': _usage});
+    for (var i = 0; i < 5; i++) {
+      await tester.runAsync(pumpEventQueue);
+      await tester.pump(const Duration(milliseconds: 100));
+    }
     expect(
       checkIn.entryOf(DateTime.now())?.body,
       'My day\nLong, but the walk was good.',

@@ -450,8 +450,8 @@ void main() {
     await talk.end();
   });
 
-  testWidgets('Type puts the talk away for the chat; End says whether its '
-      'words were kept', (tester) async {
+  testWidgets('Type mutes the call and leaves the chat its place, the call '
+      'going on over it; End says whether its words were kept', (tester) async {
     asDesktop();
     var talk = await started();
     final ai = FakeKapyAi(pro: true)..talkShown = talk;
@@ -464,9 +464,18 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('kapy-talk-type')));
     await tester.pump();
-    expect(ai.calls, contains('closeTalk'));
+    expect(ai.calls, contains('openTalkChat'));
+    expect(talk.stopped, isNull);
+    expect(talk.muted, isTrue);
+    expect(connection.sent.last, {'t': 'mute', 'muted': true});
     expect(find.byKey(const ValueKey('kapy-talk-view')), findsNothing);
     expect(find.byKey(const ValueKey('kapy-ai-field')), findsOneWidget);
+    expect(find.byKey(const ValueKey('kapy-call-strip')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('kapy-call-show')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('kapy-talk-view')), findsOneWidget);
+    expect(find.byKey(const ValueKey('kapy-call-strip')), findsNothing);
+    await talk.end();
 
     connection = FakeConnection();
     talk = await started();

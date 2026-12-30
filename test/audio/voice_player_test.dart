@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/audio/in_app_sound.dart';
 import 'package:kapy_notes/audio/voice_player.dart';
 
 class FakeBackend implements VoicePlayerBackend {
@@ -91,6 +92,19 @@ void main() {
     expect(backend.loaded, ['/tmp/a.m4a'], reason: 'and not reload the file');
     expect(backend.plays, 2);
     expect(player.playing, isTrue);
+  });
+
+  test('a recording is heard in the app only while it plays', () async {
+    await player.play('a');
+    await pumpEventQueue();
+    expect(inAppSound.playing.value, isTrue);
+    await player.pause();
+    await pumpEventQueue();
+    expect(inAppSound.playing.value, isFalse);
+    await player.play('a');
+    backend.completionController.add(null);
+    await pumpEventQueue();
+    expect(inAppSound.playing.value, isFalse);
   });
 
   test('pausing and resuming still keeps its place', () async {

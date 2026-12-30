@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../core/platform.dart';
+import 'in_app_sound.dart';
 import 'linux_voice_player.dart';
 
 /// What playing a recording needs from an audio engine.
@@ -33,7 +35,13 @@ class JustAudioBackend implements VoicePlayerBackend {
   /// Created on the first play, never at launch: constructing an `AudioPlayer`
   /// opens a platform channel and, on Apple platforms, touches the shared
   /// audio session.
-  AudioPlayer get _live => _player ??= AudioPlayer();
+  /// It never takes the phone's sound itself: [play] does, except during a
+  /// call with Kapy, which would pause or lose its microphone.
+  AudioPlayer get _live =>
+      _player ??= AudioPlayer(handleAudioSessionActivation: false);
+
+  /// Whether playing is still wanted once the phone's sound is had.
+  bool _wanted = false;
 
   /// just_audio_windows answers the load with no length and reports it a
   /// moment later, once the file has opened (KAP-398).
@@ -47,10 +55,20 @@ class JustAudioBackend implements VoicePlayerBackend {
           .timeout(const Duration(seconds: 2), onTimeout: () => null);
 
   @override
-  Future<void> play() => _live.play();
+  Future<void> play() async {
+    _wanted = true;
+    if (!inAppSound.callOn) {
+      final session = await AudioSession.instance;
+      if (!await session.setActive(true) || !_wanted) return;
+    }
+    await _live.play();
+  }
 
   @override
-  Future<void> pause() => _live.pause();
+  Future<void> pause() {
+    _wanted = false;
+    return _live.pause();
+  }
 
   @override
   Future<void> seek(Duration position) => _live.seek(position);
@@ -59,7 +77,10 @@ class JustAudioBackend implements VoicePlayerBackend {
   Future<void> setSpeed(double speed) => _live.setSpeed(speed);
 
   @override
-  Future<void> stop() => _live.stop();
+  Future<void> stop() {
+    _wanted = false;
+    return _live.stop();
+  }
 
   @override
   Stream<Duration> get positions => _live.positionStream;
@@ -71,6 +92,7 @@ class JustAudioBackend implements VoicePlayerBackend {
 
   @override
   Future<void> dispose() async {
+    _wanted = false;
     await _player?.dispose();
     _player = null;
   }
@@ -455,12 +477,14 @@ class VoicePlayer extends ChangeNotifier {
 
   void _notify() {
     if (_disposed) return;
+    inAppSound.plays(this, _playing);
     notifyListeners();
   }
 
   @override
   void dispose() {
     _disposed = true;
+    inAppSound.plays(this, false);
     _idle?.cancel();
     unawaited(_positions?.cancel());
     unawaited(_completions?.cancel());

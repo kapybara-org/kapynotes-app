@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../audio/in_app_sound.dart';
 import '../audio/voice_player.dart';
 import 'meeting_folder.dart';
 import 'meeting_words.dart';
@@ -116,18 +117,21 @@ class MeetingPlayer extends ChangeNotifier {
     _tracks.clear();
     _lengthMs = 0;
     _playing = false;
+    inAppSound.plays(this, false);
     for (final track in tracks) {
       await track.audio.dispose();
     }
   }
 
   void _notify() {
+    inAppSound.plays(this, _playing && !_disposed);
     if (!_disposed) notifyListeners();
   }
 
   @override
   void dispose() {
     _disposed = true;
+    inAppSound.plays(this, false);
     unawaited(_close());
     position.dispose();
     super.dispose();

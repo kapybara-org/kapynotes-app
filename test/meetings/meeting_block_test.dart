@@ -6,6 +6,7 @@ import 'dart:ui' show PointerDeviceKind;
 import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart' show SystemChannels;
+import 'package:kapy_notes/audio/in_app_sound.dart';
 import 'package:kapy_notes/audio/voice_player.dart';
 import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -718,6 +719,34 @@ void main() {
           findsOneWidget,
         );
       });
+    });
+
+    test('its sound counts as playing in the app until it stops, and until '
+        'another opens in its place', () async {
+      final player = MeetingPlayer(backend: () => backend);
+      Future<bool> aloud() async {
+        await pumpEventQueue();
+        return inAppSound.playing.value;
+      }
+
+      expect(await player.open(tracks()), isTrue);
+      expect(await aloud(), isFalse);
+      await player.play();
+      expect(await aloud(), isTrue);
+      await player.pause();
+      expect(await aloud(), isFalse);
+      await player.play();
+      final gone = MeetingTracks(
+        folder: Directory('/nowhere'),
+        startedAt: DateTime(2027, 1, 8, 10, 15),
+        call: null,
+        room: null,
+        callPieces: const [],
+        roomPieces: const [],
+      );
+      expect(await player.open(gone), isFalse);
+      expect(await aloud(), isFalse);
+      player.dispose();
     });
 
     testWidgets('plays from a line, in meeting time; beside the sound, the '

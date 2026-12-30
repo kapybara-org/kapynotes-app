@@ -1,0 +1,576 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/ai/talk/kapy_talk.dart';
+import 'package:kapy_notes/ai/talk/talk_protocol.dart';
+import 'package:kapy_notes/app.dart';
+import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/share_inbox.dart';
+import 'package:kapy_notes/calendar/calendar_source.dart';
+import 'package:kapy_notes/data/layout_prefs.dart';
+import 'package:kapy_notes/data/note_attachment.dart';
+import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/data/onboarding.dart';
+import 'package:kapy_notes/data/rates.dart';
+import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:kapy_notes/data/task_library.dart';
+import 'package:kapy_notes/sync/doc_store.dart';
+import 'package:kapy_notes/ui/editor/note_field.dart';
+import 'package:kapy_notes/ui/editor/voice_chip.dart';
+import 'package:kapy_notes/ui/meetings/meeting_transcript.dart';
+import 'package:kapy_notes/ui/page_row_chip.dart';
+import 'package:kapy_notes/ui/voice_note_dialog.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../fake_kapy_ai.dart';
+import '../../support/ask_bar.dart';
+import '../../test_fonts.dart';
+import '../../ui/calendar_harness.dart' show boardSource;
+import '../ai_fakes.dart';
+import 'talk_fakes.dart';
+
+/// A call with Kapy that goes on while its own view is off screen: the strip
+/// at the top of the page, or of a phone's app, with the call's time, Mute
+/// and End. Putting Kapy AI away never ends the call.
+
+class _Host implements TalkHost {
+  @override
+  String? get lang => 'en';
+
+  @override
+  Map<String, Object?> context(String heard) => const {'notes': []};
+
+  @override
+  Future<String?> answered(String question, TalkDone done) async => 'answer-1';
+
+  @override
+  Future<void> heardOnly(String answerId, String heard) async {}
+}
+
+const _usage = {
+  'usedSeconds': 0,
+  'quotaSeconds': 0,
+  'creditSeconds': 1740,
+  'proSeconds': 0,
+  'period': 'balance',
+};
+
+typedef _Layout = ({
+  String name,
+  Size size,
+  TargetPlatform platform,
+  FakeViewPadding padding,
+});
+
+const _layouts = <_Layout>[
+  (
+    name: 'a computer',
+    size: Size(1500, 800),
+    platform: TargetPlatform.macOS,
+    padding: FakeViewPadding.zero,
+  ),
+  (
+    name: 'a tablet',
+    size: Size(1180, 820),
+    platform: TargetPlatform.iOS,
+    padding: FakeViewPadding(top: 24, bottom: 20),
+  ),
+  (
+    name: 'an unfolded phone',
+    size: Size(669, 951),
+    platform: TargetPlatform.iOS,
+    padding: FakeViewPadding(top: 82, bottom: 34),
+  ),
+  (
+    name: 'a phone',
+    size: Size(390, 844),
+    platform: TargetPlatform.iOS,
+    padding: FakeViewPadding(top: 59, bottom: 34),
+  ),
+];
+
+const String _gap = NoteAttachmentRef.placeholder;
+
+final _strip = find.byKey(const ValueKey('kapy-call-strip'));
+final _show = find.byKey(const ValueKey('kapy-call-show'));
+final _mute = find.byKey(const ValueKey('kapy-call-mute'));
+final _end = find.byKey(const ValueKey('kapy-call-end'));
+final _view = find.byKey(const ValueKey('kapy-talk-view'));
+
+void main() {
+  setUpAll(loadTestFonts);
+
+  late bool wasAvailable;
+  late MemoryStore store;
+  late NotesStore notes;
+  late FakeKapyAi ai;
+  late FakeConnection connection;
+
+  setUp(() {
+    wasAvailable = kapyAiAvailable;
+    kapyAiAvailable = true;
+    store = MemoryStore();
+    notes = NotesStore(store, now: () => DateTime(2026, 12, 30, 9, 41));
+    ai = FakeKapyAi();
+    connection = FakeConnection();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('kapynotes/window_material'),
+          (call) async => false,
+        );
+    notes.create(body: 'Trip budget\n900 flights');
+  });
+  tearDown(() {
+    kapyAiAvailable = wasAvailable;
+    ai.dispose();
+  });
+
+  Future<void> pump(
+    WidgetTester tester,
+    _Layout layout, {
+    CalendarSource? calendars,
+    bool tasks = false,
+  }) async {
+    AppPlatform.debugTargetPlatformOverride = layout.platform;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
+    tester.view.physicalSize = layout.size;
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = layout.padding;
+    tester.view.viewPadding = layout.padding;
+    addTearDown(tester.view.reset);
+    await notes.load();
+    final prefs = LayoutPrefs(store)..load();
+    TaskLibrary? library;
+    if (tasks) {
+      library = TaskLibrary(
+        notes: notes,
+        store: store,
+        storage: MemoryDocStorage(),
+      );
+      await library.load();
+    }
+    await tester.pumpWidget(
+      KapyNotesApp(
+        store: store,
+        notes: notes,
+        rates: RatesRepository(store),
+        prefs: prefs,
+        shortcuts: ShortcutPrefs(store)..load(),
+        kapyAi: ai,
+        calendars: calendars,
+        tasks: library,
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<KapyTalk> call(WidgetTester tester) async {
+    final talk = KapyTalk(
+      connect: () async => connection,
+      audio: FakeAudio(),
+      host: _Host(),
+    );
+    await talk.start();
+    connection.say({'t': 'ready', 'usage': _usage});
+    // The controller tells the app of each change in the talk.
+    talk.addListener(ai.set);
+    ai
+      ..talkShown = talk
+      ..set();
+    await tester.pumpAndSettle();
+    return talk;
+  }
+
+  /// Ends what is left, so that no timer outlives the test.
+  Future<void> finish(WidgetTester tester, KapyTalk talk) async {
+    talk.removeListener(ai.set);
+    await talk.end();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
+  }
+
+  /// Kapy AI put away the way each layout does it.
+  Future<void> putAway(WidgetTester tester, _Layout layout) async {
+    if (layout.name == 'a phone') {
+      Navigator.of(tester.element(_view)).pop();
+    } else {
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-close')).last);
+    }
+    await tester.pumpAndSettle();
+  }
+
+  for (final layout in _layouts) {
+    testWidgets('on ${layout.name} the call goes on in its strip while its '
+        'view is off screen, and only then', (tester) async {
+      await pump(tester, layout);
+      expect(_strip, findsNothing);
+      final talk = await call(tester);
+      expect(_strip, findsOneWidget);
+      expect(_view, findsNothing);
+      final strip = tester.getRect(_strip);
+      expect(strip.top, greaterThanOrEqualTo(layout.padding.top));
+      expect(strip.bottom, lessThan(layout.size.height / 3));
+      for (final chip in [_show, _mute, _end]) {
+        expect(chip.hitTestable(), findsOneWidget);
+      }
+
+      await tester.tap(_show);
+      await tester.pumpAndSettle();
+      expect(_view, findsOneWidget);
+      expect(_strip, findsNothing);
+      final shown = tester.getRect(_view);
+      for (final button in ['type', 'end']) {
+        final circle = tester.getRect(
+          find.byKey(ValueKey('kapy-talk-$button')),
+        );
+        expect(shown.intersect(circle), circle);
+      }
+
+      await putAway(tester, layout);
+      expect(_view, findsNothing);
+      expect(_strip, findsOneWidget);
+      expect(talk.stopped, isNull);
+      expect(ai.calls, isNot(contains('closeTalk')));
+      expect(ai.calls, isNot(contains('hangUp')));
+      expect(tester.takeException(), isNull);
+      await finish(tester, talk);
+    });
+
+    testWidgets('on ${layout.name} the strip mutes and ends the call, and the '
+        'page keeps its place', (tester) async {
+      await pump(tester, layout);
+      final talk = await call(tester);
+      await tester.tap(_mute);
+      await tester.pump();
+      expect(talk.muted, isTrue);
+      expect(connection.sent.last, {'t': 'mute', 'muted': true});
+      expect(
+        find.descendant(of: _mute, matching: find.text('Muted')),
+        findsOneWidget,
+      );
+      await tester.tap(_mute);
+      await tester.pump();
+      expect(talk.muted, isFalse);
+
+      ai.talkChat = 'chat-1';
+      await tester.tap(_end);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(talk.stopped, TalkStop.ended);
+      expect(_strip, findsNothing);
+      expect(_view, findsNothing);
+      expect(find.text('Talk saved in Chats'), findsOneWidget);
+      await finish(tester, talk);
+    });
+  }
+
+  testWidgets('while a recording plays, the strip says the microphone is off '
+      'and Mute waits for it', (tester) async {
+    await pump(tester, _layouts.first);
+    final talk = await call(tester);
+    talk.holdOff(true);
+    await tester.pump();
+    expect(
+      find.descendant(of: _mute, matching: find.text('Muted')),
+      findsOneWidget,
+    );
+    expect(tester.widget<PageRowChip>(_mute).onTap, isNull);
+    talk.holdOff(false);
+    await tester.pump();
+    expect(
+      find.descendant(of: _mute, matching: find.text('Mute')),
+      findsOneWidget,
+    );
+    await finish(tester, talk);
+  });
+
+  testWidgets('a limit that ends the call in its strip takes the strip away '
+      'and says why', (tester) async {
+    await pump(tester, _layouts.first);
+    final talk = await call(tester);
+    connection.say({
+      't': 'end',
+      'reason': 'used-up',
+      'usage': {..._usage, 'creditSeconds': 0},
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(talk.stopped, isNotNull);
+    expect(ai.talk, isNull);
+    expect(_strip, findsNothing);
+    expect(find.textContaining('talk time'), findsWidgets);
+    await finish(tester, talk);
+  });
+
+  testWidgets('a computer opens a recording, a meeting\'s Transcript, '
+      'Calendar, Tasks and another note, and the call goes on in its strip', (
+    tester,
+  ) async {
+    final heard = VoiceTranscript(
+      lang: 'en',
+      engine: 'test',
+      at: 1,
+      segments: const [
+        TranscriptSegment(s: 0, e: 2000, t: 'We ship the export fix today.'),
+      ],
+    );
+    final note = notes.create();
+    notes.updateDocument(note.id, 'Launch\n$_gap\n$_gap\nAfter', const [], [
+      NoteVoiceRef(
+        offset: 7,
+        hash: 'ab' * 32,
+        key: Uint8List(32),
+        bytes: 3,
+        durationMs: 60000,
+        transcript: heard,
+        summary: VoiceSummary(
+          engine: 'test',
+          at: 1,
+          title: 'Standup',
+          points: const ['Book the train for Friday.'],
+        ),
+      ),
+      NoteMeetingRef(
+        offset: 9,
+        hash: 'meeting-20270108T101500-a9ee088e',
+        key: Uint8List(32),
+        startedAt: DateTime(2026, 12, 29, 10, 15).millisecondsSinceEpoch,
+        durationMs: 42 * 60000,
+        stage: MeetingNoteStage.done,
+        transcript: heard,
+        outline: MeetingOutline(
+          engine: 'test',
+          at: 1,
+          summary: 'The launch moves a week.',
+          decisions: const [MeetingMoment(30000, 'Launch on Friday')],
+        ),
+      ),
+    ]);
+    await pump(
+      tester,
+      _layouts.first,
+      calendars: await boardSource(tester),
+      tasks: true,
+    );
+    final talk = await call(tester);
+    await tester.tap(_show);
+    await tester.pumpAndSettle();
+    expect(_view, findsOneWidget);
+
+    Future<void> goesOn(String opened, Finder open, Finder shown) async {
+      await tester.tap(open.first);
+      await tester.pumpAndSettle();
+      expect(shown, findsWidgets, reason: opened);
+      expect(_view, findsNothing, reason: opened);
+      expect(_strip.hitTestable(), findsOneWidget, reason: opened);
+      expect(talk.stopped, isNull, reason: opened);
+      expect(tester.takeException(), isNull, reason: opened);
+    }
+
+    Finder key(String name) => find.byKey(ValueKey(name));
+    await goesOn(
+      'a recording',
+      find.descendant(
+        of: find.byType(NoteVoiceChip),
+        matching: find.text('Standup'),
+      ),
+      find.byType(VoiceNoteView),
+    );
+    await goesOn(
+      'a meeting\'s Transcript',
+      find.text('Launch on Friday'),
+      find.byType(MeetingTranscript),
+    );
+    await goesOn('Calendar', key('page-calendar'), key('calendar-panel-close'));
+    await goesOn('Tasks', key('rail-tasks'), key('rail-tasks'));
+    await goesOn('Notes', key('rail-notes'), key('rail-notes'));
+    await goesOn(
+      'another note',
+      find.text('Trip budget'),
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is NoteField &&
+            widget.controller.text.contains('900 flights'),
+      ),
+    );
+    expect(ai.talk, talk);
+    expect(ai.calls, isNot(contains('hangUp')));
+
+    await tester.tap(_show);
+    await tester.pumpAndSettle();
+    expect(_view, findsOneWidget);
+    await finish(tester, talk);
+  });
+
+  testWidgets('back from a recording opened over the call\'s chat, the chat '
+      'is there again with the strip above it', (tester) async {
+    final note = notes.create();
+    notes.updateDocument(note.id, 'Launch\n$_gap\nAfter', const [], [
+      NoteVoiceRef(
+        offset: 7,
+        hash: 'ab' * 32,
+        key: Uint8List(32),
+        bytes: 3,
+        durationMs: 60000,
+        summary: VoiceSummary(
+          engine: 'test',
+          at: 1,
+          title: 'Standup',
+          points: const ['Book the train for Friday.'],
+        ),
+      ),
+    ]);
+    await pump(tester, _layouts.first);
+    final talk = await call(tester);
+    await tester.tap(_show);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('kapy-talk-type')));
+    await tester.pumpAndSettle();
+    expect(talk.muted, isTrue);
+    expect(_strip, findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NoteVoiceChip),
+        matching: find.text('Standup'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('kapy-ai-panel')), findsNothing);
+    expect(_strip, findsOneWidget);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('kapy-ai-panel')), findsOneWidget);
+    expect(_view, findsNothing);
+    expect(_strip, findsOneWidget);
+    expect(talk.stopped, isNull);
+    await finish(tester, talk);
+  });
+
+  for (final layout in _layouts) {
+    testWidgets('on ${layout.name} Talk pressed in a chat during a call shows '
+        'the call going on', (tester) async {
+      await pump(tester, layout);
+      final talk = await call(tester);
+      await tester.tap(_show);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('kapy-talk-type')));
+      await tester.pumpAndSettle();
+      expect(_view, findsNothing);
+      expect(_end.hitTestable(), findsOneWidget);
+      final button = find.byKey(const ValueKey('kapy-talk'));
+      await tester.tap(button.last);
+      await tester.pumpAndSettle();
+      expect(_view, findsOneWidget);
+      expect(_strip, findsNothing);
+      expect(ai.talk, talk);
+      expect(talk.stopped, isNull);
+      expect(tester.takeException(), isNull);
+      await finish(tester, talk);
+    });
+  }
+
+  testWidgets('a question from a phone\'s ask bar during a call shows its '
+      'answer, with the strip above it', (tester) async {
+    await pump(tester, _layouts.last);
+    final talk = await call(tester);
+    await tester.tap(find.byKey(const ValueKey('note-back')));
+    await tester.pumpAndSettle();
+    await openAskBox(tester);
+    await tester.enterText(askField, 'What is next week like?');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('kapy-ask-send')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('kapy-ai-sheet')), findsOneWidget);
+    expect(_view, findsNothing);
+    expect(_strip.hitTestable(), findsOneWidget);
+    expect(talk.stopped, isNull);
+    await finish(tester, talk);
+  });
+
+  testWidgets('an answer put away unread opens again during a call, with the '
+      'strip above it', (tester) async {
+    await pump(tester, _layouts.last);
+    final talk = await call(tester);
+    await tester.tap(find.byKey(const ValueKey('note-back')));
+    await tester.pumpAndSettle();
+    await openAskBox(tester);
+    await tester.enterText(askField, 'What is next week like?');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('kapy-ask-send')));
+    await tester.pumpAndSettle();
+    final sheet = find.byKey(const ValueKey('kapy-ai-sheet'));
+    ai.set(answering: true);
+    await tester.pump();
+    Navigator.of(tester.element(sheet)).pop();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    ai.set(answering: false);
+    await tester.pumpAndSettle();
+    expect(sheet, findsNothing);
+    await tester.tap(find.byKey(const ValueKey('kapy-ask-bar-words')));
+    await tester.pumpAndSettle();
+    expect(sheet, findsOneWidget);
+    expect(_view, findsNothing);
+    expect(_strip.hitTestable(), findsOneWidget);
+    expect(talk.stopped, isNull);
+    await finish(tester, talk);
+  });
+
+  // Only phones and tablets are shared to.
+  for (final layout in [_layouts[1], _layouts.last]) {
+    testWidgets('on ${layout.name} something shared during a call shows its '
+        'question, with the strip above it', (tester) async {
+      final root = Directory.systemTemp.createTempSync('kapy-call-share');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final inbox = ShareInbox.debugInstance = ShareInbox(
+        root: () async => root,
+      );
+      addTearDown(() => ShareInbox.debugInstance = null);
+      await pump(tester, layout);
+      final talk = await call(tester);
+      await tester.tap(_show);
+      await tester.pumpAndSettle();
+      expect(_view, findsOneWidget);
+      final share = Directory('${root.path}/a')..createSync();
+      File('${share.path}/plan.jpg').writeAsBytesSync([1, 2, 3]);
+      File('${share.path}/share.json').writeAsStringSync(
+        '{"version":1,"files":[{"file":"plan.jpg","mime":"image/jpeg"}],'
+        '"over":0,"unread":0,"tooBig":[]}',
+      );
+      inbox.debugArrived();
+      bool attached() => ai.calls.any((c) => c.startsWith('attachFiles:'));
+      for (var i = 0; i < 200 && !attached(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pumpAndSettle();
+      expect(attached(), isTrue);
+      expect(find.byKey(const ValueKey('kapy-ai-field')), findsOneWidget);
+      expect(_view, findsNothing);
+      expect(_strip.hitTestable(), findsOneWidget);
+      expect(talk.stopped, isNull);
+      await finish(tester, talk);
+    });
+  }
+
+  testWidgets('no call, no strip, and the page starts where it always has', (
+    tester,
+  ) async {
+    final phone = _layouts.last;
+    await pump(tester, phone);
+    expect(_strip, findsNothing);
+    final before = tester.getRect(find.byType(Navigator).last);
+    final talk = await call(tester);
+    ai
+      ..talkShown = null
+      ..set();
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.byType(Navigator).last), before);
+    await finish(tester, talk);
+  });
+}

@@ -471,6 +471,27 @@ void main() {
     },
   );
 
+  test('held off while a recording plays, it stays muted for whoever muted '
+      'it, and the server is told once', () async {
+    final it = talk();
+    await it.start();
+    int told() => connection.kinds.where((kind) => kind == 'mute').length;
+    it.holdOff(true);
+    audio.mic.add(Uint8List(640));
+    expect(connection.sound, isEmpty);
+    expect(told(), 1);
+    it.mute(true);
+    expect(told(), 1);
+    it.holdOff(false);
+    expect(it.silent, isTrue);
+    expect(told(), 1);
+    it.mute(false);
+    expect(connection.sent.last, {'t': 'mute', 'muted': false});
+    audio.mic.add(Uint8List(640));
+    expect(connection.sound, hasLength(1));
+    await it.end();
+  });
+
   test(
     'Hidden Notes closing tells the server to forget what read them',
     () async {

@@ -168,6 +168,16 @@ class KapyTalk extends ChangeNotifier {
   bool _muted = false;
   bool get muted => _muted;
 
+  /// Whether the microphone is held off while the app plays a recording
+  /// aloud, which Kapy would hear as the person. It comes back by itself, to
+  /// what the person's own Mute says.
+  bool get heldOff => _heldOff;
+  bool _heldOff = false;
+
+  /// Whether nothing the microphone hears is sent: the person's own Mute, or
+  /// a recording playing.
+  bool get silent => _muted || _heldOff;
+
   /// Whether the microphone, open and neither muted nor paused, has sent
   /// nothing at all for [unheardAfter]: Kapy can't hear the person, and the
   /// talk says so until sound comes.
@@ -272,7 +282,7 @@ class KapyTalk extends ChangeNotifier {
       if (opening == TalkOpening.day) 'opening': 'day',
     });
     if (speed != 1) _send({'t': 'speed', 'speed': speed});
-    if (_muted) _send({'t': 'mute', 'muted': true});
+    if (silent) _send({'t': 'mute', 'muted': true});
     if (_pausedForCall) _send({'t': 'pause'});
     final networkChanges = _networkChanges;
     if (networkChanges != null) {
@@ -369,7 +379,7 @@ class KapyTalk extends ChangeNotifier {
               : {'turn': heard.turn, 'bytes': heard.bytes},
         });
         // Muted or not may have changed while the socket was gone.
-        _send({'t': 'mute', 'muted': _muted});
+        _send({'t': 'mute', 'muted': silent});
         _reconnecting = false;
         _showOutside();
         notifyListeners();
@@ -399,7 +409,7 @@ class KapyTalk extends ChangeNotifier {
   };
 
   void _onSound(Uint8List pcm) {
-    if (_muted || _pausedForCall || _stopped != null) return;
+    if (silent || _pausedForCall || _stopped != null) return;
     _frames++;
     _framesThisSecond = true;
     if (!_soundThisSecond && pcm.any((byte) => byte != 0)) {
@@ -484,12 +494,27 @@ class KapyTalk extends ChangeNotifier {
   /// Stops sending sound, or carries on, and tells the server.
   void mute(bool muted) {
     if (_muted == muted || _stopped != null) return;
+    final was = silent;
     _muted = muted;
-    // Nothing heard while muted is ever kept for carrying on.
-    _wake = null;
-    if (muted) _unduck();
-    _send({'t': 'mute', 'muted': muted});
-    _showOutside();
+    _silenced(was);
+  }
+
+  /// Holds the microphone off while a recording plays aloud, or lets it back.
+  void holdOff(bool held) {
+    if (_heldOff == held || _stopped != null) return;
+    final was = silent;
+    _heldOff = held;
+    _silenced(was);
+  }
+
+  void _silenced(bool was) {
+    if (silent != was) {
+      // Nothing heard while muted is ever kept for carrying on.
+      _wake = null;
+      if (silent) _unduck();
+      _send({'t': 'mute', 'muted': silent});
+      _showOutside();
+    }
     notifyListeners();
   }
 
@@ -677,7 +702,7 @@ class KapyTalk extends ChangeNotifier {
       _ when _reconnecting => TalkOutside.reconnecting,
       TalkPhase.opening => TalkOutside.starting,
       TalkPhase.ended => null,
-      TalkPhase.listening when _muted => TalkOutside.muted,
+      TalkPhase.listening when silent => TalkOutside.muted,
       TalkPhase.listening => TalkOutside.listening,
       TalkPhase.thinking => TalkOutside.thinking,
       TalkPhase.speaking => TalkOutside.speaking,
@@ -756,7 +781,7 @@ class KapyTalk extends ChangeNotifier {
   /// silence, which a quiet room never quite is, goes to the log alone.
   void _checkHearing() {
     final listening =
-        !_muted &&
+        !silent &&
         !_pausedForCall &&
         (_phase == TalkPhase.listening ||
             _phase == TalkPhase.thinking ||
@@ -770,7 +795,7 @@ class KapyTalk extends ChangeNotifier {
     // before anyone has to notice, while paused after a quiet spell too,
     // when the phone listens alone for the person to speak.
     final soundWanted =
-        listening || (_phase == TalkPhase.paused && !_muted && !_pausedForCall);
+        listening || (_phase == TalkPhase.paused && !silent && !_pausedForCall);
     _secondsNoFrames = soundWanted && !framesCame ? _secondsNoFrames + 1 : 0;
     if (_secondsNoFrames == _restartAfter.inSeconds) {
       debugPrint('KapyNotes: talk: no sound for 2 s; starting it again');

@@ -42,6 +42,7 @@ import 'kapy_ai_parts.dart';
 import 'kapy_ai_picker.dart';
 import 'kapy_ai_quick.dart';
 import 'kapy_ai_talk.dart';
+import 'kapy_call_strip.dart';
 
 /// A question typed and not sent: its words, files and picks.
 typedef _Unsent = ({
@@ -94,9 +95,11 @@ class KapyAiPanelController extends ChangeNotifier {
     String? draft,
     bool chats = false,
     bool large = false,
+    bool callAside = false,
   }) {
     _large = large || (_open && _large);
     _open = true;
+    _callAside = callAside || draft != null || chats;
     _onScreen = noteId;
     _setAside = null;
     _period = period;
@@ -107,6 +110,17 @@ class KapyAiPanelController extends ChangeNotifier {
 
   bool _chats = false;
   bool _large = false;
+
+  /// Whether a call with Kapy that goes on stands aside in its strip while
+  /// the chats have the panel, rather than having it itself.
+  bool get callAside => _callAside;
+  bool _callAside = false;
+
+  void setCallAside(bool aside) {
+    if (_callAside == aside) return;
+    _callAside = aside;
+    notifyListeners();
+  }
 
   /// Whether Kapy AI is open in its large view: over the page in a sheet the
   /// size of the window on a computer, and in place of the list and the page
@@ -884,6 +898,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
 
   void _newChat() {
     _ai.newChat();
+    if (_ai.inCall) widget.controller.setCallAside(true);
     widget.controller.newQuestion(byHand: true);
     setState(() {
       _chats = false;
@@ -1047,7 +1062,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                 ]),
                 builder: (context, _) {
                   if (_large) return _largeView();
-                  if (_ai.talk case final talk?) return _talking(talk);
+                  if (_talkShown case final talk?) return _talking(talk);
                   final noteId = _noteId;
                   if (widget.compact && noteId != null) return _compact(noteId);
                   final docked = !widget.inSheet;
@@ -1055,6 +1070,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _header(),
+                      _callStrip(),
                       Expanded(
                         child: Padding(
                           // Docked, everything under the header stops 12 short
@@ -1141,6 +1157,23 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     ),
   );
 
+  /// The talk that has the panel: none while it stands aside.
+  KapyTalk? get _talkShown => widget.controller.callAside ? null : _ai.talk;
+
+  /// The call's strip over the chats, while it stands aside for them.
+  Widget _callStrip() => ListenableBuilder(
+    listenable: _ai,
+    builder: (context, _) => switch (_ai.talk) {
+      final talk? when _ai.inCall && widget.controller.callAside =>
+        KapyCallStrip(
+          talk: talk,
+          onShow: () => widget.controller.setCallAside(false),
+          onEnd: _ai.hangUp,
+        ),
+      _ => const SizedBox.shrink(),
+    },
+  );
+
   /// A talk in the panel's place (V2, V6): beside a page under the panel's
   /// header, on a phone's sheet on its own.
   Widget _talking(KapyTalk talk) {
@@ -1168,13 +1201,21 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
         noteOf: widget.noteOf,
         onOpenNote: _openNote,
         onType: () {
-          _ai.closeTalk();
           if (talk.opening == TalkOpening.day) {
+            _ai.closeTalk();
             widget.onTalkEnded?.call(saved: false);
             widget.onDayWrite?.call();
-          } else {
-            _fieldFocus.requestFocus();
+            return;
           }
+          if (talk.stopped == null) {
+            // Only End ends a call: it goes on in its strip, the mic off.
+            talk.mute(true);
+            _ai.openTalkChat();
+            widget.controller.setCallAside(true);
+          } else {
+            _ai.closeTalk();
+          }
+          _fieldFocus.requestFocus();
         },
         onEnd: () {
           final saved = talk.lines.any((line) => line.answerId != null);
@@ -1210,7 +1251,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     final palette = context.palette;
     final chat = _ai.current;
     final draftId = chat == null ? null : _shownDraft;
-    final talk = _ai.talk;
+    final talk = _talkShown;
     return LayoutBuilder(
       builder: (context, box) {
         final chats = math.min(kapyAiLargeChatsWidth, box.maxWidth * 0.32);
@@ -1231,6 +1272,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _largeHeader(),
+                    _callStrip(),
                     if (talk != null)
                       Expanded(
                         child: ListenableBuilder(
@@ -1342,7 +1384,10 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
             child: KapyAiChats(
               kapyAi: _ai,
               now: widget.now(),
-              onOpened: () => setState(() => _picking = false),
+              onOpened: () {
+                if (_ai.inCall) widget.controller.setCallAside(true);
+                setState(() => _picking = false);
+              },
             ),
           ),
         ],
@@ -1690,6 +1735,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
             ),
           ),
         ),
+        _callStrip(),
         Expanded(
           child: chat == null || chat.messages.isEmpty
               ? const SizedBox.shrink()
@@ -2002,10 +2048,13 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
               extent: docked ? button.extent : 32,
               radius: docked ? button.radius : 10,
               selected: _chats,
-              onPressed: () => setState(() {
-                _chats = !_chats;
-                _picking = false;
-              }),
+              onPressed: () {
+                if (_ai.inCall) widget.controller.setCallAside(true);
+                setState(() {
+                  _chats = !_chats;
+                  _picking = false;
+                });
+              },
             ),
             const SizedBox(width: 2),
             // It puts the caret straight back in the field.

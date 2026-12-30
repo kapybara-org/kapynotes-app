@@ -1163,6 +1163,20 @@ abstract class KapyAi extends ChangeNotifier {
   /// that keeps its words.
   void closeTalk() {}
 
+  /// Whether a talk goes on now, wherever the person is in the app.
+  bool get inCall => switch (talk) {
+    final talk? => talk.stopped == null,
+    null => false,
+  };
+
+  /// Puts the talk away as [closeTalk] does, but leaves the chat on screen as
+  /// it is: the call was ended away from its own view. The chat that keeps
+  /// its words, or null when it kept none.
+  String? hangUp() => null;
+
+  /// Opens the chat that keeps the talk's words while the talk goes on.
+  void openTalkChat() {}
+
   /// The Settings switch. Off hides the toolbar button, ⌘J does nothing and
   /// ⌘K reads "Search". Chats are kept.
   bool get enabled;

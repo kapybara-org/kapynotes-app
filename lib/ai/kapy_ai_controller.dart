@@ -12,6 +12,7 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import '../audio/audio_decode.dart';
+import '../audio/in_app_sound.dart';
 import '../billing/billing.dart';
 import '../core/haptics.dart';
 import '../core/keyring.dart';
@@ -188,6 +189,7 @@ class KapyAiController extends KapyAi {
     _billing?.addListener(_onBilling);
     _book.addListener(_notify);
     _memories.addListener(_notify);
+    inAppSound.playing.addListener(_onPlaying);
     unawaited(_memories.load());
   }
 
@@ -361,6 +363,8 @@ class KapyAiController extends KapyAi {
   set enabled(bool value) {
     if (value == enabled) return;
     _store.enabled = value;
+    // Nothing of Kapy AI is left on screen to end a call from.
+    if (!value) hangUp();
     _notify();
   }
 
@@ -398,8 +402,12 @@ class KapyAiController extends KapyAi {
     _wasOffer = offer;
     if (isPro != _wasPro && _started != null) unawaited(_refreshUsage());
     if (_signedIn != _wasSignedIn) {
-      // Another account may come next: it is asked about afresh.
-      if (!_signedIn) _store.setTalkOffered(false, null);
+      // Another account may come next: it is asked about afresh, and the
+      // call this one was paying for ends.
+      if (!_signedIn) {
+        _store.setTalkOffered(false, null);
+        hangUp();
+      }
       unawaited(_askTalk());
     }
     _wasPro = isPro;
@@ -3834,7 +3842,7 @@ class KapyAiController extends KapyAi {
     TalkOpening opening = TalkOpening.ask,
   }) {
     unawaited(_talk?.end());
-    _talk?.removeListener(_notify);
+    _talk?.removeListener(_onTalk);
     final day = opening == TalkOpening.day;
     final notes = _talkHost = day ? null : _KapyTalkHost(this, noteId);
     final TalkHost host = notes ?? _DayTalkHost(this);
@@ -3857,12 +3865,21 @@ class KapyAiController extends KapyAi {
           ? _networkChanges()
           : null,
       opening: opening,
-    )..addListener(_notify);
+    )..addListener(_onTalk);
     notes?.talk = talk;
+    talk.holdOff(inAppSound.playing.value);
     unawaited(talk.start());
-    _notify();
+    _onTalk();
     return talk;
   }
+
+  void _onTalk() {
+    inAppSound.callOn = inCall;
+    _notify();
+  }
+
+  /// A recording or a video plays aloud, or stopped.
+  void _onPlaying() => _talk?.holdOff(inAppSound.playing.value);
 
   /// Each time the phone moves to another network than the one it was on
   /// when the talk began: Wi-Fi to mobile data, or back.
@@ -3883,17 +3900,28 @@ class KapyAiController extends KapyAi {
   /// which holds what was said, when anything was.
   @override
   void closeTalk() {
+    if (hangUp() case final chatId?) openChat(chatId);
+  }
+
+  @override
+  String? hangUp() {
     final talk = _talk;
-    if (talk == null) return;
+    if (talk == null) return null;
     _talk = null;
-    talk.removeListener(_notify);
+    talk.removeListener(_onTalk);
     unawaited(talk.end());
     final chatId = _talkHost?.chatId;
     _talkHost = null;
-    if (chatId != null) {
+    _onTalk();
+    return chatId;
+  }
+
+  @override
+  void openTalkChat() {
+    if (_talkHost?.chatId case final chatId?) {
       openChat(chatId);
     } else {
-      _notify();
+      newChat();
     }
   }
 
@@ -4054,8 +4082,10 @@ class KapyAiController extends KapyAi {
 
   @override
   void dispose() {
+    inAppSound.playing.removeListener(_onPlaying);
+    if (inCall) inAppSound.callOn = false;
     unawaited(_talk?.end());
-    _talk?.removeListener(_notify);
+    _talk?.removeListener(_onTalk);
     _stop?.call();
     _disposed = true;
     _device.removeListener(_onDevice);

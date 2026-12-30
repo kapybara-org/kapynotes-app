@@ -4,11 +4,14 @@ import 'package:http/testing.dart';
 import 'package:kapy_notes/ai/kapy_ai_controller.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/talk/kapy_talk.dart';
+import 'package:kapy_notes/audio/in_app_sound.dart';
+import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/mcp/mcp_library.dart';
 import 'package:kapy_notes/sync/key_store.dart';
 
+import '../../billing/billing_fakes.dart';
 import '../ai_fakes.dart';
 import 'talk_fakes.dart';
 
@@ -30,13 +33,16 @@ void main() {
     audio = FakeAudio();
   });
 
-  Future<KapyAiController> build() async {
+  Future<KapyAiController> build({
+    Billing? billing,
+    String? Function()? token,
+  }) async {
     final ai = KapyAiController(
       store: store,
       notes: notes,
       device: FakeDeviceModel(),
-      billing: await billingOn(pro: true),
-      token: () => 'session-token',
+      billing: billing ?? await billingOn(pro: true),
+      token: token ?? () => 'session-token',
       client: MockClient((request) async => http.Response('{}', 404)),
       secrets: InMemorySecureStore(),
       apiBaseUrl: Uri.parse('https://api.test/'),
@@ -259,5 +265,113 @@ void main() {
     expect(ai.talk, isNull);
     expect(talk.stopped, TalkStop.ended);
     expect(connection.sent.last, {'t': 'end'});
+  });
+
+  void answer() {
+    connection
+      ..say({'t': 'final', 'turn': 1, 'text': 'What is in Kyoto?'})
+      ..say({
+        't': 'done',
+        'turn': 1,
+        'reply': 'A Suica card to buy.',
+        'changes': [],
+        'newNote': null,
+        'actions': [],
+        'cut': false,
+      });
+  }
+
+  test('hanging up ends the call, says which chat keeps it and leaves the '
+      'chat on screen as it is', () async {
+    final ai = await build();
+    final talk = await started(ai);
+    expect(ai.inCall, isTrue);
+    expect(inAppSound.callOn, isTrue);
+    answer();
+    await pumpEventQueue();
+    ai.newChat();
+    final kept = ai.chats.firstWhere((chat) => chat.talk != null).id;
+    expect(ai.hangUp(), kept);
+    expect(ai.current, isNull);
+    expect(ai.talk, isNull);
+    expect(ai.inCall, isFalse);
+    expect(inAppSound.callOn, isFalse);
+    expect(talk.stopped, TalkStop.ended);
+    expect(ai.hangUp(), isNull);
+  });
+
+  test('the call’s chat opens while the call goes on, and a new one before '
+      'there is one', () async {
+    final ai = await build();
+    final talk = await started(ai);
+    ai.openTalkChat();
+    expect(ai.current, isNull);
+    answer();
+    await pumpEventQueue();
+    ai.openTalkChat();
+    expect(ai.current?.talk, isNotNull);
+    expect(talk.stopped, isNull);
+    expect(ai.talk, talk);
+  });
+
+  test('switching Kapy AI off ends the call', () async {
+    final ai = await build();
+    final talk = await started(ai);
+    ai.enabled = false;
+    expect(talk.stopped, TalkStop.ended);
+    expect(ai.talk, isNull);
+  });
+
+  test('signing out ends the call', () async {
+    final session = FakeSession()..signIn('user-1');
+    final ai = await build(
+      billing: billingFor(session, FakeBillingApi()),
+      token: () => session.userId == null ? null : 'session-token',
+    );
+    final talk = await started(ai);
+    expect(talk.stopped, isNull);
+    session.signOut();
+    await pumpEventQueue();
+    expect(talk.stopped, TalkStop.ended);
+    expect(ai.talk, isNull);
+  });
+
+  test('while a recording plays aloud the call hears nothing, and hears '
+      'again once all of them stopped', () async {
+    final ai = await build();
+    final talk = await started(ai);
+    final one = Object(), other = Object();
+    addTearDown(() {
+      inAppSound
+        ..plays(one, false)
+        ..plays(other, false);
+    });
+    inAppSound.plays(one, true);
+    await pumpEventQueue();
+    expect(talk.silent, isTrue);
+    expect(talk.muted, isFalse);
+    expect(connection.sent.last, {'t': 'mute', 'muted': true});
+    inAppSound
+      ..plays(other, true)
+      ..plays(one, false);
+    await pumpEventQueue();
+    expect(talk.silent, isTrue);
+    inAppSound.plays(other, false);
+    await pumpEventQueue();
+    expect(talk.silent, isFalse);
+    expect(connection.sent.last, {'t': 'mute', 'muted': false});
+  });
+
+  test('a call started while a recording plays starts held off', () async {
+    final ai = await build();
+    final one = Object();
+    addTearDown(() => inAppSound.plays(one, false));
+    inAppSound.plays(one, true);
+    await pumpEventQueue();
+    final talk = await started(ai);
+    expect(talk.heldOff, isTrue);
+    inAppSound.plays(one, false);
+    await pumpEventQueue();
+    expect(talk.heldOff, isFalse);
   });
 }

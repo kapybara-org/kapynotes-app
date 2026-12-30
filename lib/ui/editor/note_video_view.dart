@@ -7,12 +7,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../audio/in_app_sound.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
 import '../../data/blob_store.dart';
 import '../../data/note_attachment.dart';
 import '../../images/note_image_provider.dart';
+import '../../video/in_app_video.dart';
 import '../phone_upright.dart';
 import '../settings_rows.dart';
 import 'card_mover.dart';
@@ -57,6 +59,9 @@ class _NoteVideoViewState extends State<NoteVideoView> {
   /// Play has been pressed here, so the bar along the foot stays.
   bool _started = false;
   bool _playing = false;
+
+  /// Whether the player was made during a call with Kapy.
+  bool _besideCall = false;
   bool _hovering = false;
   List<ScrollPosition> _scrolls = const [];
 
@@ -95,6 +100,7 @@ class _NoteVideoViewState extends State<NoteVideoView> {
         !identical(oldWidget.store, widget.store)) {
       _controller?.removeListener(_playerChanged);
       unawaited(_controller?.dispose());
+      inAppSound.plays(this, false);
       _controller = null;
       _failed = false;
       _ready = false;
@@ -119,7 +125,8 @@ class _NoteVideoViewState extends State<NoteVideoView> {
       setState(() => _ready = true);
       return;
     }
-    final controller = VideoPlayerController.file(file);
+    final besideCall = inAppSound.callOn;
+    final controller = inAppVideoPlayer(file);
     try {
       await controller.initialize();
       await controller.seekTo(Duration.zero);
@@ -129,6 +136,7 @@ class _NoteVideoViewState extends State<NoteVideoView> {
         return;
       }
       controller.addListener(_playerChanged);
+      _besideCall = besideCall;
       setState(() => _controller = controller);
     } catch (error) {
       debugPrint('KapyNotes: video preview could not open: $error');
@@ -139,6 +147,7 @@ class _NoteVideoViewState extends State<NoteVideoView> {
 
   void _playerChanged() {
     final playing = _controller?.value.isPlaying ?? false;
+    inAppSound.plays(this, videoAloud(_controller));
     if (playing == _playing || !mounted) return;
     setState(() => _playing = playing);
   }
@@ -171,15 +180,31 @@ class _NoteVideoViewState extends State<NoteVideoView> {
       );
       return;
     }
-    final controller = _controller;
-    if (controller == null) return;
-    if (controller.value.isPlaying) {
-      await controller.pause();
+    if (_controller?.value.isPlaying ?? false) {
+      await _controller?.pause();
       return;
     }
+    if (AppPlatform.isAndroid && _besideCall != inAppSound.callOn) {
+      await _loadAgain();
+    }
+    final controller = _controller;
+    if (controller == null || !mounted) return;
     if (controller.value.isCompleted) await controller.seekTo(Duration.zero);
     setState(() => _started = true);
     await controller.play();
+  }
+
+  /// The same video in a player made for a call going on, or for none: on
+  /// Android it is settled as the player is made.
+  Future<void> _loadAgain() async {
+    final old = _controller;
+    if (old == null) return;
+    final at = old.value.position;
+    await _load();
+    if (identical(old, _controller)) return;
+    old.removeListener(_playerChanged);
+    await _controller?.seekTo(at);
+    await old.dispose();
   }
 
   Future<void> _toggleSound() async {
@@ -212,6 +237,7 @@ class _NoteVideoViewState extends State<NoteVideoView> {
     for (final scroll in _scrolls) {
       scroll.removeListener(_pauseOutOfSight);
     }
+    inAppSound.plays(this, false);
     _controller?.removeListener(_playerChanged);
     unawaited(_controller?.dispose());
     super.dispose();
@@ -714,7 +740,7 @@ class _NoteVideoViewerState extends State<NoteVideoViewer> {
       setState(() => _failed = true);
       return;
     }
-    final controller = VideoPlayerController.file(file);
+    final controller = inAppVideoPlayer(file);
     try {
       await controller.initialize();
       _lastIsPlaying = controller.value.isPlaying;
@@ -728,6 +754,7 @@ class _NoteVideoViewerState extends State<NoteVideoViewer> {
         return;
       }
       setState(() => _controller = controller);
+      _playerChanged();
       _scheduleHide();
     } catch (error) {
       debugPrint('KapyNotes: video could not open: $error');
@@ -738,6 +765,7 @@ class _NoteVideoViewerState extends State<NoteVideoViewer> {
 
   void _playerChanged() {
     final value = _controller?.value;
+    inAppSound.plays(this, videoAloud(_controller));
     if (value == null ||
         (value.isPlaying == _lastIsPlaying &&
             value.isCompleted == _lastIsCompleted)) {
@@ -775,6 +803,7 @@ class _NoteVideoViewerState extends State<NoteVideoViewer> {
   void dispose() {
     _standUpright();
     _hideTimer?.cancel();
+    inAppSound.plays(this, false);
     _controller?.removeListener(_playerChanged);
     unawaited(_controller?.dispose());
     super.dispose();

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:camera_platform_interface/camera_platform_interface.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/audio/in_app_sound.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/images/camera_capture.dart';
@@ -538,6 +539,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('camera-review-play')));
     await tester.pump();
     expect(player.calls, contains('play'));
+    expect(inAppSound.playing.value, isTrue);
 
     final first = directory.listSync().whereType<File>().single.path;
     await tester.tap(retake);
@@ -545,6 +547,7 @@ void main() {
     expect(File(first).existsSync(), isFalse);
     expect(shutterLabel(tester), 'Start recording');
     expect(result(), isNull);
+    expect(inAppSound.playing.value, isFalse);
 
     await record(tester);
     await tester.tap(shutter);

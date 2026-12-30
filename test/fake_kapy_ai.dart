@@ -123,6 +123,21 @@ class FakeKapyAi extends KapyAi {
     notifyListeners();
   }
 
+  /// The chat [hangUp] says keeps the talk's words.
+  String? talkChat;
+
+  @override
+  String? hangUp() {
+    calls.add('hangUp');
+    unawaited(talkShown?.end());
+    talkShown = null;
+    notifyListeners();
+    return talkChat;
+  }
+
+  @override
+  void openTalkChat() => calls.add('openTalkChat');
+
   /// The links each answer about a meeting may name, by answer id.
   final Map<String, List<KapyLink>> links = {};
 

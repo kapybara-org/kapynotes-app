@@ -8,12 +8,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:video_player/video_player.dart';
 
+import '../audio/in_app_sound.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
 import '../images/camera_capture.dart';
 import '../images/desktop_camera.dart';
 import '../images/image_picker.dart';
+import '../video/in_app_video.dart';
 import '../video/video_ingest.dart';
 import '../video/video_picker.dart';
 import 'context_menu.dart';
@@ -1153,7 +1155,7 @@ class _VideoReview extends StatefulWidget {
 }
 
 class _VideoReviewState extends State<_VideoReview> {
-  late final VideoPlayerController _player = VideoPlayerController.file(
+  late final VideoPlayerController _player = inAppVideoPlayer(
     File(widget.file.path),
   );
   bool _failed = false;
@@ -1170,11 +1172,13 @@ class _VideoReviewState extends State<_VideoReview> {
   }
 
   void _changed() {
+    inAppSound.plays(this, videoAloud(_player));
     if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    inAppSound.plays(this, false);
     _player.removeListener(_changed);
     unawaited(_player.dispose());
     super.dispose();

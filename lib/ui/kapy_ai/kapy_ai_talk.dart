@@ -511,78 +511,83 @@ class _KapyTalkViewState extends State<KapyTalkView> {
             ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 12,
-              children: [
-                if (writeFirst)
-                  _CallButton(
-                    key: const ValueKey('kapy-talk-way-again'),
-                    caption: dayCallWayLabel(KapyTalkWayOn.again),
-                    onPressed: () => widget.onWayOn(KapyTalkWayOn.again),
-                    child: _mark(context, KapyIcons.refreshRounded),
-                  )
-                else
-                  _CallButton(
-                    key: const ValueKey('kapy-talk-type'),
-                    caption: switch ((day, problem == null)) {
-                      (true, true) => 'Write',
-                      (true, false) => 'Write instead',
-                      (false, true) => 'Type',
-                      (false, false) => 'Type instead',
-                    },
-                    onPressed: widget.onType,
-                    child: _mark(
-                      context,
-                      day
-                          ? KapyIcons.pencilEditRounded
-                          : KapyIcons.keyboardOutlined,
-                    ),
-                  ),
-                if (stop == null) ...[
-                  _CallButton(
-                    key: const ValueKey('kapy-talk-mute'),
-                    caption: 'Mute',
-                    toggled: talk.muted,
-                    pressed: talk.muted,
-                    onPressed: () => talk.mute(!talk.muted),
-                    child: _mark(
-                      context,
-                      talk.muted
-                          ? KapyIcons.micOffRounded
-                          : KapyIcons.micRounded,
-                      color: talk.muted ? palette.cardBackground : null,
-                    ),
-                  ),
-                  _CallButton(
-                    key: const ValueKey('kapy-talk-speed'),
-                    circleKey: _speedKey,
-                    caption: 'Speed',
-                    value: kapyTalkSpeedLabel(talk.speed),
-                    onPressed: () => _chooseSpeed(talk),
-                    child: Text(
-                      kapyTalkSpeedLabel(talk.speed),
-                      style: TextRole.title.inColor(
-                        palette.textPrimary,
-                        touch: false,
+            // Four buttons are wider than the panel of a small unfolded phone,
+            // where they draw a little smaller to stay one row.
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 12,
+                children: [
+                  if (writeFirst)
+                    _CallButton(
+                      key: const ValueKey('kapy-talk-way-again'),
+                      caption: dayCallWayLabel(KapyTalkWayOn.again),
+                      onPressed: () => widget.onWayOn(KapyTalkWayOn.again),
+                      child: _mark(context, KapyIcons.refreshRounded),
+                    )
+                  else
+                    _CallButton(
+                      key: const ValueKey('kapy-talk-type'),
+                      caption: switch ((day, problem == null)) {
+                        (true, true) => 'Write',
+                        (true, false) => 'Write instead',
+                        (false, true) => 'Type',
+                        (false, false) => 'Type instead',
+                      },
+                      onPressed: widget.onType,
+                      child: _mark(
+                        context,
+                        day
+                            ? KapyIcons.pencilEditRounded
+                            : KapyIcons.keyboardOutlined,
                       ),
                     ),
-                  ),
-                  _CallButton(
-                    key: const ValueKey('kapy-talk-end'),
-                    caption: 'End',
-                    fill: Theme.of(context).colorScheme.error,
-                    tooltip: AppPlatform.hasPointer ? 'End' : null,
-                    onPressed: widget.onEnd,
-                    child: const KapyIcon(
-                      KapyIcons.callEndOutlined,
-                      size: 26,
-                      color: Color(0xFFFFFFFF),
+                  if (stop == null) ...[
+                    _CallButton(
+                      key: const ValueKey('kapy-talk-mute'),
+                      caption: 'Mute',
+                      toggled: talk.muted,
+                      pressed: talk.muted,
+                      onPressed: () => talk.mute(!talk.muted),
+                      child: _mark(
+                        context,
+                        talk.muted
+                            ? KapyIcons.micOffRounded
+                            : KapyIcons.micRounded,
+                        color: talk.muted ? palette.cardBackground : null,
+                      ),
                     ),
-                  ),
+                    _CallButton(
+                      key: const ValueKey('kapy-talk-speed'),
+                      circleKey: _speedKey,
+                      caption: 'Speed',
+                      value: kapyTalkSpeedLabel(talk.speed),
+                      onPressed: () => _chooseSpeed(talk),
+                      child: Text(
+                        kapyTalkSpeedLabel(talk.speed),
+                        style: TextRole.title.inColor(
+                          palette.textPrimary,
+                          touch: false,
+                        ),
+                      ),
+                    ),
+                    _CallButton(
+                      key: const ValueKey('kapy-talk-end'),
+                      caption: 'End',
+                      fill: Theme.of(context).colorScheme.error,
+                      tooltip: AppPlatform.hasPointer ? 'End' : null,
+                      onPressed: widget.onEnd,
+                      child: const KapyIcon(
+                        KapyIcons.callEndOutlined,
+                        size: 26,
+                        color: Color(0xFFFFFFFF),
+                      ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ],
@@ -738,7 +743,7 @@ class _Where extends StatelessWidget {
       _ when talk.reconnecting => (const _Dots(), 'Reconnecting'),
       TalkPhase.opening => (const _Dots(), 'Starting'),
       TalkPhase.thinking => (const _Dots(), 'Thinking'),
-      TalkPhase.listening when talk.muted => (
+      TalkPhase.listening when talk.silent => (
         KapyIcon(
           KapyIcons.micOffRounded,
           size: 28,
