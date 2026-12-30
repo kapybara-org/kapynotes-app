@@ -76,11 +76,28 @@ macos)
   info "$app/Contents"
   codesign --force --sign - "$app"
 
-  grant="INSERT OR REPLACE INTO access
-    (service, client, client_type, auth_value, auth_reason, auth_version,
-     indirect_object_identifier_type, indirect_object_identifier,
-     indirect_object_code_identity, flags, last_modified)
-    VALUES ('kTCCServiceCalendar', '$bundle', 0, 2, 3, 1, NULL, 'UNUSED', NULL, 0, $(date +%s));"
+  # The app's own code requirement, compiled, as macOS keeps it with a grant
+  # it was asked for, so tccd can tell this build is the one allowed.
+  csreq=$(mktemp)
+  codesign -d -r- "$app" 2>/dev/null | sed -n 's/^designated => //p' |
+    csreq -r- -b "$csreq"
+  identity=$(xxd -p "$csreq" | tr -d '\n')
+  rm -f "$csreq"
+  grant() {
+    echo "INSERT OR REPLACE INTO access
+      (service, client, client_type, auth_value, auth_reason, auth_version,
+       csreq, indirect_object_identifier_type, indirect_object_identifier,
+       indirect_object_code_identity, flags, last_modified)
+      VALUES ('kTCCServiceCalendar', '$1', $2, 2, 3, 1, $3, NULL, 'UNUSED',
+       NULL, 0, $(date +%s));"
+  }
+  # Run from bash, the check is answered for whichever of these the runner
+  # makes responsible for it, as tool/ci/mac_apple_import.sh finds.
+  grants=$(grant "$bundle" 0 "X'$identity'")
+  for client in "$PWD/$app/Contents/MacOS/CalendarWriterCheck" /bin/bash \
+    /opt/hca/hosted-compute-agent /usr/local/opt/runner/provisioner/provisioner; do
+    grants+=$(grant "$client" 1 NULL)
+  done
   user_db="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
   system_db='/Library/Application Support/com.apple.TCC/TCC.db'
   if [[ ! -f $user_db ]]; then
@@ -93,23 +110,22 @@ macos)
     sudo chown "$USER" "$user_db"
     sqlite3 "$user_db" 'DELETE FROM access;'
   fi
-  sqlite3 "$user_db" "$grant"
-  sudo sqlite3 "$system_db" "$grant"
+  sqlite3 "$user_db" "$grants"
+  sudo sqlite3 "$system_db" "$grants"
   launchctl kickstart -k "gui/$(id -u)/com.apple.tccd" || true
   sleep 2
 
-  # Opened through Launch Services, so TCC asks about the app itself rather
-  # than the shell that started it. macOS has no timeout(1).
-  touch "$work/out.txt"
+  # macOS has no timeout(1).
   perl -e 'alarm shift; exec @ARGV' 300 \
-    open -W -n --stdout "$PWD/$work/out.txt" --stderr "$PWD/$work/out.txt" "$app" || true
+    "$app/Contents/MacOS/CalendarWriterCheck" >"$work/out.txt" 2>&1 || true
   cat "$work/out.txt"
   if ! grep -q '^calendar writer: passed' "$work/out.txt"; then
     echo "::group::TCC grants and decisions"
     sqlite3 "$user_db" "SELECT 'user', service, client, auth_value, auth_reason FROM access WHERE service = 'kTCCServiceCalendar';"
     sudo sqlite3 "$system_db" "SELECT 'system', service, client, auth_value, auth_reason FROM access WHERE service = 'kTCCServiceCalendar';"
     log show --last 5m --style compact --predicate 'process == "tccd"' 2>/dev/null |
-      grep -E 'Calendar|calendar-writer-check' | tail -40
+      grep -E 'kTCCServiceCalendar|CalendarWriterCheck' |
+      grep -E 'Granting|Denying|PROMPTING|csreq|responsible|ATTRIBUTION' | tail -30
     echo "::endgroup::"
   fi
   ;;
