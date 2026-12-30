@@ -23,7 +23,6 @@ private let fontURL = root.appendingPathComponent("assets/fonts/OdinRounded-Bold
 private let mascotURL = root.appendingPathComponent(
   "../design/mascot/final/png/kapy-welcome.png"
 )
-private let appIconURL = root.appendingPathComponent("assets/branding/kapynotes_app_icon.png")
 
 /// Points, and the content size of the Finder window release.sh opens.
 private let canvas = NSSize(width: 640, height: 448)
@@ -263,76 +262,6 @@ private func write(_ data: Data, to url: URL) {
   }
 }
 
-/// The disk image gets the app's own icon, so the mounted volume is
-/// recognisable in the sidebar and on the desktop.
-private func writeVolumeIcon() {
-  guard let icon = NSImage(contentsOf: appIconURL) else {
-    fatalError("Could not load \(appIconURL.path)")
-  }
-  let iconset = outputDirectory.appendingPathComponent("VolumeIcon.iconset")
-  try? fileManager.removeItem(at: iconset)
-  try? fileManager.createDirectory(at: iconset, withIntermediateDirectories: true)
-
-  for side in [16, 32, 64, 128, 256, 512, 1024] {
-    guard let context = CGContext(
-      data: nil,
-      width: side,
-      height: side,
-      bitsPerComponent: 8,
-      bytesPerRow: side * 4,
-      space: CGColorSpaceCreateDeviceRGB(),
-      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        | CGBitmapInfo.byteOrder32Big.rawValue
-    ) else { fatalError("Could not create a \(side)x\(side) bitmap") }
-
-    NSGraphicsContext.saveGraphicsState()
-    let graphicsContext = NSGraphicsContext(cgContext: context, flipped: false)
-    NSGraphicsContext.current = graphicsContext
-    graphicsContext.imageInterpolation = .high
-    icon.draw(
-      in: NSRect(x: 0, y: 0, width: side, height: side),
-      from: NSRect(origin: .zero, size: icon.size),
-      operation: .sourceOver,
-      fraction: 1,
-      respectFlipped: false,
-      hints: [.interpolation: NSImageInterpolation.high]
-    )
-    graphicsContext.flushGraphics()
-    NSGraphicsContext.restoreGraphicsState()
-
-    guard let image = context.makeImage() else {
-      fatalError("Could not snapshot a \(side)x\(side) bitmap")
-    }
-    let data = NSMutableData()
-    guard let destination = CGImageDestinationCreateWithData(
-      data,
-      UTType.png.identifier as CFString,
-      1,
-      nil
-    ) else { fatalError("Could not create a PNG destination") }
-    CGImageDestinationAddImage(destination, image, nil)
-    guard CGImageDestinationFinalize(destination) else {
-      fatalError("Could not encode PNG")
-    }
-
-    // iconutil wants the retina variant of each size named separately.
-    write(data as Data, to: iconset.appendingPathComponent("icon_\(side)x\(side).png"))
-    if side > 16 {
-      write(
-        data as Data,
-        to: iconset.appendingPathComponent("icon_\(side / 2)x\(side / 2)@2x.png")
-      )
-    }
-  }
-
-  run("/usr/bin/iconutil", [
-    "-c", "icns",
-    iconset.path,
-    "-o", outputDirectory.appendingPathComponent("VolumeIcon.icns").path,
-  ])
-  try? fileManager.removeItem(at: iconset)
-}
-
 try? fileManager.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
 
 // The 1x PNG is kept beside the TIFF because it is the one an editor or a
@@ -352,6 +281,5 @@ run("/usr/bin/tiffutil", [
   outputDirectory.appendingPathComponent("background.tiff").path,
 ])
 try? fileManager.removeItem(at: retina)
-writeVolumeIcon()
 
-print("Wrote packaging/dmg/background.tiff and VolumeIcon.icns")
+print("Wrote packaging/dmg/background.tiff")

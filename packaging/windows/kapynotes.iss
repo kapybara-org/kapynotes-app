@@ -69,8 +69,9 @@ WizardStyle=modern
 ; Inno 6, and worth leaving off: a page whose only job is to be looked at is
 ; still a click.
 ;
-; Both are drawn by tool/generate_windows_installer_art.swift at Inno's 250%
-; DPI sizes, and Inno scales them down for everything below that. Relative to
+; Both are drawn at Inno's 250% DPI sizes, and Inno scales them down for
+; everything below that: the small mark by tool/generate_brand_icons.py with
+; the app icons, the tall panel by tool/generate_windows_installer_art.swift. Relative to
 ; this script, like SetupIconFile above. PNG — rather than the .bmp this used
 ; to have to be — needs Inno Setup 6.3 or newer.
 WizardImageFile=wizard-image.png

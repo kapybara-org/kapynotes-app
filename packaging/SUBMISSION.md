@@ -67,8 +67,9 @@ the in-app version track the release.
 The image opens onto Kapy's own artwork: the app on the left, Applications on
 the right, and a dashed arrow between them. `packaging/dmg/` holds the pieces —
 `background.tiff` (1x and 2x in one file) and `VolumeIcon.icns`. Both are
-committed, so a release build only copies them in. Redraw them after a brand
-change with:
+committed, so a release build only copies them in. After a brand change, the
+volume icon is redrawn with the app icons by `tool/generate_brand_icons.py`
+(see `assets/branding/README.md`) and the background with:
 
     swift tool/generate_dmg_background.swift
 

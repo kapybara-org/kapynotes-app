@@ -295,29 +295,27 @@ class MeetingControlView extends StatelessWidget {
           ),
           home: Material(
             type: MaterialType.transparency,
-            child: _LogoReady(
-              child: Align(
-                alignment: panel.place == MeetingPlace.corner
-                    ? Alignment.topRight
-                    : Alignment.topCenter,
-                child: _Measured(
-                  child: _FaceFit(
-                    onFit: panel.fit,
-                    child: ListenableBuilder(
-                      listenable: control,
-                      builder: (context, _) => MeetingControlFace(
-                        face: control.face,
-                        control: control,
-                        level: level,
-                        screen: panel.screen,
-                        aroundNotch: panel.aroundNotch,
-                        onEditLine: onEditLine,
-                        onOpenNotes: onOpenNotes,
-                        onMicrophoneSettings: onMicrophoneSettings,
-                        onLanguageSettings: onLanguageSettings,
-                        onOpenNote: onOpenNote,
-                        onShareNote: onShareNote,
-                      ),
+            child: Align(
+              alignment: panel.place == MeetingPlace.corner
+                  ? Alignment.topRight
+                  : Alignment.topCenter,
+              child: _Measured(
+                child: _FaceFit(
+                  onFit: panel.fit,
+                  child: ListenableBuilder(
+                    listenable: control,
+                    builder: (context, _) => MeetingControlFace(
+                      face: control.face,
+                      control: control,
+                      level: level,
+                      screen: panel.screen,
+                      aroundNotch: panel.aroundNotch,
+                      onEditLine: onEditLine,
+                      onOpenNotes: onOpenNotes,
+                      onMicrophoneSettings: onMicrophoneSettings,
+                      onLanguageSettings: onLanguageSettings,
+                      onOpenNote: onOpenNote,
+                      onShareNote: onShareNote,
                     ),
                   ),
                 ),
@@ -343,38 +341,6 @@ class _FaceFit extends InheritedWidget {
 
   @override
   bool updateShouldNotify(_FaceFit oldWidget) => oldWidget.onFit != onFit;
-}
-
-/// Decodes the question's logo as soon as the view is there, so the
-/// question never shows with an empty square where it goes.
-class _LogoReady extends StatefulWidget {
-  const _LogoReady({required this.child});
-
-  final Widget child;
-
-  @override
-  State<_LogoReady> createState() => _LogoReadyState();
-}
-
-class _LogoReadyState extends State<_LogoReady> {
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final pixels = (_logoSize * MediaQuery.devicePixelRatioOf(context)).ceil();
-    unawaited(
-      precacheImage(
-        ResizeImage(
-          const AssetImage(AppLogo.assetPath),
-          width: pixels,
-          height: pixels,
-        ),
-        context,
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.child;
 }
 
 /// Lays [child] out at its own size, whatever the window's is: the face
@@ -655,7 +621,7 @@ class MeetingControlFace extends StatelessWidget {
     final words = readyWords(notes);
     return Row(
       children: [
-        const AppLogo(size: _logoSize),
+        const KapyMark(size: _logoSize, onDark: true),
         const SizedBox(width: 12),
         Expanded(
           child: Semantics(
@@ -707,7 +673,7 @@ class MeetingControlFace extends StatelessWidget {
     final title = askingTitle(app, meeting);
     return Row(
       children: [
-        const AppLogo(size: _logoSize),
+        const KapyMark(size: _logoSize, onDark: true),
         const SizedBox(width: 12),
         Expanded(
           child: _FittedWords(title: title, subs: subs),
@@ -756,7 +722,7 @@ class MeetingControlFace extends StatelessWidget {
 
   Widget _stillThere(ControlStillThere still) => Row(
     children: [
-      const AppLogo(size: _logoSize),
+      const KapyMark(size: _logoSize, onDark: true),
       const SizedBox(width: 12),
       Expanded(
         child: Semantics(

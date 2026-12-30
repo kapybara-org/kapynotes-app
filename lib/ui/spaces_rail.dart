@@ -234,8 +234,11 @@ class SpacesRail extends StatelessWidget {
                                     ),
                                     child: Center(
                                       child: KapyMark(
-                                        width: 24,
-                                        color: context.palette.accent,
+                                        size: 24,
+                                        onDark:
+                                            context.palette.brightness ==
+                                            Brightness.dark,
+                                        excludeFromSemantics: true,
                                       ),
                                     ),
                                   ),

@@ -319,13 +319,13 @@ void main() {
     expect(fill('drawings'), isNull);
   });
 
-  testWidgets('the Kapy mark heads the rail in the accent, 24 across, and '
-      'drags the window', (tester) async {
+  testWidgets('the Kapy mark heads the rail with its pale edge on a dark '
+      'rail, 24 across, and drags the window', (tester) async {
     await tester.pumpWidget(harness(rail()));
     final markArea = find.byKey(const ValueKey('rail-mark'));
     final mark = find.descendant(of: markArea, matching: find.byType(KapyMark));
     expect(mark, findsOneWidget);
-    expect(tester.widget<KapyMark>(mark).color, KapyTheme.darkPalette.accent);
+    expect(tester.widget<KapyMark>(mark).mark, BrandMark.onBlack);
     expect(tester.getSize(mark).width, 24);
     expect(
       find.ancestor(of: markArea, matching: find.byType(WindowDragArea)),

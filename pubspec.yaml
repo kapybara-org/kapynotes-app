@@ -293,9 +293,14 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    # Platform app icons are native. Keep only the small brand bitmaps used by
-    # the running app here so unused source variants stay out of the bundle.
-    - assets/branding/kapy_notes_logo.png
+    # Platform app icons are native. Only the marks the app draws itself are
+    # bundled, as the icon masters' own vectors (assets/branding/README.md),
+    # plus the picture a Windows reminder shows beside its words.
+    - assets/branding/app-tile.svg
+    - assets/branding/app-tile-32.svg
+    - assets/branding/app-rail.svg
+    - assets/branding/app-on-black.svg
+    - assets/branding/kapynotes_notification.png
     # The apps Import reads from, where their owners allow the logo's use;
     # assets/import/logos/SOURCES.md says where each came from.
     - assets/import/logos/evernote.svg
