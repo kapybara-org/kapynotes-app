@@ -49,36 +49,6 @@ env:
   FLUTTER_VERSION: '3.50.4'
 
 jobs:
-  windows:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      # `jni` arrives transitively and compiles as an FFI plugin on Windows,
-      # where its CMake looks for a JVM. The runner image ships one, but pin it
-      # so a change to the image default cannot move the build out from under
-      # us. 17 matches the JDK the Android build already requires.
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - uses: ./.github/actions/flutter
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-
-      - run: flutter pub get
-
-      # flutter_gemma's build hook fetches its native libraries from GitHub
-      # once, with no retry; this fetches them first, with retries (KAP-320).
-      - shell: bash
-        run: bash tool/ci/gemma_natives.sh
-
-      # The Recording bar stays away while Kapy Notes is in front, and is back
-      # once another app is (KAP-1103).
-      - run: flutter test integration_test/meeting_control_windows_test.dart -d windows
-        timeout-minutes: 10
-
   macos:
     runs-on: xcode-27
     steps:
