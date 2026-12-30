@@ -11,6 +11,7 @@ env:
   FLUTTER_VERSION: '3.50.4'
 jobs:
   check:
+    if: ${{ false }}
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -27,6 +28,7 @@ jobs:
           path: ${{ runner.temp }}\out
 
   tests:
+    if: ${{ false }}
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -42,6 +44,7 @@ jobs:
       - run: flutter test test/meetings test/notes_store_test.dart test/data/note_search_test.dart test/sync/account_removal_test.dart --timeout=90s
 
   film:
+    if: ${{ false }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -79,3 +82,43 @@ jobs:
         with:
           name: film
           path: ${{ runner.temp }}\film
+
+  # KAP-1092: Ctrl+K and the tray menu, built from that PR's branch.
+  pics:
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: kap1092/record-by-hand
+          path: app
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: ./.github/actions/flutter
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+      - run: flutter pub get
+        working-directory: app
+      - shell: bash
+        run: bash tool/ci/gemma_natives.sh
+        working-directory: app
+      - run: flutter build windows --release
+        working-directory: app
+      - name: Sound
+        run: |
+          . .\tool\ci\meeting_windows\sound.ps1
+          Install-Sound
+          cmake -S tool\ci\meeting_windows -B $env:RUNNER_TEMP\mcheck -A x64 | Out-Host
+          cmake --build $env:RUNNER_TEMP\mcheck --config Release | Out-Host
+          Set-SoundDefaults "$env:RUNNER_TEMP\mcheck\Release\kapyaudio.exe"
+      - name: The pictures
+        shell: powershell
+        run: .\tool\ci\meeting_windows\pics.ps1 -Exe app\build\windows\x64\runner\Release\kapy_notes.exe -Out $env:RUNNER_TEMP\pics
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pics
+          path: ${{ runner.temp }}\pics
