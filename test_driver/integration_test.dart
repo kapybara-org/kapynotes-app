@@ -802,8 +802,10 @@ Future<String?> _keyboardShown(String device) async {
 /// Presses Wait on Android's own "isn't responding" dialog when one of another
 /// app's, such as System UI's, holds the focus on [device], with a warning in
 /// the run's log. By key, since a press waits for the app that isn't
-/// responding; the first Tab lands on Close app, the second on Wait. Kapy
-/// Notes' own dialog is left up. Null once no such dialog holds the focus.
+/// responding. Wait is the lowest button and the down arrow stops there; Tab
+/// goes round to Close app, which would end that app and restart Kapy Notes'
+/// page. Kapy Notes' own dialog is left up. Null once no such dialog holds
+/// the focus.
 Future<String?> _putAwaySystemDialog(String device) async {
   final dialog = RegExp(
     r'mCurrentFocus=.*Application Not Responding: ([\w.:]+)',
@@ -820,8 +822,9 @@ Future<String?> _putAwaySystemDialog(String device) async {
     await _adbShell(device, [
       'input',
       'keyevent',
-      'KEYCODE_TAB',
-      'KEYCODE_TAB',
+      'KEYCODE_DPAD_DOWN',
+      'KEYCODE_DPAD_DOWN',
+      'KEYCODE_DPAD_DOWN',
       'KEYCODE_ENTER',
     ]);
     await Future<void>.delayed(const Duration(seconds: 1));
