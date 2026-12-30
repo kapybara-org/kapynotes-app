@@ -86,7 +86,11 @@ $chips = @(Nodes | Where-Object { $_.Name -match '^\d{1,2}(:\d\d)?\s?(AM|PM)?$' 
 Info "When's time chips: $(($chips | ForEach-Object { $_.Name }) -join ' | ')"
 $chip = $chips | Select-Object -Last 1
 if ($chip) { if (-not (Invoke-Name $chip.Name)) { [KScreen]::Click([int]($chip.X + $chip.W / 2), [int]($chip.Y + $chip.H / 2)) }; Note "chose time '$($chip.Name)'"; Start-Sleep 1 }
-Dump 'after time'
+Invoke-Name 'Today' | Out-Null; Start-Sleep -Milliseconds 600
+if ($chip) { Invoke-Name $chip.Name | Out-Null; Start-Sleep -Milliseconds 600 }
+Dump 'after time'; Shot 'f1b-when-chosen'
+if (-not (Invoke-Name 'Save')) { Keys '{ENTER}' }
+Start-Sleep 1.5; Dump 'after save'
 if (-not (Invoke-Name 'Add task')) {
   $f = @(Nodes | Where-Object { $_.Role -eq 42 -and $_.Value -eq 'Pick up the parcel' }) | Select-Object -First 1
   if ($f) { [KScreen]::Click([int]($f.X + $f.W - 20), [int]($f.Y + $f.H / 2)); Start-Sleep -Milliseconds 500 }
