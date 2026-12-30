@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +8,7 @@ import '../../calendar/calendar_agenda.dart';
 import '../../calendar/calendar_region.dart';
 import '../../calendar/calendar_source.dart';
 import '../../calendar/calendar_times.dart' show calendarTimeStart;
+import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
 import '../../data/note.dart';
@@ -160,7 +162,7 @@ class _CalendarSidebarState extends State<CalendarSidebar> {
                 ? const SizedBox.shrink()
                 : _Connect(onConnect: widget.actions.connect),
           ),
-        const SizedBox(height: AppSpace.s12),
+        const SizedBox(height: _Grid.block),
         ListenableBuilder(
           listenable: widget.memory,
           builder: (context, _) => _Tabs(
@@ -172,7 +174,7 @@ class _CalendarSidebarState extends State<CalendarSidebar> {
           ),
         ),
         if (widget.tasks case final tasks?) ...[
-          const SizedBox(height: AppSpace.s8),
+          const SizedBox(height: _Grid.block),
           _AddTask(
             tasks: tasks,
             memory: widget.memory,
@@ -180,7 +182,7 @@ class _CalendarSidebarState extends State<CalendarSidebar> {
             onAdded: _added,
           ),
         ],
-        const SizedBox(height: AppSpace.s8),
+        const SizedBox(height: _Grid.block),
       ],
     );
     return SafeArea(
@@ -194,9 +196,7 @@ class _CalendarSidebarState extends State<CalendarSidebar> {
               actions: widget.actions,
               child: LayoutBuilder(
                 builder: (context, box) {
-                  final row = MediaQuery.textScalerOf(
-                    context,
-                  ).scale(NoteListRowFace.rowHeight);
+                  final row = _Grid.rowIn(context);
                   final roomy =
                       _topHeight == null ||
                       box.maxHeight - _topHeight! >= _leastRows * row;
@@ -268,6 +268,43 @@ class _CalendarSidebarState extends State<CalendarSidebar> {
   }
 }
 
+/// The sidebar's one grid (KAP-1094). The tabs' pill, the lit week, Add a
+/// task… and a row under the pointer share the column's two edges; what
+/// is read or pressed inside them starts [inner] in from the left, and
+/// counts and times end [inner] in from the right. In the list, a note's
+/// mark and a task's box share the [mark] column, and its name and the
+/// task's words start [text] in.
+abstract final class _Grid {
+  /// From the column's edge to the words inside it, as the page's title
+  /// sits over them.
+  static const double inner = 10;
+
+  /// Where a note's fold chevron starts, so its stroke meets [inner].
+  static const double chevronAt = 7;
+  static const double chevron = 14;
+
+  /// The column a note's mark and a task's box are centred in.
+  static const double markAt = chevronAt + chevron + 4;
+  static const double mark = 20;
+
+  /// Where a note's name and a task's words start.
+  static const double text = markAt + mark + 6;
+
+  /// The line a task's words sit on, and one row's height beside a
+  /// pointer and for touch.
+  static const double line = 20;
+  static double get row => AppPlatform.hasPointer ? 32 : 44;
+
+  /// The one gap between the month, the tabs, Add a task… and the list,
+  /// and the one between two notes' groups.
+  static const double block = AppSpace.s12;
+  static const double group = AppSpace.s8;
+
+  /// [row] at the reader's text size.
+  static double rowIn(BuildContext context) =>
+      MediaQuery.textScalerOf(context).scale(row);
+}
+
 /// Today, To plan and Done, one group of tabs, each with its count. While
 /// one has the keyboard, ← and → move between them, not the days.
 class _Tabs extends StatelessWidget {
@@ -325,38 +362,45 @@ class _Tabs extends StatelessWidget {
                     onTap: () => memory.showTaskList(list),
                     child: Container(
                       constraints: const BoxConstraints(minHeight: 32),
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: _Grid.inner,
+                      ),
                       decoration: BoxDecoration(
                         color: selected ? palette.desk.selected : null,
                         borderRadius: BorderRadius.circular(AppRadii.pill),
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        spacing: 6,
-                        children: [
-                          Text(
-                            list.label,
-                            style: TextRole.body.inColor(
-                              selected
-                                  ? palette.textPrimary
-                                  : palette.textSecondary,
-                              weight: selected
-                                  ? AppWeight.semibold
-                                  : AppWeight.regular,
-                              touch: false,
+                      child: Center(
+                        widthFactor: 1,
+                        heightFactor: 1,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.baseline,
+                          textBaseline: TextBaseline.alphabetic,
+                          spacing: 6,
+                          children: [
+                            Text(
+                              list.label,
+                              style: TextRole.control.inColor(
+                                selected
+                                    ? palette.textPrimary
+                                    : palette.textSecondary,
+                                weight: selected
+                                    ? AppWeight.medium
+                                    : AppWeight.regular,
+                                touch: false,
+                              ),
                             ),
-                          ),
-                          Text(
-                            '$count',
-                            style: TextRole.body.inColor(
-                              selected
-                                  ? palette.textSecondary
-                                  : palette.desk.count,
-                              tabular: true,
-                              touch: false,
+                            Text(
+                              '$count',
+                              style: TextRole.meta.inColor(
+                                selected
+                                    ? palette.textSecondary
+                                    : palette.desk.count,
+                                touch: false,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -473,22 +517,38 @@ class _GroupsState extends State<_Groups> {
     final palette = context.palette;
     final groups = _groups;
     if (groups.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-        child: Text(
-          switch (widget.list) {
-            CalendarTaskList.today => 'No tasks for today',
-            CalendarTaskList.toPlan => 'Nothing to plan',
-            CalendarTaskList.done => 'No finished tasks',
-          },
-          key: const ValueKey('calendar-list-empty'),
-          style: TextRole.secondary.inColor(palette.textTertiary, touch: false),
+      // On the rows' inner edge, where the list scrolls on its own and
+      // where it is laid out in the sidebar's one scroll.
+      final side = (widget.scrolls ? AppSpace.s8 : 0) + _Grid.inner;
+      return Align(
+        alignment: AlignmentDirectional.topStart,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: _Grid.rowIn(context)),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            heightFactor: 1,
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: side),
+              child: Text(
+                switch (widget.list) {
+                  CalendarTaskList.today => 'No tasks for today',
+                  CalendarTaskList.toPlan => 'Nothing to plan',
+                  CalendarTaskList.done => 'No finished tasks',
+                },
+                key: const ValueKey('calendar-list-empty'),
+                style: TextRole.secondary.inColor(
+                  palette.textTertiary,
+                  touch: false,
+                ),
+              ),
+            ),
+          ),
         ),
       );
     }
     final children = [
       for (final (index, group) in groups.indexed) ...[
-        if (index > 0) const SizedBox(height: AppSpace.s4),
+        if (index > 0) const SizedBox(height: _Grid.group),
         _GroupHead(
           group: group,
           board: widget.board,
@@ -577,10 +637,9 @@ class _GroupHead extends StatelessWidget {
         items.where((item) => item.note.id == group.noteId).length;
     final done = board == null ? 0 : inNote(board.done);
     final open = board == null ? 0 : inNote(board.open);
-    final nameStyle = NoteListRowFace.nameStyle(
-      palette.textPrimary,
-      open: true,
-    );
+    // The name groups its tasks without shouting over them: a row's name,
+    // the tasks' size a step heavier, on one line.
+    final nameStyle = TextRole.row.inColor(palette.textPrimary, touch: false);
     return Semantics(
       expanded: !folded,
       child: CalendarTap(
@@ -591,44 +650,39 @@ class _GroupHead extends StatelessWidget {
         onTap: onFold,
         onMenu: onMenu,
         child: Container(
-          constraints: BoxConstraints(
-            minHeight: MediaQuery.textScalerOf(
-              context,
-            ).scale(NoteListRowFace.rowHeight),
+          constraints: BoxConstraints(minHeight: _Grid.rowIn(context)),
+          padding: const EdgeInsetsDirectional.only(
+            start: _Grid.chevronAt,
+            end: _Grid.inner,
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 4),
           child: Row(
-            spacing: 8,
             children: [
-              KapyIcon(
-                folded
-                    ? KapyIcons.chevronRightRounded
-                    : KapyIcons.chevronDownRounded,
-                size: 14,
-                color: palette.textTertiary,
-              ),
-              NoteDot(note: note, done: done, total: done + open),
-              Flexible(
-                child: Text(
-                  name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: nameStyle.copyWith(
-                    fontWeight: AppWeight.font(AppWeight.semibold),
-                    fontVariations: AppWeight.wght(
-                      AppWeight.semibold,
-                      size: nameStyle.fontSize,
-                    ),
-                  ),
+              SizedBox(
+                width: _Grid.chevron,
+                child: KapyIcon(
+                  folded
+                      ? KapyIcons.chevronRightRounded
+                      : KapyIcons.chevronDownRounded,
+                  size: _Grid.chevron,
+                  color: palette.textTertiary,
                 ),
               ),
+              const SizedBox(
+                width: _Grid.markAt - _Grid.chevronAt - _Grid.chevron,
+              ),
+              SizedBox(
+                width: _Grid.mark,
+                child: Center(
+                  child: NoteDot(note: note, done: done, total: done + open),
+                ),
+              ),
+              const SizedBox(width: _Grid.text - _Grid.markAt - _Grid.mark),
+              Expanded(child: _WholeOnHover(name, style: nameStyle)),
+              const SizedBox(width: AppSpace.s8),
               Text(
                 '$count',
-                style: TextRole.body.inColor(
-                  palette.desk.count,
-                  tabular: true,
-                  touch: false,
-                ),
+                key: ValueKey('calendar-group-count-${group.noteId}'),
+                style: TextRole.meta.inColor(palette.desk.count, touch: false),
               ),
             ],
           ),
@@ -636,6 +690,38 @@ class _GroupHead extends StatelessWidget {
       ),
     );
   }
+}
+
+/// [name] on one line, ending in "…" when it doesn't fit, with the whole
+/// of it in a tooltip then.
+class _WholeOnHover extends StatelessWidget {
+  const _WholeOnHover(this.name, {required this.style});
+
+  final String name;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final text = Text(
+        name,
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.ellipsis,
+        style: style,
+      );
+      final painter = TextPainter(
+        text: TextSpan(text: name, style: style),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout(maxWidth: box.maxWidth);
+      final cut = painter.didExceedMaxLines;
+      painter.dispose();
+      if (!cut) return text;
+      return Tooltip(message: name, excludeFromSemantics: true, child: text);
+    },
+  );
 }
 
 /// A task in a group: its tick (faint and still on a note this person can
@@ -704,7 +790,17 @@ class _TaskRowState extends State<_TaskRow> {
     return null;
   }
 
+  /// How far the To plan's Today reaches past the words' right edge.
+  static const double _todayPad = 6;
+
   Widget _row(BuildContext context, bool selected) {
+    final scaler = MediaQuery.textScalerOf(context);
+    // The task's words lead: the list's reading size, a step over the
+    // notes' names, on the grid's line.
+    final words = (TextRole.row.sizeOn(touch: false), _Grid.line);
+    final wordsLine = scaler.scale(words.$2);
+    final line = math.max(wordsLine, _Grid.mark);
+    final pad = math.max(0.0, (_Grid.rowIn(context) - line) / 2);
     final task = widget.task;
     final sidebar = widget.sidebar;
     final actions = sidebar.actions;
@@ -717,13 +813,17 @@ class _TaskRowState extends State<_TaskRow> {
     final when = _when(context);
     final Widget? trailing;
     if (widget.toPlan && _hovered && onDay != null && editable) {
+      // Its word ends where a time's would; its tile reaches past it.
       trailing = CalendarTap(
         key: ValueKey('calendar-plan-today-${task.id}'),
         label: 'Today',
         radius: AppRadii.small,
         onTap: () => onDay(context, task, widget.today),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          padding: const EdgeInsets.symmetric(
+            horizontal: _todayPad,
+            vertical: 2,
+          ),
           child: Text(
             'Today',
             style: chromeStyle(
@@ -736,18 +836,20 @@ class _TaskRowState extends State<_TaskRow> {
         ),
       );
     } else if (when case (final words, final late)) {
-      trailing = Text(
-        words,
-        key: ValueKey('calendar-side-when-${task.id}'),
-        maxLines: 1,
-        style: TextRole.meta.inColor(
-          late
-              ? palette.desk.overdue
-              : selected
-              ? palette.textSecondary
-              : palette.desk.count,
-          tabular: true,
-          touch: false,
+      trailing = Padding(
+        padding: const EdgeInsetsDirectional.only(end: _todayPad),
+        child: Text(
+          words,
+          key: ValueKey('calendar-side-when-${task.id}'),
+          maxLines: 1,
+          style: TextRole.meta.inColor(
+            late
+                ? palette.desk.overdue
+                : selected
+                ? palette.textSecondary
+                : palette.desk.count,
+            touch: false,
+          ),
         ),
       );
     } else {
@@ -771,37 +873,55 @@ class _TaskRowState extends State<_TaskRow> {
         final menu? => (at) => menu(context, task, at, open: open),
         null => null,
       },
-      child: Container(
-        constraints: BoxConstraints(
-          minHeight: MediaQuery.textScalerOf(
-            context,
-          ).scale(NoteListRowFace.rowHeight),
+      // One line or two, the row keeps the same air over and under its
+      // words, and its box and time stay on the first line.
+      child: Padding(
+        padding: EdgeInsetsDirectional.fromSTEB(
+          _Grid.markAt,
+          pad,
+          _Grid.inner - _todayPad,
+          pad,
         ),
-        padding: const EdgeInsets.fromLTRB(22, 4, 8, 4),
         child: Row(
-          spacing: NoteListRowFace.gap,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Opacity(
-              opacity: editable ? 1 : lockedBoxOpacity,
-              child: CalendarTick(
-                task: task,
-                onChanged: editable ? actions.setDone : null,
-              ),
-            ),
-            Expanded(
-              child: Text(
-                task.words,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: taskWordsStyle(
-                  palette,
-                  done: task.done,
-                  ahead: task.ahead,
-                  size: (14, 19),
+            SizedBox(
+              width: _Grid.mark,
+              height: line,
+              child: Center(
+                child: Opacity(
+                  opacity: editable ? 1 : lockedBoxOpacity,
+                  child: CalendarTick(
+                    task: task,
+                    onChanged: editable ? actions.setDone : null,
+                  ),
                 ),
               ),
             ),
-            ?trailing,
+            const SizedBox(width: _Grid.text - _Grid.markAt - _Grid.mark),
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.only(top: (line - wordsLine) / 2),
+                child: Text(
+                  task.words,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: taskWordsStyle(
+                    palette,
+                    done: task.done,
+                    ahead: task.ahead,
+                    size: words,
+                  ),
+                ),
+              ),
+            ),
+            if (trailing != null) ...[
+              const SizedBox(width: AppSpace.s8),
+              SizedBox(
+                height: line,
+                child: Center(child: trailing),
+              ),
+            ],
           ],
         ),
       ),
@@ -1006,8 +1126,8 @@ class _AddTaskState extends State<_AddTask> {
   );
 }
 
-/// One line of the sidebar on the notes list's row metrics, its [mark] in
-/// the mark's slot.
+/// One line of the sidebar, a row high, its [mark] and [label] where Add a
+/// task… has its + and its words.
 class _Line extends StatelessWidget {
   const _Line({required this.mark, required this.label});
 
@@ -1018,17 +1138,13 @@ class _Line extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     return Container(
-      constraints: BoxConstraints(
-        minHeight: MediaQuery.textScalerOf(
-          context,
-        ).scale(NoteListRowFace.rowHeight),
-      ),
-      padding: EdgeInsets.symmetric(horizontal: NoteListRowFace.padding),
+      constraints: BoxConstraints(minHeight: _Grid.rowIn(context)),
+      padding: const EdgeInsets.symmetric(horizontal: taskComposerStart),
       child: Row(
-        spacing: NoteListRowFace.gap,
+        spacing: taskComposerIndent - taskComposerMark,
         children: [
           SizedBox.square(
-            dimension: NoteListRowFace.markSlot,
+            dimension: taskComposerMark,
             child: OverflowBox(
               maxWidth: double.infinity,
               maxHeight: double.infinity,
@@ -1065,7 +1181,7 @@ class _Connect extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     return Padding(
-      padding: const EdgeInsets.only(top: AppSpace.s8),
+      padding: const EdgeInsets.only(top: _Grid.block),
       child: CalendarTap(
         key: const ValueKey('calendar-connect'),
         onTap: onConnect,
@@ -1075,7 +1191,7 @@ class _Connect extends StatelessWidget {
         child: _Line(
           mark: KapyIcon(
             KapyIcons.addRounded,
-            size: NoteListRowFace.markSlot,
+            size: taskComposerMark,
             color: palette.textSecondary,
           ),
           label: 'Connect a calendar',
@@ -1098,6 +1214,10 @@ class _SmallMonth extends StatefulWidget {
 }
 
 class _SmallMonthState extends State<_SmallMonth> {
+  /// An arrow's tile beside a pointer, whose chevron's stroke then ends on
+  /// the grid's right inner edge, and for touch.
+  static double get _arrow => AppPlatform.hasPointer ? 24 : 28;
+
   DateTime? _month;
   DateTime? _followed;
 
@@ -1138,7 +1258,7 @@ class _SmallMonthState extends State<_SmallMonth> {
         radius: AppRadii.control,
         hoverColor: palette.desk.hover,
         child: SizedBox.square(
-          dimension: 28,
+          dimension: _arrow,
           child: Center(
             child: KapyIcon(icon, size: 16, color: palette.textSecondary),
           ),
@@ -1155,8 +1275,13 @@ class _SmallMonthState extends State<_SmallMonth> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // The month's name on the inner edge; the arrows' strokes end on
+          // the right one.
           Padding(
-            padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+            padding: const EdgeInsetsDirectional.only(
+              start: _Grid.inner,
+              bottom: AppSpace.s4,
+            ),
             child: Row(
               children: [
                 Expanded(
@@ -1175,177 +1300,174 @@ class _SmallMonthState extends State<_SmallMonth> {
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpace.s4),
-            // At the largest text the days stay whole and apart: no larger
-            // than seven of the widest number fit side by side, 8 apart.
-            child: LayoutBuilder(
-              builder: (context, box) => MediaQuery(
-                data: MediaQuery.of(context).copyWith(
-                  textScaler: calendarFitted(context, box.maxWidth / 7 - 8, [
-                    ('00', small(const Color(0xFF000000))),
-                  ]),
-                ),
-                child: Builder(
-                  builder: (context) {
-                    final cell = 24 * calendarGrowth(context, 12);
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      spacing: AppSpace.s2,
-                      children: [
-                        Row(
-                          children: [
-                            for (final weekday in region.weekdays)
-                              Expanded(
-                                child: Center(
-                                  child: Text(
-                                    'MTWTFSS'[weekday - 1],
-                                    style: TextRole.label.inColor(
-                                      palette.textTertiary,
-                                      touch: false,
-                                    ),
-                                  ),
+          // The lit week spans the column, as the tabs and Add a task… do.
+          // At the largest text the days stay whole and apart: no larger
+          // than seven of the widest number fit side by side, 8 apart.
+          LayoutBuilder(
+            builder: (context, box) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: calendarFitted(context, box.maxWidth / 7 - 8, [
+                  ('00', small(const Color(0xFF000000))),
+                ]),
+              ),
+              child: Builder(
+                builder: (context) {
+                  final cell = 24 * calendarGrowth(context, 12);
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: AppSpace.s2,
+                    children: [
+                      Row(
+                        children: [
+                          for (final weekday in region.weekdays)
+                            Expanded(
+                              child: Center(
+                                child: Text(
+                                  'MTWTFSS'[weekday - 1],
+                                  style: small(palette.textTertiary),
                                 ),
                               ),
-                          ],
-                        ),
-                        for (var week = 0; week < weeks; week++)
-                          Builder(
-                            builder: (context) {
-                              final start = DateTime(
-                                first.year,
-                                first.month,
-                                first.day + 7 * week,
-                              );
-                              return Container(
-                                decoration: BoxDecoration(
-                                  color: lit != null && sameDay(lit, start)
-                                      ? palette.desk.selected
-                                      : null,
-                                  borderRadius: BorderRadius.circular(
-                                    AppRadii.control,
-                                  ),
+                            ),
+                        ],
+                      ),
+                      for (var week = 0; week < weeks; week++)
+                        Builder(
+                          builder: (context) {
+                            final start = DateTime(
+                              first.year,
+                              first.month,
+                              first.day + 7 * week,
+                            );
+                            final isLit = lit != null && sameDay(lit, start);
+                            return Container(
+                              key: isLit
+                                  ? const ValueKey('calendar-small-lit')
+                                  : null,
+                              decoration: BoxDecoration(
+                                color: isLit ? palette.desk.selected : null,
+                                borderRadius: BorderRadius.circular(
+                                  AppRadii.control,
                                 ),
-                                child: Row(
-                                  children: [
-                                    for (var i = 0; i < 7; i++)
-                                      Expanded(
-                                        child: Builder(
-                                          builder: (context) {
-                                            final date = DateTime(
-                                              start.year,
-                                              start.month,
-                                              start.day + i,
-                                            );
-                                            final isToday = sameDay(
-                                              date,
-                                              widget.today,
-                                            );
-                                            final inMonth =
-                                                date.month == month.month;
-                                            final run = shown(date);
-                                            final before = shown(
-                                              DateTime(
-                                                date.year,
-                                                date.month,
-                                                date.day - 1,
-                                              ),
-                                            );
-                                            final after = shown(
-                                              DateTime(
-                                                date.year,
-                                                date.month,
-                                                date.day + 1,
-                                              ),
-                                            );
-                                            final round = Radius.circular(
-                                              AppRadii.control,
-                                            );
-                                            final dayTap = CalendarTap(
-                                              key: ValueKey(
-                                                'calendar-small-'
-                                                '${date.month}-${date.day}',
-                                              ),
-                                              onTap: () =>
-                                                  widget.memory.showDay(date),
-                                              label: longDate(date),
-                                              radius: AppRadii.pill,
-                                              hoverColor: palette.desk.hover,
-                                              child: SizedBox(
-                                                height: cell,
-                                                child: Center(
-                                                  child: isToday
-                                                      ? Container(
-                                                          width: cell,
-                                                          height: cell,
-                                                          alignment:
-                                                              Alignment.center,
-                                                          decoration:
-                                                              BoxDecoration(
-                                                                color: palette
-                                                                    .accentFill,
-                                                                shape: BoxShape
-                                                                    .circle,
-                                                              ),
-                                                          child: Text(
-                                                            '${date.day}',
-                                                            style: small(
-                                                              palette.onAccent,
-                                                              weight: AppWeight
-                                                                  .medium,
+                              ),
+                              child: Row(
+                                children: [
+                                  for (var i = 0; i < 7; i++)
+                                    Expanded(
+                                      child: Builder(
+                                        builder: (context) {
+                                          final date = DateTime(
+                                            start.year,
+                                            start.month,
+                                            start.day + i,
+                                          );
+                                          final isToday = sameDay(
+                                            date,
+                                            widget.today,
+                                          );
+                                          final inMonth =
+                                              date.month == month.month;
+                                          final run = shown(date);
+                                          final before = shown(
+                                            DateTime(
+                                              date.year,
+                                              date.month,
+                                              date.day - 1,
+                                            ),
+                                          );
+                                          final after = shown(
+                                            DateTime(
+                                              date.year,
+                                              date.month,
+                                              date.day + 1,
+                                            ),
+                                          );
+                                          final round = Radius.circular(
+                                            AppRadii.control,
+                                          );
+                                          final dayTap = CalendarTap(
+                                            key: ValueKey(
+                                              'calendar-small-'
+                                              '${date.month}-${date.day}',
+                                            ),
+                                            onTap: () =>
+                                                widget.memory.showDay(date),
+                                            label: longDate(date),
+                                            radius: AppRadii.pill,
+                                            hoverColor: palette.desk.hover,
+                                            child: SizedBox(
+                                              height: cell,
+                                              child: Center(
+                                                child: isToday
+                                                    ? Container(
+                                                        width: cell,
+                                                        height: cell,
+                                                        alignment:
+                                                            Alignment.center,
+                                                        decoration:
+                                                            BoxDecoration(
+                                                              color: palette
+                                                                  .accentFill,
+                                                              shape: BoxShape
+                                                                  .circle,
                                                             ),
-                                                          ),
-                                                        )
-                                                      : Opacity(
-                                                          opacity: inMonth
-                                                              ? 1
-                                                              : 0.6,
-                                                          child: Text(
-                                                            '${date.day}',
-                                                            style: small(
-                                                              inMonth
-                                                                  ? palette
-                                                                        .textPrimary
-                                                                  : palette
-                                                                        .textTertiary,
-                                                            ),
+                                                        child: Text(
+                                                          '${date.day}',
+                                                          style: small(
+                                                            palette.onAccent,
+                                                            weight: AppWeight
+                                                                .medium,
                                                           ),
                                                         ),
-                                                ),
+                                                      )
+                                                    : Opacity(
+                                                        opacity: inMonth
+                                                            ? 1
+                                                            : 0.6,
+                                                        child: Text(
+                                                          '${date.day}',
+                                                          style: small(
+                                                            inMonth
+                                                                ? palette
+                                                                      .textPrimary
+                                                                : palette
+                                                                      .textTertiary,
+                                                          ),
+                                                        ),
+                                                      ),
                                               ),
-                                            );
-                                            if (!run) return dayTap;
-                                            return DecoratedBox(
-                                              key: ValueKey(
-                                                'calendar-small-shown-'
-                                                '${date.month}-${date.day}',
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: palette.desk.selected,
-                                                borderRadius:
-                                                    BorderRadius.horizontal(
-                                                      left: before && i > 0
-                                                          ? Radius.zero
-                                                          : round,
-                                                      right: after && i < 6
-                                                          ? Radius.zero
-                                                          : round,
-                                                    ),
-                                              ),
-                                              child: dayTap,
-                                            );
-                                          },
-                                        ),
+                                            ),
+                                          );
+                                          if (!run) return dayTap;
+                                          return DecoratedBox(
+                                            key: ValueKey(
+                                              'calendar-small-shown-'
+                                              '${date.month}-${date.day}',
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: palette.desk.selected,
+                                              borderRadius:
+                                                  BorderRadius.horizontal(
+                                                    left: before && i > 0
+                                                        ? Radius.zero
+                                                        : round,
+                                                    right: after && i < 6
+                                                        ? Radius.zero
+                                                        : round,
+                                                  ),
+                                            ),
+                                            child: dayTap,
+                                          );
+                                        },
                                       ),
-                                  ],
-                                ),
-                              );
-                            },
-                          ),
-                      ],
-                    );
-                  },
-                ),
+                                    ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                    ],
+                  );
+                },
               ),
             ),
           ),
