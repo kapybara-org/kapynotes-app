@@ -744,6 +744,11 @@ void main() {
       // 23 s into the sound, 31.8 s into the meeting: the place goes on past
       // the join where the sound does, with no jump.
       expect(find.text('0:23 of 0:50'), findsOneWidget);
+      // A file a little longer than the note says stops at its length.
+      backend.positionController.add(const Duration(milliseconds: 52000));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('0:50 of 0:50'), findsOneWidget);
 
       // Halfway along the bar is halfway through the sound: 25.1 s, past
       // the join, 33.6 s into the meeting.
