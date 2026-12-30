@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="448" viewBox="0 0 640 448">
+  <defs>
+    <linearGradient id="sky" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="110">
+      <stop stop-color="#E5F6FA"/>
+      <stop offset=".42" stop-color="#F1FAF9"/>
+      <stop offset=".76" stop-color="#FFFCF3"/>
+      <stop offset="1" stop-color="#F9ECD4"/>
+    </linearGradient>
+    <linearGradient id="lake" gradientUnits="userSpaceOnUse" x1="0" y1="110" x2="0" y2="448">
+      <stop stop-color="#76BFB9"/>
+      <stop offset=".10" stop-color="#4C9792"/>
+      <stop offset=".25" stop-color="#37837E"/>
+      <stop offset=".33" stop-color="#35817C"/>
+      <stop offset=".47" stop-color="#35817C"/>
+      <stop offset=".53" stop-color="#3A8580"/>
+      <stop offset=".80" stop-color="#A7DCD6"/>
+      <stop offset="1" stop-color="#ECF8F8"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="110" fill="url(#sky)"/>
+  <rect y="110" width="640" height="338" fill="url(#lake)"/>
+  <g font-family="Geist" font-weight="400" text-anchor="middle" fill="#171717">
+    <text x="320" y="52" font-size="32" letter-spacing="-.2">Kapy Notes</text>
+    <text x="320" y="82" font-size="16">Drag the app into your Applications folder</text>
+    <text x="568" y="422" font-size="13" fill="#214D4B">kapynotes.com</text>
+  </g>
+  <g id="crossing" fill="none" stroke="#FFFFFF" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M270 186Q315 155 367 184" stroke-dasharray="5 9" stroke-width="3.5"/>
+    <path d="M9.00005 6C9.00005 6 15 10.4189 15 12C15 13.5812 9 18 9 18"
+          transform="translate(370 186) rotate(28) scale(2.4) translate(-15 -12)" stroke-width="1.5"/>
+  </g>
+  <g id="ripples" fill="none" stroke="#FFFFFF" stroke-linecap="round">
+    <path d="M-6 131Q31 129 71 131 M267 120Q307 118 352 120 M543 136Q569 135 603 136"
+          stroke-width="2" opacity=".42"/>
+    <path d="M-15 303Q20 300 53 302 M388 316Q440 312 499 316 M563 292Q587 290 613 292"
+          stroke-width="2.5" opacity=".45"/>
+    <path d="M-4 384Q14 382 36 384 M160 381Q203 378 252 382 M66 405Q104 401 170 405 M211 425Q242 422 272 425 M407 368Q437 365 471 368 M551 348Q608 344 655 348"
+          stroke-width="3.5" opacity=".82"/>
+  </g>
+  <g id="head" transform="translate(47 303) scale(2.2)">
+    <path d="M4 34V32C4 26 5 20 9 15C4 7 11 4 16 10Q20 8 26 10C30 4 36 8 34 14Q36 17 37 19C45 22 45 31 40 34Z" fill="#EC8E45"/>
+    <path d="M37 19C26 16 22 22 24 29Q24.8 31.8 27 34H40C45 31 45 22 37 19Z" fill="#FFF0D6"/>
+    <path d="M4 34V32C4 26 5 20 9 15C4 7 11 4 16 10Q20 8 26 10C30 4 36 8 34 14Q36 17 37 19C45 22 45 31 40 34" fill="none" stroke="#171717" stroke-linejoin="round" stroke-width="2.7"/>
+    <path d="M37 19C26 16 22 22 24 29M11.4 10.9L13.4 12.9M34 24V28M30 29Q32 31 34 28Q36 30 38 29" fill="none" stroke="#171717" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.25"/>
+    <path d="M34.45388 19.58254C34.93 19.6636 35.74 19.9693 36.52598 20.26404L37 19L34.45388 18.5Z" fill="#171717"/>
+    <ellipse cx="18" cy="20.5" rx="2" ry="2.35" fill="#171717"/>
+    <path d="M30 23Q34 21.7 38 23Q38 26 34 26Q30 26 30 23Z" fill="#171717"/>
+    <path d="M2 34H43.6" fill="none" stroke="#171717" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.7"/>
+  </g>
+</svg>
