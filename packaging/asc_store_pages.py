@@ -10,8 +10,9 @@
 #   packaging/asc_store_pages.py submit   send the event and the pages to App Review
 #                                         (--pages-only: the pages alone; the event is left as it is)
 #   packaging/asc_store_pages.py status   print where the event and the pages stand
+#   packaging/asc_store_pages.py withdraw take the pages' review submission back from Apple
 #
-#   --dry-run   event, pages and submit print what they would do and write nothing
+#   --dry-run   event, pages, submit and withdraw print what they would do and write nothing
 #
 # event: metadata/events/EVENT.json names the event (its referenceName finds
 # it again), its badge, purpose, priority, purchase requirement, deep link
@@ -37,6 +38,13 @@
 # nothing else in it. If Apple refuses an item, the items this run added are
 # taken out again, so no half-filled submission is left behind. It refuses an event whose schedule isn't 00:00 on
 # today's start day in every territory: run event again first.
+#
+# withdraw cancels the one review submission that holds the pages, only while
+# it is WAITING_FOR_REVIEW and holds nothing but these pages' versions, each
+# WAITING_FOR_REVIEW. It waits until Apple has finished the cancel and the
+# pages can be edited again, then prints status. Pages in review, or already
+# through, are left as they are. The event and its submission are never
+# touched.
 #
 # Nothing here reads or writes an App Store version, its texts or any
 # product. Every write is read back, and a run fails when Apple holds
@@ -84,7 +92,9 @@ PAGE_EDITABLE = {"PREPARE_FOR_SUBMISSION", "READY_FOR_REVIEW", "REJECTED"}
 PAGE_WITH_APPLE = {"WAITING_FOR_REVIEW", "IN_REVIEW", "ACCEPTED"}
 PAGE_APPROVED = {"APPROVED"}
 UNSENT_SUBMISSIONS = "READY_FOR_REVIEW,UNRESOLVED_ISSUES"
-OPEN_SUBMISSIONS = "READY_FOR_REVIEW,WAITING_FOR_REVIEW,IN_REVIEW,UNRESOLVED_ISSUES"
+OPEN_SUBMISSIONS = "READY_FOR_REVIEW,WAITING_FOR_REVIEW,IN_REVIEW,UNRESOLVED_ISSUES,CANCELING,COMPLETING"
+CANCEL_WAIT_SECONDS = 15 * 60
+CANCEL_POLL_SECONDS = 10
 
 
 def rel(path):
@@ -851,7 +861,87 @@ def status(_dry_run):
               f"holding {', '.join(kinds) or 'nothing'}")
 
 
-MODES = {"check": check, "event": event, "pages": pages, "submit": submit, "status": status}
+def page_submission():
+    """(submission, {version id: (page name, state)}) for the open review
+    submission that holds a page, or (None, those versions) when none does."""
+    held_pages = find_pages()
+    versions = {}
+    for page in page_copies():
+        found = held_pages.get(page["name"])
+        if found is None:
+            stop(f"page {page['name']!r} isn't in App Store Connect; nothing was changed")
+        for version in page_versions(found["id"]):
+            versions[version["id"]] = (page["name"], version["attributes"].get("state"))
+    holding = []
+    for submission in every(f"/v1/reviewSubmissions?filter[app]={APP}&filter[platform]=IOS"
+                            f"&filter[state]={OPEN_SUBMISSIONS}&limit=200"):
+        holds = submission_holds(submission["id"])
+        if any(kind == "appCustomProductPageVersion" for kind, _id in holds):
+            holding.append((submission, holds))
+    if len(holding) > 1:
+        stop(f"{len(holding)} open review submissions hold a page; stopping. Nothing was changed.")
+    if not holding:
+        return None, None, versions
+    return holding[0][0], holding[0][1], versions
+
+
+def withdraw(dry_run):
+    submission, holds, versions = page_submission()
+    if submission is None:
+        states = sorted({state for _name, state in versions.values()})
+        print(f"no open review submission holds a page (their versions: {', '.join(states)}); "
+              "they are through or not sent, so there is nothing to take back. Nothing was changed.")
+        status(False)
+        return
+    submission_id = submission["id"]
+    state = submission["attributes"].get("state")
+    others = sorted({kind for kind, _id in holds if kind != "appCustomProductPageVersion"})
+    if others:
+        stop(f"review submission {submission_id} holds {', '.join(others)} beside the pages; it is not "
+             "taken back. Nothing was changed.")
+    strangers = [item_id for _kind, item_id in holds if item_id not in versions]
+    if strangers:
+        stop(f"review submission {submission_id} holds a page version that isn't one of metadata/pages'; "
+             "it is not taken back. Nothing was changed.")
+    held = {item_id: versions[item_id] for _kind, item_id in holds}
+    for item_id, (name, version_state) in sorted(held.items(), key=lambda item: item[1]):
+        print(f"  page {name!r}: {version_state}, in review submission {submission_id} ({state})")
+    if state != "WAITING_FOR_REVIEW" or any(s != "WAITING_FOR_REVIEW" for _n, s in held.values()):
+        status(False)
+        stop(f"review submission {submission_id} is {state}; only a submission whose pages all still wait "
+             "for review is taken back. Nothing was changed.")
+    if dry_run:
+        print(f"dry run: review submission {submission_id} would be taken back; nothing was changed")
+        return
+    call("PATCH", f"/v1/reviewSubmissions/{submission_id}", {"data": {
+        "type": "reviewSubmissions", "id": submission_id, "attributes": {"canceled": True},
+    }})
+    print(f"review submission {submission_id}: cancel asked")
+    deadline = time.time() + CANCEL_WAIT_SECONDS
+    while True:
+        found = optional(f"/v1/reviewSubmissions/{submission_id}")
+        now_state = found["attributes"].get("state") if found else "GONE"
+        page_states = {item_id: call("GET", f"/v1/appCustomProductPageVersions/{item_id}")["data"]
+                       ["attributes"].get("state") for item_id in held}
+        print(f"  submission {now_state}, pages {', '.join(sorted(set(page_states.values())))}")
+        if now_state not in ("WAITING_FOR_REVIEW", "CANCELING", "COMPLETING", "COMPLETE", "GONE"):
+            stop(f"review submission {submission_id} went to {now_state} while being taken back")
+        moved = sorted(s for s in page_states.values() if s not in PAGE_EDITABLE | {"WAITING_FOR_REVIEW"})
+        if moved:
+            stop(f"a page went to {', '.join(moved)} while being taken back")
+        if now_state in ("COMPLETE", "GONE") and all(s in PAGE_EDITABLE for s in page_states.values()):
+            break
+        if time.time() > deadline:
+            stop(f"the cancel did not finish within {CANCEL_WAIT_SECONDS // 60} minutes")
+        time.sleep(CANCEL_POLL_SECONDS)
+    print(f"review submission {submission_id} taken back; the pages can be edited and sent again")
+    status(False)
+    if page_submission()[0] is not None:
+        stop("an open review submission still holds a page")
+
+
+MODES = {"check": check, "event": event, "pages": pages, "submit": submit, "status": status,
+         "withdraw": withdraw}
 
 if __name__ == "__main__":
     args = sys.argv[1:]

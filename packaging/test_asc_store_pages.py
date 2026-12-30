@@ -36,6 +36,7 @@ class FakeStore:
         self.ignore_event_patch = False
         self.split_schedules = False
         self.refuse_events = False
+        self.cancel_polls = 0
 
     def new_id(self, prefix):
         self.next_id += 1
@@ -266,6 +267,22 @@ class FakeStore:
             for submission in self.submissions.values():
                 submission["items"] = [item for item in submission["items"] if item[2] != parts[1]]
             return 204, None
+        if parts[0] == "reviewSubmissions" and len(parts) == 2 and method == "GET":
+            submission = self.submissions[parts[1]]
+            if submission["state"] == "CANCELING":
+                if self.cancel_polls:
+                    self.cancel_polls -= 1
+                else:
+                    submission["state"] = "COMPLETE"
+                    for kind, item_id, _row in submission["items"]:
+                        self.versions[item_id]["state"] = "PREPARE_FOR_SUBMISSION"
+            return 200, {"data": self.item(parts[1], {"state": submission["state"]})}
+        if parts[0] == "reviewSubmissions" and len(parts) == 2 and method == "PATCH" \
+                and attributes == {"canceled": True}:
+            submission = self.submissions[parts[1]]
+            assert submission["state"] == "WAITING_FOR_REVIEW"
+            submission["state"] = "CANCELING"
+            return 200, {"data": self.item(parts[1], {"state": submission["state"]})}
         if parts[0] == "reviewSubmissions" and len(parts) == 2 and method == "PATCH":
             submission = self.submissions[parts[1]]
             assert attributes == {"submitted": True}
@@ -677,6 +694,89 @@ class AscStorePagesTest(unittest.TestCase):
         self.assertIsNone(failed, out)
         self.assertIn("changes: deepLink", out)
         self.assertEqual(event["deepLink"], "kapynotes://notebooks")
+
+    # withdraw
+
+    def two_submissions(self):
+        """The pages in one review submission and the event in another, both waiting."""
+        self.write_everything()
+        with contextlib.redirect_stdout(io.StringIO()):
+            pages.submit(False, pages_only=True)
+        [page_sub] = self.api.submissions
+        self.run_mode("submit")
+        [event_sub] = [i for i in self.api.submissions if i != page_sub]
+        self.assertEqual([k for k, _, _ in self.api.submissions[event_sub]["items"]], ["appEvent"])
+        return page_sub, event_sub
+
+    def test_withdraw_takes_back_the_pages_and_leaves_the_event(self):
+        page_sub, event_sub = self.two_submissions()
+        self.api.cancel_polls = 2
+        out, failed = self.run_mode("withdraw")
+        self.assertIsNone(failed, out)
+        self.assertEqual(self.api.submissions[page_sub]["state"], "COMPLETE")
+        self.assertEqual(self.api.submissions[event_sub]["state"], "WAITING_FOR_REVIEW")
+        self.assertTrue(all(v["state"] == "PREPARE_FOR_SUBMISSION" for v in self.api.versions.values()))
+        [event] = self.api.events.values()
+        self.assertEqual(event["eventState"], "WAITING_FOR_REVIEW")
+        self.assertIn("event '1.37.0 Notebooks': WAITING_FOR_REVIEW", out)
+        self.assertIn(f"review submission {event_sub}: WAITING_FOR_REVIEW, holding appEvent", out)
+        self.assertIn("page 'Planner': 1 PREPARE_FOR_SUBMISSION", out)
+        self.assertEqual([w for w in self.api.writes()[-1:]], [("PATCH", f"/v1/reviewSubmissions/{page_sub}")])
+
+    def test_withdrawn_pages_can_be_sent_again(self):
+        self.two_submissions()
+        self.run_mode("withdraw")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            pages.submit(False, pages_only=True)
+        self.assertEqual(out.getvalue().count("sends page"), 3)
+        self.assertTrue(all(v["state"] == "WAITING_FOR_REVIEW" for v in self.api.versions.values()))
+
+    def test_withdraw_dry_run_changes_nothing(self):
+        self.two_submissions()
+        before = len(self.api.writes())
+        out, failed = self.run_mode("withdraw", dry_run=True)
+        self.assertIsNone(failed, out)
+        self.assertEqual(len(self.api.writes()), before)
+        self.assertIn("would be taken back", out)
+
+    def test_withdraw_leaves_pages_in_review(self):
+        page_sub, _ = self.two_submissions()
+        self.api.submissions[page_sub]["state"] = "IN_REVIEW"
+        for version in self.api.versions.values():
+            version["state"] = "IN_REVIEW"
+        before = len(self.api.writes())
+        out, failed = self.run_mode("withdraw")
+        self.assertIn("is IN_REVIEW", failed)
+        self.assertIn("Nothing was changed", failed)
+        self.assertEqual(len(self.api.writes()), before)
+
+    def test_withdraw_leaves_a_waiting_submission_with_one_page_already_in_review(self):
+        page_sub, _ = self.two_submissions()
+        next(iter(self.api.versions.values()))["state"] = "IN_REVIEW"
+        before = len(self.api.writes())
+        _, failed = self.run_mode("withdraw")
+        self.assertIn("Nothing was changed", failed)
+        self.assertEqual(len(self.api.writes()), before)
+
+    def test_withdraw_changes_nothing_when_the_pages_are_through(self):
+        page_sub, event_sub = self.two_submissions()
+        self.api.submissions[page_sub]["state"] = "COMPLETE"
+        for version in self.api.versions.values():
+            version["state"] = "APPROVED"
+        before = len(self.api.writes())
+        out, failed = self.run_mode("withdraw")
+        self.assertIsNone(failed, out)
+        self.assertIn("nothing to take back", out)
+        self.assertEqual(len(self.api.writes()), before)
+        self.assertEqual(self.api.submissions[event_sub]["state"], "WAITING_FOR_REVIEW")
+
+    def test_withdraw_refuses_a_submission_holding_anything_beside_the_pages(self):
+        page_sub, _ = self.two_submissions()
+        self.api.submissions[page_sub]["items"].append(("appStoreVersion", "v-141", "row-x"))
+        before = len(self.api.writes())
+        _, failed = self.run_mode("withdraw")
+        self.assertIn("holds appStoreVersion beside the pages", failed)
+        self.assertEqual(len(self.api.writes()), before)
 
     def test_status_reads_only(self):
         self.write_everything()
