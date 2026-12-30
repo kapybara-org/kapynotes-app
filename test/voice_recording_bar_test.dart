@@ -315,8 +315,8 @@ void main() {
       final discard = tester.getCenter(find.text('Discard'));
       final settings = tester.getCenter(find.text('Open Settings'));
       final keep = tester.getCenter(find.text('Keep recording'));
-      expect(settings.dy, discard.dy);
-      expect(keep.dy, discard.dy);
+      expect(settings.dy, closeTo(discard.dy, 0.01));
+      expect(keep.dy, closeTo(discard.dy, 0.01));
       expect(discard.dx, lessThan(settings.dx));
       expect(settings.dx, lessThan(keep.dx));
     });

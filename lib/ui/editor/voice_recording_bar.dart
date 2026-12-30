@@ -260,7 +260,7 @@ class _SilentHold extends StatelessWidget {
       fontVariations: AppWeight.wght(AppWeight.regular),
       color: palette.textPrimary,
     );
-    final words = Row(
+    Widget words({required bool withStop}) => Row(
       children: [
         const _RecordingDot(level: 0, active: false),
         const SizedBox(width: 8),
@@ -282,6 +282,10 @@ class _SilentHold extends StatelessWidget {
             color: palette.textSecondary,
           ),
         ),
+        if (withStop) ...[
+          SizedBox(width: AppControlMetrics.footerButtonGap),
+          stop,
+        ],
       ],
     );
     final discard = TonalButton(
@@ -314,8 +318,6 @@ class _SilentHold extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          words,
-          const SizedBox(height: 6),
           Row(
             children: [
               discard,
@@ -326,16 +328,16 @@ class _SilentHold extends StatelessWidget {
                   child: FittedBox(fit: BoxFit.scaleDown, child: onward),
                 ),
               ),
-              SizedBox(width: AppControlMetrics.footerButtonGap),
-              stop,
             ],
           ),
+          const SizedBox(height: 6),
+          words(withStop: true),
         ],
       );
     }
     return Row(
       children: [
-        Expanded(child: words),
+        Expanded(child: words(withStop: false)),
         const SizedBox(width: 12),
         discard,
         const SizedBox(width: 6),
