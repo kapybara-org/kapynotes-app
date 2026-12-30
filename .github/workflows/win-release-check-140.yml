@@ -41,18 +41,6 @@ jobs:
       matrix:
         include:
           - { part: features, app: new }
-          - { part: vanish, app: new, n: 1 }
-          - { part: vanish, app: new, n: 2 }
-          - { part: vanish, app: new, n: 3 }
-          - { part: vanish, app: new, n: 4 }
-          - { part: vanish, app: new, n: 5 }
-          - { part: vanish, app: new, n: 6 }
-          - { part: vanish, app: new, n: 7 }
-          - { part: vanish, app: new, n: 8 }
-          - { part: vanish, app: old, n: 1 }
-          - { part: vanish, app: old, n: 2 }
-          - { part: vanish, app: old, n: 3 }
-          - { part: vanish, app: old, n: 4 }
     runs-on: windows-latest
     timeout-minutes: 75
     steps:

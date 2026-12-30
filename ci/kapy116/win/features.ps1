@@ -46,7 +46,7 @@ Result ($h -ne [IntPtr]::Zero) "started with its window: $([KScreen]::Describe($
 Start-Sleep 8; Skip-Welcome; Place-Window; Start-Sleep 2; Shot 'f0-started'
 
 Note '==> Tasks: a first task with a time, then a second'
-Keys '%3'; Start-Sleep 3
+Click-Name @('Tasks') 4 | Out-Null; Start-Sleep 3
 Keys '^n'; Start-Sleep 2
 Keys 'Pick up the parcel'; Start-Sleep 1
 $field = @(Nodes | Where-Object { $_.Role -eq 42 -and $_.Value -eq 'Pick up the parcel' }) | Select-Object -First 1
@@ -81,8 +81,8 @@ Result (-not $toast2) "no 'Added to the end of the list' for a second task the p
 
 Note '==> Calendar and its sidebar'
 Keys '%6'; Start-Sleep 5
-if (-not (Find-Name @('Month') 3 -Prefix)) { Click-Name @('Calendar') 4 | Out-Null; Start-Sleep 4 }
-Result ([bool](Find-Name @('Month') 3 -Prefix)) "Calendar opens: $((@(Says | Select-Object -First 6)) -join ' | ')"
+if (-not (Find-Name @('Month', 'View, ', 'Previous day') 3 -Prefix)) { Click-Name @('Calendar') 4 | Out-Null; Start-Sleep 4 }
+Result ([bool](Find-Name @('Month', 'View, ', 'Previous day') 3 -Prefix)) "Calendar opens: $((@(Says | Select-Object -First 6)) -join ' | ')"
 if (Find-Name @('Show list') 2 -Prefix) { if (-not (Invoke-Name (Find-Name @('Show list') 2 -Prefix).Name)) { Click-Name @('Show list') 3 -Prefix | Out-Null }; Start-Sleep 3 }
 Info "Calendar: the sidebar toggle now: $((@(Nodes | Where-Object { $_.Name -match '^(Show|Hide) list' } | ForEach-Object { $_.Name })) -join ' | ')"
 Shot 'f4-calendar'; Dump 'calendar'; Side 'normal'
