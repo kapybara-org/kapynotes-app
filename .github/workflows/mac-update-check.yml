@@ -1,6 +1,6 @@
-# One-off (KAPY-116): the real Mac update 1.40.1 -> 1.41.0 through 1.40.1's own
+# One-off (KAPY-116): the real Mac update 1.41.0 -> 1.42.0 through 1.41.0's own
 # About › Update and restart, with a voice note recording when it is pressed.
-# Runs only once 1.41.0's appcast is published. Pass: one copy of TO_VERSION
+# Runs only once 1.42.0's appcast is published. Pass: one copy of TO_VERSION
 # back with its window, the note, settings and Hidden Notes PIN kept, and the
 # voice note in the note, playable, as long as it recorded before the press.
 #
@@ -39,7 +39,7 @@ name: Mac update check
 on:
   push:
     branches:
-      - kapy116/mac-update-check-140
+      - kapy116/mac-update-check-142
 
 permissions:
   actions: read
@@ -47,9 +47,9 @@ permissions:
 
 env:
   # The published version a person has, updated to whatever the appcast offers.
-  FROM_DMG: https://dl.kapynotes.com/downloads/KapyNotes-1.40.1.dmg
+  FROM_DMG: https://dl.kapynotes.com/downloads/KapyNotes-1.41.0.dmg
   # What the update must arrive at (CFBundleShortVersionString (CFBundleVersion)).
-  TO_VERSION: 1.41.0 (119)
+  TO_VERSION: 1.42.0 (120)
 
 jobs:
   open:
