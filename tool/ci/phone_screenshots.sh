@@ -504,9 +504,9 @@ restart_adb() {
 drive() {
   wanted "$1" || return 0
   local tries=0 code target=integration_test/$1_test.dart built=() first_hang=
-  local test_seconds=600
+  local test_seconds=600 least=0
   # Only an iPhone's phone_share shares through Photos' and Safari's sheets.
-  if [[ $1 == phone_share ]] && ! $android; then test_seconds=1080; fi
+  if [[ $1 == phone_share ]] && ! $android; then test_seconds=1080 least=1200; fi
   if [[ -n ${PHONE_APP:-} ]]; then
     target=integration_test/phones.dart
     built=(--use-application-binary "$PHONE_APP")
@@ -546,8 +546,9 @@ drive() {
       fi
     fi
     local stopped=false hang= connected=false size=0 now launched= why= served anr_at= anr_seen=0
-    # Never under the test's own time, whatever PHONE_FILE_MINUTES says.
-    local file_limit=$(( limit > test_seconds + 120 ? limit : test_seconds + 120 ))
+    # phone_share's is never under its test's own time, whatever
+    # PHONE_FILE_MINUTES says; every other file's is that.
+    local file_limit=$(( limit > least ? limit : least ))
     note "$1_test.dart run $(( tries + 1 )) started"
     set -m
     flutter "${args[@]}" >&3 2>&1 &
