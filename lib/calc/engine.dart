@@ -163,6 +163,10 @@ class _EvaluatedLine {
   /// does not say by how many.
   final String? leftOut;
 
+  /// The tax a line that names one adds, as `VAT 20%` does, and the amount
+  /// it is worked out on.
+  final ({String name, CalcValue amount, CalcValue base})? tax;
+
   const _EvaluatedLine({
     required this.result,
     required this.isAggregateReadout,
@@ -171,6 +175,7 @@ class _EvaluatedLine {
     this.counts = false,
     this.unread,
     this.leftOut,
+    this.tax,
   });
 
   /// Line [index], which shows no answer and which the total leaves out,
@@ -186,7 +191,8 @@ class _EvaluatedLine {
       node = null,
       readsAggregate = false,
       counts = false,
-      unread = null;
+      unread = null,
+      tax = null;
 
   /// The same outcome, marked as worked out from the total.
   _EvaluatedLine readingAggregate() => _EvaluatedLine(
@@ -197,6 +203,7 @@ class _EvaluatedLine {
     counts: counts,
     unread: unread,
     leftOut: leftOut,
+    tax: tax,
   );
 
   /// The same outcome, worked out as [amount].
@@ -208,6 +215,7 @@ class _EvaluatedLine {
     counts: counts,
     unread: unread,
     leftOut: leftOut,
+    tax: tax,
   );
 
   /// The same outcome, marked as a count of what the line names.
@@ -219,6 +227,7 @@ class _EvaluatedLine {
     counts: true,
     unread: unread,
     leftOut: leftOut,
+    tax: tax,
   );
 
   /// The same outcome on line [line].
@@ -239,6 +248,7 @@ class _EvaluatedLine {
     counts: counts,
     unread: unread,
     leftOut: leftOut,
+    tax: tax,
   );
 }
 
@@ -390,21 +400,14 @@ class CalcEngine {
         // the place of what it builds on.
         final builds = _continuation(pass.lines[i].trim());
         final carries = builds != _Builds.none && scope.prev != null;
-        // A tax line's tax is kept, so that no later tax is worked out on it.
-        final before = carries && _isTax(pass.lines[i].trim())
-            ? scope.runningSum
-            : null;
         if (carries && builds != _Builds.onTop) {
           carried.addAll(scope.carryOn(i, all: builds == _Builds.onTotal));
         }
-        final value = evaluated.result.value;
-        if (before != null &&
-            (value is QuantityValue || value is NumberValue) &&
-            (builds != _Builds.onTop ||
-                (before is QuantityValue && before.unit.isCurrency))) {
-          scope.addTax(
-            builds == _Builds.onTop ? value : Arith.subtract(value, before),
-          );
+        // A tax line's tax is kept, so that no later tax is worked out on
+        // it, and so is what it was worked out on, which the same tax does
+        // not count again.
+        if (evaluated.tax case (:final name, :final amount, :final base)?) {
+          scope.addTax(name, amount, base);
         }
         scope.record(
           i,
@@ -786,7 +789,7 @@ class CalcEngine {
     final prepared = _prepare(rawLine, scope);
     if (prepared == null) return null;
     final source = Phrases.spoken(prepared) ?? prepared;
-    if (_charged(source, index, scope) case final charge?) return charge;
+    if (_charged(source, index, scope) case (:final line)) return line;
 
     final whole = _evaluateExpression(source, index, evaluator, scope);
     if (whole != null) {
@@ -1789,9 +1792,12 @@ class CalcEngine {
   /// `VAT 20%`, the line is the tax on everything above it, which the total
   /// takes in, or for a discount what it takes off; read only where the
   /// total so far is money. With a sign, `+ 9% CGST`, it is the total so far
-  /// with the tax added. A tax is never worked out on another tax: its base
-  /// is the total so far less the taxes in it.
-  _EvaluatedLine? _charged(String line, int index, CalcScope scope) {
+  /// with the tax added. A tax is never worked out on another tax, and the
+  /// same tax never counts an amount twice: its base is the total so far
+  /// less the taxes in it and what lines of the same tax above it took. A
+  /// line of a tax with nothing left to take shows nothing and adds nothing.
+  /// Null where [line] is no such charge.
+  ({_EvaluatedLine? line})? _charged(String line, int index, CalcScope scope) {
     final match = _charge.firstMatch(line);
     if (match == null) return null;
     final sign = match[1];
@@ -1804,25 +1810,41 @@ class CalcEngine {
       return null;
     }
     final rate = double.parse(match[3] ?? match[4]!) / 100;
-    final taxed = tax ? scope.taxed : null;
-    final base = taxed == null ? total : Arith.subtract(total, taxed);
+    var base = total;
+    if (tax) {
+      if (scope.taxed case final taxed?) base = Arith.subtract(base, taxed);
+      if (scope.taken(word) case final taken?) {
+        base = Arith.subtract(base, taken);
+        if (!_aboveZero(base)) return (line: null);
+      }
+    }
     final charge = Arith.scale(
       base,
       word == 'discount' || sign == '-' || sign == '−' ? -rate : rate,
     );
     final value = sign == null ? charge : Arith.add(total, charge);
-    return _EvaluatedLine(
-      result: LineResult(
-        line: index,
-        value: value,
-        text: ResultFormatter.display(value, grouping: grouping),
-        copyText: ResultFormatter.copy(value),
-        grouping: grouping,
-        calculates: true,
+    return (
+      line: _EvaluatedLine(
+        result: LineResult(
+          line: index,
+          value: value,
+          text: ResultFormatter.display(value, grouping: grouping),
+          copyText: ResultFormatter.copy(value),
+          grouping: grouping,
+          calculates: true,
+        ),
+        isAggregateReadout: false,
+        tax: tax ? (name: word, amount: charge, base: base) : null,
       ),
-      isAggregateReadout: false,
     );
   }
+
+  /// Whether [amount] is more than nothing, give or take what adding up
+  /// leaves over.
+  static bool _aboveZero(CalcValue amount) => switch (amount) {
+    QuantityValue(:final value) || NumberValue(:final value) => value > 1e-9,
+    _ => true,
+  };
 
   /// A size, `Bed 140 x 200`: words, then two whole numbers of three digits
   /// or more with `x` or `×` between them, and no price, colon, `=`, `at` or

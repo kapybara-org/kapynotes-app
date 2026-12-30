@@ -142,9 +142,25 @@ class CalcScope {
 
   CalcValue? _taxed;
 
-  /// Adds [amount] to the tax so far.
-  void addTax(CalcValue amount) =>
-      _taxed = _taxed == null ? amount : Arith.add(_taxed!, amount);
+  /// What the lines of the tax [name] so far were worked out on, which no
+  /// later line of it counts again.
+  CalcValue? taken(String name) {
+    final taken = _taken[name];
+    _trace?._takenSeen.putIfAbsent(name, () => taken);
+    return taken;
+  }
+
+  final Map<String, CalcValue> _taken = {};
+
+  /// Adds [amount] of the tax [name], worked out on [base], to the tax so
+  /// far.
+  void addTax(String name, CalcValue amount, CalcValue base) {
+    _taxed = _taxed == null ? amount : Arith.add(_taxed!, amount);
+    _taken[name] = switch (_taken[name]) {
+      final taken? => Arith.add(taken, base),
+      null => base,
+    };
+  }
 
   /// The note's total so far: what `total` and `sum` read.
   CalcValue? get runningSum {
@@ -570,6 +586,9 @@ class CalcScope {
         (trace._readsTaxed && !_same(_taxed, trace._taxedSeen))) {
       return false;
     }
+    for (final MapEntry(key: name, value: seen) in trace._takenSeen.entries) {
+      if (!_same(_taken[name], seen)) return false;
+    }
     if (trace._wrote.isNotEmpty) {
       trace._wrote.forEach(
         (name, value) => value == null ? remove(name) : this[name] = value,
@@ -673,6 +692,9 @@ class ScopeTrace {
   int _countSeen = 0;
   bool _readsTaxed = false;
   CalcValue? _taxedSeen;
+
+  /// The taxes whose amounts taken so far the line read, and the amounts.
+  final Map<String, CalcValue?> _takenSeen = {};
   bool _unrepeatable = false;
 
   void _sawDefined(String name, bool defined) {

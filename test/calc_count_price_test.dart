@@ -444,8 +444,49 @@ const builds = <Note>[
   ),
   Note(
     'Design: €1800\nVAT 20%\nVAT 20%',
-    ['1,800.00 EUR', '360.00 EUR', '360.00 EUR', '2,520.00 EUR'],
+    ['1,800.00 EUR', '360.00 EUR', null, '2,160.00 EUR'],
     was: ['1,800.00 EUR', null, null, '1,800.00 EUR'],
+  ),
+  Note(
+    '€100\nVAT 20%\nTotal\n€50\nVAT 20%\nTotal',
+    [
+      '100.00 EUR',
+      '20.00 EUR',
+      '120.00 EUR',
+      '50.00 EUR',
+      '10.00 EUR',
+      '180.00 EUR',
+      '180.00 EUR',
+    ],
+    was: [
+      '100.00 EUR',
+      null,
+      '100.00 EUR',
+      '50.00 EUR',
+      null,
+      '150.00 EUR',
+      '150.00 EUR',
+    ],
+  ),
+  Note(
+    '€100\nVAT 20%\n€50\nVAT 5%',
+    ['100.00 EUR', '20.00 EUR', '50.00 EUR', '2.50 EUR', '172.50 EUR'],
+    was: ['100.00 EUR', null, '50.00 EUR', null, '150.00 EUR'],
+  ),
+  Note(
+    '€100\n€50\nSubtotal\nVAT 20%',
+    ['100.00 EUR', '50.00 EUR', null, '30.00 EUR', '180.00 EUR'],
+    was: ['100.00 EUR', '50.00 EUR', null, null, '150.00 EUR'],
+  ),
+  Note(
+    '€100\n+ 20% VAT\n€50\n+ 20% VAT',
+    ['100.00 EUR', '120.00 EUR', '50.00 EUR', '180.00 EUR', '180.00 EUR'],
+    was: ['100.00 EUR', '120.00 EUR', '50.00 EUR', '60.00 EUR', '150.00 EUR'],
+  ),
+  Note(
+    '€100\n+ 20% VAT\n+ 20% VAT',
+    ['100.00 EUR', '120.00 EUR', null, '120.00 EUR'],
+    was: ['100.00 EUR', '120.00 EUR', '144.00 EUR', '100.00 EUR'],
   ),
   Note(
     'Design: €1800\nDiscount 10%\nVAT 20%',
@@ -725,10 +766,19 @@ void main() {
         ('Bed 140 x 200\nLamp €30', '30.00 EUR'),
         ('₹1000\n+ 9% CGST\n+ 9% SGST', '1,180.00 INR'),
         ('₹1000\nCGST 9%\nSGST 9%', '1,180.00 INR'),
+        ('€100\nVAT 20%\n€50\nVAT 20%', '180.00 EUR'),
+        ('€100\n+ 20% VAT\n€50\n+ 20% VAT', '180.00 EUR'),
+        ('€100\n+ 20% VAT\n+ 20% VAT', '120.00 EUR'),
         ('Rent \$1200/3 people', '400.00 USD'),
       ]) {
         expect(note(typed).totalText, total, reason: typed);
       }
+    });
+
+    test('reads a tax again when another tax takes what it took', () {
+      expect(withTotal('€100\nVAT 20%\n€50\nVAT 20%')[3], '10.00 EUR');
+      expect(withTotal('€100\nTax 20%\n€50\nVAT 20%')[3], '30.00 EUR');
+      expect(withTotal('€100\nVAT 20%\n€50\nVAT 20%')[3], '10.00 EUR');
     });
 
     test('says on the line it carries on where it went', () {
