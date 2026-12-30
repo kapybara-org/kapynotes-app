@@ -139,7 +139,7 @@ import 'audio/live_text.dart';
 /// phone's keyboard away.
 final _appActions = <Type, Action<Intent>>{
   ...WidgetsApp.defaultActions,
-  EditableTextTapOutsideIntent: TouchUnfocusAction(),
+  ...touchUnfocusActions,
 };
 
 /// Root widget. Owns the app-wide singletons and the macOS menu bar.

@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/calc/highlight.dart';
 import 'package:kapy_notes/core/editor_font.dart';
+import 'package:kapy_notes/core/phone_keyboard.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/kapy_peek_day.dart';
@@ -47,6 +48,7 @@ Future<NoteDriver> openOnPhone(
   int caret, {
   ValueListenable<bool>? keyboardLearns,
   int Function()? kapyPeekToday,
+  bool readOnly = false,
 }) async {
   AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
   addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -57,6 +59,7 @@ Future<NoteDriver> openOnPhone(
   await tester.pumpWidget(
     MaterialApp(
       theme: KapyTheme.dark(),
+      actions: {...WidgetsApp.defaultActions, ...touchUnfocusActions},
       home: Scaffold(
         body: ValueListenableBuilder<bool>(
           valueListenable: keyboardLearns ?? ValueNotifier(true),
@@ -67,6 +70,7 @@ Future<NoteDriver> openOnPhone(
                 ? null
                 : KapyPeekDay.cursor(_MemoryStore(), today: kapyPeekToday),
             initialBody: body,
+            readOnly: readOnly,
             engine: engine,
             highlighter: Highlighter(engine.registry),
             resultsVisible: true,
@@ -82,6 +86,7 @@ Future<NoteDriver> openOnPhone(
   );
   await tester.pumpAndSettle();
   final driver = NoteDriver(tester);
+  if (readOnly) return driver;
   await tester.showNoteKeyboard();
   tester.view.viewInsets = const FakeViewPadding(bottom: _keyboard);
   await tester.pumpAndSettle();

@@ -14,6 +14,7 @@ import 'package:flutter/gestures.dart'
         PointerPanZoomStartEvent,
         PointerScrollEvent,
         PointerSignalEvent,
+        TapGestureRecognizer,
         VerticalDragGestureRecognizer,
         computeHitSlop,
         kDoubleTapSlop,
@@ -805,6 +806,12 @@ class NoteEditorState extends State<NoteEditor>
   /// note. See [_handlePointerDown].
   int? _cellPress;
 
+  /// The finger that landed outside an open cell with words selected in it,
+  /// until it proves to be a scroll, a tap or a press-and-hold.
+  int? _keptCellPress;
+  Offset _keptCellFrom = Offset.zero;
+  Timer? _keptCellTimer;
+
   /// The end of the table whose room under its grid the press that is held
   /// went down in: the caret it puts there goes to the line of words below,
   /// as it would on the blank line that room stands for. See [_roomUnder].
@@ -1143,6 +1150,7 @@ class NoteEditorState extends State<NoteEditor>
     _keyboardGoneTimer?.cancel();
     _keyboardSettleTimer?.cancel();
     _selectionToolbarTimer?.cancel();
+    _keptCellTimer?.cancel();
     _caretMenuTimer?.cancel();
     _keywordHoverTimer?.cancel();
     _kapyPeekIdleTimer?.cancel();
@@ -1224,6 +1232,15 @@ class NoteEditorState extends State<NoteEditor>
     _reportActivity(edited: false);
   }
 
+  /// Whether any words are selected where the writing goes on: in the open
+  /// table cell, or else in the note.
+  bool get _wordsSelected {
+    final selection = _editingCell == null
+        ? _controller.selection
+        : _cellEditor.field.selection;
+    return selection.isValid && !selection.isCollapsed;
+  }
+
   bool _handleEditorScrollNotification(ScrollNotification notification) {
     if (!AppPlatform.isMobile ||
         notification.metrics.axis != Axis.vertical ||
@@ -1234,9 +1251,11 @@ class NoteEditorState extends State<NoteEditor>
     // (including keeping the caret visible) reports no drag details and keeps
     // the keyboard up. Dismissing at the start also works when the note is
     // already at an edge and the gesture produces overscroll rather than an
-    // update.
+    // update. Words that are selected stay selected: they are drawn only
+    // while their field has the focus (KAP-1106).
     if (notification is ScrollStartNotification &&
-        notification.dragDetails != null) {
+        notification.dragDetails != null &&
+        !_wordsSelected) {
       _keyboardRetryTimer?.cancel();
       FocusManager.instance.primaryFocus?.unfocus();
     }
@@ -5818,6 +5837,44 @@ class NoteEditorState extends State<NoteEditor>
     }
   }
 
+  /// Words selected in a cell stay so while a finger outside it scrolls the
+  /// note: the cell closes once the finger turns out to be a tap or a
+  /// press-and-hold (KAP-1106).
+  void _keepCell(PointerDownEvent event) {
+    _forgetKeptCell();
+    if (event.kind != PointerDeviceKind.touch ||
+        AppPlatform.hasPointer ||
+        _editingCell == null ||
+        !_wordsSelected) {
+      return;
+    }
+    _keptCellPress = event.pointer;
+    _keptCellFrom = event.position;
+    _keptCellTimer = Timer(
+      kLongPressTimeout - const Duration(milliseconds: 20),
+      () => _closeKeptCell(event.pointer, event.position),
+    );
+  }
+
+  void _moveOffKeptCell(PointerMoveEvent event) {
+    if (_keptCellPress == event.pointer &&
+        (event.position - _keptCellFrom).distance >
+            computeHitSlop(event.kind, null)) {
+      _forgetKeptCell();
+    }
+  }
+
+  void _forgetKeptCell() {
+    _keptCellTimer?.cancel();
+    _keptCellPress = null;
+  }
+
+  void _closeKeptCell(int pointer, Offset position) {
+    if (_keptCellPress != pointer) return;
+    _forgetKeptCell();
+    if (mounted && _editingCell != null) _cellTappedOutside(position);
+  }
+
   void _releaseStillPress(int pointer) {
     if (_stillPress != pointer) return;
     // A quick double click is often only settled once the press is up, by
@@ -6018,6 +6075,7 @@ class NoteEditorState extends State<NoteEditor>
     // After the field's own tap, which lands later in this same event.
     scheduleMicrotask(() => _pressUnder = null);
     final down = _pointerDownDetails.remove(event.pointer);
+    _closeKeptCell(event.pointer, event.position);
     _releaseStillPress(event.pointer);
     _lastTouchTap = down != null && down.wasTouch
         ? (at: down.position, up: event.timeStamp)
@@ -8480,6 +8538,12 @@ class NoteEditorState extends State<NoteEditor>
     final physics = behavior.getScrollPhysics(context);
     return Listener(
       behavior: HitTestBehavior.translucent,
+      onPointerDown: _keepCell,
+      onPointerMove: _moveOffKeptCell,
+      onPointerUp: (event) => _closeKeptCell(event.pointer, event.position),
+      onPointerCancel: (event) {
+        if (_keptCellPress == event.pointer) _forgetKeptCell();
+      },
       onPointerSignal: _scrollPageBy,
       child: RawGestureDetector(
         behavior: HitTestBehavior.translucent,
@@ -8497,6 +8561,12 @@ class NoteEditorState extends State<NoteEditor>
                   ..minFlingVelocity = physics.minFlingVelocity
                   ..maxFlingVelocity = physics.maxFlingVelocity
                   ..gestureSettings = MediaQuery.maybeGestureSettingsOf(context)
+                  ..onDown = (_) {
+                    if (!_scrollController.hasClients) return;
+                    final position = _scrollController.position;
+                    _pageStopped = position.isScrollingNotifier.value;
+                    _pageHold = position.hold(() => _pageHold = null);
+                  }
                   ..onStart = (details) {
                     if (!_scrollController.hasClients) return;
                     _pageDrag = _scrollController.position.drag(
@@ -8511,9 +8581,18 @@ class NoteEditorState extends State<NoteEditor>
                     _pageDrag?.end(details);
                   }
                   ..onCancel = () {
+                    _pageHold?.cancel();
                     _pageDrag?.cancel();
                   },
               ),
+          if (AppPlatform.isMobile)
+            _PageTapRecognizer:
+                GestureRecognizerFactoryWithHandlers<_PageTapRecognizer>(
+                  () => _PageTapRecognizer(
+                    allowed: (position) => !_scrollViewAt(position, view),
+                  ),
+                  (recognizer) => recognizer.onTap = _pageTapped,
+                ),
         },
         child: note,
       ),
@@ -8523,6 +8602,19 @@ class NoteEditorState extends State<NoteEditor>
   /// The note's scroll, while a finger or a trackpad drags it from outside
   /// the field.
   Drag? _pageDrag;
+
+  /// The note held still under a finger there, until it drags or lifts, and
+  /// whether the note was moving as the finger came down.
+  ScrollHoldController? _pageHold;
+  bool _pageStopped = false;
+
+  /// A tap on the page outside the field puts the keyboard away and lets go
+  /// of the words selected, unless all it did was stop the note moving.
+  void _pageTapped() {
+    if (_pageStopped || !_editingNote) return;
+    _keyboardRetryTimer?.cancel();
+    FocusManager.instance.primaryFocus?.unfocus();
+  }
 
   /// An upright wheel turn no scroll view under the pointer has taken. Like
   /// the field's own scroll view, it asks for the turn only when the note can
@@ -9775,7 +9867,7 @@ class NoteEditorState extends State<NoteEditor>
   /// note the keyboard only for the next cell to take it back, and on a phone
   /// the keyboard went down in that exchange and stayed down.
   void _cellTappedOutside(Offset position) {
-    if (_tableControls.claims(position)) return;
+    if (_keptCellPress != null || _tableControls.claims(position)) return;
     final active = _activeTableCell();
     final field = _field;
     final box = field?.box;
@@ -13027,4 +13119,22 @@ class _PageDragRecognizer extends VerticalDragGestureRecognizer {
   @override
   bool isPointerPanZoomAllowed(PointerPanZoomStartEvent event) =>
       super.isPointerPanZoomAllowed(event) && allowed(event.position);
+}
+
+/// A finger's tap where [_PageDragRecognizer] would take its drag.
+class _PageTapRecognizer extends TapGestureRecognizer {
+  _PageTapRecognizer({required this.allowed})
+    : super(
+        supportedDevices: const {
+          PointerDeviceKind.touch,
+          PointerDeviceKind.stylus,
+          PointerDeviceKind.invertedStylus,
+        },
+      );
+
+  final bool Function(Offset position) allowed;
+
+  @override
+  bool isPointerAllowed(PointerDownEvent event) =>
+      super.isPointerAllowed(event) && allowed(event.position);
 }
