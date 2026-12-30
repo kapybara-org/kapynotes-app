@@ -38,7 +38,21 @@ List<TaskLine> taskLines(String text) => readTaskLines(text).tasks;
 /// be tasks but for being drawn as code. A task's record whose line is in
 /// code waits there untouched, for the line to come out again; see
 /// [TaskIndex.reconcileNote].
+///
+/// The last text's lines are kept: an open note asks for them several times
+/// each time it is drawn, and a pinch draws it anew at every size.
 ({List<TaskLine> tasks, List<TaskLine> inCode}) readTaskLines(String text) {
+  final last = _lastRead;
+  if (last != null && identical(last.text, text)) return last.lines;
+  final lines = _readTaskLines(text);
+  _lastRead = (text: text, lines: lines);
+  return lines;
+}
+
+({String text, ({List<TaskLine> tasks, List<TaskLine> inCode}) lines})?
+_lastRead;
+
+({List<TaskLine> tasks, List<TaskLine> inCode}) _readTaskLines(String text) {
   final lines = <TaskLine>[];
   var indented = false;
   var fenceAbove = false;

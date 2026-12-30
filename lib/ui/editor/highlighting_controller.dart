@@ -1495,13 +1495,22 @@ class HighlightingController extends TextEditingController {
     _advance('8. ', base, scaler),
   );
 
-  final Map<(String, TextStyle, TextScaler), double> _advances = {};
+  /// The markers measured in [_advancesStyle] and [_advancesScaler]. Kept
+  /// for one style at a time: a long list asks for thousands of them, and a
+  /// key with the style in it costs more to look up than the rest.
+  final Map<String, double> _advances = {};
+  TextStyle? _advancesStyle;
+  TextScaler? _advancesScaler;
 
   /// How far [text] reaches in [style], trailing spaces and all.
   double _advance(String text, TextStyle style, TextScaler scaler) {
     if (text.isEmpty) return 0;
-    final key = (text, style, scaler);
-    final known = _advances[key];
+    if (style != _advancesStyle || scaler != _advancesScaler) {
+      _advances.clear();
+      _advancesStyle = style;
+      _advancesScaler = scaler;
+    }
+    final known = _advances[text];
     if (known != null) return known;
     if (_advances.length > 256) _advances.clear();
     final painter = TextPainter(
@@ -1515,7 +1524,7 @@ class HighlightingController extends TextEditingController {
         .getOffsetForCaret(TextPosition(offset: text.length), Rect.zero)
         .dx;
     painter.dispose();
-    return _advances[key] = width;
+    return _advances[text] = width;
   }
 
   MarkdownAnalysis? _stretchedFor;
