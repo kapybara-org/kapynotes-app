@@ -64,10 +64,7 @@ Future<NoteDriver> openOnPhone(
   await tester.pumpWidget(
     MaterialApp(
       theme: KapyTheme.dark(),
-      actions: {
-        ...WidgetsApp.defaultActions,
-        EditableTextTapOutsideIntent: TouchUnfocusAction(),
-      },
+      actions: {...WidgetsApp.defaultActions, ...touchUnfocusActions},
       home: Scaffold(
         body: ListenableBuilder(
           listenable: Listenable.merge([learns, scale]),
