@@ -98,13 +98,13 @@ Future<bool> showImportNotes(
   ),
 ).then((finished) => finished ?? false);
 
-/// The apps the list offers here: Notes and Reminders only where they are,
-/// Apple's copy of iCloud Notes everywhere, and Microsoft To Do where
-/// [sources] can read it.
+/// The apps the list offers here, Apple Notes first: Notes and
+/// Reminders only where they are, Apple's copy of iCloud Notes everywhere,
+/// then Evernote, and Microsoft To Do where [sources] can read it.
 List<ImportApp> importAppsHere(List<ImportSource> sources) => [
-  ImportApp.evernote,
   if (AppPlatform.isMacOS || AppPlatform.isIOS) ImportApp.appleNotes,
   ImportApp.appleCopy,
+  ImportApp.evernote,
   if (AppPlatform.isMacOS || AppPlatform.isIOS) ImportApp.reminders,
   if (sources.any((source) => source.app == ImportApp.microsoftTodo))
     ImportApp.microsoftTodo,
