@@ -31,12 +31,14 @@ CalendarInfo? appleCalendarInfo(Map<String, Object?> json) {
     color: hexColor(json['color']),
     group: appleText(json['group']),
     exchange: json['groupKind'] == 'exchange',
+    lock: CalendarLock.values.asNameMap()[json['lock']],
   );
 }
 
 /// One of the channel's events. An all-day event also comes with the dates
 /// Calendar gives it, `startDay` and the exclusive `endDay`, which are what
-/// it keeps.
+/// it keeps. `lock` says why the person can't change it, and `version` is
+/// the digest of it a change is written over.
 CalendarEvent? appleEvent(Map<String, Object?> json) {
   final id = appleText(json['id']);
   final calendar = appleText(json['calendar']);
@@ -98,5 +100,7 @@ CalendarEvent? appleEvent(Map<String, Object?> json) {
     response: response,
     cancelled: json['cancelled'] == true,
     sharedId: appleText(json['sharedId']),
+    lock: CalendarLock.values.asNameMap()[json['lock']],
+    version: appleText(json['version']),
   );
 }

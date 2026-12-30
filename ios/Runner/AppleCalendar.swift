@@ -5,7 +5,7 @@ import Foundation
 import UIKit
 
 /// Backs the `kapynotes/calendar` channel: the iPhone's own calendars through
-/// EventKit, read only (lib/calendar/apple_calendar.dart). The same channel as
+/// EventKit (lib/calendar/apple_calendar.dart). The same channel as
 /// macos/Runner/AppleCalendar.swift, which this copies but for the colours and
 /// the system's version checks.
 ///
@@ -15,6 +15,9 @@ import UIKit
 /// under, and `events` reads the events of some calendars between two
 /// instants. While Dart is `watch`ing, EventKit's change notice is passed on
 /// as `changed`, with nothing in it: Dart reads again. Nothing is kept here.
+/// `change` and `delete` write one event, or all of a series, over the
+/// version Dart read (AppleCalendarWriter.swift); nothing in the app calls
+/// them yet.
 ///
 /// `add` is Add to calendar (lib/calendar/add_to_calendar.dart): Apple's own
 /// event editor over the app, filled in with `{title, notes, startMillis,
@@ -82,6 +85,16 @@ final class AppleCalendar {
       result(AppleCalendar.canAdd())
     case "add":
       add(call.arguments as? [String: Any] ?? [:], result)
+    case "change", "delete":
+      guard Permissions.calendars() == "allowed" else {
+        reply(["outcome": "needsPermission"])
+        return
+      }
+      let arguments = call.arguments as? [String: Any] ?? [:]
+      queue.async {
+        let writer = AppleCalendarWriter(store: self.store, shape: self.shape)
+        reply(call.method == "change" ? writer.change(arguments) : writer.delete(arguments))
+      }
     case "watch":
       watch()
       result(nil)
@@ -181,6 +194,7 @@ final class AppleCalendar {
         "color": orNull(hex(calendar.cgColor.map(UIColor.init(cgColor:)))),
         "group": calendar.source?.title ?? "",
         "groupKind": groupKind(calendar.source?.sourceType),
+        "lock": orNull(appleCalendarLock(calendar)),
       ]
     }
   }
@@ -194,8 +208,9 @@ final class AppleCalendar {
 
   /// One event as `{calendar, id, occurrence, title, start, end, allDay,
   /// startDay, endDay, location, url, notes, cancelled, organizer,
-  /// attendees, sharedId}`. An occurrence of a repeating event shares the
-  /// series' id, and `occurrence` is the start the series gave it. `sharedId`
+  /// attendees, sharedId, lock, version}`. An occurrence of a repeating
+  /// event shares the series' id, and `occurrence` is the start the series
+  /// gave it. `sharedId`
   /// is the id the calendar's server gives the event, which other calendars
   /// with the same event know it by. An all-day event also
   /// carries its dates as Calendar shows them, `YYYY-MM-DD`, the end
@@ -221,6 +236,8 @@ final class AppleCalendar {
       "organizer": orNull(event.organizer.map(person)),
       "attendees": (event.attendees ?? []).map(person),
       "sharedId": orNull(event.calendarItemExternalIdentifier),
+      "lock": orNull(appleEventLock(event)),
+      "version": appleEventVersion(event),
     ]
   }
 

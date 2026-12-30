@@ -33,8 +33,12 @@ import java.util.concurrent.Executors
  * account, and `events` reads the Instances of some calendars between two
  * instants, repeats expanded, each with its attendees. While Dart is
  * `watch`ing, a change anywhere in CalendarContract is passed on as
- * `changed`, with nothing in it: Dart reads again. Nothing is kept here and
- * nothing is ever written.
+ * `changed`, with nothing in it: Dart reads again. Nothing is kept here.
+ * Each calendar and event says what keeps it from being changed (`lock`),
+ * and each event its `version`, as [PhoneCalendarWriter] reads them. `change`
+ * and `delete` are that writer's, run off the main thread; they need
+ * WRITE_CALENDAR, which the app doesn't ask for yet, so until it does they
+ * answer `needsPermission`.
  *
  * `add` is Add to calendar (lib/calendar/add_to_calendar.dart): the calendar
  * app's own insert screen, filled in with `{title, notes, startMillis,
@@ -67,6 +71,8 @@ class PhoneCalendar private constructor(
                 read(result) { events(ids, start, end) }
             }
             "add" -> result.success(add(call))
+            "change" -> write(result, call) { writer, arguments -> writer.change(arguments) }
+            "delete" -> write(result, call) { writer, arguments -> writer.delete(arguments) }
             "watch" -> {
                 watch()
                 result.success(null)
@@ -149,6 +155,40 @@ class PhoneCalendar private constructor(
         }
     }
 
+    /**
+     * Writes off the main thread, after reading the event again. Without
+     * WRITE_CALENDAR nothing is tried.
+     */
+    private fun write(
+        result: MethodChannel.Result,
+        call: MethodCall,
+        writing: (PhoneCalendarWriter, Map<String, Any?>) -> Map<String, Any?>,
+    ) {
+        val arguments = (call.arguments as? Map<*, *>)
+            ?.entries
+            ?.associate { (key, value) -> key.toString() to value }
+            ?: emptyMap()
+        if (status() != "allowed" || Permissions.state(activity, Manifest.permission.WRITE_CALENDAR) != "allowed") {
+            result.success(mapOf("outcome" to "needsPermission"))
+            return
+        }
+        worker.execute {
+            val answer = writing(PhoneCalendarWriter(activity.contentResolver, ::event), arguments)
+            main.post { result.success(answer) }
+        }
+    }
+
+    /** The event a write named, as `events` reads it, for a change made elsewhere. */
+    private fun event(arguments: Map<String, Any?>): Map<String, Any?>? {
+        val calendar = (arguments["calendar"] as? String)?.toLongOrNull() ?: return null
+        val id = ((arguments["occurrenceId"] ?: arguments["id"]) as? String)?.toLongOrNull() ?: return null
+        val at = (arguments["occurrenceMillis"] ?: arguments["atMillis"]) as? Number ?: return null
+        val day = 86_400_000L
+        val found = events(listOf(calendar), at.toLong() - 2 * day, at.toLong() + 2 * day)
+            .filter { it["id"] == id.toString() }
+        return found.minByOrNull { kotlin.math.abs((it["begin"] as Long) - at.toLong()) }
+    }
+
     private fun calendars(): List<Map<String, Any?>> {
         val projection = arrayOf(
             Calendars._ID,
@@ -157,6 +197,8 @@ class PhoneCalendar private constructor(
             Calendars.ACCOUNT_NAME,
             Calendars.ACCOUNT_TYPE,
             Calendars.VISIBLE,
+            Calendars.CALENDAR_ACCESS_LEVEL,
+            Calendars.OWNER_ACCOUNT,
         )
         val calendars = mutableListOf<Map<String, Any?>>()
         activity.contentResolver.query(
@@ -174,6 +216,7 @@ class PhoneCalendar private constructor(
                     "account" to row.text(3),
                     "accountType" to row.text(4),
                     "visible" to (row.isNull(5) || row.getInt(5) != 0),
+                    "lock" to PhoneCalendarWriter.calendarLock(row.getInt(6), row.text(7)),
                 )
             }
         }
@@ -204,6 +247,9 @@ class PhoneCalendar private constructor(
             Instances.ORIGINAL_ID,
             Instances.ORIGINAL_INSTANCE_TIME,
             Instances.UID_2445,
+            Instances.CALENDAR_ACCESS_LEVEL,
+            Instances.GUESTS_CAN_MODIFY,
+            *PhoneCalendarWriter.VERSION_COLUMNS,
         )
         val instances = mutableListOf<MutableMap<String, Any?>>()
         activity.contentResolver.query(
@@ -214,6 +260,7 @@ class PhoneCalendar private constructor(
             "${Instances.BEGIN} ASC",
         )?.use { row ->
             while (row.moveToNext()) {
+                val calendarLock = PhoneCalendarWriter.calendarLock(row.getInt(17), row.text(11))
                 instances += mutableMapOf(
                     "id" to row.getLong(0).toString(),
                     "calendar" to row.getLong(1).toString(),
@@ -231,6 +278,13 @@ class PhoneCalendar private constructor(
                     "originalId" to row.text(14),
                     "originalBegin" to if (row.isNull(15)) null else row.getLong(15),
                     "uid" to row.text(16),
+                    "lock" to PhoneCalendarWriter.eventLock(
+                        calendarLock,
+                        row.text(10),
+                        row.text(11),
+                        !row.isNull(18) && row.getInt(18) != 0,
+                    ),
+                    "version" to PhoneCalendarWriter.version(row, VERSION_AT),
                 )
             }
         }
@@ -308,6 +362,7 @@ class PhoneCalendar private constructor(
     companion object {
         private const val CHANNEL = "kapynotes/calendar"
         private const val REQUEST_CODE = 0x4341
+        private const val VERSION_AT = 19
 
         fun register(activity: Activity, messenger: BinaryMessenger): PhoneCalendar {
             val channel = MethodChannel(messenger, CHANNEL)

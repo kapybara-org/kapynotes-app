@@ -1,5 +1,8 @@
+import 'package:http/http.dart' as http;
+
 import 'calendar_http.dart';
 import 'calendar_model.dart';
+import 'calendar_writer.dart';
 
 /// Google Calendar, read with the calendar-list and events read-only scopes.
 ///
@@ -19,12 +22,15 @@ class GoogleCalendarReader implements RemoteCalendarReader {
 
   static const String _base = 'https://www.googleapis.com/calendar/v3';
 
+  static const String _itemFields =
+      'id,etag,status,summary,start,end,location,description,hangoutLink,'
+      'conferenceData(entryPoints(entryPointType,uri)),organizer(email,'
+      'displayName,self),attendees(email,displayName,responseStatus,self,'
+      'resource),recurringEventId,originalStartTime,eventType,iCalUID,'
+      'guestsCanModify';
+
   static const String _eventFields =
-      'nextPageToken,nextSyncToken,items(id,status,summary,start,end,'
-      'location,description,hangoutLink,conferenceData(entryPoints('
-      'entryPointType,uri)),organizer(email,displayName,self),attendees('
-      'email,displayName,responseStatus,self,resource),recurringEventId,'
-      'originalStartTime,eventType,iCalUID)';
+      'nextPageToken,nextSyncToken,items($_itemFields)';
 
   @override
   Future<List<CalendarInfo>> calendars() async {
@@ -37,7 +43,7 @@ class GoogleCalendarReader implements RemoteCalendarReader {
             'maxResults': '250',
             'fields':
                 'nextPageToken,items(id,summary,summaryOverride,'
-                'backgroundColor,primary,selected,deleted)',
+                'backgroundColor,primary,selected,deleted,accessRole)',
             'pageToken': ?page,
           },
         ),
@@ -154,7 +160,24 @@ CalendarInfo? googleCalendar(
     name: _text(json['summaryOverride']) ?? _text(json['summary']) ?? id,
     color: hexColor(json['backgroundColor']),
     shownByDefault: json['selected'] == true || json['primary'] == true,
+    lock: _googleLock(id, json['accessRole']),
   );
+}
+
+/// Why a calendar's events can't be changed: holidays and birthdays Google
+/// fills in, calendars subscribed to by address or from Google's own, and
+/// those shared to read only. An unknown role changes nothing.
+CalendarLock? _googleLock(String id, Object? role) {
+  if (role != 'reader' && role != 'freeBusyReader') return null;
+  if (id.endsWith('@group.v.calendar.google.com')) {
+    return id.contains('#holiday') || id.contains('#contacts')
+        ? CalendarLock.holidays
+        : CalendarLock.subscribed;
+  }
+  if (id.endsWith('@import.calendar.google.com')) {
+    return CalendarLock.subscribed;
+  }
+  return CalendarLock.readOnly;
 }
 
 /// One Google event, or null when it has no time to put it at, or is a
@@ -223,6 +246,12 @@ CalendarEvent? googleEvent(Map<String, Object?> json, CalendarInfo calendar) {
   video ??= isVideoLink(_text(json['hangoutLink']) ?? '');
   final location = _text(json['location']);
   video ??= videoLinkIn([location, _text(json['description'])]);
+  final lock =
+      calendar.lock ??
+      (json['eventType'] == 'birthday' ? CalendarLock.holidays : null) ??
+      (organizer != null && !organizer.self && json['guestsCanModify'] != true
+          ? CalendarLock.organizer
+          : null);
   return CalendarEvent(
     kind: CalendarKind.google,
     accountId: calendar.accountId,
@@ -240,6 +269,9 @@ CalendarEvent? googleEvent(Map<String, Object?> json, CalendarInfo calendar) {
     response: response,
     cancelled: cancelled,
     sharedId: _text(json['iCalUID']),
+    lock: lock,
+    version: _text(json['etag']),
+    occurrenceId: series == null ? null : id,
   );
 }
 
@@ -261,3 +293,219 @@ CalendarResponse _googleResponse(Object? status) => switch (status) {
   final date = calendarDay(json['date']);
   return date == null ? null : (at: date, allDay: true);
 }
+
+/// Changes and deletes events in one Google account, each only over the etag
+/// it was read at: Google answers 412 to an `If-Match` that no longer holds,
+/// and nothing is written. All of a series is written to the series itself,
+/// after the occurrence the person has open is checked, since the series'
+/// etag is not one that was read. Guests are told as the person says,
+/// through `sendUpdates`.
+class GoogleCalendarWriter implements CalendarWriter {
+  GoogleCalendarWriter(this._http);
+
+  final CalendarHttp _http;
+
+  @override
+  CalendarGuestNotice get guestNotice => CalendarGuestNotice.asked;
+
+  @override
+  Future<CalendarWriteResult> change(
+    CalendarEvent event,
+    CalendarChange to, {
+    CalendarSpan span = CalendarSpan.one,
+    bool tellGuests = true,
+  }) => calendarWriting(() async {
+    if (calendarRefusal(event, span, to) case final refusal?) return refusal;
+    if (spanOf(event, span) == CalendarSpan.one) {
+      final body = {
+        if (to.title != event.title) 'summary': to.title,
+        if (to.location != event.location) 'location': to.location,
+        if (to.allDay != event.allDay || to.start != event.start)
+          'start': _time(to.start, to.allDay),
+        if (to.allDay != event.allDay || to.end != event.end)
+          'end': _time(to.end, to.allDay),
+      };
+      if (body.isEmpty) {
+        return CalendarWriteResult(
+          CalendarWriteOutcome.done,
+          version: event.version,
+        );
+      }
+      return _write(
+        event,
+        'PATCH',
+        event.occurrenceId ?? event.eventId,
+        event.version!,
+        tellGuests,
+        body,
+      );
+    }
+    final series = await _series(event);
+    if (series.result case final result?) return result;
+    final json = series.json!;
+    final body = <String, Object?>{
+      if (to.title != event.title) 'summary': to.title,
+      if (to.location != event.location) 'location': to.location,
+    };
+    final start = json['start'];
+    final shift = seriesShift(event, to);
+    final length = to.end.difference(to.start);
+    if (start is Map &&
+        (shift != Duration.zero ||
+            length != event.end.difference(event.start))) {
+      final zone = _text(start['timeZone']);
+      final from = _when(start);
+      if (from == null) return CalendarWriteResult.refused;
+      final begins = from.at.add(shift);
+      body['start'] = {..._time(begins, from.allDay), 'timeZone': ?zone};
+      body['end'] = {
+        ..._time(begins.add(length), from.allDay),
+        'timeZone': ?(_text((json['end'] as Map?)?['timeZone']) ?? zone),
+      };
+    }
+    if (body.isEmpty) {
+      return CalendarWriteResult(
+        CalendarWriteOutcome.done,
+        version: _text(json['etag']),
+      );
+    }
+    return _write(
+      event,
+      'PATCH',
+      event.eventId,
+      _text(json['etag']) ?? '',
+      tellGuests,
+      body,
+    );
+  });
+
+  @override
+  Future<CalendarWriteResult> delete(
+    CalendarEvent event, {
+    CalendarSpan span = CalendarSpan.one,
+    bool tellGuests = true,
+  }) => calendarWriting(() async {
+    if (calendarRefusal(event, span) case final refusal?) return refusal;
+    if (spanOf(event, span) == CalendarSpan.one) {
+      return _write(
+        event,
+        'DELETE',
+        event.occurrenceId ?? event.eventId,
+        event.version!,
+        tellGuests,
+      );
+    }
+    final series = await _series(event);
+    if (series.result case final result?) return result;
+    return _write(
+      event,
+      'DELETE',
+      event.eventId,
+      _text(series.json!['etag']) ?? '',
+      tellGuests,
+    );
+  });
+
+  Uri _uri(CalendarEvent event, String id, {bool? tellGuests}) =>
+      Uri.parse(GoogleCalendarReader._base).replace(
+        pathSegments: [
+          ...Uri.parse(GoogleCalendarReader._base).pathSegments,
+          'calendars',
+          event.calendarId,
+          'events',
+          id,
+        ],
+        queryParameters: {
+          'fields': GoogleCalendarReader._itemFields,
+          if (tellGuests != null) 'sendUpdates': tellGuests ? 'all' : 'none',
+        },
+      );
+
+  /// The occurrence [event] is, checked against the etag it was read at,
+  /// then its series: the series' JSON, or why it can't be written.
+  Future<({CalendarWriteResult? result, Map<String, Object?>? json})> _series(
+    CalendarEvent event,
+  ) async {
+    if (await _changed(event) case final result?) {
+      return (result: result, json: null);
+    }
+    final response = await _http.send('GET', _uri(event, event.eventId));
+    if (response.statusCode != 200) {
+      return (result: _failure(response), json: null);
+    }
+    return (result: null, json: writeAnswer(response));
+  }
+
+  /// How [event] is now when it's no longer the version it was read at, or
+  /// gone; null when it still is.
+  Future<CalendarWriteResult?> _changed(CalendarEvent event) async {
+    final response = await _http.send(
+      'GET',
+      _uri(event, event.occurrenceId ?? event.eventId),
+    );
+    if (response.statusCode != 200) return _failure(response);
+    final json = writeAnswer(response);
+    if (_text(json['etag']) == event.version) return null;
+    final now = googleEvent(json, calendarOf(event));
+    if (now == null || now.cancelled) return CalendarWriteResult.gone;
+    return CalendarWriteResult(
+      CalendarWriteOutcome.changedElsewhere,
+      event: now,
+    );
+  }
+
+  Future<CalendarWriteResult> _write(
+    CalendarEvent event,
+    String method,
+    String id,
+    String version,
+    bool tellGuests, [
+    Map<String, Object?>? body,
+  ]) async {
+    final response = await _http.send(
+      method,
+      _uri(event, id, tellGuests: tellGuests),
+      body: body,
+      headers: {'If-Match': version},
+    );
+    return switch (response.statusCode) {
+      200 => CalendarWriteResult(
+        CalendarWriteOutcome.done,
+        version: _text(writeAnswer(response)['etag']),
+      ),
+      204 => const CalendarWriteResult(CalendarWriteOutcome.done),
+      412 =>
+        await _changed(event) ??
+            // Changed and changed back since; nothing was written.
+            CalendarWriteResult(
+              CalendarWriteOutcome.changedElsewhere,
+              event: event,
+            ),
+      _ => _failure(response),
+    };
+  }
+
+  static CalendarWriteResult _failure(http.Response response) {
+    final status = response.statusCode;
+    if (status == 404 || status == 410) return CalendarWriteResult.gone;
+    if (status == 429 || status >= 500) return CalendarWriteResult.noConnection;
+    if (status == 403) {
+      final body = response.body;
+      if (body.contains('insufficientPermissions') ||
+          body.contains('ACCESS_TOKEN_SCOPE_INSUFFICIENT')) {
+        return CalendarWriteResult.needsPermission;
+      }
+      if (CalendarHttp.rateLimited(body)) {
+        return CalendarWriteResult.noConnection;
+      }
+      return CalendarWriteResult.notAllowed;
+    }
+    return CalendarWriteResult.refused;
+  }
+}
+
+/// A time as Google's `start` or `end` takes it: the date for all day, with
+/// `dateTime` cleared, since a patch merges into what's there.
+Map<String, Object?> _time(DateTime at, bool allDay) => allDay
+    ? {'date': calendarDayText(at), 'dateTime': null}
+    : {'dateTime': at.toUtc().toIso8601String(), 'date': null};

@@ -89,6 +89,7 @@ class CalendarInfo {
     this.group,
     this.shownByDefault = true,
     this.exchange = false,
+    this.lock,
   });
 
   final CalendarKind kind;
@@ -112,6 +113,10 @@ class CalendarInfo {
   /// account may also give.
   final bool exchange;
 
+  /// Why nothing in it can be changed from here, or null when its events
+  /// can be, as far as the calendar says.
+  final CalendarLock? lock;
+
   String get accountKey => '${kind.name}:$accountId';
   String get key => '$accountKey:$id';
 
@@ -125,7 +130,8 @@ class CalendarInfo {
       other.color == color &&
       other.group == group &&
       other.shownByDefault == shownByDefault &&
-      other.exchange == exchange;
+      other.exchange == exchange &&
+      other.lock == lock;
 
   @override
   int get hashCode => Object.hash(
@@ -137,7 +143,23 @@ class CalendarInfo {
     group,
     shownByDefault,
     exchange,
+    lock,
   );
+}
+
+/// Why an event can't be changed from here.
+enum CalendarLock {
+  /// Someone else's meeting: only its organizer changes it.
+  organizer,
+
+  /// Holidays or birthdays, which the calendar fills in itself.
+  holidays,
+
+  /// A calendar the person subscribed to.
+  subscribed,
+
+  /// A calendar shared with the person to read only.
+  readOnly,
 }
 
 /// How someone answered an invitation.
@@ -189,6 +211,9 @@ class CalendarEvent {
     this.cancelled = false,
     this.sharedId,
     this.copies = const [],
+    this.lock,
+    this.version,
+    this.occurrenceId,
   });
 
   final CalendarKind kind;
@@ -236,6 +261,54 @@ class CalendarEvent {
   /// what [oneOfEach] folded into this one.
   final List<CalendarEvent> copies;
 
+  /// Why the person can't change it from here, or null when they can: in a
+  /// calendar they may write to, and their own meeting or one whose
+  /// organizer lets guests change it.
+  final CalendarLock? lock;
+
+  /// The version its calendar gave it when it was read: Google's etag,
+  /// Outlook's change key, or on Apple and Android a digest of what it says.
+  /// A change is written only over this version.
+  final String? version;
+
+  /// For an occurrence, its own id where it lives, where a change to this one
+  /// alone goes: Google's and Outlook's id for the occurrence, Android's row
+  /// for one already moved. Null for an event that doesn't repeat, and where
+  /// the series and [occurrence] are all there is to name it by.
+  final String? occurrenceId;
+
+  bool get canChange => lock == null && version != null && !cancelled;
+
+  /// The series it's one of: [eventId], for an occurrence.
+  String? get seriesId => occurrence == null ? null : eventId;
+
+  /// Whether the person this device belongs to organizes it: their own
+  /// meeting, or an event with no one else on it.
+  bool get organizing => switch (organizer) {
+    final CalendarPerson who => who.self,
+    null =>
+      response == CalendarResponse.organizer ||
+          !attendees.any((person) => !person.self && !person.room),
+  };
+
+  /// How many people a change would reach: everyone on it but the person,
+  /// rooms, and the person's other addresses in [own], each once.
+  int guests([Iterable<String> own = const []]) {
+    final mine = {for (final address in own) address.toLowerCase()};
+    final seen = <String>{};
+    var count = 0;
+    for (final person in [?organizer, ...attendees]) {
+      if (person.self || person.room) continue;
+      final email = person.email?.toLowerCase();
+      if (email == null) {
+        count++;
+      } else if (!mine.contains(email) && seen.add(email)) {
+        count++;
+      }
+    }
+    return count;
+  }
+
   /// [key] for this event and for each of its [copies].
   Iterable<String> get keys sync* {
     yield key;
@@ -266,6 +339,9 @@ class CalendarEvent {
     cancelled: cancelled,
     sharedId: sharedId,
     copies: copies,
+    lock: lock,
+    version: version,
+    occurrenceId: occurrenceId,
   );
 
   String get calendarKey => '${kind.name}:$accountId:$calendarId';

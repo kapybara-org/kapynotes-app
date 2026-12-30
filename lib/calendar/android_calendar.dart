@@ -25,7 +25,7 @@ class AndroidCalendarChannel extends DeviceCalendarChannel {
 String get androidLocalGroup => onThisDevice;
 
 /// One of the phone's calendars: `{id, name, color, account, accountType,
-/// visible}`. It's filed under its account, so a Google calendar shows
+/// visible, lock}`. It's filed under its account, so a Google calendar shows
 /// under the address it belongs to, and a calendar on the phone alone under
 /// [androidLocalGroup]. Android's own choice of shown calendars is where it
 /// starts.
@@ -42,6 +42,7 @@ CalendarInfo? androidCalendarInfo(Map<String, Object?> json) {
     group: local ? androidLocalGroup : appleText(json['account']),
     shownByDefault: json['visible'] != false,
     exchange: _exchangeAccount(json['accountType']),
+    lock: CalendarLock.values.asNameMap()[json['lock']],
   );
 }
 
@@ -56,7 +57,7 @@ bool _exchangeAccount(Object? type) {
 /// One instance from CalendarContract's Instances, with its attendees:
 /// `{calendar, id, originalId, begin, end, originalBegin, repeats, allDay,
 /// title, location, description, status, selfStatus, organizer, owner, uid,
-/// attendees: [{name, email, status, relationship}]}`, times in
+/// lock, version, attendees: [{name, email, status, relationship}]}`, times in
 /// milliseconds since the epoch. `uid` is the event's iCalendar UID, where
 /// the account that synced it kept one.
 ///
@@ -149,6 +150,9 @@ CalendarEvent? androidEvent(Map<String, Object?> json) {
     response: response,
     cancelled: json['status'] == _cancelledStatus,
     sharedId: appleText(json['uid']),
+    lock: CalendarLock.values.asNameMap()[json['lock']],
+    version: appleText(json['version']),
+    occurrenceId: originalId == null ? null : id,
   );
 }
 
