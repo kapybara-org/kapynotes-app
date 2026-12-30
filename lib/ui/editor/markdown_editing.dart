@@ -1470,6 +1470,9 @@ String _escaped(String marker) {
 ///   bullet or number, rather than a task inside it. A bullet or a number
 ///   typed there does the same: `- ` on the empty item Return left keeps it
 ///   one bullet at its own depth, and `1. ` makes it a numbered one.
+/// * `+ ` under a line the calculator answers adds to it rather than making a
+///   bullet: it is written `\+ `, which shows as the plus. [answered] says
+///   which lines those are, and Backspace or Undo takes the space back.
 /// * Return at the end of a code fence the writer has just typed writes the
 ///   closing fence too, with the caret between, so the rest of the note does
 ///   not turn into code.
@@ -1486,8 +1489,9 @@ TextEditingValue? markdownShortcutEdit(
   TextEditingValue oldValue,
   TextEditingValue newValue,
   MarkdownAnalysis Function(String text) markdown,
-  MarkdownShortcut shortcut,
-) {
+  MarkdownShortcut shortcut, {
+  bool Function(int line)? answered,
+}) {
   final typedBack = shortcut.typedFor(oldValue);
   final fenceOpen = _isAt(oldValue, shortcut._fence);
   shortcut.clear();
@@ -1539,6 +1543,7 @@ TextEditingValue? markdownShortcutEdit(
       lineStart,
       markdown,
       shortcut,
+      answered,
     );
   }
   if (inserted == '-' && end == lineEnd) {
@@ -1561,6 +1566,7 @@ TextEditingValue? _markerTyped(
   int lineStart,
   MarkdownAnalysis Function(String text) markdown,
   MarkdownShortcut shortcut,
+  bool Function(int line)? answered,
 ) {
   final old = oldValue.text;
   final line = old.substring(lineStart, caret);
@@ -1575,6 +1581,20 @@ TextEditingValue? _markerTyped(
   final marker = item?[2] ?? _shortcutMarker.firstMatch(line)?[1];
   if (marker == null) return null;
   final markerStart = caret - marker.length;
+  if (item == null &&
+      marker == '+' &&
+      lineStart > 0 &&
+      answered != null &&
+      answered('\n'.allMatches(old.substring(0, lineStart)).length - 1)) {
+    final made = TextEditingValue(
+      text: old.replaceRange(markerStart, caret, r'\+ '),
+      selection: TextSelection.collapsed(offset: markerStart + 3),
+    );
+    shortcut
+      .._made = made
+      .._typed = oldValue;
+    return made;
+  }
   final from = item == null ? markerStart : lineStart + item[1]!.length;
   final replacement = marker.startsWith('[')
       ? (marker.length == 3 && marker[1] != ' ' ? '- [x] ' : '- [ ] ')
