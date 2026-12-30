@@ -314,6 +314,7 @@ class ListingTest(unittest.TestCase):
         self.calls = []
         self.in_review = False
         self.drop_on_commit = None
+        self.languages = ["en-US"]
         self.edits = {}
         root = tempfile.mkdtemp()
         self.addCleanup(__import__("shutil").rmtree, root)
@@ -378,6 +379,8 @@ class ListingTest(unittest.TestCase):
         if not rest and method == "DELETE":
             del self.edits[edit_id]
             return {}
+        if rest == "listings":
+            return {"listings": [{"language": language} for language in self.languages]}
         if rest == "details":
             if method == "PUT":
                 edit["details"] = dict(body)
@@ -478,12 +481,46 @@ class ListingTest(unittest.TestCase):
         self.assertFalse(failed, err)
         self.assertEqual(self.live["images"], before)
 
+    def test_pictures_only_writes_no_text_contact_details_or_icon(self):
+        self.live["details"]["contactWebsite"] = "https://old.example"
+        self.live["images"]["icon"] = ["old icon"]
+        self.languages = ["en-US", "de-DE"]
+        out, err, failed = self.run_listing(pictures_only=True)
+        self.assertFalse(failed, err)
+        self.assertEqual(self.live["listing"], {"title": "Kapy Notes", "shortDescription": "old",
+                                                "fullDescription": "old"})
+        self.assertEqual(self.live["details"]["contactWebsite"], "https://old.example")
+        self.assertEqual(self.live["images"]["icon"], ["old icon"])
+        self.assertEqual(self.live["images"]["featureGraphic"], [self.sha(b"featureGraphic art")])
+        self.assertEqual(self.live["images"]["phoneScreenshots"],
+                         [self.sha(f"phoneScreenshots {i}".encode()) for i in (1, 2, 3)])
+        self.assertFalse([path for _, path in self.writes() if path.endswith(("/details", "/en-US", "/icon"))])
+        self.assertIn("other languages on the listing, left as they are: de-DE", out)
+        self.assertNotIn("title", out.split("left alone")[1])
+
+    def test_pictures_only_dry_run_writes_nothing(self):
+        before = __import__("copy").deepcopy(self.live)
+        out, err, failed = self.run_listing(pictures_only=True, dry_run=True)
+        self.assertFalse(failed, err)
+        self.assertEqual(self.live, before)
+        self.assertEqual(self.writes(), [])
+        self.assertIn("featureGraphic         1 on the listing -> 1 from the repository", out)
+        self.assertNotIn("icon  ", out)
+
+    def test_pictures_only_with_text_only_stops_before_any_request(self):
+        _, err, failed = self.run_listing(pictures_only=True, text_only=True)
+        self.assertTrue(failed)
+        self.assertIn("pass one", err)
+        self.assertEqual(self.calls, [])
+
     def test_main_passes_dry_run_to_listing(self):
         seen = []
-        self.patch("push_listing", lambda text_only, dry_run: seen.append((text_only, dry_run)))
+        self.patch("push_listing", lambda *flags: seen.append(flags))
         self.patch("sys", type("S", (), {"argv": ["upload_play.py", "listing", "--dry-run"]}))
         upload_play.main()
-        self.assertEqual(seen, [(False, True)])
+        upload_play.sys.argv = ["upload_play.py", "listing", "--pictures-only"]
+        upload_play.main()
+        self.assertEqual(seen, [(False, True, False), (False, False, True)])
 
 
 if __name__ == "__main__":

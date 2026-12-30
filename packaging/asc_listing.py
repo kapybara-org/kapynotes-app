@@ -9,6 +9,10 @@
 #                                      in Prepare for Submission
 #
 #   --dry-run   print what would change and write nothing
+#   --pictures-only
+#               check and version only: the screenshots and nothing else, so no
+#               metadata/version folder is needed and, for version, VER only
+#               names the App Store version
 #
 # What it writes, all from the repository, for each locale that has a file in
 # metadata/version/VER (en-US must be one; a locale with no file there, such
@@ -456,7 +460,65 @@ def add_version_page(version_id, locale, wanted):
     return held["id"]
 
 
-def version(dry_run):
+def plan_sets(localization_id, sets):
+    """Prints what each screenshot set would change, and returns those with a folder."""
+    remote_sets = screenshot_sets(localization_id)
+    plan = []
+    for display, folder, files in sets:
+        set_id = remote_sets.get(display)
+        current = shots_in(set_id) if set_id else []
+        if files is None:
+            print(f"  {display:<24} no {folder} folder in the repository yet; the {len(current)} there stay")
+            continue
+        same = [shot["attributes"].get("sourceFileChecksum") for shot in current] == [md5_of(p) for p in files]
+        print(f"  {display:<24} " + (f"{len(files)} screenshot(s), already the repository's" if same else
+                                     f"{len(current)} there -> {len(files)} from {folder}"))
+        plan.append((display, folder, files, set_id, not same))
+    return plan
+
+
+def replace_sets(localization_id, plan):
+    for index, (display, folder, files, set_id, changes) in enumerate(plan):
+        if changes:
+            plan[index] = (display, folder, files,
+                           replace_set(localization_id, set_id, display, folder, files), changes)
+            print(f"  {display:<24} {len(files)} screenshot(s) uploaded")
+
+
+def read_back_sets(plan):
+    for display, folder, files, set_id, _ in plan:
+        held = shots_in(set_id)
+        if ([shot["attributes"].get("sourceFileChecksum") for shot in held] != [md5_of(p) for p in files]
+                or any((shot["attributes"].get("assetDeliveryState") or {}).get("state") != "COMPLETE"
+                       for shot in held)):
+            raise SystemExit(f"read back {display}: {len(held)} screenshot(s), not the {len(files)} "
+                             f"from {folder} in order")
+        print(f"  read back {display:<24} {len(held)} screenshot(s), in order")
+
+
+def version_pictures(dry_run):
+    """version's screenshots alone: no app info, no text, no new locale."""
+    sets = local_sets()
+    target = editable_version()
+    held = version_localizations(target["id"])
+    print(f"version {env('VER')} {sorted(states(target))}, pictures only")
+    plan = plan_sets(held[LOCALE]["id"], sets)
+    written = {(LOCALE, display) for display, _, files in sets if files}
+    for locale in sorted(held):
+        for display, set_id in sorted(screenshot_sets(held[locale]["id"]).items()):
+            if (locale, display) not in written and (count := len(shots_in(set_id))):
+                print(f"  {locale} {display}: {count} screenshot(s) there, left as they are")
+    if dry_run:
+        print("dry run: nothing was written")
+        return
+    replace_sets(held[LOCALE]["id"], plan)
+    read_back_sets(plan)
+    print(f"version {env('VER')}: {LOCALE} screenshots read back as sent; nothing else was written")
+
+
+def version(dry_run, pictures_only=False):
+    if pictures_only:
+        return version_pictures(dry_run)
     wanted = locales()
     info_files = {locale: app_info_copy(locale) for locale in wanted}
     copy_files = {locale: version_copy(locale) for locale in wanted}
@@ -490,18 +552,7 @@ def version(dry_run):
         else:
             print(f"  version  {locale} is added, or updated if Apple makes it with the app info's")
     localization = copy_held[LOCALE]
-    remote_sets = screenshot_sets(localization["id"])
-    plan = []
-    for display, folder, files in sets:
-        set_id = remote_sets.get(display)
-        current = shots_in(set_id) if set_id else []
-        if files is None:
-            print(f"  {display:<24} no {folder} folder in the repository yet; the {len(current)} there stay")
-            continue
-        same = [shot["attributes"].get("sourceFileChecksum") for shot in current] == [md5_of(p) for p in files]
-        print(f"  {display:<24} " + (f"{len(files)} screenshot(s), already the repository's" if same else
-                                     f"{len(current)} there -> {len(files)} from {folder}"))
-        plan.append((display, folder, files, set_id, not same))
+    plan = plan_sets(localization["id"], sets)
 
     if dry_run:
         print("dry run: nothing was written")
@@ -524,23 +575,12 @@ def version(dry_run):
                 patch("appStoreVersionLocalizations", copy_ids[locale], change)
         else:
             copy_ids[locale] = add_version_page(target["id"], locale, copies[locale])
-    for index, (display, folder, files, set_id, changes) in enumerate(plan):
-        if changes:
-            plan[index] = (display, folder, files,
-                           replace_set(localization["id"], set_id, display, folder, files), changes)
-            print(f"  {display:<24} {len(files)} screenshot(s) uploaded")
+    replace_sets(localization["id"], plan)
 
     for locale in wanted:
         read_back("appInfoLocalizations", info_ids[locale], info_copies[locale])
         read_back("appStoreVersionLocalizations", copy_ids[locale], copies[locale])
-    for display, folder, files, set_id, _ in plan:
-        held = shots_in(set_id)
-        if ([shot["attributes"].get("sourceFileChecksum") for shot in held] != [md5_of(p) for p in files]
-                or any((shot["attributes"].get("assetDeliveryState") or {}).get("state") != "COMPLETE"
-                       for shot in held)):
-            raise SystemExit(f"read back {display}: {len(held)} screenshot(s), not the {len(files)} "
-                             f"from {folder} in order")
-        print(f"  read back {display:<24} {len(held)} screenshot(s), in order")
+    read_back_sets(plan)
     print(f"version {env('VER')} ({', '.join(wanted)}): name, subtitle, description, keywords, the other "
           "locales' promotional text and links, and screenshots read back as sent")
 
@@ -555,7 +595,17 @@ def promo_text(locale=LOCALE):
     return text
 
 
-def check(_dry_run):
+def check_sets():
+    for display, folder, files in local_sets():
+        print(f"  {display:<24} " + (f"{len(files)} screenshot(s) from {folder}" if files else
+                                     f"no {folder} folder yet; left as it is"))
+
+
+def check(_dry_run, pictures_only=False):
+    if pictures_only:
+        check_sets()
+        print("the App Store art is within Apple's limits")
+        return
     checked(load(APP_INFO_JSON), APP_INFO_LIMITS, "metadata/app-info")
     checked(version_copy(), VERSION_LIMITS, f"metadata/version/{env('VER')}")
     promo_text()
@@ -563,9 +613,7 @@ def check(_dry_run):
         checked(app_info_copy(locale), APP_INFO_LIMITS, f"metadata/app-info/{locale}.json")
         checked(version_copy(locale), VERSION_LIMITS, f"metadata/version/{env('VER')}/{locale}.json")
         promo_text(locale)
-    for display, folder, files in local_sets():
-        print(f"  {display:<24} " + (f"{len(files)} screenshot(s) from {folder}" if files else
-                                     f"no {folder} folder yet; left as it is"))
+    check_sets()
     print(f"metadata/version/{env('VER')} ({', '.join(locales())}) and the App Store art are within "
           "Apple's limits")
 
@@ -575,7 +623,8 @@ MODES = {"check": check, "promo": promo, "version": version}
 if __name__ == "__main__":
     args = sys.argv[1:]
     dry = "--dry-run" in args
-    args = [arg for arg in args if arg != "--dry-run"]
-    if len(args) != 1 or args[0] not in MODES:
-        raise SystemExit(f"usage: packaging/asc_listing.py {'|'.join(MODES)} [--dry-run]")
-    MODES[args[0]](dry)
+    pictures = "--pictures-only" in args
+    args = [arg for arg in args if arg not in ("--dry-run", "--pictures-only")]
+    if len(args) != 1 or args[0] not in MODES or (pictures and args[0] == "promo"):
+        raise SystemExit(f"usage: packaging/asc_listing.py {'|'.join(MODES)} [--dry-run] [--pictures-only]")
+    MODES[args[0]](dry, *([True] if pictures else []))

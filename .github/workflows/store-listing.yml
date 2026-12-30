@@ -20,6 +20,9 @@ name: Store listing
 #                      lacks), and en-US's iPhone 6.9" and iPad 13" screenshots,
 #                      on App Store version <version>, only while it is in
 #                      Prepare for Submission.
+#   pictures_only      play writes the feature graphic and screenshots alone,
+#                      app_store_version the screenshots alone: no text, contact
+#                      details or icon, and no metadata/version folder needed.
 #   dry_run            each chosen part prints what would change and writes nothing.
 #
 # Every part reads back what it wrote. The secrets are store-release's (see
@@ -38,6 +41,10 @@ on:
         default: false
       app_store_version:
         description: Write the App Store listing of <version>, which must be in Prepare for Submission
+        type: boolean
+        default: false
+      pictures_only:
+        description: Replace only the store pictures in play and app_store_version, leaving all text and the icon
         type: boolean
         default: false
       version:
@@ -60,6 +67,7 @@ concurrency:
 
 env:
   VER: ${{ inputs.version }}
+  PICTURES: ${{ inputs.pictures_only && 'true' || '' }}
 
 jobs:
   # No secrets and no approval: a wrong input, copy over a limit or art of the
@@ -83,8 +91,16 @@ jobs:
             echo "::error::Choose at least one of play, app_store_promo and app_store_version"
             exit 1
           fi
+          if [ -n "$PICTURES" ] && [ "$PROMO" = true ]; then
+            echo "::error::app_store_promo is text; untick it or pictures_only"
+            exit 1
+          fi
           if [ "$PROMO" = true ] || [ "$ASC_VERSION" = true ]; then
-            if ! [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || [ ! -f "metadata/version/$VER/en-US.json" ]; then
+            if ! [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::version must be a version number, for example 1.35.24"
+              exit 1
+            fi
+            if [ -z "$PICTURES" ] && [ ! -f "metadata/version/$VER/en-US.json" ]; then
               echo "::error::version must name a folder in metadata/version, for example 1.35.24"
               exit 1
             fi
@@ -99,7 +115,7 @@ jobs:
 
       - name: The App Store copy and art are within Apple's limits
         if: ${{ inputs.app_store_promo || inputs.app_store_version }}
-        run: python3 packaging/asc_listing.py check
+        run: python3 packaging/asc_listing.py check ${PICTURES:+--pictures-only}
 
   listing:
     needs: verify
@@ -165,7 +181,7 @@ jobs:
         if: ${{ !cancelled() && inputs.play }}
         env:
           GOOGLE_PLAY_SERVICE_ACCOUNT: ${{ runner.temp }}/play-service-account.json
-        run: python3 packaging/upload_play.py listing ${DRY_RUN:+--dry-run}
+        run: python3 packaging/upload_play.py listing ${PICTURES:+--pictures-only} ${DRY_RUN:+--dry-run}
 
       - name: App Store promotional text
         if: ${{ !cancelled() && inputs.app_store_promo }}
@@ -179,7 +195,7 @@ jobs:
         env:
           ASC_KEY_ID: ${{ secrets.ASC_APPSTORE_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_APPSTORE_ISSUER_ID }}
-        run: ASC_KEY_PATH="$RUNNER_TEMP/AuthKey.p8" python3 packaging/asc_listing.py version ${DRY_RUN:+--dry-run}
+        run: ASC_KEY_PATH="$RUNNER_TEMP/AuthKey.p8" python3 packaging/asc_listing.py version ${PICTURES:+--pictures-only} ${DRY_RUN:+--dry-run}
 
       - name: Remove the keys
         if: always()
