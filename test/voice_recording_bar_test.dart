@@ -37,6 +37,7 @@ Widget harness(
   VoidCallback? onCancel,
   VoidCallback? onKeep,
   VoidCallback? onChooseMicrophone,
+  VoidCallback? onStop,
 }) => MaterialApp(
   theme: brightness == Brightness.dark ? KapyTheme.dark() : KapyTheme.light(),
   home: Scaffold(
@@ -47,7 +48,7 @@ Widget harness(
         onPause: () {},
         onResume: () {},
         onCancel: onCancel ?? () {},
-        onStop: () {},
+        onStop: onStop ?? () {},
         onKeep: onKeep ?? () {},
         onChooseMicrophone: onChooseMicrophone ?? () {},
       ),
@@ -181,7 +182,6 @@ void main() {
         // recording underneath has got to.
         expect(find.text('0:05'), findsOneWidget);
         expect(find.text('0:40'), findsNothing);
-        expect(find.byKey(const ValueKey('recording-stop')), findsNothing);
         expect(find.byKey(const ValueKey('recording-waveform')), findsNothing);
         expect(tester.takeException(), isNull);
         expect(
@@ -237,6 +237,36 @@ void main() {
               .isLiveRegion,
           isFalse,
         );
+      });
+    }
+
+    for (final width in [600.0, 320.0]) {
+      testWidgets('one press where Stop was stops it, held or not, at '
+          '${width.toInt()} px', (tester) async {
+        tester.view.physicalSize = Size(width, 200);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final chosen = <String>[];
+        Widget bar(Duration? heldAt) => harness(
+          session(
+            elapsed: const Duration(seconds: 5),
+            silent: true,
+            heldAt: heldAt,
+          ),
+          onStop: () => chosen.add('stop'),
+          onKeep: () => chosen.add('keep'),
+        );
+
+        await tester.pumpWidget(bar(null));
+        final stop = tester.getCenter(
+          find.byKey(const ValueKey('recording-stop')),
+        );
+        await tester.pumpWidget(bar(const Duration(seconds: 5)));
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(tester.takeException(), isNull);
+
+        await tester.tapAt(stop);
+        expect(chosen, ['stop']);
       });
     }
 

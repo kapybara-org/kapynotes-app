@@ -470,7 +470,9 @@ class MeetingNotification {
       body: [
         if (live.offTheRecord) 'Nothing is recorded',
         if (live.lineCopied) 'Line copied',
-        if (live.roomOnly)
+        if (live.nothingHeard)
+          nothingHeardYet
+        else if (live.roomOnly)
           'Only your microphone is recorded'
         else if (live.callSilent)
           'Not hearing the call yet',
@@ -484,6 +486,11 @@ class MeetingNotification {
     ControlFailed(:final error, :final splitKept) => DesktopNotice(
       title: 'Couldn’t start recording',
       body: failureWords(error, splitKept: splitKept),
+      transient: true,
+    ),
+    ControlDeleted(nothingHeard: true, :final onlyMicrophone) => DesktopNotice(
+      title: nothingHeardWords(onlyMicrophone: onlyMicrophone).title,
+      body: nothingHeardWords(onlyMicrophone: onlyMicrophone).sub,
       transient: true,
     ),
     ControlDeleted() => const DesktopNotice(

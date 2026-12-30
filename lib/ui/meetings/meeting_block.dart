@@ -978,7 +978,7 @@ class MeetingRecordedChip extends StatelessWidget {
   final bool phone;
 
   static String words(NoteMeetingRef ref) =>
-      'Recording · ${math.max(1, (meetingSoundMs(ref) / 60000).round())} min';
+      'Recording · ${meetingSpan(meetingSoundMs(ref))}';
 
   @override
   Widget build(BuildContext context) {
