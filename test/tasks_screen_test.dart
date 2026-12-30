@@ -1108,6 +1108,80 @@ void main() {
       await settle(tester);
     });
 
+    for (final phone in [false, true]) {
+      testWidgets("Do now shows the task's time and day in its row's words "
+          '(${phone ? 'phone' : 'computer'}, KAP-1091)', (tester) async {
+        await setUpTasks(tester, 'Errands\n☐ One\n☐ Two\n☐ Three');
+        void timeBoth(DateTime day, int hour) {
+          for (final words in ['One', 'Two']) {
+            tasks.setWhen(
+              item(words),
+              TaskTime(day, hour * 60, alert: false),
+              repeat: null,
+            );
+          }
+        }
+
+        timeBoth(DateTime(2026, 11, 17), 18);
+        tasks.doNow(item('One'));
+        await pumpScreen(tester, phone: phone, size: const Size(900, 900));
+        Finder cardTime() => find.descendant(
+          of: find.byKey(const ValueKey('tasks-do-now')),
+          matching: find.byKey(const ValueKey('task-card-time')),
+        );
+        String rowTime() => tester
+            .widget<Text>(
+              find.descendant(
+                of: find.byKey(ValueKey(item('Two').id)),
+                matching: find.byKey(const ValueKey('task-time')),
+              ),
+            )
+            .data!
+            .replaceFirst('·  ', '');
+        final palette = tester.element(find.byType(TasksScreen)).palette;
+        expect(rowTime(), '18:00');
+        expect(tester.widget<Text>(cardTime()).data, '·  18:00');
+        expect(
+          tester.widget<Text>(cardTime()).style!.color,
+          isNot(palette.desk.overdue),
+        );
+
+        timeBoth(DateTime(2026, 11, 13), 8);
+        await settle(tester);
+        expect(rowTime(), isNot('08:00'));
+        expect(tester.widget<Text>(cardTime()).data, '·  ${rowTime()}');
+        expect(
+          tester.widget<Text>(cardTime()).style!.color,
+          palette.desk.overdue,
+        );
+
+        tasks.setWhen(item('One'), null, repeat: null);
+        await settle(tester);
+        expect(find.byKey(const ValueKey('tasks-do-now')), findsOneWidget);
+        expect(cardTime(), findsNothing);
+      });
+
+      testWidgets("Which is more important? shows each task's time as its "
+          'row does (${phone ? 'phone' : 'computer'}, KAP-1091)', (
+        tester,
+      ) async {
+        await setUpTasks(tester, 'Errands\n☐ One\n☐ Two');
+        tasks.setWhen(
+          item('One'),
+          TaskTime(DateTime(2026, 11, 17), 18 * 60, alert: false),
+          repeat: null,
+        );
+        await pumpScreen(tester, phone: phone, size: const Size(900, 900));
+        Finder timeIn(String side) => find.descendant(
+          of: find.byKey(ValueKey('tasks-pair-$side')),
+          matching: find.byKey(const ValueKey('task-card-time')),
+        );
+        expect(tester.widget<Text>(timeIn('left')).data, '·  18:00');
+        expect(timeIn('right'), findsNothing);
+        await settle(tester);
+      });
+    }
+
     testWidgets('Not finished sends Do now to the end of the list with ↺', (
       tester,
     ) async {
