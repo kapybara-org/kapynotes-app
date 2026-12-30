@@ -78,17 +78,19 @@ Future<void> _settle(WidgetTester tester) async {
 }
 
 /// A list with [child] at its top, in the app's own rules for a finger.
-Future<void> _openList(WidgetTester tester, Widget child) async {
+Future<void> _openList(
+  WidgetTester tester,
+  Widget child, {
+  ScrollPhysics? physics,
+}) async {
   AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
   addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
   await tester.pumpWidget(
     MaterialApp(
-      actions: {
-        ...WidgetsApp.defaultActions,
-        EditableTextTapOutsideIntent: TouchUnfocusAction(),
-      },
+      actions: {...WidgetsApp.defaultActions, ...touchUnfocusActions},
       home: Scaffold(
         body: ListView(
+          physics: physics,
           children: [
             const SizedBox(height: 100),
             child,
@@ -502,6 +504,42 @@ void main() {
         expect(focus.hasFocus, isFalse);
       }, variant: _phones);
     }
+
+    testWidgets('a button that asks for another box gets it the keyboard', (
+      tester,
+    ) async {
+      final text = TextEditingController(text: 'Pack the tent');
+      final focus = FocusNode();
+      final other = FocusNode();
+      addTearDown(text.dispose);
+      addTearDown(focus.dispose);
+      addTearDown(other.dispose);
+      await _openList(
+        tester,
+        Column(
+          children: [
+            TextField(controller: text, focusNode: focus),
+            TextField(focusNode: other),
+            TextButton(
+              onPressed: other.requestFocus,
+              child: const Text('Next'),
+            ),
+          ],
+        ),
+        // Where nothing scrolls, the button wins the finger as it lands and
+        // acts as soon as it lifts.
+        physics: const NeverScrollableScrollPhysics(),
+      );
+      final words = tester.getTopLeft(find.byType(EditableText).first);
+      await _doubleTap(tester, words + const Offset(20, 10));
+      expect(_selected(text.value), 'Pack');
+      expect(focus.hasFocus, isTrue);
+      await tester.tap(find.text('Next'));
+      await _settle(tester);
+      expect(focus.hasFocus, isFalse);
+      expect(other.hasFocus, isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
+    }, variant: _phones);
 
     testWidgets('a box with only a caret closes its keyboard at the touch', (
       tester,
