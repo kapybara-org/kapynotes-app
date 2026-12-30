@@ -1,0 +1,6 @@
+Totals take in VAT and other taxes, tips, service charges and discounts: “Design: €1800”, “Hosting: €100” and “+ 20% VAT” now make 2,280.
+
+- A size such as “Bed 140 x 200” is no longer counted in the total.
+- The Do now card in Tasks shows the task’s time.
+- Something you share to Kapy AI opens a question of its own, and a photo you never sent no longer comes along.
+- Import lists Apple Notes first.

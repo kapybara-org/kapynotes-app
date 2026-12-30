@@ -1,0 +1,9 @@
+Kapy Notes 1.42.0
+
+- Totals take in VAT and other taxes, tips, service charges and discounts. “Design: €1800”, “Hosting: €100” and “+ 20% VAT” now make 2,280.
+- A size such as “Bed 140 x 200” is no longer counted in the total.
+- The Do now card in Tasks shows the task’s time.
+- A new task that goes straight to the Do now card no longer says “Added to the end of the list”.
+- Something you share to Kapy AI opens a question of its own, and a photo you never sent no longer comes along.
+- Share a link from Safari or any other app: Kapy Notes shows its title and address, with the buttons right under them.
+- Import lists Apple Notes first.
