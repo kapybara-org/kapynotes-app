@@ -9,7 +9,8 @@ import '../../sync/account.dart';
 import '../editor/editor_context_menu.dart';
 import '../settings_rows.dart';
 import '../tonal_button.dart';
-import 'encryption_pane.dart' show keyCodeProblemText, maskedEmail;
+import 'encryption_pane.dart'
+    show codeInJunkLine, keyCodeProblemText, maskedEmail;
 
 /// Creates a password, or changes it, without signing this device out.
 ///
@@ -199,7 +200,9 @@ class _PasswordDialogState extends State<_PasswordDialog> {
                 ? [
                     _Line(
                       'We sent a 6-digit code to $_email. It works for 10 minutes.',
+                      last: true,
                     ),
+                    const _Line(codeInJunkLine),
                     ?problemLine,
                     ..._fields(),
                   ]

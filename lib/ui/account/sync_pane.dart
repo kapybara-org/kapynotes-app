@@ -206,6 +206,7 @@ class _Panel extends StatelessWidget {
     super.key,
     required this.title,
     required this.blurb,
+    this.aside,
     required this.body,
     this.mark,
     this.rows = const [],
@@ -213,6 +214,7 @@ class _Panel extends StatelessWidget {
 
   final String title;
   final String blurb;
+  final String? aside;
   final Widget? mark;
 
   /// What goes in the card that asks.
@@ -223,7 +225,7 @@ class _Panel extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      _Hero(mark: mark, title: title, lines: [blurb]),
+      _Hero(mark: mark, title: title, lines: [blurb, ?aside]),
       SizedBox(height: SettingsMetrics.groupGap),
       SettingsGroup(
         children: [
@@ -680,6 +682,11 @@ class SignInPanelState extends State<SignInPanel> {
     };
   }
 
+  String? get _junkLine => switch (_step) {
+    _SignInStep.code || _SignInStep.resetCode => codeInJunkLine,
+    _ => null,
+  };
+
   /// A new account's trial, said beside the ways in, since they make an
   /// account as well as sign in to one; not over a code or a new password.
   String? get _trialOffer {
@@ -720,6 +727,7 @@ class SignInPanelState extends State<SignInPanel> {
       mark: widget.mark,
       title: _title,
       blurb: _line,
+      aside: _junkLine,
       body: [
         if (providers.isNotEmpty) ...[
           ProviderButtons(
@@ -788,6 +796,12 @@ class SignInPanelState extends State<SignInPanel> {
           textAlign: TextAlign.center,
           style: linkNoteStyle(p, phone: true),
         ),
+        if (_junkLine case final junk?)
+          Text(
+            junk,
+            textAlign: TextAlign.center,
+            style: linkNoteStyle(p, phone: true),
+          ),
       ],
     );
     final rows = _ways();
