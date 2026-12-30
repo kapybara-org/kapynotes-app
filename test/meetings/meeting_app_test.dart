@@ -435,7 +435,7 @@ void main() {
         expect(faces.whereType<ControlWriting>(), isEmpty);
         final ready = (control.face as ControlReady).notes;
         expect(ready.noteId, meetingNotes().single);
-        expect(ready.title, startsWith('Call at '));
+        expect(ready.title, startsWith('Meeting at '));
         expect(
           ready.holds,
           NotesHold.recording,

@@ -1527,13 +1527,13 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     }
   }
 
-  /// What a recording is of: [event], or a call at [startedAt].
+  /// What a recording is of: [event], or a meeting at [startedAt].
   MeetingAbout _meetingAbout(DateTime startedAt, CalendarEvent? event) {
     final title = event?.title.trim() ?? '';
     return MeetingAbout(
       title: title.isNotEmpty
           ? title
-          : 'Call at ${clockTime(widget.prefs.displayTime(startedAt))}',
+          : 'Meeting at ${clockTime(widget.prefs.displayTime(startedAt))}',
       startedAt: startedAt,
       people: [
         for (final person in event?.attendees ?? const <CalendarPerson>[])
