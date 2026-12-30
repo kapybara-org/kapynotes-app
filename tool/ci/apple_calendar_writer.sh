@@ -77,10 +77,13 @@ macos)
   codesign --force --sign - "$app"
 
   # The app's own code requirement, compiled, as macOS keeps it with a grant
-  # it was asked for, so tccd can tell this build is the one allowed.
+  # it was asked for, so tccd can tell this build is the one allowed. An
+  # ad-hoc signature's is implicit, its cdhash, and codesign prints it after
+  # a "# ".
+  requirement=$(codesign -d -r- "$app" 2>&1 | sed -n 's/^#* *designated => //p')
+  echo "code requirement: $requirement"
   csreq=$(mktemp)
-  codesign -d -r- "$app" 2>/dev/null | sed -n 's/^designated => //p' |
-    csreq -r- -b "$csreq"
+  printf '%s\n' "$requirement" | csreq -r- -b "$csreq"
   identity=$(xxd -p "$csreq" | tr -d '\n')
   rm -f "$csreq"
   grant() {
