@@ -353,6 +353,8 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Evernote').first);
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Evernote').first);
         await tester.pumpAndSettle();
         // The list of apps is another page, and at the smallest window it

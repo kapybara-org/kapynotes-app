@@ -391,8 +391,8 @@ void main() {
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
       expect(importAppsHere(const []), contains(ImportApp.reminders));
       expect(onboardingImportApps, [
-        ImportApp.evernote,
         ImportApp.appleNotes,
+        ImportApp.evernote,
         ImportApp.keep,
         ImportApp.todoist,
       ]);
@@ -409,8 +409,8 @@ void main() {
       }
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
       expect(onboardingImportApps, [
-        ImportApp.evernote,
         ImportApp.appleCopy,
+        ImportApp.evernote,
         ImportApp.keep,
         ImportApp.todoist,
       ]);
