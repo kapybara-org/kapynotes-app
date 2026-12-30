@@ -1,19 +1,20 @@
 #!/bin/bash
-# One store screenshot for 1.37.0 (KAPY-301): sets the emulator's clock to
-# Friday 8 January 2027 10:15 in Lisbon, its status bar to 10:15 with full
-# signal and battery and no notifications, its system look to dark and a
-# tablet's screen to landscape and its language to British English, then runs the shot in
-# integration_test/store_shots_137_test.dart. The device's own screen lands
-# as build/screenshots/<shot>-device.png.
+# The screens inside the store pictures for 1.42.0 (KAPY-383): sets the
+# emulator's clock to Friday 8 January 2027 10:15 in Lisbon, its status bar
+# to 10:15 with full signal and battery and no notifications, its system look
+# to light, a tablet's screen to landscape and its language to British
+# English, then runs integration_test/store_shots_142_test.dart. The device's
+# own screen lands as build/screenshots/<form>-<capture>-device.png.
 #
-#   tool/store_shots.sh <emulator serial> <shot>
+#   tool/store_shots.sh <emulator serial> <phone|tab10|tab7> [captures]
 #
-# or every shot of a set in one run, with phone, tab10 or tab7 for <shot>.
+# Every capture the device needs, or those named with commas between them.
 #
 # The emulator needs root (a google_apis image) to set its clock.
 set -euo pipefail
 device=$1
-shot=$2
+form=$2
+only=${3:-}
 adb() { command adb -s "$device" "$@"; }
 
 adb root >/dev/null
@@ -31,12 +32,12 @@ if [ "$(adb shell getprop persist.sys.locale | tr -d '\r')" != en-GB ]; then
 fi
 adb shell "settings put global auto_time 0; settings put global auto_time_zone 0;
   cmd alarm set-timezone Europe/Lisbon; settings put system time_12_24 24;
-  date 010810152027.00 >/dev/null; cmd uimode night yes >/dev/null"
+  date 010810152027.00 >/dev/null; cmd uimode night no >/dev/null"
 
 # A tablet lies on its side: turned a quarter from a screen that stands
 # upright on its own (the 7"), not turned from one that lies down (the 10").
 turn=0
-case $shot in
+case $form in
   tab*)
     size=$(adb shell wm size | sed -n 's/^Physical size: //p' | tr -d '\r')
     [ "${size%x*}" -lt "${size#*x}" ] && turn=1 ;;
@@ -72,25 +73,20 @@ fi
 adb shell am force-stop com.kapybara.kapynotes
 adb logcat -c
 adb forward --remove-all
-case $shot in
-  phone | tab10 | tab7) pick=(--dart-define=KAPYNOTES_STORE_SET="$shot"); files=("build/screenshots/$shot-"*-device.png) ;;
-  *) pick=(--dart-define=KAPYNOTES_STORE_SHOT="$shot"); files=("build/screenshots/$shot-device.png") ;;
-esac
-rm -f "${files[@]}"
+rm -f "build/screenshots/$form-"*-device.png
 KAPYNOTES_DEVICE_SHOTS=$device flutter drive \
   --driver test_driver/integration_test.dart \
-  --target integration_test/store_shots_137_test.dart -d "$device" \
+  --target integration_test/store_shots_142_test.dart -d "$device" \
   --dart-define=KAPYNOTES_SYNC=false \
   --dart-define=KAPYNOTES_TALK=false \
   --dart-define=KAPYNOTES_DEVICE_SHOTS="$device" \
-  "${pick[@]}"
+  --dart-define=KAPYNOTES_STORE_SET="$form" \
+  --dart-define=KAPYNOTES_STORE_SHOT="$only"
 shopt -s nullglob
-case $shot in
-  phone | tab10 | tab7) files=("build/screenshots/$shot-"*-device.png) ;;
-esac
+files=("build/screenshots/$form-"*-device.png)
 test -s "${files[0]:-}"
 if anr; then
-  echo "A system dialog was over the screen; $shot needs taking again." >&2
+  echo "A system dialog was over the screen; these need taking again." >&2
   rm -f "${files[@]}"
   exit 1
 fi
