@@ -35,11 +35,15 @@ sudo killall tccd 2>/dev/null || true
 sleep 2
 
 step "An iPhone, booting while the Mac app builds"
-rt=$(xcrun simctl list runtimes available | grep -oE 'com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9-]+' | sort -V | tail -1)
-dt=$(xcrun simctl list devicetypes | grep -oE 'com\.apple\.CoreSimulator\.SimDeviceType\.iPhone-[0-9]+\)' | tr -d ')' | sort -V | tail -1)
+ios=$(xcrun simctl list -j runtimes available | jq -c '[.runtimes[] | select(.platform == "iOS")] | sort_by(.version | split(".") | map(tonumber)) | last')
+rt=$(jq -r '.identifier' <<<"$ios")
+dt=$(jq -r '[.supportedDeviceTypes[] | select(.productFamily == "iPhone") | .identifier | select(test("iPhone-[0-9]+$"))] | last' <<<"$ios")
 udid=$(xcrun simctl create kapy385-shots "$dt" "$rt")
-echo "iPhone $udid ($dt, $rt)"; xcrun simctl boot "$udid" >/dev/null 2>&1 &
+echo "iPhone $udid ($dt, $rt)"
+[ -n "$udid" ] || { xcrun simctl list runtimes; echo "no iPhone simulator"; exit 0; }
+xcrun simctl boot "$udid" >/dev/null 2>&1 &
 
+if [ "${KAPY385_SKIP_MAC:-}" != 1 ]; then
 step "The Mac app"
 bash tool/ci/gemma_natives.sh
 within 1500 flutter build macos --debug --no-pub --dart-define=KAPYNOTES_SYNC=false
@@ -81,6 +85,7 @@ for tag in light dark; do
   pkill -f "Kapy Notes.app/Contents/MacOS"; sleep 3
 done
 osa 'tell application "System Events" to tell appearance preferences to set dark mode to false'
+fi
 
 step "The iPhone app"
 xcrun simctl bootstatus "$udid" -b
