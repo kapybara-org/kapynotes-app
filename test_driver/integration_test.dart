@@ -468,7 +468,10 @@ Future<String?> _act(String device, String action) async {
     return null;
   }
   if (_isSimulator(device)) {
-    if (action.startsWith('share') || action == 'back') {
+    // Not before share: or back, which run while Kapy Notes is behind
+    // another app: a look there could outlast the time iOS gives it before
+    // suspending it, and the test in it could then never ask to come back.
+    if (action.startsWith('share-sheet')) {
       await _refusePhotosNotifications(device);
     }
     return switch (action) {
@@ -500,7 +503,10 @@ Future<String?> _act(String device, String action) async {
         'home',
       ).then((error) async => error ?? await press('home')),
       'other-app' => simctl(['launch', device, 'com.apple.Preferences']),
-      'back' => simctl(['launch', device, _app]),
+      'back' => simctl(['launch', device, _app]).then((error) async {
+        if (error == null) await _refusePhotosNotifications(device);
+        return error;
+      }),
       _ when action.startsWith('share:') => _shareInGroup(
         device,
         action.substring(6).split(','),
