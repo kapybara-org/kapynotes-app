@@ -236,6 +236,45 @@ if ($play) {
   else { Info 'no cable to listen on: Play pressed, not measured' }
 } else { Dump 'no play'; Result $false 'no Play beside the note' }
 
+# KAPY_VANISH: the first run's steps after Play at its timing, about 10 rounds:
+# Esc about 9 s after Play, Ctrl+K, type "Record meeting", Esc to clear quick
+# find; after each round only: is the process alive and its window visible?
+if ($env:KAPY_VANISH) {
+  Note '==> rounds: Play, Esc about 9 s later, Ctrl+K, "Record meeting", Esc'
+  $bad = ''
+  foreach ($round in 1..10) {
+    if ($round -gt 1) {
+      [KScreen]::Front((Win)) | Out-Null; Start-Sleep -Milliseconds 400
+      Click-Name @('Show what was said') 4 -Contains | Out-Null; Start-Sleep 2
+      $pl = Find-Name @('Play') 4 -Prefix
+      if (-not $pl) { Dump "round $round no play"; Info "round $($round): no Play to press"; continue }
+      [KScreen]::Click([int]($pl.X + $pl.W / 2), [int]($pl.Y + $pl.H / 2)); Note "round $($round): clicked '$($pl.Name)'"
+      Start-Sleep -Milliseconds 9000
+    }
+    Keys '{ESC}'
+    [KScreen]::Front((Win)) | Out-Null; Start-Sleep -Milliseconds 400
+    Keys '^k'; Start-Sleep 2
+    Keys 'Record meeting'; Start-Sleep 2
+    Keys '{ESC}'; Start-Sleep 1
+    $p = Get-Process -Id $script:AppPid -ErrorAction SilentlyContinue
+    $up = [bool]($p -and -not $p.HasExited)
+    $h = Win
+    $seen = $h -ne [IntPtr]::Zero
+    Info ("round {0}: process {1} {2}, window {3}" -f $round, $script:AppPid, $(if ($up) { 'alive' } else { 'GONE' }), $(if ($seen) { 'visible' } else { 'NOT VISIBLE' }))
+    if (-not ($up -and $seen)) {
+      Shot "round-$round-gone"
+      if (-not $up) { try { Info "exit code $($p.ExitCode)" } catch {} ; $bad = "round $($round): the process is gone" } else { $bad = "round $($round): the process is alive but its window is not visible" }
+      break
+    }
+    if ($round -eq 1 -or $round -eq 10) { Shot "round-$round" }
+  }
+  Result ($bad -eq '') "the app stays up and in view through 10 rounds of Play, Esc, Ctrl+K and typing$(if ($bad) { ": $bad" })"
+  Get-Process kapy_notes -ErrorAction SilentlyContinue | Stop-Process -Force
+  $failed = @(Get-Content $script:Results | Where-Object { $_ -like 'FAIL*' }).Count
+  Note "== $failed failed"
+  exit [int]($failed -ne 0)
+}
+
 # Is the app still there after Play, after ESC while it plays, and after Ctrl+K?
 function Alive([string] $why) {
   $p = Get-Process -Id $script:AppPid -ErrorAction SilentlyContinue

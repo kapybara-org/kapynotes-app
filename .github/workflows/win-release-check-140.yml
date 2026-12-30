@@ -39,7 +39,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [meeting, meeting-old]
+        include:
+          - { part: features, app: new }
+          - { part: vanish, app: new, n: 1 }
+          - { part: vanish, app: new, n: 2 }
+          - { part: vanish, app: new, n: 3 }
+          - { part: vanish, app: new, n: 4 }
+          - { part: vanish, app: new, n: 5 }
+          - { part: vanish, app: new, n: 6 }
+          - { part: vanish, app: new, n: 7 }
+          - { part: vanish, app: new, n: 8 }
+          - { part: vanish, app: old, n: 1 }
+          - { part: vanish, app: old, n: 2 }
+          - { part: vanish, app: old, n: 3 }
+          - { part: vanish, app: old, n: 4 }
     runs-on: windows-latest
     timeout-minutes: 75
     steps:
@@ -86,7 +99,7 @@ jobs:
           $real = @{}; if ($env:REAL_UPDATE) { $real.Real = $true }
           .\ci\kapy116\win\update.ps1 -Old "$env:RUNNER_TEMP\old-setup.exe" -New $env:NEW_SETUP -Audio "$env:RUNNER_TEMP\mcheck\Release\kapyaudio.exe" -Out "$env:GITHUB_WORKSPACE\out" -NewVersion $env:NEW_VERSION @real
       - name: Install the new version
-        if: matrix.part == 'meeting' || matrix.part == 'features' || matrix.part == 'meeting-old'
+        if: matrix.part == 'meeting' || matrix.part == 'features' || matrix.part == 'meeting-old' || matrix.part == 'vanish'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
@@ -97,8 +110,9 @@ jobs:
           New-ItemProperty -Force $k -Name DumpType -PropertyType DWord -Value 1 | Out-Null
           New-ItemProperty -Force $k -Name DumpCount -PropertyType DWord -Value 5 | Out-Null
           "crash dumps for kapy_notes.exe: $dumps"
-          $setup = if ('${{ matrix.part }}' -eq 'meeting-old') { "$env:RUNNER_TEMP\old-setup.exe" } else { $env:NEW_SETUP }
-          $want = if ('${{ matrix.part }}' -eq 'meeting-old') { $env:OLD_VERSION } else { $env:NEW_VERSION }
+          $old = '${{ matrix.part }}' -eq 'meeting-old' -or '${{ matrix.app }}' -eq 'old'
+          $setup = if ($old) { "$env:RUNNER_TEMP\old-setup.exe" } else { $env:NEW_SETUP }
+          $want = if ($old) { $env:OLD_VERSION } else { $env:NEW_VERSION }
           $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$env:GITHUB_WORKSPACE\out\install.log" -PassThru
           $p.WaitForExit(300000) | Out-Null
           "installer exit $($p.ExitCode)"
@@ -110,33 +124,39 @@ jobs:
           if ($vv -ne $want) { "FAIL version, expected $want"; exit 1 }
           Start-Sleep 3
       - name: One meeting
-        if: matrix.part == 'meeting' || matrix.part == 'meeting-old'
+        if: matrix.part == 'meeting' || matrix.part == 'meeting-old' || matrix.part == 'vanish'
         shell: powershell
         timeout-minutes: 55
         env:
-          KAPY_OLD: ${{ matrix.part == 'meeting-old' && '1' || '' }}
+          KAPY_OLD: ${{ (matrix.part == 'meeting-old' || matrix.app == 'old') && '1' || '' }}
+          KAPY_VANISH: ${{ matrix.part == 'vanish' && '1' || '' }}
         run: .\ci\kapy116\win\meeting.ps1 -Bin "$env:RUNNER_TEMP\mcheck\Release" -Out "$env:GITHUB_WORKSPACE\out"
-      - name: 1.41.0's new parts
+      - name: 1.42.0's new parts
         if: matrix.part == 'features'
         shell: powershell
         timeout-minutes: 20
         run: .\ci\kapy116\win\features.ps1 -Out "$env:GITHUB_WORKSPACE\out"
       - name: Crash evidence
-        if: always() && (matrix.part == 'meeting' || matrix.part == 'meeting-old')
+        if: always() && matrix.part != 'features'
         shell: pwsh
         run: |
           $since = (Get-Date).AddHours(-3)
           $ev = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $since } -ErrorAction SilentlyContinue | Where-Object { $_.ProviderName -in 'Application Error', 'Windows Error Reporting', 'Application Hang', '.NET Runtime' -or $_.Message -match 'kapy' }
-          $ev | Sort-Object TimeCreated | ForEach-Object { "==== $($_.TimeCreated.ToString('HH:mm:ss')) $($_.ProviderName) $($_.Id)`n$($_.Message)" } | Set-Content out\app-events.txt
-          "Application events kept: $(@($ev).Count)"; Get-Content out\app-events.txt | Select-Object -First 60
+          New-Item -ItemType Directory -Force out | Out-Null
+          $lines = @($ev | Sort-Object TimeCreated | ForEach-Object { "==== $($_.TimeCreated.ToString('HH:mm:ss')) $($_.ProviderName) $($_.Id)`n$($_.Message)" })
+          Set-Content out\app-events.txt -Value ("Application events kept: $($lines.Count)" + "`n" + ($lines -join "`n"))
+          Get-Content out\app-events.txt | Select-Object -First 60
           Get-ChildItem C:\ProgramData\Microsoft\Windows\WER -Recurse -Filter Report.wer -ErrorAction SilentlyContinue | Where-Object { $_.DirectoryName -match 'kapy' } | ForEach-Object { $n = Split-Path $_.DirectoryName -Leaf; Copy-Item $_.FullName "out\wer-$n.txt"; "WER report: $n" }
           $dumps = @(Get-ChildItem "$env:RUNNER_TEMP\dumps" -Filter *.dmp -ErrorAction SilentlyContinue)
           "crash dumps: $($dumps.Count) $(($dumps | ForEach-Object { "$($_.Name) $($_.LastWriteTime.ToString('HH:mm:ss'))" }) -join ', ')"
           $cdb = @(Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe' -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
           "cdb: $(if ($cdb) { $cdb } else { 'not on this runner' })"
           foreach ($d in $dumps) {
+            New-Item -ItemType Directory -Force out\dumps | Out-Null; Copy-Item $d.FullName out\dumps\
             if ($cdb) { & $cdb -z $d.FullName -c '.symfix; .reload; !analyze -v; .ecxr; kn 40; q' 2>&1 | Set-Content "out\dump-$($d.BaseName).txt"; Get-Content "out\dump-$($d.BaseName).txt" | Select-String -Pattern 'FAULTING_MODULE|MODULE_NAME|IMAGE_NAME|EXCEPTION_CODE|FAILURE_BUCKET|SYMBOL_NAME|ExceptionCode' | Select-Object -First 20 }
           }
+          exit 0
+
       - name: Results
         if: always()
         shell: pwsh
@@ -144,6 +164,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: win-140-${{ matrix.part }}
+          name: win-142-${{ matrix.part }}-${{ matrix.app }}${{ matrix.n }}
           path: out
           retention-days: 5
