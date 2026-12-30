@@ -25,6 +25,11 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
   private var sink: FlutterEventSink?
   private var channel: FlutterMethodChannel?
   private var interruptions: NSObjectProtocol?
+  /// Headphones in or out, a Bluetooth route, the media services reset:
+  /// each stops the engine, and an app with no sound going is put to sleep.
+  private var configChanges: NSObjectProtocol?
+  private var resets: NSObjectProtocol?
+  private var resigns: NSObjectProtocol?
   private var engine: AVAudioEngine?
   private var player: AVAudioPlayerNode?
   private var converter: AVAudioConverter?
@@ -113,15 +118,42 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
       } catch {
         return false
       }
-      // A phone call takes the sound: the talk pauses for it, and one tap
-      // carries on after (V5).
-      interruptions = NotificationCenter.default.addObserver(
-        forName: AVAudioSession.interruptionNotification, object: session, queue: .main
-      ) { [weak self] note in
-        guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-          AVAudioSession.InterruptionType(rawValue: raw) == .began
-        else { return }
-        self?.channel?.invokeMethod("pressed", arguments: "call")
+      // A phone call takes the sound: the talk pauses for it. When iOS
+      // gives it back after, the talk carries on by itself; otherwise one tap
+      // does, or opening the app (V5).
+      if interruptions == nil {
+        interruptions = NotificationCenter.default.addObserver(
+          forName: AVAudioSession.interruptionNotification, object: session, queue: .main
+        ) { [weak self] note in
+          guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+            let type = AVAudioSession.InterruptionType(rawValue: raw)
+          else { return }
+          switch type {
+          case .began:
+            self?.channel?.invokeMethod("pressed", arguments: "call")
+          case .ended:
+            let options = (note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt)
+              .map(AVAudioSession.InterruptionOptions.init(rawValue:))
+            if options?.contains(.shouldResume) == true {
+              self?.channel?.invokeMethod("pressed", arguments: "carryOn")
+            }
+          @unknown default:
+            break
+          }
+        }
+      }
+      if resets == nil {
+        resets = NotificationCenter.default.addObserver(
+          forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.rebuild() }
+      }
+      // Going behind the lock screen or another app: a talk whose sound
+      // isn't running there would be put to sleep, so it is started again
+      // first.
+      if resigns == nil {
+        resigns = NotificationCenter.default.addObserver(
+          forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.keepRunning() }
       }
     #endif
     let engine = AVAudioEngine()
@@ -152,7 +184,58 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
     player.play()
     self.engine = engine
     self.player = player
+    configChanges = NotificationCenter.default.addObserver(
+      forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
+    ) { [weak self] _ in self?.restart() }
     return true
+  }
+
+  /// The route changed under the engine (AirPods in or out) and it stopped.
+  /// The microphone may now come at another rate, so its tap and converter
+  /// are made again before it starts, and Kapy's voice queue starts afresh.
+  private func restart() {
+    guard let engine = engine, let player = player else { return }
+    let input = engine.inputNode
+    input.removeTap(onBus: 0)
+    let format = input.outputFormat(forBus: 0)
+    guard format.sampleRate > 0, let converter = AVAudioConverter(from: format, to: heardFormat) else {
+      return
+    }
+    self.converter = converter
+    carry = Data()
+    input.installTap(onBus: 0, bufferSize: AVAudioFrameCount(format.sampleRate / 50), format: format) {
+      [weak self] buffer, _ in
+      self?.heard(buffer)
+    }
+    if !engine.isRunning {
+      do {
+        try engine.start()
+      } catch {
+        return
+      }
+    }
+    player.stop()
+    player.play()
+    scheduled = 0
+    turnStarts = [:]
+  }
+
+  /// The engine running as the app leaves the front, or started again.
+  private func keepRunning() {
+    guard let engine = engine, !engine.isRunning else { return }
+    NSLog("KapyNotes: talk: the sound wasn't running as the app went away; starting it again")
+    #if os(iOS)
+      try? AVAudioSession.sharedInstance().setActive(true)
+    #endif
+    restart()
+  }
+
+  /// The media services reset: nothing the engine held is left. All of it
+  /// is made again, the talk's sound going on to the same listener.
+  private func rebuild() {
+    guard engine != nil else { return }
+    stopEngine()
+    _ = hear()
   }
 
   /// After a call paused the talk: the session and the engine, which the
@@ -246,7 +329,9 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
     max(start, scheduled == 0 ? start : scheduled)
   }
 
-  func close() {
+  private func stopEngine() {
+    if let configChanges = configChanges { NotificationCenter.default.removeObserver(configChanges) }
+    configChanges = nil
     if let engine = engine {
       engine.inputNode.removeTap(onBus: 0)
       player?.stop()
@@ -258,11 +343,19 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
     carry = Data()
     scheduled = 0
     turnStarts = [:]
+  }
+
+  func close() {
+    stopEngine()
     stoppedTurn = -1
     #if os(iOS)
       TalkActivity.shared.hide()
       if let interruptions = interruptions { NotificationCenter.default.removeObserver(interruptions) }
       interruptions = nil
+      if let resets = resets { NotificationCenter.default.removeObserver(resets) }
+      resets = nil
+      if let resigns = resigns { NotificationCenter.default.removeObserver(resigns) }
+      resigns = nil
       try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     #endif
   }

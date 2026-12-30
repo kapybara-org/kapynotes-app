@@ -66,7 +66,9 @@ extension TalkAttributes.ContentState {
     switch state {
     case "thinking": return "Thinking"
     case "speaking": return "Speaking"
-    case "paused": return "Paused"
+    case "paused": return "Paused. Speak to carry on"
+    case "callPaused": return "Paused for your call"
+    case "reconnecting": return "Reconnecting"
     case "muted": return "Muted"
     default: return "Listening"
     }
@@ -173,7 +175,11 @@ struct TalkButtons: View {
 
   var body: some View {
     HStack(spacing: 12) {
-      if state.muted {
+      if state.paused {
+        Button(intent: CarryOnTalkIntent()) {
+          RecordingDisc(glyph: "Play", label: "Carry on", fill: tonal, ink: onTonal)
+        }
+      } else if state.muted {
         Button(intent: UnmuteTalkIntent()) {
           RecordingDisc(glyph: "MicOff01", label: "Mute, on", fill: onTonal, ink: tonal)
         }

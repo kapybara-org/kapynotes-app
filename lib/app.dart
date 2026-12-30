@@ -103,7 +103,9 @@ import 'data/store_updates.dart';
 import 'data/update_checker.dart';
 import 'data/usage_counts.dart';
 import 'images/image_picker.dart';
+import 'ai/talk/platform_talk_audio.dart' show platformTalks;
 import 'notify/app_reminders.dart' show launchTap, launchTapSoon;
+import 'notify/day_call.dart' show dayCallOffered;
 import 'notify/day_check_in.dart';
 import 'notify/reminder.dart';
 import 'notify/reminder_scheduler.dart';
@@ -747,6 +749,8 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         firstWeekday: () => _weekStart,
       );
     }
+    _kapyAi?.addListener(_offerDayCall);
+    widget.account?.billing?.addListener(_offerDayCall);
     final ai = _kapyAi;
     final chats = widget.chats;
     final tags = widget.tags;
@@ -927,6 +931,19 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     }
   }
 
+  /// Keeps whether the day's question offers a call (see [dayCallOffered])
+  /// up to date, once what this device keeps has been read.
+  void _offerDayCall() {
+    if (!_ready) return;
+    final ai = _kapyAi;
+    widget.prefs.checkIn.callOffered = dayCallOffered(
+      kapyAiOn: ai?.enabled ?? false,
+      talkOffered: ai?.talkOffered ?? false,
+      deviceTalks: platformTalks,
+      talkTimeLeft: widget.account?.billing?.entitlements?.talkTime?.left,
+    );
+  }
+
   void _activateLoadedApp({
     String capturedText = '',
     LaunchIntent intent = LaunchIntent.open,
@@ -987,6 +1004,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     }
     widget.account?.onDataRemoved = _forgetRemovedAccount;
     _ready = true;
+    _offerDayCall();
     _noise?.resumePending();
     // Behind the editor's first two frames, never in front of them: the
     // editor asks for focus after its first, so the second is the one with
@@ -1715,6 +1733,8 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     WidgetsBinding.instance.removeObserver(this);
     RegionTime.current.removeListener(_redrawTimes);
     widget.reminders?.taps.removeListener(_openReminderTap);
+    _kapyAi?.removeListener(_offerDayCall);
+    widget.account?.billing?.removeListener(_offerDayCall);
     widget.prefs.transparencyListenable.removeListener(_applyWindowMaterial);
     widget.prefs.transparencyAmountListenable.removeListener(
       _applyWindowMaterial,

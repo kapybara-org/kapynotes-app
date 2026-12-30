@@ -82,7 +82,8 @@ class TalkService : Service() {
         private const val ACTION_MUTE = "mute"
         private const val ACTION_UNMUTE = "unmute"
         private const val ACTION_END = "end"
-        private val PRESSES = setOf(ACTION_MUTE, ACTION_UNMUTE, ACTION_END)
+        private const val ACTION_CARRY_ON = "carryOn"
+        private val PRESSES = setOf(ACTION_MUTE, ACTION_UNMUTE, ACTION_END, ACTION_CARRY_ON)
 
         private const val CHANNEL_ID = "talk"
         private const val NOTIFICATION_ID = 0x54414C
@@ -145,11 +146,17 @@ class TalkService : Service() {
         private fun notification(context: Context): Notification {
             ensureChannel(context)
             val muted = state == "muted"
+            // Before the server is ready there is no talk time to count yet.
+            val starting = state == "starting"
+            val paused = state == "paused" || state == "callPaused"
             val words = when (state) {
+                "starting" -> R.string.talk_starting
                 "thinking" -> R.string.talk_thinking
                 "speaking" -> R.string.talk_speaking
                 "paused" -> R.string.talk_paused
+                "callPaused" -> R.string.talk_call_paused
                 "muted" -> R.string.talk_muted
+                "reconnecting" -> R.string.talk_reconnecting
                 else -> R.string.talk_listening
             }
             val end = pressIntent(context, ACTION_END)
@@ -159,8 +166,8 @@ class TalkService : Service() {
                 .setContentTitle(context.getString(R.string.talk_title))
                 .setContentText(context.getString(words))
                 .setContentIntent(openIntent(context))
-                .setShowWhen(true)
-                .setUsesChronometer(true)
+                .setShowWhen(!starting)
+                .setUsesChronometer(!starting)
                 .setWhen(began)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
@@ -168,11 +175,20 @@ class TalkService : Service() {
                 .setCategory(NotificationCompat.CATEGORY_CALL)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-                .addAction(
+            // Paused, Carry on takes Mute's place, from the lock screen too.
+            if (paused) {
+                builder.addAction(
+                    R.drawable.ic_play,
+                    context.getString(R.string.talk_carry_on),
+                    pressIntent(context, ACTION_CARRY_ON),
+                )
+            } else {
+                builder.addAction(
                     if (muted) R.drawable.ic_mic_off else R.drawable.ic_dictate,
                     context.getString(if (muted) R.string.talk_unmute else R.string.talk_mute),
                     pressIntent(context, if (muted) ACTION_UNMUTE else ACTION_MUTE),
                 )
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 // A call's own look: the hang-up red, after Mute.
                 val kapy = Person.Builder()

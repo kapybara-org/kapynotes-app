@@ -922,6 +922,11 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
           'optional, and it reads hidden notes only while you have '
           'Hidden\u00A0Notes open.',
     ),
+    OnboardingStep.checkIn when widget.prefs.checkIn.callOffered => (
+      checkInTitle,
+      'Kapy Notes can ask once a day, at a time you choose. Write a few '
+          'lines, or call Kapy and just talk.',
+    ),
     OnboardingStep.checkIn => (
       checkInTitle,
       'Kapy Notes can ask once a day, at a time you choose. A few lines are '

@@ -49,8 +49,10 @@ class PluginReminderHost implements ReminderHost {
         importance: Importance.high,
       );
 
-  /// The day's question's buttons on iOS and macOS, opening the app.
+  /// The day's question's buttons on iOS and macOS, opening the app: Write,
+  /// and with a call offered, Call Kapy too.
   static const String _checkInCategory = 'check-in';
+  static const String _checkInCallCategory = 'check-in-call';
 
   static DarwinNotificationAction _darwinAction(ReminderAction action) =>
       DarwinNotificationAction.plain(
@@ -70,6 +72,13 @@ class PluginReminderHost implements ReminderHost {
             _checkInCategory,
             actions: [_darwinAction(ReminderAction.write)],
           ),
+          DarwinNotificationCategory(
+            _checkInCallCategory,
+            actions: [
+              _darwinAction(ReminderAction.write),
+              _darwinAction(ReminderAction.call),
+            ],
+          ),
         ],
       );
 
@@ -86,8 +95,10 @@ class PluginReminderHost implements ReminderHost {
   }) {
     if (kind != ReminderKind.checkIn) return _details;
     final timeout = expires?.difference(from ?? DateTime.now()).inMilliseconds;
-    const darwin = DarwinNotificationDetails(
-      categoryIdentifier: _checkInCategory,
+    final darwin = DarwinNotificationDetails(
+      categoryIdentifier: actions.contains(ReminderAction.call)
+          ? _checkInCallCategory
+          : _checkInCategory,
     );
     return NotificationDetails(
       android: AndroidNotificationDetails(

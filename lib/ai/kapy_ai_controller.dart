@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io' show Directory, File, Platform;
 import 'dart:math';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show TextRange;
@@ -3830,10 +3831,13 @@ class KapyAiController extends KapyAi {
     TalkAudio audio, {
     String? noteId,
     TalkConnector? connect,
+    TalkOpening opening = TalkOpening.ask,
   }) {
     unawaited(_talk?.end());
     _talk?.removeListener(_notify);
-    final host = _talkHost = _KapyTalkHost(this, noteId);
+    final day = opening == TalkOpening.day;
+    final notes = _talkHost = day ? null : _KapyTalkHost(this, noteId);
+    final TalkHost host = notes ?? _DayTalkHost(this);
     final talk = _talk = KapyTalk(
       connect:
           connect ??
@@ -3846,11 +3850,33 @@ class KapyAiController extends KapyAi {
       host: host,
       speed: _store.talkSpeed,
       onSpeed: (speed) => _store.talkSpeed = speed,
+      // Wi-Fi to mobile data and back, on a phone: the talk rejoins over
+      // the new network at once rather than waiting to notice the old one is
+      // gone. A computer notices within seconds anyway.
+      networkChanges: connect == null && AppPlatform.isMobile
+          ? _networkChanges()
+          : null,
+      opening: opening,
     )..addListener(_notify);
-    host.talk = talk;
+    notes?.talk = talk;
     unawaited(talk.start());
     _notify();
     return talk;
+  }
+
+  /// Each time the phone moves to another network than the one it was on
+  /// when the talk began: Wi-Fi to mobile data, or back.
+  static Stream<void> _networkChanges() async* {
+    final connectivity = Connectivity();
+    String key(List<ConnectivityResult> results) =>
+        (results.map((r) => r.name).toList()..sort()).join(',');
+    var last = key(await connectivity.checkConnectivity());
+    await for (final results in connectivity.onConnectivityChanged) {
+      final now = key(results);
+      if (now == last) continue;
+      last = now;
+      yield null;
+    }
   }
 
   /// Puts the talk away, ending it if it still goes on, and opens its chat,
@@ -3907,8 +3933,6 @@ class KapyAiController extends KapyAi {
       for (final note in _notes.allNotes)
         if (note.isHidden) note.id,
     };
-    final today = _now();
-    String two(int value) => value.toString().padLeft(2, '0');
     return {
       'notes': [
         for (final note in notes)
@@ -3930,8 +3954,15 @@ class KapyAiController extends KapyAi {
         ))
           {'name': action.name, 'about': action.about},
       ],
-      'today': '${today.year}-${two(today.month)}-${two(today.day)}',
+      'today': _talkToday(),
     };
+  }
+
+  /// Today on this device, as a talk's context says it.
+  String _talkToday() {
+    final today = _now();
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${today.year}-${two(today.month)}-${two(today.day)}';
   }
 
   /// Makes what a talk's answer asks, as a typed answer's are made, and
@@ -4072,6 +4103,33 @@ class _Stopped implements Exception {
 /// The device's translator couldn't make a translation it said it could.
 class _DeviceDeclined implements Exception {
   const _DeviceDeclined();
+}
+
+/// The day's call's side of a talk: it reads no notes and makes nothing.
+/// What the person says stays on the talk, for the app to keep in their own
+/// words.
+class _DayTalkHost implements TalkHost {
+  _DayTalkHost(this._ai);
+
+  final KapyAiController _ai;
+
+  @override
+  String? get lang => _ai._talkLanguage();
+
+  @override
+  Map<String, Object?> context(String heard) => {
+    'notes': const <Object?>[],
+    'target': null,
+    'markdownNote': _ai._markdownNote(),
+    'actions': const <Object?>[],
+    'today': _ai._talkToday(),
+  };
+
+  @override
+  Future<String?> answered(String question, TalkDone done) async => null;
+
+  @override
+  Future<void> heardOnly(String answerId, String heard) async {}
 }
 
 /// Kapy AI's side of a talk: what it reads, and what its answers make.

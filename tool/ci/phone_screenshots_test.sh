@@ -54,6 +54,8 @@
 #
 #   bash tool/ci/phone_screenshots_test.sh
 set -u
+# Each case runs each file once, whatever the job's own PHONE_REPEAT is.
+unset PHONE_REPEAT
 
 script=$(cd "$(dirname "$0")" && pwd)/phone_screenshots.sh
 root=$(mktemp -d)

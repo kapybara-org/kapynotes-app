@@ -87,11 +87,13 @@ class _TimedKapyAi extends KapyAiController {
     TalkAudio audio, {
     String? noteId,
     TalkConnector? connect,
+    TalkOpening opening = TalkOpening.ask,
   }) {
     final talk = super.startTalk(
       _TimedAudio(audio),
       noteId: noteId,
       connect: connect,
+      opening: opening,
     );
     var phase = talk.phase;
     var down = false;
@@ -162,7 +164,7 @@ class _TimedAudio implements TalkAudio {
   bool get playing => _audio.playing;
 
   @override
-  Future<void> close() => _audio.close();
+  Future<void> close({Uint8List? tone}) => _audio.close(tone: tone);
 
   @override
   void showOutside(TalkOutside state, {required DateTime began}) =>
