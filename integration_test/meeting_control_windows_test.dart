@@ -169,7 +169,13 @@ void main() {
     await until(() => panel.isShown && windows.barVisible, 'the question');
     expect(control.face, isA<ControlAsking>());
 
-    await tester.tap(find.byKey(const ValueKey('meeting-record')));
+    // The bar is on screen before Windows has told it its measured size.
+    final record = find.byKey(const ValueKey('meeting-record'));
+    await until(
+      () => record.hitTestable().evaluate().isNotEmpty,
+      'the question at its size',
+    );
+    await tester.tap(record);
     await until(() => recorder.value is Recording, 'recording');
     await until(
       () => !panel.isShown && !windows.barVisible,
