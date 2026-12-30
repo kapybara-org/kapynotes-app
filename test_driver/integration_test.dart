@@ -804,7 +804,7 @@ Future<String?> _keyboardShown(String device) async {
 /// the run's log. By key, since a press waits for the app that isn't
 /// responding. Wait is the lowest button and the down arrow stops there; Tab
 /// goes round to Close app, which would end that app and restart Kapy Notes'
-/// page. Kapy Notes' own dialog is left up. Null once no such dialog holds
+/// page. Kapy Notes' own dialog is left alone. Null once no such dialog holds
 /// the focus.
 Future<String?> _putAwaySystemDialog(String device) async {
   final dialog = RegExp(

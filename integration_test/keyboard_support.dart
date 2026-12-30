@@ -19,7 +19,8 @@ import 'screenshot.dart';
 /// already asked for, until a hide clears it (KAP-324). It can also put up
 /// "System UI isn't responding" over the app, which holds the window's focus,
 /// so that no keyboard comes however often the app asks: the host puts that
-/// dialog away first. The app's own such dialog stays, and fails the test.
+/// dialog away first. The app's own such dialog is left to
+/// tool/ci/phone_screenshots.sh, which reports it.
 Future<void> settleKeyboard(WidgetTester tester, {required bool up}) async {
   const frame = Duration(milliseconds: 50);
   const still = Duration(milliseconds: 500);
