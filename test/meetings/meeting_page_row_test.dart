@@ -629,6 +629,96 @@ void main() {
     await quit(tester);
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
+  testWidgets("a meeting's note closed while scrolled past its line, and "
+      'opened again there, has the recording at the top', (tester) async {
+    await notes.load();
+    meetingNote(
+      'Design sync',
+      body: [for (var i = 0; i < 120; i++) 'Point $i'].join('\n'),
+    );
+    notes.create(body: 'Other note\n');
+    final audio = await launch(tester, platform: TargetPlatform.linux);
+    ScrollPosition page() => tester
+        .stateList<ScrollableState>(
+          find.descendant(
+            of: find.byType(NoteEditor),
+            matching: find.byType(Scrollable),
+          ),
+        )
+        .map((scrollable) => scrollable.position)
+        .reduce((a, b) => a.maxScrollExtent >= b.maxScrollExtent ? a : b);
+    await tapTab(tester, 'Design sync');
+    page().jumpTo(0);
+    await settle(tester);
+    await tester.tap(besideLine('note-meeting-record'));
+    await until(
+      tester,
+      () => besideLine('note-meeting-stop').evaluate().isNotEmpty,
+    );
+    page().jumpTo(page().maxScrollExtent);
+    await settle(tester);
+    expect(top, findsOneWidget);
+
+    await press(tester, ShortcutAction.closeTab);
+    expect(line, findsNothing);
+    expect(top, findsOneWidget, reason: 'another note in front');
+    await press(tester, ShortcutAction.reopenTab);
+    expect(page().pixels, greaterThan(500), reason: 'opens at its caret');
+    expect(inTop('Stop').hitTestable(), findsOneWidget);
+
+    audio.play(const Duration(seconds: 2));
+    await tester.tap(inTop('Stop'));
+    await until(tester, () => audio.calledLog.contains('stop'));
+    await quit(tester);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  testWidgets("a meeting's note closed while scrolled past its line, and "
+      'opened again at its top, shows the recording once', (tester) async {
+    await notes.load();
+    meetingNote(
+      'Design sync',
+      body: [for (var i = 0; i < 120; i++) 'Point $i'].join('\n'),
+    );
+    notes.create(body: 'Other note\n');
+    final audio = await launch(tester, platform: TargetPlatform.linux);
+    ScrollPosition page() => tester
+        .stateList<ScrollableState>(
+          find.descendant(
+            of: find.byType(NoteEditor),
+            matching: find.byType(Scrollable),
+          ),
+        )
+        .map((scrollable) => scrollable.position)
+        .reduce((a, b) => a.maxScrollExtent >= b.maxScrollExtent ? a : b);
+    await tapTab(tester, 'Design sync');
+    page().jumpTo(0);
+    await settle(tester);
+    await tester.tapAt(
+      tester.getTopLeft(find.byType(NoteField).first) + const Offset(24, 12),
+    );
+    await settle(tester);
+    await tester.tap(besideLine('note-meeting-record'));
+    await until(
+      tester,
+      () => besideLine('note-meeting-stop').evaluate().isNotEmpty,
+    );
+    page().jumpTo(page().maxScrollExtent);
+    await settle(tester);
+    expect(top, findsOneWidget);
+
+    await press(tester, ShortcutAction.closeTab);
+    expect(line, findsNothing);
+    await press(tester, ShortcutAction.reopenTab);
+    expect(page().pixels, lessThan(1), reason: 'opens at its caret, the top');
+    expect(top, findsNothing);
+    expect(besideLine('note-meeting-stop').hitTestable(), findsOneWidget);
+
+    audio.play(const Duration(seconds: 2));
+    await tester.tap(besideLine('note-meeting-stop'));
+    await until(tester, () => audio.calledLog.contains('stop'));
+    await quit(tester);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
   testWidgets('Settings, and Kapy AI made large where its sheet is drawn, '
       'cover the page for the live control; a menu does not', (tester) async {
     final wasAvailable = kapyAiAvailable;
