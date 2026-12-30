@@ -481,7 +481,7 @@ void main() {
         );
         expect(
           engine.evaluateDocumentWithSummary('$recipe\ntotal').totalDetail,
-          contains('line 1 1.375 kg'),
+          contains('Flour 1.375 kg'),
         );
         expect(
           engine.evaluateDocumentWithSummary('1.375 kg + 2 kg').totalText,

@@ -452,4 +452,34 @@ void main() {
     expect(_texts(engine, note)[4], '22.89 INR');
     expect(_texts(engine, note)[10], '884.29 INR');
   });
+
+  test('works out what charges are built on in about one walk of the note', () {
+    const count = 4000;
+    for (final (name, lines, edited) in [
+      (
+        'a running balance',
+        ['Balance: 0', for (var i = 1; i < count; i++) 'Balance: Balance + 1'],
+        'Balance: Balance + 2',
+      ),
+      (
+        'a tax under each amount',
+        [
+          'Balance: 0',
+          for (var i = 1; i < count ~/ 2; i++) ...[
+            'Balance: Balance + 1',
+            'Tax: 10% of Balance',
+          ],
+        ],
+        'Tax: 11% of Balance',
+      ),
+    ]) {
+      final engine = _engine(null);
+      engine.evaluateDocument(lines.join('\n'));
+      CalcEngine.debugChargeSteps = 0;
+      engine.evaluateDocument(
+        [...lines.take(lines.length - 1), edited].join('\n'),
+      );
+      expect(CalcEngine.debugChargeSteps, lessThan(3 * count), reason: name);
+    }
+  });
 }

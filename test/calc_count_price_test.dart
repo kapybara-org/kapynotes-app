@@ -526,6 +526,244 @@ const builds = <Note>[
   Note('Kitchen floor = 12 x 15', ['180', '180']),
 ];
 
+/// A tax, a service charge or a tip worked out as a percentage of amounts
+/// above it is a new amount, and the total takes it in, with a colon or
+/// without; a discount worked out so takes off (KAP-1102). Any other name
+/// is part of what it is a percentage of, as before. The same tax never
+/// counts an amount twice, and no tax counts another. `was` is 1.42.0.
+const charges = <Note>[
+  Note(
+    'Rent: 1200\nFood: 300\nSubtotal: Rent + Food\nTax: 10% of Subtotal',
+    ['1,200', '300', '1,500', '150', '1,650'],
+    was: ['1,200', '300', '1,500', '150', '1,500'],
+  ),
+  Note(
+    'Rent 1200\nFood 300\nSubtotal: Rent + Food\nTax 10% of Subtotal',
+    ['1,200', '300', '1,500', '150', '1,650'],
+    was: ['1,200', '300', null, null, '1,500'],
+  ),
+  Note(
+    'Rent: 1200\nFood: 300\nSubtotal: Rent + Food\nTax 10% of Subtotal',
+    ['1,200', '300', '1,500', '150', '1,650'],
+    was: ['1,200', '300', '1,500', '150', '1,500'],
+  ),
+  Note(
+    'Rent: 1200\nFood: 300\nSubtotal: Rent + Food\nTax: Subtotal * 10%',
+    ['1,200', '300', '1,500', '150', '1,650'],
+    was: ['1,200', '300', '1,500', '150', '1,500'],
+  ),
+  Note(
+    'Rent: 1200\nFood: 300\nTax: 10% of (Rent + Food)',
+    ['1,200', '300', '150', '1,650'],
+    was: ['1,200', '300', '150', '1,500'],
+  ),
+  Note(
+    'Rent: 1200\nFood: 300\nSubtotal: Rent + Food\nSales tax: 10% of Subtotal',
+    ['1,200', '300', '1,500', '150', '1,650'],
+    was: ['1,200', '300', '1,500', '150', '1,500'],
+  ),
+  Note(
+    'Rent: 1200\nFood: 300\nSubtotal: Rent + Food\nTip: 15% of Subtotal',
+    ['1,200', '300', '1,500', '225', '1,725'],
+    was: ['1,200', '300', '1,500', '225', '1,500'],
+  ),
+  Note(
+    'Rent: 1200\nFood: 300\nSubtotal: Rent + Food\n'
+    'Service charge: 10% of Subtotal',
+    ['1,200', '300', '1,500', '150', '1,650'],
+    was: ['1,200', '300', '1,500', '150', '1,500'],
+  ),
+  Note(
+    'Rent: 1200\nFood: 300\nSubtotal: Rent + Food\nDiscount: 10% of Subtotal',
+    ['1,200', '300', '1,500', '150', '1,350'],
+    was: ['1,200', '300', '1,500', '150', '1,500'],
+  ),
+  Note(
+    'Rent: €1200\nFood: €300\nSubtotal: Rent + Food\n'
+    'Discount: 10% of Subtotal',
+    [
+      '1,200.00 EUR',
+      '300.00 EUR',
+      '1,500.00 EUR',
+      '150.00 EUR',
+      '1,350.00 EUR',
+    ],
+    was: [
+      '1,200.00 EUR',
+      '300.00 EUR',
+      '1,500.00 EUR',
+      '150.00 EUR',
+      '1,650.00 EUR',
+    ],
+  ),
+  Note(
+    'Bill \$80\nTip 15% of Bill',
+    ['80.00 USD', '12.00 USD', '92.00 USD'],
+    was: ['80.00 USD', null, '80.00 USD'],
+  ),
+  Note(
+    'Rent: 1200\nFood: 300\nSubtotal: Rent + Food\nTax: 10% of Subtotal\n'
+    'Total: Subtotal + Tax',
+    [null, null, '1,500', '150', '1,650', '1,650'],
+  ),
+  Note(
+    'Rent: 1200\nFood: 300\nSubtotal: Rent + Food\n'
+    'Discount: 10% of Subtotal\nTotal: Subtotal - Discount',
+    [null, null, '1,500', '150', '1,350', '1,350'],
+  ),
+  Note(
+    'Rent: 1200\nFood: 300\nSubtotal: Rent + Food\nTax: 10% of Subtotal\n'
+    'Tax: 10% of Subtotal',
+    ['1,200', '300', '1,500', '150', '150', '1,650'],
+    was: ['1,200', '300', '1,500', '150', '150', '1,500'],
+  ),
+  Note(
+    'Rent: 1200\nFood: 300\nSubtotal: Rent + Food\nTax: 10% of Subtotal\n'
+    'Tax: 10% of Rent',
+    ['1,200', '300', '1,500', '150', '120', '1,650'],
+    was: ['1,200', '300', '1,500', '150', '120', '1,500'],
+  ),
+  Note(
+    'Rent: 1200\nFood: 300\nSubtotal: Rent + Food\nTax: 10% of Subtotal\n'
+    'VAT: 20% of Tax',
+    ['1,200', '300', '1,500', '150', '30', '1,650'],
+    was: ['1,200', '300', '1,500', '150', '30', '1,500'],
+  ),
+  Note(
+    'Rent: 1200\nFood: 300\nSubtotal: Rent + Food\nTax: 10% of Subtotal\n'
+    'VAT 20%',
+    ['1,200', '300', '1,500', '150', null, '1,650'],
+    was: ['1,200', '300', '1,500', '150', null, '1,500'],
+  ),
+  Note(
+    'Rent: €1200\nFood: €300\nSubtotal: Rent + Food\nTax: 10% of Subtotal\n'
+    'VAT 20%',
+    [
+      '1,200.00 EUR',
+      '300.00 EUR',
+      '1,500.00 EUR',
+      '150.00 EUR',
+      '300.00 EUR',
+      '1,950.00 EUR',
+    ],
+    was: [
+      '1,200.00 EUR',
+      '300.00 EUR',
+      '1,500.00 EUR',
+      '150.00 EUR',
+      '330.00 EUR',
+      '1,980.00 EUR',
+    ],
+  ),
+  Note('Rent: 1200\nFood: 300\nSubtotal: Rent + Food\nVAT: 20%', [
+    '1,200',
+    '300',
+    '1,500',
+    null,
+    '1,500',
+  ]),
+  Note('Income: 5000\nSavings: 10% of Income', ['5,000', '500', '5,000']),
+  Note(
+    'Bill: 80\nTip: 15% of Bill\nTip: 15% of Bill',
+    ['80', '12', '12', '92'],
+    was: ['80', '12', '12', '80'],
+  ),
+  Note(
+    'Bill 80\nTip 15% of Bill\nTip 15% of Bill',
+    ['80', '12', '12', '92'],
+    was: ['80', null, null, '80'],
+  ),
+  Note(
+    'Bill: 80\nService charge: 10% of Bill\nService charge: 10% of Bill',
+    ['80', '8', '8', '88'],
+    was: ['80', '8', '8', '80'],
+  ),
+  Note(
+    'Bill: 80\nDiscount: 10% of Bill\nDiscount: 10% of Bill',
+    ['80', '8', '8', '72'],
+    was: ['80', '8', '8', '80'],
+  ),
+  Note(
+    'Rent 1200\nFood 300\nSubtotal: Rent + Food\nSavings 10% of Subtotal',
+    ['1,200', '300', '1,500', '150', '1,500'],
+    was: ['1,200', '300', null, null, '1,500'],
+  ),
+];
+
+/// A line without a colon that shows an amount gives its name to the lines
+/// below, as one with a colon does (KAP-1102): a line uses it when all it
+/// works out is names and numbers the note knows. A sentence stays a
+/// sentence, and a line that shows no amount gives no name. `was` is
+/// 1.42.0.
+const plainNames = <Note>[
+  Note(
+    'Rent 1200\nFood 300\nRent + Food',
+    ['1,200', '300', '1,500', '1,500'],
+    was: ['1,200', '300', null, '1,500'],
+  ),
+  Note(
+    'Rent 1200\nFood 300\nSubtotal = Rent + Food',
+    ['1,200', '300', '1,500', '1,500'],
+    was: ['1,200', '300', null, '1,500'],
+  ),
+  Note(
+    'Rent \$1200\nFood \$300\nRent + Food',
+    ['1,200.00 USD', '300.00 USD', '1,500.00 USD', '1,500.00 USD'],
+    was: ['1,200.00 USD', '300.00 USD', null, '1,500.00 USD'],
+  ),
+  Note(
+    'Apples 3\nPears 4\n(Apples + Pears) / 2',
+    ['3', '4', '3.5', '7'],
+    was: ['3', '4', null, '7'],
+  ),
+  Note(
+    'Run 5 km\nRun + 2',
+    ['5 km', '7 km', '5 km'],
+    was: ['5 km', null, '5 km'],
+  ),
+  Note(
+    'Income 5000\nSavings 10% of Income',
+    ['5,000', '500', '5,000'],
+    was: ['5,000', null, '5,000'],
+  ),
+  Note(
+    'Rent 1200\nRent: 1000\nRent + 1',
+    ['1,200', '1,000', '1,001', '2,200'],
+    was: ['1,200', '1,000', '1,001', '2,200'],
+  ),
+  Note(
+    'Rent: 1000\nRent 1200\nRent + 1',
+    ['1,000', '1,200', '1,001', '2,200'],
+    was: ['1,000', '1,200', '1,001', '2,200'],
+  ),
+  Note(
+    'Rent 1200\nRent 1300\nRent + 1',
+    ['1,200', '1,300', '1,301', '2,500'],
+    was: ['1,200', '1,300', null, '2,500'],
+  ),
+  Note('Rent 1200\nFood 300\nRent + Food is too much', [
+    '1,200',
+    '300',
+    null,
+    '1,500',
+  ]),
+  Note('Rent 1200\nFood 300\nRent - paid', ['1,200', '300', null, '1,500']),
+  Note('Rent 1200\nPay rent', ['1,200', null, '1,200']),
+  Note('Food 300\nRent 1200\nFood and rent', ['300', '1,200', null, '1,500']),
+  Note('Food 300\nFoodstuff + 1', ['300', null, '300']),
+  Note('Food 300\nFood court + 1', ['300', null, '300']),
+  Note('Car insurance 300\ninsurance + 1\nCar + 1', ['300', null, null, '300']),
+  Note('Day 1\nDay 2\nDay 1 + Day 2', [null, null, null, null]),
+  Note('Room 4\nRoom + 1', [null, null, null]),
+  Note('Meeting 12 Jan\nMeeting + 1', [null, null, null]),
+  Note('Call 98450 12345\nCall + 1', [null, null, null]),
+  Note('Bed 140 x 200\nBed + 1', [null, null, null]),
+  Note('Step 1\nStep 2\nStep 1 - Step 2', [null, null, null, null]),
+  Note('Q1 100\nQ2 200\nQ1 + Q2', [null, null, null, null]),
+  Note('Version 2\nVersion + 1', [null, null, null]),
+  Note('☐ Milk 2\n☐ Eggs 12\nMilk + Eggs', [null, null, null, null]),
+];
+
 late CalcEngine engine;
 
 /// [typed] with `Total` under it: what shows beside each of its lines, by
@@ -850,6 +1088,86 @@ void main() {
     test('says what it does when pointed at', () {
       for (final word in ['x', 'at', '@', 'each']) {
         expect(calcKeywordHelp[word], startsWith('Multiplies'), reason: word);
+      }
+    });
+  });
+
+  group('a tax, a service charge or a tip on amounts above it', () {
+    test('counts in the total, and a discount takes off', () {
+      for (final note in charges) {
+        expect(withTotal(note.typed), note.right, reason: note.typed);
+      }
+    });
+
+    test('says why a charge it leaves out adds nothing', () {
+      const above =
+          'Rent: 1200\nFood: 300\nSubtotal: Rent + Food\n'
+          'Tax: 10% of Subtotal\n';
+      expect(
+        note('${above}VAT: 20% of Tax').results[4]?.count?.text,
+        "Not added: tax isn't added on tax",
+      );
+      expect(
+        note('${above}Tax: 10% of Rent').results[4]?.count?.text,
+        'Not added again: this amount is taxed above',
+      );
+      for (final (typed, why) in const [
+        (
+          'Bill: 80\nTip: 15% of Bill\nTip: 15% of Bill',
+          'Not added again: the same tip is above',
+        ),
+        (
+          'Bill 80\nTip 15% of Bill\nTip 15% of Bill',
+          'Not added again: the same tip is above',
+        ),
+        (
+          'Bill: 80\nService charge: 10% of Bill\nService charge: 10% of Bill',
+          'Not added again: the same service charge is above',
+        ),
+        (
+          'Bill: 80\nDiscount: 10% of Bill\nDiscount: 10% of Bill',
+          'Not taken off again: the same discount is above',
+        ),
+      ]) {
+        expect(
+          note('$typed\nTotal').results[2]?.count?.text,
+          why,
+          reason: typed,
+        );
+      }
+    });
+
+    test('and the footer agrees with a Total typed there', () {
+      for (final (typed, total) in const [
+        (
+          'Rent: €1200\nFood: €300\nSubtotal: Rent + Food\nTax: 10% of Subtotal',
+          '1,650.00 EUR',
+        ),
+        (
+          'Rent: €1200\nFood: €300\nSubtotal: Rent + Food\n'
+              'Discount: 10% of Subtotal\nTotal: Subtotal - Discount',
+          '1,350.00 EUR',
+        ),
+        (
+          'Rent: €1200\nFood: €300\nSubtotal: Rent + Food\n'
+              'Discount: 10% of Subtotal',
+          '1,350.00 EUR',
+        ),
+        ('Bill \$80\nTip 15% of Bill', '92.00 USD'),
+        (
+          'Rent: 1200\nFood: 300\nSubtotal: Rent + Food\nTax: 10% of Subtotal',
+          null,
+        ),
+      ]) {
+        expect(note(typed).totalText, total, reason: typed);
+      }
+    });
+  });
+
+  group('a name without a colon', () {
+    test('is used below as a name with a colon is', () {
+      for (final note in plainNames) {
+        expect(withTotal(note.typed), note.right, reason: note.typed);
       }
     });
   });
