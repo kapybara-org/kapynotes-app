@@ -520,7 +520,6 @@ Future<String?> _act(String device, String action) async {
         device,
         action.substring(19),
         answer,
-        touch,
       ),
       _ when action.startsWith('share-sheet:') => _shareFromPhotos(
         device,
@@ -1155,15 +1154,14 @@ Future<String?> _shareFromSafari(
   String device,
   String request,
   Future<String?> Function(String label) answer,
-  Future<String?> Function(int x, int y) touch,
 ) async {
   final [button, mode, ...] = [...request.split('|'), '', ''];
-  final ({String what, int x, int y})? press = switch (button) {
-    'ask' => (what: 'pressing Ask Kapy', x: 201, y: 754),
-    'note' => (what: 'pressing Add to Notes', x: 201, y: 816),
+  final label = switch (button) {
+    'ask' => 'Ask Kapy',
+    'note' => 'Add to Notes',
     _ => null,
   };
-  if (press == null) return 'no button "$button"';
+  if (label == null) return 'no button "$button"';
   final shot = mode == 'dark'
       ? 'share-sheet-link-dark-iphone'
       : 'share-sheet-link-iphone';
@@ -1227,7 +1225,18 @@ Future<String?> _shareFromSafari(
       await Future<void>.delayed(
         const Duration(seconds: 4),
       ).then((_) => _readScreen(device, shot)) ??
-      await touch(press.x, press.y);
+      // A link's sheet keeps its buttons under its tile, wherever that
+      // ends, so they are found by their names.
+      await step('press $label', () async {
+        final named = await answer(label);
+        if (named == null) return null;
+        final felt = await _tapByFeel(
+          device,
+          label,
+          rows: [for (var y = 100; y <= 850; y += 30) y],
+        );
+        return felt == null ? null : '$named; $felt';
+      }, attempts: 1);
   final error = sent ?? await _waitForKapyNotes(device);
   if (error == null) return null;
   await _shareExtensionLog(device);
@@ -1240,7 +1249,11 @@ Future<String?> _shareFromSafari(
 /// up, so a label tap could not find anything on it. What AXe gives for a
 /// point is the element there with everything inside it, so [label] inside it
 /// is tapped at the middle of its own frame, once a look there finds it.
-Future<String?> _tapByFeel(String device, String label) async {
+Future<String?> _tapByFeel(
+  String device,
+  String label, {
+  List<int>? rows,
+}) async {
   bool named(Map<String, dynamic>? node) => node?['AXLabel'] == label;
   Rectangle<num>? frameOf(Map<String, dynamic>? node) =>
       switch (node?['frame']) {
@@ -1285,10 +1298,12 @@ Future<String?> _tapByFeel(String device, String label) async {
   // An iPhone's share sheet has its row of apps about two thirds down,
   // under what is shared, so the rows from there down are read first. A
   // cell there is 82 points wide, so a look every 80 across finds each.
-  for (final y in [
-    for (var y = 610; y <= 850; y += 30) y,
-    for (var y = 580; y >= 400; y -= 30) y,
-  ]) {
+  for (final y
+      in rows ??
+          [
+            for (var y = 610; y <= 850; y += 30) y,
+            for (var y = 580; y >= 400; y -= 30) y,
+          ]) {
     for (var x = 20; x <= 380; x += 80) {
       if (DateTime.now().isAfter(until)) {
         return 'no $label by feel in 90 s, up to $x,$y$seen';
