@@ -67,6 +67,8 @@ final class ShareViewController: UIViewController {
   private var tiles: [UIView] = []
   /// Whether one file is shown, alone on the stage.
   private var single = false
+  /// The buttons held at the bottom edge, which a link alone lets go of.
+  private var atBottom: NSLayoutConstraint?
 
   /// Where Kapy Notes puts what is shared, as share.json says it
   /// (lib/core/share_inbox.dart).
@@ -214,6 +216,8 @@ final class ShareViewController: UIViewController {
       view.addSubview(part)
     }
     let guide = view.safeAreaLayoutGuide
+    let atBottom = actions.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -16)
+    self.atBottom = atBottom
     NSLayoutConstraint.activate([
       bar.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 20),
       bar.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -20),
@@ -224,7 +228,8 @@ final class ShareViewController: UIViewController {
       stage.bottomAnchor.constraint(equalTo: actions.topAnchor, constant: -16),
       actions.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 20),
       actions.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -20),
-      actions.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -16),
+      actions.bottomAnchor.constraint(lessThanOrEqualTo: guide.bottomAnchor, constant: -16),
+      atBottom,
     ])
     stage.heightAnchor.constraint(greaterThanOrEqualToConstant: 0).isActive = true
 
@@ -733,6 +738,16 @@ final class ShareViewController: UIViewController {
       let snug = tile.heightAnchor.constraint(equalTo: lines.heightAnchor, constant: 2 * inset)
       snug.priority = UILayoutPriority(301)
       snug.isActive = true
+    }
+    if single, link != nil {
+      // A link's title and address, no taller than they are, with the
+      // buttons right under them and the room left over below the buttons,
+      // so the tile never reads as a page that didn't load.
+      for line in lines.arrangedSubviews {
+        line.setContentHuggingPriority(.defaultHigh, for: .vertical)
+      }
+      atBottom?.isActive = false
+      stage.heightAnchor.constraint(equalTo: tile.heightAnchor).isActive = true
     }
     tile.accessibilityLabel = spoken.joined(separator: ", ")
     tile.isAccessibilityElement = true
