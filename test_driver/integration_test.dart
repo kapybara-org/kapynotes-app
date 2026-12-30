@@ -566,6 +566,7 @@ Future<String?> _act(String device, String action) async {
   }
   return switch (action) {
     'keyboard-shown' => _keyboardShown(device),
+    'system-dialog' => _putAwaySystemDialog(device),
     'forged-share' => adb([
       'am',
       'start',
@@ -796,6 +797,36 @@ Future<String?> _keyboardShown(String device) async {
     r'mInputShown=(true|false)',
   ).firstMatch('${state.stdout}')?.group(1);
   return shown == 'true' ? null : 'the input method says mInputShown=$shown';
+}
+
+/// Presses Wait on Android's own "isn't responding" dialog when one of another
+/// app's, such as System UI's, holds the focus on [device], with a warning in
+/// the run's log. By key, since a press waits for the app that isn't
+/// responding; the first Tab lands on Close app, the second on Wait. Kapy
+/// Notes' own dialog is left up. Null once no such dialog holds the focus.
+Future<String?> _putAwaySystemDialog(String device) async {
+  final dialog = RegExp(
+    r'mCurrentFocus=.*Application Not Responding: ([\w.:]+)',
+  );
+  String? app;
+  for (var attempt = 0; attempt < 3; attempt++) {
+    final windows = await _adbShell(device, ['dumpsys', 'window']);
+    app = dialog.firstMatch('${windows.stdout}')?.group(1);
+    if (app == null || app.startsWith(_app)) return null;
+    stdout.writeln(
+      "::warning::Android's \"$app isn't responding\" dialog held the focus; "
+      'pressing Wait',
+    );
+    await _adbShell(device, [
+      'input',
+      'keyevent',
+      'KEYCODE_TAB',
+      'KEYCODE_TAB',
+      'KEYCODE_ENTER',
+    ]);
+    await Future<void>.delayed(const Duration(seconds: 1));
+  }
+  return 'the dialog for $app stayed up';
 }
 
 /// Runs `adb shell` on [device], and returns its output and how it ended.
