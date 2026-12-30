@@ -550,7 +550,6 @@ const _recordWords = [
   'start recording',
   'record the room',
   'record call',
-  'meeting notes',
 ];
 
 /// What someone might type for the recording under way's two commands.

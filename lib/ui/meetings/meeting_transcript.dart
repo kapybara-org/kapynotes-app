@@ -378,11 +378,13 @@ class _PlayerRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final playing = player.playing;
-    final length = player.lengthMs;
+    // Beside the sound, the sound's own time: a stretch off the record isn't
+    // in it, and the bar and the clock go on past it where the sound does.
+    final length = player.soundMs;
     final touch = !AppPlatform.hasPointer;
     return ValueListenableBuilder<int>(
       valueListenable: player.position,
-      builder: (context, position, _) => Row(
+      builder: (context, at, _) => Row(
         spacing: 10,
         children: [
           IconButton.filled(
@@ -407,7 +409,7 @@ class _PlayerRow extends StatelessWidget {
                 LayoutBuilder(
                   builder: (context, box) {
                     void seekTo(double dx) => unawaited(
-                      player.seek((dx / box.maxWidth * length).round()),
+                      player.seekSound((dx / box.maxWidth * length).round()),
                     );
                     return GestureDetector(
                       behavior: HitTestBehavior.opaque,
@@ -419,7 +421,9 @@ class _PlayerRow extends StatelessWidget {
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(2),
                             child: LinearProgressIndicator(
-                              value: length == 0 ? 0 : position / length,
+                              value: length == 0
+                                  ? 0
+                                  : player.soundAt(at) / length,
                               minHeight: 4,
                               backgroundColor: palette.controlBackground,
                               color: palette.textSecondary,
@@ -431,7 +435,7 @@ class _PlayerRow extends StatelessWidget {
                   },
                 ),
                 Text(
-                  '${meetingClock(position)} of ${meetingClock(length)}',
+                  '${meetingClock(player.soundAt(at))} of ${meetingClock(length)}',
                   style: chromeStyle(
                     size: 12,
                     line: 16,

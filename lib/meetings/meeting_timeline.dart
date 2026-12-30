@@ -73,6 +73,16 @@ String _quote(String text) {
   return '${(space > meetingQuoteMax ~/ 2 ? cut.substring(0, space) : cut).trimRight()}…';
 }
 
+/// How long [ref]'s sound is: the meeting's length without the stretches
+/// nothing was recorded, off the record or asleep.
+int meetingSoundMs(NoteMeetingRef ref) {
+  var off = 0;
+  for (final (_, length) in ref.gaps) {
+    off += length;
+  }
+  return (ref.durationMs - off).clamp(0, ref.durationMs);
+}
+
 /// "8 sec", "3 min", "1 hr 12 min".
 String meetingSpan(int ms) {
   final seconds = (ms / 1000).round();

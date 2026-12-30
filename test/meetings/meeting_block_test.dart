@@ -12,6 +12,7 @@ import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/meetings/meeting_folder.dart';
 import 'package:kapy_notes/meetings/meeting_player.dart';
+import 'package:kapy_notes/meetings/meeting_timeline.dart';
 import 'package:kapy_notes/ui/meetings/meeting_block.dart';
 import 'package:kapy_notes/ui/meetings/meeting_transcript.dart';
 import 'package:material_ui/material_ui.dart';
@@ -555,6 +556,26 @@ void main() {
       expect(opened.transcripts, [('n', null)]);
     });
 
+    testWidgets('says how long the sound is, without the time off the '
+        'record (KAP-1092)', (tester) async {
+      final half = NoteMeetingRef(
+        offset: 0,
+        hash: 'meeting-20270108T101500-a9ee088e',
+        key: Uint8List(32),
+        startedAt: DateTime(2027, 1, 8, 10, 15).millisecondsSinceEpoch,
+        durationMs: 30 * 60000,
+        stage: MeetingNoteStage.done,
+        gaps: const [(5 * 60000, 20 * 60000)],
+        device: _device,
+      );
+      expect(meetingSoundMs(half), 10 * 60000);
+      await pump(
+        tester,
+        MeetingRecordedChip(ref: half, noteId: 'n', phone: false),
+      );
+      expect(find.text('Recording · 10 min'), findsOneWidget);
+    });
+
     test('due days read as a person says them', () {
       final today = DateTime(2027, 1, 8);
       expect(meetingDue('2027-01-08', today), 'Today');
@@ -677,10 +698,13 @@ void main() {
       });
     });
 
-    testWidgets('plays from a line, in meeting time', (tester) async {
+    testWidgets('plays from a line, in meeting time; beside the sound, the '
+        'sound\'s own length and place, the stretch nothing was recorded '
+        'left out (KAP-1092)', (tester) async {
       await pump(tester, panel(_ref(), tracks: tracks()));
       await tester.pumpAndSettle();
-      expect(find.text('0:00 of 0:58'), findsOneWidget);
+      // 58.7 s of meeting, 50 s of sound: 8.5 s weren't recorded.
+      expect(find.text('0:00 of 0:50'), findsOneWidget);
       await tester.tap(find.text('Agreed. I’ll confirm with them on Monday.'));
       await tester.pump();
       expect(backend.plays, 1);
@@ -688,11 +712,23 @@ void main() {
         backend.seeks.last,
         const Duration(milliseconds: 20096 + 30110 - 28826),
       );
+      // The line said 30.1 s into the meeting is 21.4 s into the sound.
+      expect(find.text('0:21 of 0:50'), findsOneWidget);
       backend.positionController.add(
-        const Duration(milliseconds: 20096 + 2000),
+        const Duration(milliseconds: 20096 + 3000),
       );
       await tester.pump();
-      expect(find.text('0:30 of 0:58'), findsOneWidget);
+      await tester.pump();
+      // 23 s into the sound, 31.8 s into the meeting: the place goes on past
+      // the join where the sound does, with no jump.
+      expect(find.text('0:23 of 0:50'), findsOneWidget);
+
+      // Halfway along the bar is halfway through the sound: 25 s, past the
+      // join, 4.9 s into the second piece.
+      final bar = find.byType(LinearProgressIndicator);
+      await tester.tapAt(tester.getCenter(bar));
+      await tester.pump();
+      expect(backend.seeks.last, const Duration(milliseconds: 25000));
     });
 
     testWidgets('opened at a moment, it starts there', (tester) async {

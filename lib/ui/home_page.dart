@@ -59,6 +59,7 @@ import '../meetings/meeting_placement.dart'
     show meetingTodoAt, meetingTodoWords;
 import '../audio/linux_voice_player.dart';
 import 'add_todos_ask.dart';
+import 'meeting_commands.dart';
 import 'meetings/meeting_block.dart';
 import 'meetings/meeting_transcript.dart';
 import '../export/note_export.dart';
@@ -9216,15 +9217,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _toggleFocusMode();
       case RecordMeetingChoice():
         if (widget.meetingControl case final control?) {
-          unawaited(_recordByHand(control));
+          unawaited(recordMeetingByHand(control));
         }
       case OffTheRecordChoice():
         if (widget.meetingControl case final control?) {
-          unawaited(
-            control.recorder.value is OffTheRecord
-                ? control.resume()
-                : control.offTheRecord(),
-          );
+          unawaited(offTheRecordByHand(control));
         }
       case StopRecordingChoice():
         unawaited(widget.meetingControl?.stop());
@@ -11626,7 +11623,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       MacMenuItem(
         'recordMeeting',
         'Record Meeting',
-        onChoose: recording ? null : () => unawaited(_recordByHand(control)),
+        onChoose: recording
+            ? null
+            : () => unawaited(recordMeetingByHand(control)),
       ),
       MacMenuItem(
         'offTheRecord',
@@ -11663,16 +11662,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             : null,
       ),
     ];
-  }
-
-  /// Records a meeting now, from a menu, with or without a call: one that
-  /// can't start says so on the control, as it does from the question.
-  Future<void> _recordByHand(MeetingControl control) async {
-    try {
-      await control.record();
-    } on MeetingAudioException {
-      return;
-    }
   }
 
   /// Split Here from the menu bar: a recording that can't go on says so on

@@ -50,9 +50,11 @@ import 'sync/device_name.dart';
 import 'meetings/meeting_prefs.dart';
 import 'meetings/meeting_recorder.dart';
 import 'meetings/meeting_rules.dart';
+import 'meetings/meeting_timeline.dart';
 import 'meetings/platform_meeting_audio.dart';
 import 'core/meeting_control_panel.dart';
 import 'ui/meeting_control.dart';
+import 'ui/meeting_commands.dart';
 import 'ui/meeting_notification.dart';
 import 'speech/apple_summarizer.dart';
 import 'speech/apple_transcriber.dart';
@@ -1151,16 +1153,6 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     unawaited(widget.notes.sweepBlobs());
   }
 
-  /// Records a meeting now, from the tray's menu: one that can't start says
-  /// so on the control, as it does from the question.
-  Future<void> _recordByHand(MeetingControl control) async {
-    try {
-      await control.record();
-    } on MeetingAudioException {
-      return;
-    }
-  }
-
   /// Ends any recording, then flushes. The order matters: the recording has
   /// to become a ref in a note *before* the note is written to disk.
   /// Watches for calls. Where the live control can be shown, asks about
@@ -1281,12 +1273,8 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     widget.desktopIntegration?.summonInstead = _openReadyMeeting;
     widget.desktopIntegration?.showRecording(
       recorder,
-      record: () => unawaited(_recordByHand(control)),
-      offTheRecord: () => unawaited(
-        recorder.value is OffTheRecord
-            ? control.resume()
-            : control.offTheRecord(),
-      ),
+      record: () => unawaited(recordMeetingByHand(control)),
+      offTheRecord: () => unawaited(offTheRecordByHand(control)),
       stop: () => unawaited(control.stop()),
     );
     recorder.addListener(() => _onMeetingRecorder(recorder, writer));
@@ -1457,7 +1445,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
               : NotesReady(
                   noteId: noteId,
                   title: about.title,
-                  length: Duration(milliseconds: ref.durationMs),
+                  length: Duration(milliseconds: meetingSoundMs(ref)),
                   todos: ref.outline?.todos.length ?? 0,
                   holds: ref.outline != null
                       ? NotesHold.notes

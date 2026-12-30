@@ -449,11 +449,13 @@ class MeetingNotification {
         urgency: NoticeUrgency.critical,
         resident: true,
       ),
+    // A recording asks nothing: its banner goes after its few seconds, as
+    // a normal one does, and leaves it in the list with Off the record and
+    // Stop, never over the window's top (KAP-1092). What asks stays up.
     ControlStarted(:final line, :final unwritten) => DesktopNotice(
       title: 'Recording',
       body: _withUnwritten(line == null ? '' : 'Line copied', unwritten),
       actions: const [('off-the-record', 'Off the record'), ('stop', 'Stop')],
-      urgency: NoticeUrgency.critical,
       resident: true,
     ),
     ControlStillThere(:final inCall, :final stopsAt) => DesktopNotice(
@@ -477,7 +479,6 @@ class MeetingNotification {
       actions: live.offTheRecord
           ? const [('resume', 'Resume'), ('stop', 'Stop')]
           : const [('off-the-record', 'Off the record'), ('stop', 'Stop')],
-      urgency: NoticeUrgency.critical,
       resident: true,
     ),
     ControlFailed(:final error, :final splitKept) => DesktopNotice(
@@ -529,6 +530,15 @@ class MeetingNotification {
     if (_id == 0 && !await notifications.allowed()) {
       _shown = null;
       return _unseen(face);
+    }
+    // GNOME keeps a notification's banner as it first came: a critical one
+    // replaced by one that asks nothing would stay over the window's top,
+    // and one that asks wouldn't come forward. One whose urgency changes
+    // comes as a new notification, in place of the one before.
+    if (_id != 0 && _shown?.urgency != notice.urgency) {
+      final before = _id;
+      _id = 0;
+      await notifications.close(before);
     }
     try {
       _id = await notifications.show(notice, replaces: _id);

@@ -356,6 +356,9 @@ void main() {
       await pumpMenu(tester, recording: recorder);
       await type(tester, 'record');
       expect(row('Record meeting'), findsOneWidget);
+      // By how its names start, as every action is: not by a word inside.
+      await type(tester, 'meeting');
+      expect(row('Record meeting'), findsNothing);
       await type(tester, 'stop');
       expect(row('Stop recording'), findsNothing);
 
