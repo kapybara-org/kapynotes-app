@@ -18,6 +18,7 @@ import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/ui/instant_capture.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_attach.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -1179,6 +1180,92 @@ void main() {
   });
 
   group('what was unsent before a share', () {
+    /// A question asked from the bar while Kapy answers, with `unsent` left
+    /// in the sheet's field over the chat `Trip`, or over a new question
+    /// without [inChat].
+    Future<void> leaveInSheet(WidgetTester tester, {bool inChat = true}) async {
+      final at = DateTime(2026, 12, 20);
+      final trip = KapyChat(
+        id: 'trip',
+        title: 'Trip',
+        createdAt: at,
+        updatedAt: at,
+        model: ai.model,
+      );
+      ai.chatList = [trip];
+      notes.create(body: 'Groceries');
+      await _pump(tester);
+      final back = find.byKey(const ValueKey('note-back'));
+      if (back.evaluate().isNotEmpty) {
+        await tester.tap(back);
+        await tester.pumpAndSettle();
+      }
+      await openAskBox(tester);
+      await tester.enterText(askField, 'Plan the trip');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pumpAndSettle();
+      ai.set(answering: false, current: inChat ? trip : null);
+      await tester.pumpAndSettle();
+      await _leaveUnsent(tester, 'And the hotel?', 'old');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(_panel, findsNothing);
+      ai.set(answering: true);
+      await openAskBox(tester);
+    }
+
+    testWidgets('stays out of what the ask box holds while Kapy answers, '
+        'which keeps its words and files together', (tester) async {
+      addTearDown(() => debugKapyAttachPicker = null);
+      await leaveInSheet(tester);
+      debugKapyAttachPicker = (context, source) async => [XFile('/tmp/a')];
+      ai.attachBatches.add(_picture('box'));
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-attach')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Photos'));
+      await tester.pumpAndSettle();
+      await tester.enterText(askField, 'And trains?');
+      await tester.tap(find.byKey(const ValueKey('kapy-ask-send')));
+      await tester.pumpAndSettle();
+
+      expect(_typed(tester), 'And trains?');
+      expect(_chip('box'), findsOneWidget);
+      expect(_chip('old'), findsNothing);
+      expect(ai.letGoOf, isEmpty);
+
+      ai.set(answering: false);
+      await tester.pumpAndSettle();
+      await _press(tester, 'kapy-ai-send');
+      expect(ai.askedAttached.last.map((file) => file.hash), ['box']);
+
+      // The older one is back on going back to its chat.
+      ai.newChat();
+      await tester.pumpAndSettle();
+      ai.openChat('trip');
+      await tester.pumpAndSettle();
+      expect(_typed(tester), 'And the hotel?');
+      expect(_chip('old'), findsOneWidget);
+    });
+
+    testWidgets('in a new question stays out of words the ask box holds', (
+      tester,
+    ) async {
+      await leaveInSheet(tester, inChat: false);
+      await tester.enterText(askField, 'And trains?');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pumpAndSettle();
+
+      expect(_typed(tester), 'And trains?');
+      expect(_chip('old'), findsNothing);
+
+      ai.set(answering: false);
+      await tester.pumpAndSettle();
+      await _press(tester, 'kapy-ai-send');
+      await _press(tester, 'kapy-ai-new-chat');
+      expect(_typed(tester), 'And the hotel?');
+      expect(_chip('old'), findsOneWidget);
+    });
+
     testWidgets('on a phone, a photo shared and closed unsent is not sent '
         'with the next one', (tester) async {
       notes.create(body: 'Groceries');

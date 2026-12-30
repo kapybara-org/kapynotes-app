@@ -167,28 +167,32 @@ class KapyAiPanelController extends ChangeNotifier {
   KapyAttachDraft get attachments => _attachments;
   var _attachments = KapyAttachDraft();
 
-  /// The questions set aside for what was shared, by the chat each was
+  /// The questions set aside to make way for another, by the chat each was
   /// written in, null for a new one, the latest last. Kept in memory only.
   final _aside = <String?, List<_Unsent>>{};
 
   /// The chat the composer was last on, null on a new question.
   String? _composingIn;
 
-  /// Whether the new question is one a share opened, which takes nothing back
-  /// until it has been put away.
-  bool _shared = false;
+  /// Whether the composer made way for another question, which takes nothing
+  /// back until it has been put away.
+  bool _madeWay = false;
 
   bool get _hasUnsent =>
       composer.text.trim().isNotEmpty ||
       !_attachments.isEmpty ||
       _mentions.isNotEmpty;
 
-  /// Leaves the composer empty for what was just shared, on a new question.
-  /// What was unsent there waits with its chat.
-  void setUnsentAside() {
-    _keep(_composingIn);
-    _composingIn = null;
-    _shared = true;
+  /// Leaves the composer empty, on [chatId]'s chat or on a new question, for
+  /// a question of its own: something shared, a recap's Ask, or one the ask
+  /// box could not ask yet. What was unsent there waits with its chat, except
+  /// one already being written about [keeping] in a new question.
+  void setUnsentAside({String? chatId, RecapPeriod? keeping}) {
+    if (keeping == null || _composingIn != null || _period != keeping) {
+      _keep(_composingIn);
+    }
+    _composingIn = chatId;
+    _madeWay = true;
     notifyListeners();
   }
 
@@ -200,7 +204,7 @@ class KapyAiPanelController extends ChangeNotifier {
     if (chatId == left) return;
     _composingIn = chatId;
     if (chatId != null) {
-      _shared = false;
+      _madeWay = false;
       _bringBack(chatId, from: left, quietly: quietly);
     }
   }
@@ -210,8 +214,8 @@ class KapyAiPanelController extends ChangeNotifier {
   /// a new question.
   void newQuestion({bool byHand = false, bool quietly = false}) {
     turnTo(null);
-    if (byHand) _shared = false;
-    if (!_shared && !_hasUnsent) {
+    if (byHand) _madeWay = false;
+    if (!_madeWay && !_hasUnsent) {
       _bringBack(null, from: null, quietly: quietly);
     }
   }
@@ -244,7 +248,7 @@ class KapyAiPanelController extends ChangeNotifier {
     _mentions
       ..clear()
       ..addAll(unsent.mentions);
-    _period ??= unsent.period;
+    _period = unsent.period;
     if (!quietly) notifyListeners();
   }
 
@@ -260,7 +264,7 @@ class KapyAiPanelController extends ChangeNotifier {
     if (!_open) return;
     _open = false;
     _large = false;
-    _shared = false;
+    _madeWay = false;
     ChangeWash.letGo();
     notifyListeners();
   }
