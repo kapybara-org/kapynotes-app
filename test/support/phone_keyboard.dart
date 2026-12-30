@@ -41,7 +41,8 @@ String noteLines(int count) =>
     [for (var i = 1; i <= count; i++) 'Line $i of the note'].join('\n');
 
 /// The editor as a phone shows it, with the keyboard up and the caret at
-/// [caret], in a hidden note's while [keyboardLearns] says not.
+/// [caret], in a hidden note's while [keyboardLearns] says not. Two fingers
+/// change [textScale], when it is given.
 Future<NoteDriver> openOnPhone(
   WidgetTester tester,
   String body,
@@ -49,6 +50,8 @@ Future<NoteDriver> openOnPhone(
   ValueListenable<bool>? keyboardLearns,
   int Function()? kapyPeekToday,
   bool readOnly = false,
+  ValueNotifier<double>? textScale,
+  Widget Function(Widget editor)? around,
 }) async {
   AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
   addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -56,29 +59,37 @@ Future<NoteDriver> openOnPhone(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final engine = CalcEngine();
+  final learns = keyboardLearns ?? ValueNotifier(true);
+  final scale = textScale ?? ValueNotifier(1.0);
   await tester.pumpWidget(
     MaterialApp(
       theme: KapyTheme.dark(),
       actions: {...WidgetsApp.defaultActions, ...touchUnfocusActions},
       home: Scaffold(
-        body: ValueListenableBuilder<bool>(
-          valueListenable: keyboardLearns ?? ValueNotifier(true),
-          builder: (context, learns, _) => NoteEditor(
-            noteId: 'phone-keyboard',
-            keyboardLearns: learns,
-            cursorPeekDay: kapyPeekToday == null
-                ? null
-                : KapyPeekDay.cursor(_MemoryStore(), today: kapyPeekToday),
-            initialBody: body,
-            readOnly: readOnly,
-            engine: engine,
-            highlighter: Highlighter(engine.registry),
-            resultsVisible: true,
-            markdownEnabled: true,
-            onDocumentChanged: (_, _, _, _) {},
-            onSettingsPressed: () {},
-            shortcuts: ShortcutPrefs(_MemoryStore())..load(),
-            writingFont: WritingFont.handwritten,
+        body: ListenableBuilder(
+          listenable: Listenable.merge([learns, scale]),
+          builder: (context, _) => (around ?? (editor) => editor)(
+            NoteEditor(
+              noteId: 'phone-keyboard',
+              keyboardLearns: learns.value,
+              editorTextScale: scale.value,
+              onEditorTextScaleChanged: textScale == null
+                  ? null
+                  : (value) => textScale.value = value,
+              cursorPeekDay: kapyPeekToday == null
+                  ? null
+                  : KapyPeekDay.cursor(_MemoryStore(), today: kapyPeekToday),
+              initialBody: body,
+              readOnly: readOnly,
+              engine: engine,
+              highlighter: Highlighter(engine.registry),
+              resultsVisible: true,
+              markdownEnabled: true,
+              onDocumentChanged: (_, _, _, _) {},
+              onSettingsPressed: () {},
+              shortcuts: ShortcutPrefs(_MemoryStore())..load(),
+              writingFont: WritingFont.handwritten,
+            ),
           ),
         ),
       ),

@@ -657,6 +657,30 @@ void main() {
     expect(prefs.editorTextScale, LayoutPrefs.defaultEditorTextScale);
   });
 
+  test('a size a pinch left between two steps is kept, and the steps go on '
+      'to the next whole one (KAP-1107)', () {
+    final store = _MemoryStore();
+    final prefs = LayoutPrefs(store)..load();
+    prefs.editorTextScale = 1.1283;
+    expect(prefs.editorTextScale, 1.13);
+    expect((LayoutPrefs(store)..load()).editorTextScale, 1.13);
+
+    prefs.increaseEditorTextSize();
+    expect(prefs.editorTextScale, 1.2);
+    prefs.editorTextScale = 1.13;
+    prefs.decreaseEditorTextSize();
+    expect(prefs.editorTextScale, 1.1);
+    prefs.decreaseEditorTextSize();
+    expect(prefs.editorTextScale, 1);
+
+    prefs.editorTextScale = 1.79;
+    prefs.increaseEditorTextSize();
+    expect(prefs.editorTextScale, LayoutPrefs.maxEditorTextScale);
+    prefs.editorTextScale = 0.81;
+    prefs.decreaseEditorTextSize();
+    expect(prefs.editorTextScale, LayoutPrefs.minEditorTextScale);
+  });
+
   test('app text size keeps the device accessibility scale', () {
     final scaler = AppTextSize.large.applyTo(const TextScaler.linear(1.5));
 
