@@ -699,7 +699,9 @@ void main() {
   }
 
   /// A computer's window at 1280 by 800; the toolbar row is its title bar.
-  Future<void> window() async {
+  /// The app is told that size too: a Mac can keep drawing at the old one
+  /// when the window is resized under a test.
+  Future<void> window(WidgetTester tester) async {
     if (!_computer) return;
     await windowManager.ensureInitialized();
     await windowManager.setTitleBarStyle(
@@ -709,6 +711,9 @@ void main() {
     await windowManager.setSize(const Size(1280, 800));
     await windowManager.center();
     await windowManager.focus();
+    tester.view.physicalSize =
+        const Size(1280, 800) * tester.view.devicePixelRatio;
+    addTearDown(tester.view.resetPhysicalSize);
   }
 
   Future<void> open(
@@ -716,7 +721,7 @@ void main() {
     AppearanceMode look = AppearanceMode.light,
     bool week = true,
   }) async {
-    await window();
+    await window(tester);
     await tester.pumpWidget(await _app(look: look, week: week));
     await tester.pumpAndSettle(const Duration(seconds: 1));
     await keyboardDown(tester);
@@ -760,6 +765,13 @@ void main() {
     await tester.pumpAndSettle(const Duration(seconds: 1));
     expect(tester.takeException(), isNull, reason: capture);
     if (!_computer) expect(key('kapy-talk'), findsNothing, reason: capture);
+    if (_computer) {
+      expect(
+        tester.binding.renderViews.first.paintBounds.size,
+        const Size(1280, 800) * tester.view.devicePixelRatio,
+        reason: capture,
+      );
+    }
     await screenshot(_computer ? capture : '$_form-$capture', device: true);
   }
 
