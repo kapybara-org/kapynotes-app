@@ -59,6 +59,7 @@ on:
   push:
     branches:
       - kapy116/mac-check-142
+      - kapy116/mac-check-142-c
 
 permissions:
   actions: read
@@ -1430,7 +1431,7 @@ jobs:
           calls
 
       - name: What's new in 1.42.0
-        if: always()
+        if: always() && env.ONLY_NEW != '1'
         shell: bash
         timeout-minutes: 30
         env:
@@ -1556,6 +1557,117 @@ jobs:
           else line "Kapy AI: no recap reachable on this fresh profile ('${rc}'); left out"; fi
           line "Make a post: left out: it needs an account, and this rig doesn't sign in"
           { declare -f; declare -p O app exe start cdir deadline sys_db user_db mine others wg; } > /tmp/k116-state.sh
+
+      - name: What's new in 1.42.0, the rest
+        if: always() && env.ONLY_NEW == '1'
+        shell: bash
+        timeout-minutes: 20
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          set +e -o pipefail
+          source /tmp/k116-state.sh
+          exec > >(tee -a "$O/run.txt") 2>&1
+          step "8c. What's new in 1.42.0, the rest: by hand from the menu bar menu, Calendar's sidebar, the calculator, Kapy AI"
+          F="$O/new"; mkdir -p "$F"
+          fpic() { away; shot "new/$1"; }
+          fdump() { AX_MAX=5000 ax dump > "$F/$1-ax.txt"; }
+          line() { echo "new: $*" | tee -a "$GITHUB_STEP_SUMMARY" "$F/results.txt"; }
+          now_e() { perl -MTime::HiRes=time -e 'printf "%.1f", time'; }
+          cdir="$HOME/Library/Containers/com.kapybara.kapynotes/Data/Library/Application Support/com.kapybara.kapynotes"
+          lastmeeting() { find "$HOME/Library/Containers/com.kapybara.kapynotes" -type f -name meeting.json -path '*meetings/*' 2>/dev/null | while IFS= read -r f; do echo "$(stat -f %m "$f") $(dirname "$f")"; done | sort -n | tail -1 | cut -d' ' -f2-; }
+          cat > /tmp/notecheck.py <<'PY'
+          import json, os, sys
+          cdir, folder = sys.argv[1], sys.argv[2]
+          b = os.path.basename(folder.rstrip('/'))
+          def load(name):
+              try:
+                  with open(os.path.join(cdir, name)) as f:
+                      return json.load(f)
+              except Exception:
+                  return {}
+          mn = load('meeting-notes.json')
+          ent = [e for e in mn.get('meetingNotes.v1', []) if isinstance(e, dict) and str(e.get('folder', '')).rstrip('/').endswith(b)]
+          print(f"entry {'yes' if ent else 'no'}{(', title ' + repr(ent[0].get('title'))) if ent else ''}")
+          PY
+          allow() { for p in UserNotificationCenter CoreServicesUIAgent tccd universalAccessAuthWarn; do pgrep -x "$p" >/dev/null || continue
+              for b in Allow OK "Allow While Using App"; do osa "tell application \"System Events\" to tell process \"$p\" to click button \"$b\" of window 1" >/dev/null && { echo "   clicked $b in $p"; return 0; }; done; done; return 1; }
+          ctl() { for t in 'Off the record, ' 'Recording, ' 'kept in a note' 'Writing' 'written down'; do r=$(ax find "$t" 2>/dev/null | grep -v AXMenuItem | head -1) && { echo "$r" | cut -c1-110; return 0; }; done; echo none; }
+          waitctl() { local i r; for i in $(seq 1 ${2:-10}); do allow >/dev/null 2>&1; r=$(ax find "$1" 2>/dev/null | grep -v AXMenuItem | head -1) && { echo "$r" | cut -c1-110; return 0; }; sleep 1; done; return 1; }
+          me_say() { say -v Samantha -a 'BlackHole 2ch' "$1" 2>/dev/null || say -a 'BlackHole 2ch' "$1"; }
+          tag() { echo "$1" | tr ' ' '-'; }
+          tray() { # the menu bar icon's menu: shown, then its item chosen by typing its name, as a keyboard user can
+            front; osa 'tell application "System Events" to tell process "Kapy Notes" to perform action "AXShowMenu" of menu bar item 1 of menu bar 2' >/dev/null; sleep 1.5
+            shot "new/tray-$(tag "$1")"; typed "$1"; sleep 0.8; code 36; sleep 2; echo "   menu bar icon's menu: typed '$1', Return"; }
+          notemenu() { local r; r=$(osa "tell application \"System Events\" to tell process \"Kapy Notes\" to click menu item \"$1\" of menu 1 of menu bar item \"Note\" of menu bar 1"); echo "   Note menu: '$1': ${r:-clicked}" | cut -c1-160; sleep 2; }
+          noteitems() { osa 'tell application "System Events" to tell process "Kapy Notes" to get name of every menu item of menu 1 of menu bar item "Note" of menu bar 1' | tr '\n' ' ' | cut -c1-300; }
+
+          pgrep -x "$exe" >/dev/null || { open -a "$app" >/dev/null 2>&1 & sleep 12; }
+          front; code 53; sleep 1; ax xpress Notes >/dev/null 2>&1; sleep 2
+          se 'set position of window 1 to {0, 31}' >/dev/null; se 'set size of window 1 to {1100, 760}' >/dev/null; sleep 2
+          /tmp/ax at 500 300 >/dev/null; sleep 1
+          line "the Note menu: $(noteitems)"
+
+          echo "-- A meeting recorded by hand from the menu bar icon's menu, no call running"
+          route=tray; tray 'Record Meeting'; r0=$(now_e)
+          rec=$(waitctl 'Recording, ' 20)
+          if [ -z "$rec" ]; then code 53; sleep 1; route='Note menu'; echo "   no recording from the icon's menu; the Note menu"; notemenu 'Record Meeting'; r0=$(now_e); rec=$(waitctl 'Recording, ' 20); fi
+          fpic b1-recording
+          line "by hand, $route: Record Meeting: ${rec:-NO recording}"
+          me_say "Morning, this is a meeting recorded by hand from the menu bar."; me_say "We will plan the spring launch today."
+          if [ "$route" = tray ]; then tray 'Off the Record'; else notemenu 'Off the Record'; fi
+          off=$(waitctl 'Off the record' 8); t_off=$(now_e); fpic b2-off
+          line "by hand, $route: Off the Record: ${off:-NOT off}"
+          me_say "This secret part about the warehouse budget must stay out."; sleep 8
+          if [ "$route" = tray ]; then tray 'Resume Recording'; else notemenu 'Off the Record'; fi
+          back=$(waitctl 'Recording, ' 8); t_on=$(now_e)
+          line "by hand, $route: Resume: ${back:-NOT back}"
+          me_say "Back on the record, the launch moves to April."; sleep 2
+          if [ "$route" = tray ]; then tray 'Stop Recording'; else notemenu 'Stop Recording'; fi
+          t_stop=$(now_e)
+          on=$(perl -e "printf '%.0f', ($t_stop - $r0) - ($t_on - $t_off)")
+          line "by hand, $route: $(perl -e "printf '%.0f', $t_stop - $r0") s from Record to Stop, $(perl -e "printf '%.0f', $t_on - $t_off") s off the record, $on s on it"
+          for i in $(seq 1 40); do ax find 'kept in a note' >/dev/null 2>&1 && break; sleep 1; done
+          line "by hand: the control after Stop: $(ctl)"
+          sleep 4; mf=$(lastmeeting)
+          line "by hand: the note on disk: $(python3 -I /tmp/notecheck.py "$cdir" "$mf")"
+          tracks=$(for t in room call; do [ -f "$mf/$t.m4a" ] && echo "$t.m4a $(afinfo "$mf/$t.m4a" | awk '/estimated duration/{printf "%.1f", $3}') s"; done | tr '\n' ' ')
+          line "by hand: the tracks: $tracks| $(basename "$mf")"
+          mkdir -p "$F/byhand-menubar"; cp "$mf/meeting.json" "$F/byhand-menubar/" 2>/dev/null
+          ax xpress Open >/dev/null 2>&1; sleep 4; front; ax press 'Show what was said' >/dev/null 2>&1; sleep 3; fpic b3-note; fdump b3-note
+          line "by hand: the note on screen: $(grep -E 'AXStaticText|AXButton' "$F/b3-note-ax.txt" | grep -E 'Meeting at|Recording ·| of [0-9]+:[0-9]{2}' | grep -v AXMenu | sed -E 's/^ *//; s/\[[^]]*\] //' | cut -c1-80 | awk '!s[$0]++' | head -6 | tr '\n' ' ')"
+          code 53; sleep 1; code 53; sleep 1
+
+          echo "-- Calendar: its sidebar shown, in a normal and a low window"
+          front; ax xpress Calendar >/dev/null 2>&1; sleep 4
+          ax find 'Hide list' >/dev/null 2>&1 || ax press 'Show list' >/dev/null 2>&1; sleep 3
+          fpic c1-sidebar; fdump c1
+          line "Calendar sidebar (1100x760): $(grep -E 'AXStaticText|AXButton|AXRadioButton|AXTab' "$F/c1-ax.txt" | grep -v AXMenu | grep -E '\[(1[0-9][0-9]|2[0-9][0-9]|3[0-4][0-9]),' | sed -E 's/^ *//' | cut -c1-60 | head -24 | tr '\n' ';')"
+          se 'set size of window 1 to {1000, 480}' >/dev/null; sleep 3; fpic c2-sidebar-low; fdump c2
+          line "Calendar sidebar (1000x480, window bottom y 511): $(grep -E 'AXStaticText|AXButton|AXRadioButton|AXTab' "$F/c2-ax.txt" | grep -v AXMenu | grep -E '\[(1[0-9][0-9]|2[0-9][0-9]|3[0-4][0-9]),' | sed -E 's/^ *//' | cut -c1-60 | head -24 | tr '\n' ';')"
+          se 'set size of window 1 to {1100, 760}' >/dev/null; sleep 2
+
+          echo "-- The calculator"
+          front; ax xpress Notes >/dev/null 2>&1; sleep 2; keys n "command down"; sleep 2
+          typed "Hotel trip"; code 36; sleep 1
+          printf '%s' "Hotel: 9 nights × €128" | pbcopy; keys v "command down"; sleep 1; code 36; sleep 1
+          typed "+ 18% VAT"; sleep 1; code 36; sleep 1
+          typed "Total"; sleep 3; fpic n1-calculator; fdump n1
+          line "Calculator: $(grep -o -E '[€]?[0-9][0-9,]*\.[0-9]{2}( EUR)?' "$F/n1-ax.txt" | sort -u | tr '\n' ' ') | Total counts the VAT in (1,359.36): $(grep -q -E '1,?359\.36' "$F/n1-ax.txt" && echo yes || echo NO)"
+
+          echo "-- Kapy AI: a recap's Ask Kapy AI while a half-typed question waits"
+          front; keys j "command down"; sleep 4; typed "Half typed question about lunch"; sleep 2; fpic k1-half; fdump k1
+          line "Kapy AI: the half-typed question: $(grep -c 'Half typed question' "$F/k1-ax.txt") place(s)"
+          ax xpress Notes >/dev/null 2>&1; sleep 3; ax find 'Hide list' >/dev/null 2>&1 || ax press 'Show list' >/dev/null 2>&1; sleep 3; fdump k1b
+          line "Kapy AI: recap icons in the notes list: $(grep -i -E 'recap' "$F/k1b-ax.txt" | sed -E 's/^ *//' | cut -c1-90 | head -4 | tr '\n' ' ')"
+          rc=""; for t in 'Recap of' 'Make a recap of' 'Watch the recap of'; do ax press "$t" >/dev/null 2>&1 && { rc=$t; break; }; done
+          if [ -n "$rc" ]; then sleep 3; fpic k2-recap; fdump k2
+            if ax press 'Ask Kapy AI' >/dev/null 2>&1; then sleep 4; fpic k3-asked; fdump k3
+              line "Kapy AI: after the recap's Ask, the half-typed question in view: $(grep -c 'Half typed question' "$F/k3-ax.txt") | $(grep -E 'AXStaticText|AXTextArea|AXTextField' "$F/k3-ax.txt" | grep -i -E 'recap|today|week|ask|about' | sed 's/^ *//' | cut -c1-80 | head -4 | tr '\n' ' ')"
+              keys j "command down"; sleep 2; keys j "command down"; sleep 4; fpic k4-back; fdump k4
+              line "Kapy AI: opened again, the half-typed question is there: $(grep -q 'Half typed question' "$F/k4-ax.txt" && echo yes || echo NO)"
+            else line "Kapy AI: the recap ($rc) has no Ask Kapy AI here"; fi
+          else line "Kapy AI: no recap icon in the notes list here; left out"; fi
 
       - name: At the end, files, the count, reports and the app's log
         if: always()
