@@ -317,14 +317,18 @@ struct Check {
     let midnight = writer.change(change(before[1], title: "Late call moved", by: 5400, span: "all"))
     expect(midnight["outcome"] as? String == "refused", name, "past midnight answered \(midnight)")
     let kept = events()
-    expect(titles(kept) == Array(repeating: "Late call", count: 4), name, "titles are \(titles(kept))")
-    expect(starts(kept) == starts(before), name, "starts are \(starts(kept))")
+    let keptTitles = titles(kept)
+    expect(keptTitles == Array(repeating: "Late call", count: 4), name, "titles are \(keptTitles)")
+    let keptStarts = starts(kept)
+    let started = starts(before)
+    expect(keptStarts == started, name, "starts are \(keptStarts)")
     let answer = writer.change(change(before[1], title: "Late call earlier", by: -4 * 3600, span: "all"))
     expect(answer["outcome"] as? String == "done", name, "earlier answered \(answer)")
     let after = events()
     let titled = titles(after)
     expect(titled == Array(repeating: "Late call earlier", count: 4), name, "titles are \(titled)")
-    let moved = starts(before).map { $0.addingTimeInterval(-4 * 3600) }
-    expect(starts(after) == moved, name, "starts are \(starts(after))")
+    let moved = started.map { $0.addingTimeInterval(-4 * 3600) }
+    let afterStarts = starts(after)
+    expect(afterStarts == moved, name, "starts are \(afterStarts)")
   }
 }
