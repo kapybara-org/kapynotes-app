@@ -59,6 +59,7 @@ import '../meetings/meeting_placement.dart'
     show meetingTodoAt, meetingTodoWords;
 import '../audio/linux_voice_player.dart';
 import 'add_todos_ask.dart';
+import 'meeting_commands.dart';
 import 'meetings/meeting_block.dart';
 import 'meetings/meeting_transcript.dart';
 import '../export/note_export.dart';
@@ -9159,6 +9160,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       focusMode: AppPlatform.isDesktop && !_touchLayout
           ? widget.prefs.focusMode
           : null,
+      recording: widget.meetingControl?.recorder,
       phone: _touchLayout,
       drawings: field && _space == LibrarySpace.drawings,
       field: _touchLayout ? _findWords : null,
@@ -9218,6 +9220,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         unawaited(_editNoteTime(note));
       case FocusModeChoice():
         _toggleFocusMode();
+      case RecordMeetingChoice():
+        if (widget.meetingControl case final control?) {
+          unawaited(recordMeetingByHand(control));
+        }
+      case OffTheRecordChoice():
+        if (widget.meetingControl case final control?) {
+          unawaited(offTheRecordByHand(control));
+        }
+      case StopRecordingChoice():
+        unawaited(widget.meetingControl?.stop());
       case OpenFolderChoice(:final folderId)
           when _touchLayout && _windowLayout != WindowLayout.regular:
         _openNotebookFromPage(folderId);
@@ -11616,7 +11628,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       MacMenuItem(
         'recordMeeting',
         'Record Meeting',
-        onChoose: recording ? null : () => unawaited(control.record()),
+        onChoose: recording
+            ? null
+            : () => unawaited(recordMeetingByHand(control)),
       ),
       MacMenuItem(
         'offTheRecord',

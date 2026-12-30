@@ -50,9 +50,11 @@ import 'sync/device_name.dart';
 import 'meetings/meeting_prefs.dart';
 import 'meetings/meeting_recorder.dart';
 import 'meetings/meeting_rules.dart';
+import 'meetings/meeting_timeline.dart';
 import 'meetings/platform_meeting_audio.dart';
 import 'core/meeting_control_panel.dart';
 import 'ui/meeting_control.dart';
+import 'ui/meeting_commands.dart';
 import 'ui/meeting_notification.dart';
 import 'speech/apple_summarizer.dart';
 import 'speech/apple_transcriber.dart';
@@ -1269,6 +1271,12 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       ..onNews = _onMeetingNews;
     widget.notes.sweepMeetings = writer.sweep;
     widget.desktopIntegration?.summonInstead = _openReadyMeeting;
+    widget.desktopIntegration?.showRecording(
+      recorder,
+      record: () => unawaited(recordMeetingByHand(control)),
+      offTheRecord: () => unawaited(offTheRecordByHand(control)),
+      stop: () => unawaited(control.stop()),
+    );
     recorder.addListener(() => _onMeetingRecorder(recorder, writer));
     _localModels?.addListener(() => unawaited(writer.drain()));
     _voicePrefs?.addListener(() {
@@ -1437,7 +1445,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
               : NotesReady(
                   noteId: noteId,
                   title: about.title,
-                  length: Duration(milliseconds: ref.durationMs),
+                  length: Duration(milliseconds: meetingSoundMs(ref)),
                   todos: ref.outline?.todos.length ?? 0,
                   holds: ref.outline != null
                       ? NotesHold.notes

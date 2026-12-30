@@ -19,6 +19,8 @@ import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/task_board.dart';
 import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/data/task_library.dart';
+import 'package:kapy_notes/meetings/meeting_audio.dart';
+import 'package:kapy_notes/meetings/meeting_recorder.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/command_menu.dart';
 import 'package:kapy_notes/ui/keycap.dart';
@@ -119,6 +121,7 @@ void main() {
     List<FoundMeeting>? meetings,
     Rect? from,
     bool? focusMode,
+    ValueListenable<MeetingRecorderState>? recording,
     Size? size,
     double textScale = 1,
   }) async {
@@ -163,6 +166,7 @@ void main() {
             onSetTaskDone: onSetTaskDone,
             from: from,
             focusMode: focusMode,
+            recording: recording,
             settingsIndex: withSettings
                 ? (lend) => SettingsDialog(
                     onIndex: lend,
@@ -268,6 +272,104 @@ void main() {
     expect(row('Recently deleted'), findsOneWidget);
     expect(find.text('Search…'), findsOneWidget);
     expect(find.text('Ask AI'), findsNothing);
+  });
+
+  // KAP-1092: a meeting recorded by hand, on every computer, two steps away.
+  group('the meeting recording, while meeting notes are on', () {
+    final recording = Recording(
+      call: null,
+      startedAt: DateTime(2026, 12, 30, 10),
+      hearing: MeetingHearing.callAndRoom,
+    );
+
+    testWidgets('Record meeting is among Create before typing', (tester) async {
+      await setUpNotes(tester);
+      final recorder = ValueNotifier<MeetingRecorderState>(
+        const NotRecording(),
+      );
+      addTearDown(recorder.dispose);
+      await pumpMenu(tester, recording: recorder);
+      expect(row('Record meeting'), findsOneWidget);
+      expect(row('Stop recording'), findsNothing);
+      expect(row('Off the record'), findsNothing);
+      await tester.tap(row('Record meeting'));
+      expect(chosen, isA<RecordMeetingChoice>());
+    });
+
+    testWidgets('with meeting notes off there is none', (tester) async {
+      await setUpNotes(tester);
+      await pumpMenu(tester);
+      expect(row('Record meeting'), findsNothing);
+      await type(tester, 'record');
+      expect(row('Record meeting'), findsNothing);
+    });
+
+    testWidgets('after Not now, or with a call nobody noticed, it is there '
+        'just the same', (tester) async {
+      await setUpNotes(tester);
+      final recorder = ValueNotifier<MeetingRecorderState>(
+        const Ended(EndReason.stopped, null),
+      );
+      addTearDown(recorder.dispose);
+      await pumpMenu(tester, recording: recorder);
+      expect(row('Record meeting'), findsOneWidget);
+    });
+
+    testWidgets('while it records, Off the record and Stop recording take '
+        'its place, and follow the recording while the menu is open', (
+      tester,
+    ) async {
+      await setUpNotes(tester);
+      final recorder = ValueNotifier<MeetingRecorderState>(recording);
+      addTearDown(recorder.dispose);
+      await pumpMenu(tester, recording: recorder);
+      expect(groupHeading('Recording'), findsOneWidget);
+      expect(row('Record meeting'), findsNothing);
+      expect(row('Off the record'), findsOneWidget);
+      expect(row('Stop recording'), findsOneWidget);
+
+      recorder.value = recording.offTheRecord;
+      await tester.pumpAndSettle();
+      expect(row('Off the record'), findsNothing);
+      expect(row('Resume recording'), findsOneWidget);
+      await tester.tap(row('Resume recording'));
+      expect(chosen, isA<OffTheRecordChoice>());
+
+      await tester.tap(row('Stop recording'));
+      expect(chosen, isA<StopRecordingChoice>());
+
+      recorder.value = const Ended(EndReason.stopped, null);
+      await tester.pumpAndSettle();
+      expect(groupHeading('Recording'), findsNothing);
+      expect(row('Stop recording'), findsNothing);
+      expect(row('Record meeting'), findsOneWidget);
+    });
+
+    testWidgets('the commands are found by what they are called', (
+      tester,
+    ) async {
+      await setUpNotes(tester);
+      final recorder = ValueNotifier<MeetingRecorderState>(
+        const NotRecording(),
+      );
+      addTearDown(recorder.dispose);
+      await pumpMenu(tester, recording: recorder);
+      await type(tester, 'record');
+      expect(row('Record meeting'), findsOneWidget);
+      // By how its names start, as every action is: not by a word inside.
+      await type(tester, 'meeting');
+      expect(row('Record meeting'), findsNothing);
+      await type(tester, 'stop');
+      expect(row('Stop recording'), findsNothing);
+
+      recorder.value = recording;
+      await type(tester, 'stop');
+      expect(row('Stop recording'), findsOneWidget);
+      await type(tester, 'off the');
+      expect(row('Off the record'), findsOneWidget);
+      await type(tester, 'record');
+      expect(row('Record meeting'), findsNothing);
+    });
   });
 
   // KAP-893: a note nobody named is called by its first line, so two of them

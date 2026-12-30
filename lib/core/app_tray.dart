@@ -16,6 +16,12 @@ typedef TrayMeetings = ({
   String? join,
 });
 
+/// The meeting recording as the icon's menu offers it: nothing while
+/// meeting notes are off, Record meeting while nothing records, and for the
+/// recording under way Off the record (or Resume recording) and Stop
+/// recording.
+enum TrayRecording { none, idle, recording, offTheRecord }
+
 /// The notification-area icon on Windows, the menu bar item on macOS, and
 /// on Linux the indicator a panel draws.
 ///
@@ -35,6 +41,9 @@ class AppTray with TrayListener {
     this.onJoin,
     this.onChooseMeetings,
     this.onTimeChanged,
+    this.onRecord,
+    this.onOffTheRecord,
+    this.onStopRecording,
   });
 
   /// Bring the window forward. Also what a Windows tray click means.
@@ -61,6 +70,12 @@ class AppTray with TrayListener {
   /// The Mac woke, or its clock or time zone changed.
   final VoidCallback? onTimeChanged;
 
+  /// The menu's Record meeting, Off the record or Resume recording, and Stop
+  /// recording.
+  final VoidCallback? onRecord;
+  final VoidCallback? onOffTheRecord;
+  final VoidCallback? onStopRecording;
+
   static const String _openKey = 'open';
   static const String _newNoteKey = 'new-note';
   static const String _newTaskKey = 'new-task';
@@ -69,6 +84,9 @@ class AppTray with TrayListener {
   static const String _meetingKey = 'meeting-';
   static const String _joinKey = 'join';
   static const String _chooseKey = 'choose-meetings';
+  static const String _recordKey = 'record-meeting';
+  static const String _offTheRecordKey = 'off-the-record';
+  static const String _stopRecordingKey = 'stop-recording';
 
   /// The longest name beside the icon, in characters, the ellipsis
   /// included: "Bengalu…". A Mac also cuts it by its width when its menu bar
@@ -93,6 +111,7 @@ class AppTray with TrayListener {
   bool _visible = false;
   String _toolTip = 'Kapy Notes';
   TrayMeetings _meetings = (countdown: null, rows: const [], join: null);
+  TrayRecording _recording = TrayRecording.none;
 
   bool get isVisible => _visible;
 
@@ -178,8 +197,9 @@ class AppTray with TrayListener {
         key: _newNoteKey,
         label: AppPlatform.isMacOS ? 'New Note' : 'New note',
       ),
+      if (AppPlatform.isMacOS) MenuItem(key: _newTaskKey, label: 'New Task'),
+      ..._recordingItems(),
       if (AppPlatform.isMacOS) ...[
-        MenuItem(key: _newTaskKey, label: 'New Task'),
         MenuItem.separator(),
         if (onChooseMeetings != null)
           MenuItem(key: _chooseKey, label: 'Choose What Shows Here…'),
@@ -191,6 +211,48 @@ class AppTray with TrayListener {
       MenuItem(key: _quitKey, label: 'Quit Kapy Notes'),
     ],
   );
+
+  /// The recording's items, in the Mac's title case or Windows' and Linux's
+  /// sentence case, as the items around them are.
+  List<MenuItem> _recordingItems() {
+    String cased(String mac, String other) => AppPlatform.isMacOS ? mac : other;
+    return switch (_recording) {
+      TrayRecording.none => const [],
+      TrayRecording.idle => [
+        MenuItem(
+          key: _recordKey,
+          label: cased('Record Meeting', 'Record meeting'),
+        ),
+      ],
+      TrayRecording.recording || TrayRecording.offTheRecord => [
+        MenuItem(
+          key: _offTheRecordKey,
+          label: _recording == TrayRecording.offTheRecord
+              ? cased('Resume Recording', 'Resume recording')
+              : cased('Off the Record', 'Off the record'),
+        ),
+        MenuItem(
+          key: _stopRecordingKey,
+          label: cased('Stop Recording', 'Stop recording'),
+        ),
+      ],
+    };
+  }
+
+  /// The menu offers [recording] from now on. Never throws.
+  Future<void> setRecording(TrayRecording recording) async {
+    if (recording == _recording) return;
+    _recording = recording;
+    if (!_visible) return;
+    try {
+      await trayManager.setContextMenu(_menu());
+    } catch (error) {
+      debugPrint(
+        'KapyNotes: could not show the recording in the tray menu: '
+        '${error.runtimeType}',
+      );
+    }
+  }
 
   /// A menu item's words as written: Windows reads an ampersand as the key
   /// that picks the item, and two as one.
@@ -340,6 +402,12 @@ class AppTray with TrayListener {
         onJoin?.call();
       case _chooseKey:
         onChooseMeetings?.call();
+      case _recordKey:
+        onRecord?.call();
+      case _offTheRecordKey:
+        onOffTheRecord?.call();
+      case _stopRecordingKey:
+        onStopRecording?.call();
       case final key? when key.startsWith(_meetingKey):
         if (int.tryParse(key.substring(_meetingKey.length)) case final index?) {
           onMeeting?.call(index);

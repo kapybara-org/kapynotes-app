@@ -75,6 +75,9 @@ click() {
   sleep 0.1
   ev "(() => { const {Clutter, GLib} = imports.gi; global._kapyPointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED); return ''; })()" >/dev/null
 }
+# The banner on screen now, by its title, or nothing once it has gone to
+# the list.
+banner() { ev "(() => { const t = Main.messageTray; return t._notificationState !== 0 && t._notification ? t._notification.title : ''; })()"; }
 dismiss() { ev "(() => { for (const s of Main.messageTray.getSources()) for (const n of s.notifications) if (n.resident) { n.destroy(2); return 'dismissed'; } return 'none'; })()"; }
 recording() { pgrep -x ffmpeg >/dev/null || pactl list source-outputs | grep -q 'application.name = "Kapy Notes"'; }
 written() { find $HOME/.local/share -path '*meetings*' -name '*.m4a' -size +0 2>/dev/null | grep -q .; }
@@ -102,6 +105,9 @@ shot 1-asked
 press Record >/dev/null; sleep 6
 n=$(notes); echo "$n"; shot 3-recording
 check "recording, with a notification that stays, Off the record and Stop" '[[ $n == *"Recording / "*"[Off the record,Stop] resident"* ]] && recording'
+for _ in $(seq 20); do [[ $(banner) != *Recording* ]] && break; sleep 0.5; done
+b=$(banner); n=$(notes); echo "banner: $b"; shot 3a-banner-gone
+check "the recording's banner goes after its seconds, never over the window's top, and the notification stays in the list with Stop" '[[ $b != *Recording* && $n == *"Recording / "*"[Off the record,Stop] resident"* ]] && recording'
 press 'Off the record' >/dev/null; sleep 3
 n=$(notes); echo "$n"; shot 4-off
 check "off the record: Resume and Stop, and nothing is captured" '[[ $n == *"Off the record / Nothing is recorded [Resume,Stop] resident"* ]] && ! recording'
@@ -116,10 +122,10 @@ check "Stop stops, takes the notification away and keeps the recording" '[[ $n !
 # After the call: Writing, then what the note holds, with Open as the
 # notification's button. Open brings the app's window forward, with the
 # token GNOME hands over for it.
-for _ in $(seq 40); do n=$(notes); [[ $n == *"[Open]"* ]] && break; sleep 0.5; done
+for _ in $(seq 40); do n=$(notes); [[ $n == *"Open]"* ]] && break; sleep 0.5; done
 echo "$n"; shot 5a-ready
 u=$(urgent)
-check "after the call, the note's notification with Open, showing at once" '[[ $n == *"[Open]"* && ( $u == *"ready"* || $u == *"written down"* || $u == *"kept in a note"* ) ]]'
+check "after the call, the note's notification with Open, showing at once" '[[ $n == *"Open]"* && ( $u == *"ready"* || $u == *"written down"* || $u == *"kept in a note"* ) ]]'
 # Away from the app, as when the person is in another one: its window loses
 # the focus, which only an activation can give back.
 ev "global.display.unset_input_focus(global.get_current_time()); ''" >/dev/null
@@ -130,7 +136,7 @@ click Open; sleep 3
 n=$(notes); echo "$n"; shot 5b-opened
 front=$(ev "(() => { const w = global.display.focus_window; return (w ? w.get_pid() + ' ' + w.minimized + ' ' + w.get_title() : 'none') + ' overview ' + Main.overview.visible; })()")
 echo "focused after Open: $front"
-check "Open brings the app's window forward and the notification goes" '[[ $before != *"$app"* && $front == *"\"$app false"* && $front == *"overview false"* && $n != *"[Open]"* ]]'
+check "Open brings the app's window forward and the notification goes" '[[ $before != *"$app"* && $front == *"\"$app false"* && $front == *"overview false"* && $n != *"Open]"* ]]'
 kill $zoom; sleep 4
 /tmp/bin/zoom --record --raw --client-name='ZOOM VoiceEngine' /dev/null & zoom=$!
 sleep 5
