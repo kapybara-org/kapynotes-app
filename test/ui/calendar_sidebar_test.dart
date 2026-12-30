@@ -1,13 +1,15 @@
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/calendar/calendar_agenda.dart';
 import 'package:kapy_notes/calendar/calendar_region.dart';
+import 'package:kapy_notes/calendar/calendar_times.dart';
 import 'package:kapy_notes/core/theme.dart' show AppFonts;
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/notes_store.dart';
-import 'package:kapy_notes/data/task_board.dart' show TaskItem;
+import 'package:kapy_notes/data/task_board.dart' show TaskBoard, TaskItem;
 import 'package:kapy_notes/data/task_folds.dart';
 import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
@@ -97,17 +99,18 @@ void main() {
     double width = 340,
     CalendarRegion region = monday24,
     bool live = false,
-    FakeCalendarTimes? times,
+    CalendarTimes? times,
     double textScale = 1,
   }) async {
     final memory = memoryAt(calendarNow)..showDay(calendarToday);
     final board = tasks.read();
-    final agenda = agendaOf(
+    CalendarAgenda agendaNow(TaskBoard board) => agendaOf(
       open: board.open,
       done: board.done,
       notes: notes.notes.toList(),
       times: times,
     );
+    final agenda = agendaNow(board);
     await pumpCalendar(
       tester,
       region: region,
@@ -127,7 +130,7 @@ void main() {
                 builder: (context, _) => CalendarSidebar(
                   memory: memory,
                   source: null,
-                  agenda: agenda,
+                  agenda: live ? agendaNow(tasks.read()) : agenda,
                   actions: ActionLog().actions,
                   now: () => calendarNow,
                   tasks: CalendarSidebarTasks(
@@ -272,6 +275,42 @@ void main() {
         expect(empty.didExceedMaxLines, isFalse);
       }
     }, variant: onMac);
+
+    testWidgets('its rows leave the day to the tab: an hour alone, nothing '
+        'for a day alone, gone by as before', (tester) async {
+      await setUpTasks();
+      final yesterday = DateTime(2026, 12, 9);
+      final memory = await pump(
+        tester,
+        times: FakeCalendarTimes(
+          tasks: {
+            'Buy stamps': (day: newYear, minute: 540, alert: false),
+            'Wrap the gift': (day: yesterday, minute: 540, alert: false),
+          },
+          days: {
+            'Return the library books': newYear,
+            "Order Ana's birthday cake": yesterday,
+          },
+        ),
+      );
+      Finder when(String words) => key('calendar-side-when-${item(words).id}');
+      Color color(String words) =>
+          tester.widget<Text>(when(words)).style!.color!;
+
+      memory.showDay(newYear);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(when('Buy stamps')).data, '9:00');
+      expect(find.text('Return the library books'), findsOneWidget);
+      expect(when('Return the library books'), findsNothing);
+      final coming = color('Buy stamps');
+
+      memory.showDay(yesterday);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(when('Wrap the gift')).data, '9:00');
+      expect(color('Wrap the gift'), isNot(coming));
+      expect(find.text("Order Ana's birthday cake"), findsOneWidget);
+      expect(when("Order Ana's birthday cake"), findsNothing);
+    }, variant: onMac);
   });
 
   group('Add a task says where the task went', () {
@@ -305,8 +344,10 @@ void main() {
       expect(find.text('Added to Today'), findsOneWidget);
     }, variant: onMac);
 
-    testWidgets('over another day\'s list: Added to Today without a day, and '
-        'no message for that day', (tester) async {
+    testWidgets('over another day\'s list: no message for a task set on that '
+        'day, and Added to Today without a day over one gone by', (
+      tester,
+    ) async {
       await setUpTasks();
       final memory = await pump(tester);
       final saturday = DateTime(2026, 12, 12);
@@ -314,8 +355,47 @@ void main() {
       await tester.pumpAndSettle();
       await add(tester, 'Pack the charger', on: saturday);
       expect(find.textContaining('Added'), findsNothing);
+      memory.showDay(DateTime(2026, 12, 8));
+      await tester.pumpAndSettle();
       await add(tester, 'Buy milk');
       expect(find.text('Added to Today'), findsOneWidget);
+      expect(item('Buy milk').entry.placedDay, isNull);
+    }, variant: onMac);
+
+    testWidgets('under a coming day: a task with no time belongs to that day, '
+        'in its list with the wash and no toast; a picked time wins, and from '
+        'To plan it goes to Today', (tester) async {
+      await setUpTasks();
+      // As the page has it: a task on a later day waits for it.
+      tasks.waits = (item) =>
+          item.entry.placedDay?.isAfter(DateTime(2026, 12, 10)) ?? false;
+      final memory = await pump(
+        tester,
+        live: true,
+        times: KeptCalendarTimes(null, tasks: tasks),
+      );
+      final newYear = DateTime(2027, 1, 1);
+      memory.showDay(newYear);
+      await tester.pumpAndSettle();
+      await add(tester, 'Buy milk');
+      await tester.pump();
+      expect(item('Buy milk').entry.onDay, newYear);
+      expect(find.text('Buy milk'), findsOneWidget);
+      expect(key('calendar-side-wash'), findsOneWidget);
+      expect(find.textContaining('Added'), findsNothing);
+      await tester.pumpAndSettle();
+
+      final tomorrow = DateTime(2026, 12, 11);
+      await add(tester, 'Post the parcel', on: tomorrow);
+      expect(find.text('Added for tomorrow'), findsOneWidget);
+      expect(item('Post the parcel').entry.time.v!.day, tomorrow);
+      await tester.pumpAndSettle(const Duration(seconds: 6));
+
+      memory.showTaskList(CalendarTaskList.toPlan);
+      await tester.pumpAndSettle();
+      await add(tester, 'Water the plants');
+      expect(find.text('Added to Today'), findsOneWidget);
+      expect(item('Water the plants').entry.placedDay, isNull);
     }, variant: onMac);
 
     testWidgets('on a day: Added for tomorrow, or for the day by its name', (

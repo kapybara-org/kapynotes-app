@@ -640,6 +640,9 @@ class _GroupsState extends State<_Groups> {
               sidebar: widget.sidebar,
               today: widget.today,
               toPlan: widget.list == CalendarTaskList.toPlan,
+              dayNamed:
+                  widget.list == CalendarTaskList.today &&
+                  widget.otherDay != null,
             ),
       ],
     ];
@@ -806,6 +809,7 @@ class _TaskRow extends StatefulWidget {
     required this.sidebar,
     required this.today,
     required this.toPlan,
+    required this.dayNamed,
     this.wash = false,
   });
 
@@ -815,6 +819,9 @@ class _TaskRow extends StatefulWidget {
   final CalendarSidebar sidebar;
   final DateTime today;
   final bool toPlan;
+
+  /// The tab names the day the row is on, so the row leaves it out.
+  final bool dayNamed;
 
   @override
   State<_TaskRow> createState() => _TaskRowState();
@@ -847,13 +854,14 @@ class _TaskRowState extends State<_TaskRow> {
       final days = day.difference(today).inHours ~/ 24;
       final hour = region.minute(time.minute);
       final words = switch (days) {
+        _ when widget.dayNamed => hour,
         0 => hour,
         > 0 && < 7 => '${shortWeekday(day)} $hour',
         _ => '${dayAndMonth(day)} $hour',
       };
       return (words, calendarTimeStart(time).isBefore(now));
     }
-    if (task.day case final day?) {
+    if (task.day case final day? when !widget.dayNamed) {
       return (relativeDay(day, today), dateOf(day).isBefore(today));
     }
     return null;
@@ -1098,6 +1106,14 @@ class _AddTaskState extends State<_AddTask> {
     final description = _description.text;
     final time = _time;
     final repeat = _repeat;
+    final shown = _otherDay(widget.memory, widget.today);
+    final coming =
+        time == null &&
+            widget.memory.taskList == CalendarTaskList.today &&
+            shown != null &&
+            shown.isAfter(widget.today)
+        ? shown
+        : null;
     _words.clear();
     _description.clear();
     setState(() {
@@ -1109,23 +1125,25 @@ class _AddTaskState extends State<_AddTask> {
       words,
       noteId: _target,
       time: time,
+      day: coming,
       repeat: repeat,
       description: description,
     );
     if (id == null || !mounted) return;
     final inToday = _controller.openIn(null).any((item) => item.id == id);
+    final on = time?.day ?? coming;
     final listed = switch (_otherDay(widget.memory, widget.today)) {
-      final day? => time != null && sameDay(time.day, day),
+      final shown? => on != null && sameDay(on, shown),
       null => inToday,
     };
     if (listed && widget.memory.taskList == CalendarTaskList.today) {
       widget.onAdded(id);
       return;
     }
-    Toast.show(context, switch (time) {
+    Toast.show(context, switch (on) {
       _ when inToday => 'Added to Today',
-      final time? =>
-        'Added for ${switch (relativeDay(time.day, widget.today)) {
+      final on? =>
+        'Added for ${switch (relativeDay(on, widget.today)) {
           final day && ('Today' || 'Tomorrow' || 'Yesterday') => day.toLowerCase(),
           final day => day,
         }}',
