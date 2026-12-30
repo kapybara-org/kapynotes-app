@@ -236,6 +236,8 @@ if ($play) {
   else { Info 'no cable to listen on: Play pressed, not measured' }
 } else { Dump 'no play'; Result $false 'no Play beside the note' }
 
+. (Join-Path $PSScriptRoot 'byhand.ps1')
+
 Get-Process kapy_notes -ErrorAction SilentlyContinue | Stop-Process -Force
 $failed = @(Get-Content $script:Results | Where-Object { $_ -like 'FAIL*' }).Count
 Note "== $failed failed"

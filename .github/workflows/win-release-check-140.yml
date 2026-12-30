@@ -6,7 +6,8 @@
 #           new version while it records. REAL_UPDATE=1 (release day, after
 #           publishing) clicks 1.39.2's own "Update to … and restart";
 #           empty starts the new setup.exe the way that click does.
-#  features: 1.41.0's new parts, once each (features.ps1).
+#  features: 1.42.0's new parts, once each (features.ps1); meeting also records
+#           a meeting by hand from quick find and the tray (byhand.ps1).
 #  meeting: the new version installed fresh; the speech model through
 #           Settings › Voice; a stand-in call noticed, asked, recorded,
 #           stopped by itself, written with both sides' words, played.
@@ -18,28 +19,28 @@ name: Windows release check 1.40
 on:
   push:
     branches:
-      - kapy116/win-check-140
+      - kapy116/win-check-142
 
 permissions:
   actions: read
   contents: read
 
 env:
-  OLD_URL: https://dl.kapynotes.com/downloads/KapyNotes-1.40.1-setup.exe
-  RUN_ID: '52632887854'
+  OLD_URL: https://dl.kapynotes.com/downloads/KapyNotes-1.41.0-setup.exe
+  RUN_ID: '52721501794'
   ARTIFACT: windows
-  TOOLS_REF: 9097023ce0cf07cf5c0fb3930bfcf5e230bfb0e4
-  NEW_VERSION: 1.41.0.119
-  REAL_UPDATE: '1'
+  TOOLS_REF: 1244652753f0974945cf33a4a44fd67b2d15b638
+  NEW_VERSION: 1.42.0.120
+  REAL_UPDATE: ''
 
 jobs:
   check:
     strategy:
       fail-fast: false
       matrix:
-        part: [update]
+        part: [update, meeting, features]
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -101,7 +102,7 @@ jobs:
       - name: One meeting
         if: matrix.part == 'meeting'
         shell: powershell
-        timeout-minutes: 45
+        timeout-minutes: 55
         run: .\ci\kapy116\win\meeting.ps1 -Bin "$env:RUNNER_TEMP\mcheck\Release" -Out "$env:GITHUB_WORKSPACE\out"
       - name: 1.41.0's new parts
         if: matrix.part == 'features'
