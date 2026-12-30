@@ -200,7 +200,7 @@ final List<(String, String, DateTime, int, bool)> _library = [
 List<(String, String, List<String>)> get _tags => [
   ('Family', 'teal', ['birthday']),
   ('Home', 'mustard', ['groceries', 'home', 'dinners']),
-  ('Travel', _computer ? 'rose' : 'teal', ['trip', 'packing']),
+  ('Travel', 'teal', ['trip', 'packing']),
   ('Work', 'slate', ['arjun']),
 ];
 
@@ -285,7 +285,7 @@ List<CalendarEvent> _events() => [
   _event(_home, 'gym-thu', 'Gym', _at(-1, 9, 30), 15),
   _event(_work, 'arjun', 'Call with Arjun', _at(-1, 11), 45, people: [_arjun]),
   _allDay(_family, 'birthday', 'Ana’s birthday', 0),
-  _event(_home, 'walk', _computer ? 'Walk' : 'Morning walk', _at(0, 9, 30), 15),
+  _event(_home, 'walk', 'Morning walk', _at(0, 9, 30), 15),
   _event(_home, 'mum', 'Call Mum', _at(0, 11), 45),
   _event(_family, 'priya', 'Lunch with Priya', _at(0, 13), 60),
   _event(_school, 'pickup', 'School pickup', _at(0, 15), 60),
@@ -702,12 +702,12 @@ void main() {
   Future<void> window() async {
     if (!_computer) return;
     await windowManager.ensureInitialized();
-    await windowManager.setSize(const Size(1280, 800));
-    await windowManager.center();
     await windowManager.setTitleBarStyle(
       TitleBarStyle.hidden,
       windowButtonVisibility: true,
     );
+    await windowManager.setSize(const Size(1280, 800));
+    await windowManager.center();
     await windowManager.focus();
   }
 
