@@ -458,16 +458,13 @@ class VoicePlayer extends ChangeNotifier {
   }
 
   /// The engine started or stopped, mostly as asked. When it did so by itself,
-  /// the play button says so and a call with Kapy hears again.
+  /// the play button says so and a call with Kapy hears again. The recording
+  /// is kept however long that lasts: after a phone call it plays on.
   void _onAloud(bool aloud) {
     if (_disposed || aloud == _playing) return;
     _playing = aloud;
     _notify();
-    if (aloud) {
-      _idle?.cancel();
-    } else {
-      _startIdleTimer();
-    }
+    if (aloud) _idle?.cancel();
   }
 
   /// Position goes to the per-hash notifier, not through `notifyListeners`.

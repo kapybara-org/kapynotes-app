@@ -376,6 +376,29 @@ void main() {
     quick.dispose();
   });
 
+  test('a recording a long phone call paused keeps its place and plays on '
+      'afterwards', () async {
+    final quick = VoicePlayer(
+      backend: backend,
+      files: onDisk,
+      idleTimeout: const Duration(milliseconds: 20),
+    );
+    await quick.play('a');
+    backend.positionController.add(const Duration(seconds: 4));
+    backend.aloudController.add(false);
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(quick.playing, isFalse);
+    expect(quick.activeHash, 'a');
+    expect(backend.disposals, 0);
+
+    backend.aloudController.add(true);
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(quick.playing, isTrue);
+    expect(quick.activeHash, 'a');
+    expect(quick.position, const Duration(seconds: 4));
+    quick.dispose();
+  });
+
   group('a recording that is not on this device yet', () {
     // Recorded somewhere else, so it arrived as a ref and its audio comes down
     // only when somebody presses play. Every caller used to look on disk, find
