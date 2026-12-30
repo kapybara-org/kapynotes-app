@@ -33,6 +33,13 @@ const _startsNoApp = {
       'runs the Linux meeting recorder\'s check, never the app',
 };
 
+/// Files that launch an app of their own on a simulator, never Kapy Notes,
+/// and why that app can't count usage.
+const _startsAnotherApp = {
+  'tool/ci/apple_calendar_writer.sh':
+      'builds a check app from the calendar writer alone, with no Dart in it',
+};
+
 /// A line that runs the app's binary, bare, by path, or through env, sudo or
 /// xvfb-run.
 final _runsApp = RegExp(
@@ -152,7 +159,9 @@ void main() {
     }
     final uncovered = {
       for (final MapEntry(key: path, value: how) in found.entries)
-        if (!_covered.containsKey(path) && !_startsNoApp.containsKey(path))
+        if (!_covered.containsKey(path) &&
+            !_startsNoApp.containsKey(path) &&
+            !_startsAnotherApp.containsKey(path))
           path: how,
     };
     expect(
@@ -163,6 +172,27 @@ void main() {
           'on. Keep their copies from sending usage counts, then add them to '
           '_covered with a test that shows it.',
     );
+  });
+
+  test('a file listed as launching its own app never launches Kapy Notes', () {
+    final bundle = RegExp(r'^bundle=(\S+)$', multiLine: true);
+    for (final MapEntry(key: path, value: why) in _startsAnotherApp.entries) {
+      final text = File(path).readAsStringSync();
+      final launched = bundle.allMatches(text).map((match) => match[1]);
+      expect(launched, hasLength(1), reason: '$path names no one bundle');
+      expect(
+        launched.single,
+        isNot(anyOf('com.kapybara.kapynotes', r'$bundle')),
+        reason: '$path is listed because it $why',
+      );
+      expect(
+        RegExp(r'simctl launch[^\n]*"\$bundle"').hasMatch(text),
+        isTrue,
+        reason: '$path launches something other than its own bundle',
+      );
+      expect(text, isNot(contains('Runner.app')), reason: path);
+      expect(text, isNot(contains('flutter ')), reason: path);
+    }
   });
 
   test('a file listed as starting no app runs none', () {
