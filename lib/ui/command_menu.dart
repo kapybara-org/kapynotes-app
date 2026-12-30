@@ -1043,9 +1043,11 @@ class _CommandMenuState extends State<CommandMenu> {
     final tags = widget.tags;
     if (tags != null && text.startsWith('#')) return _tagLines(tags, text);
     final notes = widget.notes;
+    final wordStart = WordStartCheck();
     final found = [
-      ...notes.search(text),
-      if (widget.hiddenUnlocked) ...notes.searchHidden(text),
+      ...notes.search(text, wordStart: wordStart),
+      if (widget.hiddenUnlocked)
+        ...notes.searchHidden(text, wordStart: wordStart),
     ];
     final terms = noteSearchTerms(text);
     final lowered = text.trim().toLowerCase();
@@ -1113,7 +1115,7 @@ class _CommandMenuState extends State<CommandMenu> {
       for (final entry in searchSettings<SettingsSection>(
         _settings?.call() ?? const [],
         text,
-        midWord: !found.any((note) => note.matchesFromWordStart(text)),
+        midWord: !wordStart.found,
       ))
         if (entry.elsewhere == null) entry,
     ].take(CommandMenu.perKind);

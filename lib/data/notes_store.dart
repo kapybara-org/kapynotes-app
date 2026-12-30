@@ -1025,11 +1025,13 @@ class NotesStore extends ChangeNotifier {
     return _activeNotes[index].id;
   }
 
-  List<Note> search(String query) {
+  List<Note> search(String query, {WordStartCheck? wordStart}) {
     final trimmed = query.trim();
     final matches = trimmed.isEmpty
         ? _activeNotes
-        : _activeNotes.where((note) => note.matches(trimmed)).toList();
+        : _activeNotes
+              .where((note) => note.matches(trimmed, wordStart: wordStart))
+              .toList();
     if (_pinnedNoteIds.isEmpty || matches.length < 2) return matches;
     return List.unmodifiable([
       ...matches.where((note) => isPinned(note.id)),
@@ -1045,11 +1047,11 @@ class NotesStore extends ChangeNotifier {
         .toList(growable: false);
   }
 
-  List<Note> searchHidden(String query) {
+  List<Note> searchHidden(String query, {WordStartCheck? wordStart}) {
     final trimmed = query.trim();
     if (trimmed.isEmpty) return _hiddenNotes;
     return _hiddenNotes
-        .where((note) => note.matches(trimmed))
+        .where((note) => note.matches(trimmed, wordStart: wordStart))
         .toList(growable: false);
   }
 
