@@ -21,6 +21,9 @@
 #   --validate-only                          promote only: have Play check the
 #                                            change, then discard it uncommitted
 #   --text-only                              listing only: copy, not graphics
+#   --pictures-only                          listing only: feature graphic and
+#                                            screenshots, not copy, contact
+#                                            details or icon
 #   --dry-run                                listing only: print what would
 #                                            change, write nothing
 #
@@ -316,22 +319,25 @@ def listed_images(edit_id, language, slot):
     return found.get("images") or []
 
 
-def listing_plan(edit_id, copy, language, text_only):
+def listing_plan(edit_id, copy, language, text_only, pictures_only):
     """What a push would change, read from the listing as it is now."""
-    details = call("GET", listing_edit_url(edit_id, "/details"))
-    listing = call("GET", listing_edit_url(edit_id, f"/listings/{language}"))
-    wanted_details = {
-        "defaultLanguage": language,
-        "contactEmail": copy["contactEmail"],
-        "contactWebsite": copy["contactWebsite"],
-    }
-    plan = {
-        "details": [name for name, value in wanted_details.items() if details.get(name) != value],
-        "copy": [name for name in COPY_LIMITS if (listing.get(name) or "") != copy[name]],
-        "slots": [],
-        "wanted_details": wanted_details,
-    }
+    plan = {"details": [], "copy": [], "slots": [], "wanted_details": {}, "other_languages": []}
+    if pictures_only:
+        listings = call("GET", listing_edit_url(edit_id, "/listings")).get("listings") or []
+        plan["other_languages"] = sorted({item["language"] for item in listings} - {language})
+    else:
+        details = call("GET", listing_edit_url(edit_id, "/details"))
+        listing = call("GET", listing_edit_url(edit_id, f"/listings/{language}"))
+        plan["wanted_details"] = {
+            "defaultLanguage": language,
+            "contactEmail": copy["contactEmail"],
+            "contactWebsite": copy["contactWebsite"],
+        }
+        plan["details"] = [name for name, value in plan["wanted_details"].items() if details.get(name) != value]
+        plan["copy"] = [name for name in COPY_LIMITS if (listing.get(name) or "") != copy[name]]
     for slot, source, required in [] if text_only else IMAGE_SLOTS:
+        if pictures_only and slot == "icon":
+            continue
         files = slot_files(slot, source, required)
         current = [image.get("sha256") for image in listed_images(edit_id, language, slot)]
         if files is None:
@@ -342,10 +348,13 @@ def listing_plan(edit_id, copy, language, text_only):
     return plan
 
 
-def print_plan(plan, copy):
+def print_plan(plan, copy, pictures_only):
+    if pictures_only:
+        others = ", ".join(plan["other_languages"]) or "none"
+        print(f"  other languages on the listing, left as they are: {others}")
     for name in plan["details"]:
         print(f"  {name:<22} changes")
-    for name in COPY_LIMITS:
+    for name in [] if pictures_only else COPY_LIMITS:
         verdict = "changes" if name in plan["copy"] else "already matches"
         print(f"  {name:<22} {len(copy[name]):>5} / {COPY_LIMITS[name]}  {verdict}")
     for slot, files, current, changes in plan["slots"]:
@@ -357,19 +366,23 @@ def print_plan(plan, copy):
             print(f"  {slot:<22} {len(files)} image(s), already the repository's")
 
 
-def push_listing(text_only=False, dry_run=False):
+def push_listing(text_only=False, dry_run=False, pictures_only=False):
+    if text_only and pictures_only:
+        die("--text-only and --pictures-only leave nothing to push together; pass one")
     copy = listing_copy()
     language = copy.get("language", "en-US")
     info(f"{'Dry run: what would change on' if dry_run else 'Pushing'} the {language} listing for {PACKAGE_NAME}")
     if text_only:
         print("  text only: the graphics already on the listing are left alone")
+    if pictures_only:
+        print("  pictures only: the store text, contact details and icon are left alone")
 
     edit_id = call("POST", f"{API}/applications/{PACKAGE_NAME}/edits", body={})["id"]
     committed = False
     uploaded = {}
     try:
-        plan = listing_plan(edit_id, copy, language, text_only)
-        print_plan(plan, copy)
+        plan = listing_plan(edit_id, copy, language, text_only, pictures_only)
+        print_plan(plan, copy, pictures_only)
         changing = [slot for slot, _, _, changes in plan["slots"] if changes]
         if dry_run:
             print("\n  Dry run: nothing was written, and the edit was discarded.")
@@ -422,15 +435,17 @@ def push_listing(text_only=False, dry_run=False):
         if not committed:
             call("DELETE", listing_edit_url(edit_id))
 
-    read_back_listing(copy, language, plan, uploaded)
+    read_back_listing(copy, language, plan, uploaded, pictures_only)
 
 
-def read_back_listing(copy, language, plan, uploaded):
+def read_back_listing(copy, language, plan, uploaded, pictures_only):
     """Open a fresh edit and check that the listing is what was sent."""
     edit_id = call("POST", f"{API}/applications/{PACKAGE_NAME}/edits", body={})["id"]
     try:
-        listing = call("GET", listing_edit_url(edit_id, f"/listings/{language}"))
-        wrong = [name for name in COPY_LIMITS if listing.get(name) != copy[name]]
+        wrong = []
+        if not pictures_only:
+            listing = call("GET", listing_edit_url(edit_id, f"/listings/{language}"))
+            wrong = [name for name in COPY_LIMITS if listing.get(name) != copy[name]]
         for slot, files, _, _ in plan["slots"]:
             if files is None:
                 continue
@@ -446,7 +461,8 @@ def read_back_listing(copy, language, plan, uploaded):
         call("DELETE", listing_edit_url(edit_id))
     if wrong:
         die("the listing read back differs from what was sent: " + ", ".join(wrong))
-    print("  read back title, shortDescription, fullDescription: as sent")
+    if not pictures_only:
+        print("  read back title, shortDescription, fullDescription: as sent")
 
 
 def data_safety(path, confirmed=False):
@@ -754,6 +770,7 @@ def main():
     rollout, version_code, track_given = None, None, False
     notes_file, from_track = None, None
     text_only, confirmed, validate_only, dry_run = False, False, False, False
+    pictures_only = False
     data_safety_csv = DATA_SAFETY_CSV
     index = 0
     while index < len(args):
@@ -783,6 +800,8 @@ def main():
                 die("--rollout takes a fraction, for example 0.2")
         elif argument == "--text-only":
             text_only = True
+        elif argument == "--pictures-only":
+            pictures_only = True
         elif argument == "--dry-run":
             dry_run = True
         elif argument == "--confirm":
@@ -823,7 +842,7 @@ def main():
     if mode in ("confirm", "all"):
         confirm(track)
     if mode == "listing":
-        push_listing(text_only, dry_run)
+        push_listing(text_only, dry_run, pictures_only)
     if mode == "data-safety":
         data_safety(data_safety_csv, confirmed)
     if mode == "promote":

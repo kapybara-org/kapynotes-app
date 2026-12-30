@@ -700,6 +700,54 @@ class AscListingTest(unittest.TestCase):
         _, failed = self.run_mode("check")
         self.assertIsNone(failed, failed)
 
+    # pictures only
+
+    def pictures(self, dry_run=False):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            try:
+                asc_listing.version(dry_run, pictures_only=True)
+            except SystemExit as stop:
+                return out.getvalue(), str(stop.code)
+        return out.getvalue(), None
+
+    def test_pictures_only_replaces_the_shots_and_writes_nothing_else(self):
+        os.environ["VER"] = "1.42.0"
+        self.api.versions["v-new"]["versionString"] = "1.42.0"
+        pad = self.art("ipad-13", 5, (2752, 2064))
+        text = copy.deepcopy((self.api.localizations, self.api.info_localizations))
+        out, failed = self.pictures()
+        self.assertIsNone(failed, failed)
+        self.assertEqual((self.api.localizations, self.api.info_localizations), text)
+        self.assertEqual(self.checksums("s-phone"), [asc_listing.md5_of(p) for p in self.phone])
+        self.assertEqual(self.checksums("s-pad"), [asc_listing.md5_of(p) for p in pad])
+        self.assertEqual(self.checksums("s-live"), ["old"] * 5)
+        self.assertFalse([path for _, path in self.api.writes() if "Localizations" in path
+                          or path.startswith("/v1/appInfo")])
+        self.assertIn("read back APP_IPAD_PRO_3GEN_129    5 screenshot(s), in order", out)
+
+    def test_pictures_only_dry_run_names_what_it_leaves_and_writes_nothing(self):
+        self.api.localizations["l-de"] = {"version": "v-new", "locale": "de-DE"}
+        self.api.sets["s-de"] = ("l-de", "APP_IPHONE_67")
+        self.api.shots["s-de"] = [self.api.shot("de0", "de0")]
+        out, failed = self.pictures(dry_run=True)
+        self.assertIsNone(failed, failed)
+        self.assertEqual(self.api.writes(), [])
+        self.assertIn("APP_IPHONE_67            5 there -> 8 from iphone-6.9", out)
+        self.assertIn("de-DE APP_IPHONE_67: 1 screenshot(s) there, left as they are", out)
+        self.assertIn("en-US APP_IPAD_PRO_3GEN_129: 5 screenshot(s) there, left as they are", out)
+
+    def test_pictures_only_refuses_anything_but_prepare_for_submission(self):
+        self.api.versions["v-new"]["state"] = "WAITING_FOR_REVIEW"
+        _, failed = self.pictures()
+        self.assertIn("only a version in Prepare for Submission", failed)
+        self.assertEqual(self.api.writes(), [])
+
+    def test_pictures_only_check_needs_no_version_or_metadata(self):
+        del os.environ["VER"]
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            asc_listing.check(False, pictures_only=True)
+        self.assertIn("8 screenshot(s) from iphone-6.9", out.getvalue())
+
     # the repository's art
 
     def test_art_of_the_wrong_size_or_with_alpha_is_refused(self):

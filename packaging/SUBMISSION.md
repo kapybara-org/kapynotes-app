@@ -342,8 +342,8 @@ Both sets are required because the app is Universal. The approved sets live in
 `packaging/store-assets/app-store/`, exported from Paper (see
 `packaging/store-assets/README.md`):
 
-- `iphone-6.9/` — 1320 × 2868, eight shots in upload order
-- `ipad-13/` — 2064 × 2752, four shots in upload order
+- `iphone-6.9/` — 1320 × 2868, ten shots in upload order
+- `ipad-13/` — 2752 × 2064, five shots in upload order
 
 Apple files these two sizes under the older display-type enums,
 `APP_IPHONE_67` and `APP_IPAD_PRO_3GEN_129`; the 6.9-inch and 13-inch enums do
@@ -366,6 +366,8 @@ the store-release environment, and every part reads back what it wrote:
   (`ios_hold_submit`) has created the version and before it is submitted.
   What's New stays the release's.
 - `play` is `upload_play.py listing` (see the Play section).
+- `pictures_only` makes `app_store_version` and `play` send the pictures and
+  nothing else, with no `metadata/version` folder needed.
 - `dry_run`, on by default, prints what each part would change and writes
   nothing.
 
@@ -692,7 +694,7 @@ it from:
 | Feature graphic | 1024 x 500, 24-bit PNG, **no alpha**, JPEG also accepted | `feature-graphic.png` |
 | Phone screenshots | 8 at 1080 x 1920, 9:16, no alpha | `phone/` |
 | 7-inch tablet | 4 at 1920 x 1080, 16:9, no alpha | `tablet-7/` |
-| 10-inch tablet | 4 at 1920 x 1080, 16:9, no alpha | `tablet-10/` |
+| 10-inch tablet | 5 at 1920 x 1080, 16:9, no alpha | `tablet-10/` |
 
 The alpha rule runs in opposite directions for the two graphics, which is the
 easy thing to get wrong; `preflight_android.sh --submission` now checks the
