@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
+import 'package:kapy_notes/ui/editor/phone_format_bar.dart';
 import 'package:kapy_notes/ui/page_turn.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -269,6 +270,27 @@ void main() {
     expect(note.value.selection, selection);
     expect(note.selectionColor, isNotNull);
     expect(find.text('Copy'), findsOneWidget);
+  }, variant: _phones);
+
+  testWidgets('and so with the first finger on the bare page over the bar', (
+    tester,
+  ) async {
+    final note = await openOnPhone(tester, noteLines(200), 0, textScale: size);
+    await tester.longPressAt(_at(note, 'Line 8 '));
+    await tester.pumpAndSettle();
+    final selection = note.value.selection;
+    final bar = tester.getRect(find.byType(PhoneFormatBar));
+    final fingers = await _land(
+      tester,
+      bar.topCenter - const Offset(0, 154),
+      -300,
+    );
+    await fingers.move(apart: -220);
+    await fingers.lift();
+    expect(kept, hasLength(1));
+    expect(size.value, lessThan(0.95));
+    expect(note.value.selection, selection);
+    expect(note.selectionColor, isNotNull);
   }, variant: _phones);
 
   testWidgets('a pinch that starts on a checkbox does not tick it', (
