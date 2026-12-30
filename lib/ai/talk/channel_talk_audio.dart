@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:record/record.dart';
 
+import '../../audio/in_app_sound.dart';
 import '../../core/platform.dart';
 import 'talk_audio.dart';
 
@@ -159,6 +160,10 @@ class ChannelTalkAudio implements TalkAudio {
     }
     _queued.clear();
     _turn = null;
-    await _channel.invokeMethod<void>('close');
+    // The iPhone's sound is given back with the talk, which would end a
+    // recording made meanwhile.
+    await _channel.invokeMethod<void>('close', {
+      'recording': inAppSound.recording.value,
+    });
   }
 }

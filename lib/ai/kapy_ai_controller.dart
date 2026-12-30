@@ -190,6 +190,7 @@ class KapyAiController extends KapyAi {
     _book.addListener(_notify);
     _memories.addListener(_notify);
     inAppSound.playing.addListener(_onPlaying);
+    inAppSound.recording.addListener(_onRecording);
     unawaited(_memories.load());
   }
 
@@ -3867,7 +3868,9 @@ class KapyAiController extends KapyAi {
       opening: opening,
     )..addListener(_onTalk);
     notes?.talk = talk;
-    talk.holdOff(inAppSound.playing.value);
+    talk
+      ..holdOff(inAppSound.playing.value)
+      ..giveWay(inAppSound.recording.value);
     unawaited(talk.start());
     _onTalk();
     return talk;
@@ -3880,6 +3883,9 @@ class KapyAiController extends KapyAi {
 
   /// A recording or a video plays aloud, or stopped.
   void _onPlaying() => _talk?.holdOff(inAppSound.playing.value);
+
+  /// The app records, or stopped.
+  void _onRecording() => _talk?.giveWay(inAppSound.recording.value);
 
   /// Each time the phone moves to another network than the one it was on
   /// when the talk began: Wi-Fi to mobile data, or back.
@@ -4083,6 +4089,7 @@ class KapyAiController extends KapyAi {
   @override
   void dispose() {
     inAppSound.playing.removeListener(_onPlaying);
+    inAppSound.recording.removeListener(_onRecording);
     if (inCall) inAppSound.callOn = false;
     unawaited(_talk?.end());
     _talk?.removeListener(_onTalk);

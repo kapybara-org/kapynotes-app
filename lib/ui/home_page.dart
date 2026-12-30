@@ -5043,6 +5043,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     await _accountRead();
     if (!mounted) return;
     if (ai.inCall) return _showCall();
+    if (recordingHoldsTalk(context)) return;
     final checkIn = DayCheckIn(
       prefs: widget.prefs.checkIn,
       notes: widget.notes,
@@ -7646,6 +7647,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (!ai.enabled) return;
     // Only End ends a call: a second one is the one going on.
     if (ai.inCall) return _showCall();
+    if (recordingHoldsTalk(context)) return;
     if (!ai.isPro) {
       final proSeconds =
           widget.account?.billing?.entitlements?.talkTime?.proSeconds ?? 0;

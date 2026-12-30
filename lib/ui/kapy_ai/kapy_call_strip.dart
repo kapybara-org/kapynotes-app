@@ -67,6 +67,11 @@ class _KapyCallStripState extends State<KapyCallStrip> {
       builder: (context, _) {
         final talk = widget.talk;
         final where = _where;
+        final held = talk.recording
+            ? 'Muted while you record'
+            : talk.heldOff
+            ? 'Muted while this plays'
+            : null;
         return Padding(
           key: const ValueKey('kapy-call-strip'),
           padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
@@ -94,15 +99,11 @@ class _KapyCallStripState extends State<KapyCallStrip> {
                   key: const ValueKey('kapy-call-mute'),
                   phone: phone,
                   label: talk.silent ? 'Muted' : 'Mute',
-                  semantics: talk.heldOff ? 'Muted while this plays' : 'Mute',
+                  semantics: held ?? 'Mute',
                   toggled: talk.silent,
                   tooltip: phone
                       ? null
-                      : talk.heldOff
-                      ? 'Muted while this plays'
-                      : talk.muted
-                      ? 'Unmute'
-                      : 'Mute',
+                      : held ?? (talk.muted ? 'Unmute' : 'Mute'),
                   lead: KapyIcon(
                     talk.silent
                         ? KapyIcons.micOffRounded

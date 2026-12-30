@@ -287,7 +287,12 @@ class _CameraCapturePageState extends State<CameraCapturePage>
     _cameraGeneration++;
     final controller = _controller;
     _controller = null;
-    unawaited(_closeController(controller, discardRecording: _recording));
+    unawaited(
+      _closeController(
+        controller,
+        discardRecording: _recording,
+      ).whenComplete(() => inAppSound.records(this, false)),
+    );
     if (!_keptCapture) _deleteCapture(_captured);
     super.dispose();
   }
@@ -476,6 +481,7 @@ class _CameraCapturePageState extends State<CameraCapturePage>
     final since = DateTime.now().subtract(const Duration(seconds: 1));
     try {
       _callOn = await widget.phone.inCall();
+      inAppSound.records(this, true);
       await controller.startVideoRecording();
       if (!mounted) return;
       _recordingSince = since;
@@ -489,6 +495,7 @@ class _CameraCapturePageState extends State<CameraCapturePage>
     } on CameraException {
       if (mounted) _showMessage('Could not start recording. Try again.');
     } finally {
+      if (!_recording) inAppSound.records(this, false);
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -575,6 +582,7 @@ class _CameraCapturePageState extends State<CameraCapturePage>
       });
       _showMessage('Could not save that video. Try again.');
     } finally {
+      inAppSound.records(this, false);
       _stopping = false;
     }
   }

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/audio/in_app_sound.dart';
 import 'package:kapy_notes/audio/mp4_duration.dart';
 import 'package:kapy_notes/meetings/call_sense.dart';
 import 'package:kapy_notes/meetings/meeting_audio.dart';
@@ -601,6 +602,46 @@ void main() {
     });
   });
 
+  group('a call with Kapy gives way', () {
+    test('from before the microphone opens until it is let go, off the '
+        'record too', () async {
+      audio.startCall(_zoom);
+      await settle();
+      expect(recorder.value, isA<Asked>());
+      expect(inAppSound.recording.value, isFalse);
+      await recorder.record();
+      expect(audio.toldAtStart, isTrue);
+      await recorder.pause();
+      await settle();
+      expect(inAppSound.recording.value, isTrue);
+      await recorder.resume();
+      audio.play(const Duration(seconds: 1));
+      await recorder.stop();
+      await settle();
+      expect(inAppSound.recording.value, isFalse);
+    });
+
+    test('until it is thrown away', () async {
+      await recorder.record();
+      await recorder.stopAndDelete();
+      await settle();
+      expect(inAppSound.recording.value, isFalse);
+    });
+
+    test('and hears again when a recorder cannot start', () async {
+      audio.startError = const MeetingAudioException(
+        MeetingAudioError.microphoneRefused,
+      );
+      await expectLater(
+        recorder.record(),
+        throwsA(isA<MeetingAudioException>()),
+      );
+      await settle();
+      expect(audio.toldAtStart, isTrue);
+      expect(inAppSound.recording.value, isFalse);
+    });
+  });
+
   group('a very long recording', () {
     const longest = Duration(milliseconds: 150);
 
@@ -645,6 +686,20 @@ void main() {
       expect(ended.tracks!.room, isNotNull);
       expect((seen.last as Recording).call, _zoom);
       expect(folders, hasLength(2));
+    });
+
+    test('and a call with Kapy isn\'t let back in between', () async {
+      recorder.dispose();
+      recorder = make(longest: longest);
+      await recorder.init();
+      final told = <bool>[];
+      void note() => told.add(inAppSound.recording.value);
+      inAppSound.recording.addListener(note);
+      addTearDown(() => inAppSound.recording.removeListener(note));
+      await recorder.record(call: _zoom);
+      audio.play(const Duration(seconds: 2));
+      await untilNext();
+      expect(told, [true]);
     });
 
     test('off the record, it waits for Resume to start the next', () async {

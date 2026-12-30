@@ -492,6 +492,96 @@ void main() {
     await it.end();
   });
 
+  test('while the app records, Kapy stops at once and hears nothing, and the '
+      'answer stays whole in the chat', () async {
+    final it = talk();
+    await it.start();
+    connection
+      ..say({'t': 'ready', 'usage': usage})
+      ..say({'t': 'final', 'turn': 1, 'text': 'How long is my trip?'})
+      ..say({'t': 'state', 'state': 'speaking'})
+      ..say({'t': 'say', 'turn': 1, 'text': 'Your trip is four nights.'})
+      ..voiceIn.add((turn: 1, pcm: Uint8List(48000)));
+    final said = audio.played[1]!;
+    expect(said, lessThan(48000));
+
+    it.giveWay(true);
+    expect(audio.stopped, [1]);
+    expect(it.recording, isTrue);
+    expect(it.silent, isTrue);
+    expect(it.muted, isFalse);
+    expect(it.showsMuted, isTrue);
+    expect(audio.outside.last, TalkOutside.muted);
+    expect(connection.sent.last, {'t': 'mute', 'muted': true});
+    audio.mic.add(Uint8List(640));
+    connection
+      ..voiceIn.add((turn: 1, pcm: Uint8List(4800)))
+      ..voiceIn.add((turn: 2, pcm: Uint8List(4800)))
+      ..say({
+        't': 'done',
+        'turn': 1,
+        'reply': 'Your trip is four nights.',
+        'changes': [],
+        'newNote': null,
+        'actions': [],
+      });
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(connection.sound, isEmpty);
+    expect(audio.played, {1: said});
+    expect(host.answers.single.$2.reply, 'Your trip is four nights.');
+    expect(it.stopped, isNull);
+
+    connection.say({'t': 'state', 'state': 'listening'});
+    it.giveWay(false);
+    expect(it.silent, isFalse);
+    expect(it.showsMuted, isFalse);
+    expect(audio.outside.last, TalkOutside.listening);
+    expect(connection.sent.last, {'t': 'mute', 'muted': false});
+    audio.mic.add(Uint8List(640));
+    expect(connection.sound, hasLength(1));
+    connection.voiceIn.add((turn: 3, pcm: Uint8List(4800)));
+    expect(audio.played[3], 4800);
+    await it.end();
+  });
+
+  test('once a recording stops, the call is as the person\'s Mute and what '
+      'plays leave it', () async {
+    final it = talk();
+    await it.start();
+    it
+      ..mute(true)
+      ..giveWay(true)
+      ..giveWay(false);
+    expect(it.silent, isTrue);
+    expect(connection.kinds.where((kind) => kind == 'mute'), hasLength(1));
+    it
+      ..mute(false)
+      ..giveWay(true)
+      ..holdOff(true)
+      ..giveWay(false);
+    expect(it.heldOff, isTrue);
+    expect(connection.sent.last, {'t': 'mute', 'muted': true});
+    it.holdOff(false);
+    expect(connection.sent.last, {'t': 'mute', 'muted': false});
+    await it.end();
+  });
+
+  test('a limit still ends the call while the app records, with no tone into '
+      'the recording', () async {
+    for (final recording in [true, false]) {
+      connection = FakeConnection();
+      audio = FakeAudio();
+      final it = talk();
+      await it.start();
+      connection.say({'t': 'ready', 'usage': usage});
+      it.giveWay(recording);
+      connection.say({'t': 'end', 'reason': 'quiet', 'usage': usage});
+      expect(it.stopped, TalkStop.quiet);
+      expect(audio.closed, isTrue);
+      expect(audio.closingTone, recording ? isNull : isNotNull);
+    }
+  });
+
   test(
     'Hidden Notes closing tells the server to forget what read them',
     () async {

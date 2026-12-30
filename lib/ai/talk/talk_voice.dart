@@ -66,8 +66,21 @@ class TalkVoice {
   /// How loud the voice is while turned down.
   static const double ducked = 0.25;
 
-  /// Turns that were stopped: anything more of them is dropped.
-  final Set<int> _stopped = {};
+  /// Turns that were stopped, and how much of each was heard: anything more
+  /// of them is dropped.
+  final Map<int, Future<Duration>> _stopped = {};
+
+  /// While the app records: what is being said stops at once, and what comes
+  /// meanwhile is never said, so none of it is in the recording.
+  set withheld(bool value) {
+    _withheld = value;
+    if (!value) return;
+    for (final turn in {?_turn, for (final (turn, _) in _waiting) turn}) {
+      unawaited(stop(turn));
+    }
+  }
+
+  bool _withheld = false;
 
   /// When what has gone to the speaker ends.
   DateTime _queuedUntil = DateTime.fromMillisecondsSinceEpoch(0);
@@ -75,7 +88,8 @@ class TalkVoice {
 
   /// Queues [pcm] of [turn], 24 kHz mono 16-bit little-endian.
   void add(int turn, Uint8List pcm) {
-    if (_stopped.contains(turn) || pcm.lengthInBytes < 2) return;
+    if (_withheld) unawaited(stop(turn));
+    if (_stopped.containsKey(turn) || pcm.lengthInBytes < 2) return;
     final samples = Int16List(pcm.lengthInBytes ~/ 2);
     final bytes = ByteData.sublistView(pcm);
     for (var i = 0; i < samples.length; i++) {
@@ -159,8 +173,9 @@ class TalkVoice {
 
   /// Stops [turn] at once and says how much of it was heard, in the
   /// voice's own time.
-  Future<Duration> stop(int turn) async {
-    _stopped.add(turn);
+  Future<Duration> stop(int turn) => _stopped[turn] ??= _stop(turn);
+
+  Future<Duration> _stop(int turn) async {
     if (_waiting.isNotEmpty && _waiting.first.$1 == turn) _waitingAt = 0;
     _waiting.removeWhere((each) => each.$1 == turn);
     final went = _turn == turn ? List.of(_went) : const <(int, int)>[];

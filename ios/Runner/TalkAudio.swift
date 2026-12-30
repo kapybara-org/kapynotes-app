@@ -83,7 +83,7 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
     case "playing":
       result(player?.isPlaying ?? false)
     case "close":
-      close()
+      close(recording: (call.arguments as? [String: Any])?["recording"] as? Bool ?? false)
       result(nil)
     case "carryOn":
       result(carryOn())
@@ -345,7 +345,8 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
     turnStarts = [:]
   }
 
-  func close() {
+  /// With `recording`, the app still records, and keeps the phone's sound.
+  func close(recording: Bool = false) {
     stopEngine()
     stoppedTurn = -1
     #if os(iOS)
@@ -356,7 +357,9 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
       resets = nil
       if let resigns = resigns { NotificationCenter.default.removeObserver(resigns) }
       resigns = nil
-      try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+      if !recording {
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+      }
     #endif
   }
 }

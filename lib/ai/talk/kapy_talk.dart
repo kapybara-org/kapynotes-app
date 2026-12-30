@@ -169,14 +169,26 @@ class KapyTalk extends ChangeNotifier {
   bool get muted => _muted;
 
   /// Whether the microphone is held off while the app plays a recording
-  /// aloud, which Kapy would hear as the person. It comes back by itself, to
-  /// what the person's own Mute says.
-  bool get heldOff => _heldOff;
+  /// aloud, which Kapy would hear as the person, or makes one. It comes back
+  /// by itself, to what the person's own Mute says.
+  bool get heldOff => _heldOff || _recording;
   bool _heldOff = false;
 
+  /// Whether the app records, which always goes before the talk: Kapy
+  /// neither hears nor says anything until it stops.
+  bool get recording => _recording;
+  bool _recording = false;
+
   /// Whether nothing the microphone hears is sent: the person's own Mute, or
-  /// a recording playing.
-  bool get silent => _muted || _heldOff;
+  /// a recording playing or being made.
+  bool get silent => _muted || heldOff;
+
+  /// Whether the talk says it is muted, in place of listening or speaking.
+  bool get showsMuted => switch (_phase) {
+    TalkPhase.listening => silent,
+    TalkPhase.speaking => _recording,
+    _ => false,
+  };
 
   /// Whether the microphone, open and neither muted nor paused, has sent
   /// nothing at all for [unheardAfter]: Kapy can't hear the person, and the
@@ -507,6 +519,16 @@ class KapyTalk extends ChangeNotifier {
     _silenced(was);
   }
 
+  /// The app records from now on, so Kapy stops at once and hears nothing,
+  /// or it stopped, and the talk hears again.
+  void giveWay(bool recording) {
+    if (_recording == recording || _stopped != null) return;
+    final was = silent;
+    _recording = recording;
+    _voice.withheld = recording;
+    _silenced(was);
+  }
+
   void _silenced(bool was) {
     if (silent != was) {
       // Nothing heard while muted is ever kept for carrying on.
@@ -702,7 +724,7 @@ class KapyTalk extends ChangeNotifier {
       _ when _reconnecting => TalkOutside.reconnecting,
       TalkPhase.opening => TalkOutside.starting,
       TalkPhase.ended => null,
-      TalkPhase.listening when silent => TalkOutside.muted,
+      _ when showsMuted => TalkOutside.muted,
       TalkPhase.listening => TalkOutside.listening,
       TalkPhase.thinking => TalkOutside.thinking,
       TalkPhase.speaking => TalkOutside.speaking,
@@ -832,7 +854,8 @@ class KapyTalk extends ChangeNotifier {
   }
 
   /// [byItself]: the talk ended without the person ending it, so a short
-  /// tone says so to someone listening with the screen off.
+  /// tone says so to someone listening with the screen off, but never into
+  /// a recording.
   void _finish(TalkStop why, {bool byItself = false}) {
     if (_stopped != null) return;
     _stopped = why;
@@ -851,7 +874,9 @@ class KapyTalk extends ChangeNotifier {
     if (_shownOutside != null) _audio.hideOutside();
     _voice.close();
     unawaited(
-      _audio.close(tone: byItself && _began != null ? hangUpTone() : null),
+      _audio.close(
+        tone: byItself && _began != null && !_recording ? hangUpTone() : null,
+      ),
     );
     notifyListeners();
   }

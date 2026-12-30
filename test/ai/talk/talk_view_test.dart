@@ -292,6 +292,31 @@ void main() {
     await talk.end();
   });
 
+  testWidgets('while the app records, the talk says Muted and the mic waits '
+      'for it', (tester) async {
+    asDesktop();
+    final talk = await started();
+    connection.say({'t': 'state', 'state': 'speaking'});
+    final ai = FakeKapyAi(pro: true)..talkShown = talk;
+    await pump(tester, ai, panel());
+    expect(find.text('Muted'), findsNothing);
+    talk.giveWay(true);
+    await tester.pump();
+    expect(find.text('Muted'), findsOneWidget);
+    final sent = connection.sent.length;
+    await tester.tap(find.byKey(const ValueKey('kapy-talk-mute')));
+    await tester.pump();
+    expect(talk.muted, isFalse);
+    expect(talk.silent, isTrue);
+    expect(connection.sent, hasLength(sent));
+    talk.giveWay(false);
+    await tester.pump();
+    expect(find.text('Muted'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('kapy-talk-mute')));
+    expect(talk.muted, isTrue);
+    await talk.end();
+  });
+
   testWidgets('the row is a call: Type, Mute, Speed and a red hang-up that '
       'keeps End as its name, with the call icon on the talk', (tester) async {
     asDesktop();

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/audio/adts.dart';
+import 'package:kapy_notes/audio/in_app_sound.dart';
 import 'package:kapy_notes/audio/mp4_duration.dart';
 import 'package:kapy_notes/audio/voice_recorder.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -13,6 +14,9 @@ import 'package:record/record.dart';
 class _FakeRecordPlatform extends RecordPlatform {
   /// What a file recording was asked to write to.
   String? path;
+
+  /// What the last recording was started with.
+  RecordConfig? config;
 
   /// The ADTS frames of a stream recording, for the test to send.
   StreamController<Uint8List>? frames;
@@ -27,7 +31,10 @@ class _FakeRecordPlatform extends RecordPlatform {
     String recorderId,
     RecordConfig config, {
     required String path,
-  }) async => this.path = path;
+  }) async {
+    this.config = config;
+    this.path = path;
+  }
 
   /// What starting a stream recording throws, if anything.
   Object? streamFailure;
@@ -37,6 +44,7 @@ class _FakeRecordPlatform extends RecordPlatform {
     String recorderId,
     RecordConfig config,
   ) async {
+    this.config = config;
     if (streamFailure case final failure?) throw failure;
     return (frames = StreamController<Uint8List>()).stream;
   }
@@ -107,6 +115,25 @@ void main() {
     setUp(
       () => AppPlatform.debugTargetPlatformOverride = TargetPlatform.android,
     );
+
+    test('during a call with Kapy it leaves the phone\'s sound to the call, '
+        'which taking it would pause', () async {
+      addTearDown(() => inAppSound.callOn = false);
+      for (final (callOn, takes) in [
+        (true, AudioInterruptionMode.none),
+        (false, AudioInterruptionMode.pause),
+      ]) {
+        inAppSound.callOn = callOn;
+        await recorder.start('${temp.path}/voice-$callOn.m4a');
+        final config = platform.config!;
+        expect(config.audioInterruption, takes);
+        expect(config.encoder, VoiceRecorder.config.encoder);
+        expect(config.bitRate, VoiceRecorder.config.bitRate);
+        expect(config.sampleRate, VoiceRecorder.config.sampleRate);
+        expect(config.numChannels, VoiceRecorder.config.numChannels);
+        await recorder.cancel();
+      }
+    });
 
     test('every frame is on disk as soon as it arrives', () async {
       final path = '${temp.path}/voice-1.m4a';

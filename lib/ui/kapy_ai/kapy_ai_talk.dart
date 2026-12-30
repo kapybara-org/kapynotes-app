@@ -6,17 +6,26 @@ import 'package:material_ui/material_ui.dart';
 import '../../ai/kapy_ai.dart';
 import '../../ai/talk/kapy_talk.dart';
 import '../../ai/talk/talk_protocol.dart';
+import '../../audio/in_app_sound.dart';
 import '../../core/platform.dart';
 import '../../data/note.dart' show Note;
 import '../../notify/day_call.dart' show dayCallWords;
 import '../../notify/day_check_in.dart' show checkInTitle;
 import '../../core/theme.dart';
+import '../../core/toast.dart';
 import '../../sync/device_name.dart';
 import '../billing/talk_time_format.dart';
 import '../context_menu.dart';
 import '../touch_sheet.dart';
 import 'kapy_ai_change.dart';
 import 'kapy_ai_parts.dart';
+
+/// Whether the app records, which a call can't start during. Says so.
+bool recordingHoldsTalk(BuildContext context) {
+  if (!inAppSound.recording.value) return false;
+  Toast.show(context, 'Stop the recording first');
+  return true;
+}
 
 /// Talk, in the slot Ask takes once something is typed (V1): one tap starts
 /// a talk with Kapy, about the note when the box is about one.
@@ -548,15 +557,17 @@ class _KapyTalkViewState extends State<KapyTalkView> {
                     _CallButton(
                       key: const ValueKey('kapy-talk-mute'),
                       caption: 'Mute',
-                      toggled: talk.muted,
-                      pressed: talk.muted,
-                      onPressed: () => talk.mute(!talk.muted),
+                      toggled: talk.silent,
+                      pressed: talk.silent,
+                      onPressed: talk.heldOff
+                          ? null
+                          : () => talk.mute(!talk.muted),
                       child: _mark(
                         context,
-                        talk.muted
+                        talk.silent
                             ? KapyIcons.micOffRounded
                             : KapyIcons.micRounded,
-                        color: talk.muted ? palette.cardBackground : null,
+                        color: talk.silent ? palette.cardBackground : null,
                       ),
                     ),
                     _CallButton(
@@ -743,7 +754,7 @@ class _Where extends StatelessWidget {
       _ when talk.reconnecting => (const _Dots(), 'Reconnecting'),
       TalkPhase.opening => (const _Dots(), 'Starting'),
       TalkPhase.thinking => (const _Dots(), 'Thinking'),
-      TalkPhase.listening when talk.silent => (
+      _ when talk.showsMuted => (
         KapyIcon(
           KapyIcons.micOffRounded,
           size: 28,
@@ -1007,7 +1018,7 @@ class _CallButton extends StatelessWidget {
   });
 
   final String caption;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
   final Widget child;
   final Key? circleKey;
 

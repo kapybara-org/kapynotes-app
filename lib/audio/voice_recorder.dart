@@ -6,6 +6,7 @@ import 'package:record/record.dart';
 
 import '../core/platform.dart';
 import 'adts.dart';
+import 'in_app_sound.dart';
 
 /// What a recording backend has to be able to do.
 ///
@@ -90,6 +91,21 @@ class VoiceRecorder implements VoiceRecorderBackend {
     audioInterruption: AudioInterruptionMode.pause,
   );
 
+  /// During a call with Kapy the phone's sound stays the call's: asking for
+  /// it would pause the call.
+  Future<RecordConfig> _beside() async {
+    final callOn = inAppSound.callOn;
+    if (AppPlatform.isIOS) await _live.ios?.manageAudioSession(!callOn);
+    if (!callOn || !AppPlatform.isAndroid) return config;
+    return RecordConfig(
+      encoder: config.encoder,
+      bitRate: config.bitRate,
+      sampleRate: config.sampleRate,
+      numChannels: config.numChannels,
+      audioInterruption: AudioInterruptionMode.none,
+    );
+  }
+
   @override
   Future<bool> hasPermission() => _live.hasPermission();
 
@@ -111,14 +127,14 @@ class VoiceRecorder implements VoiceRecorderBackend {
       if (AppPlatform.isIOS) {
         // AVAudioRecorder picks its container from the extension: `.aac`
         // is ADTS.
-        await _live.start(config, path: adts.path);
+        await _live.start(await _beside(), path: adts.path);
       } else {
         // Written as it comes, so the file holds every frame the app was
         // given whatever ends the app: a write is in the system's hands at
         // once, and a kill does not take those back.
         final sink = _sink = await adts.open(mode: FileMode.writeOnly);
         try {
-          final frames = await _live.startStream(config);
+          final frames = await _live.startStream(await _beside());
           _frames = frames.listen(sink.writeFromSync);
         } catch (_) {
           await sink.close();

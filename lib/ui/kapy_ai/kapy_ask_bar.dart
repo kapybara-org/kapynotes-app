@@ -11,6 +11,7 @@ import '../../audio/dictation.dart';
 import '../../core/phone_keyboard.dart';
 import '../../core/popup_keyboard.dart';
 import '../../core/theme.dart';
+import '../../core/toast.dart';
 import '../../recaps/recap_period.dart';
 import '../dictation_button.dart';
 import '../editor/editor_context_menu.dart';
@@ -1216,7 +1217,7 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                         end: 1.0,
                       ).animate(grown),
                       alignment: Alignment.bottomCenter,
-                      child: _box(palette, ai),
+                      child: ToastClearance(child: _box(palette, ai)),
                     ),
                   ),
                 ],
@@ -1536,7 +1537,10 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                         round: true,
                         extent: 36,
                         iconSize: 18,
-                        onPressed: () => _close(KapyAskTalk(noteId: _note?.id)),
+                        onPressed: () {
+                          if (!ai.inCall && recordingHoldsTalk(context)) return;
+                          _close(KapyAskTalk(noteId: _note?.id));
+                        },
                       ),
                     ] else if (ai != null && (canSend || dictation == null))
                       KeepsKeyboard(

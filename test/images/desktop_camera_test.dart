@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:camera_platform_interface/camera_platform_interface.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/audio/in_app_sound.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/images/desktop_camera.dart';
@@ -532,6 +533,38 @@ void main() {
       expect(result(), hasLength(1));
     });
   }
+
+  testWidgets('a call with Kapy gives way from before a video starts until it '
+      'has stopped, is thrown away or fails to start', (tester) async {
+    await open(tester, startInVideo: true);
+    expect(inAppSound.recording.value, isFalse);
+    await space(tester);
+    expect(camera.toldAtStart, isTrue);
+    expect(inAppSound.recording.value, isTrue);
+    await tester.pump(const Duration(seconds: 3));
+    await space(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('Review video'), findsOneWidget);
+    expect(inAppSound.recording.value, isFalse);
+
+    await tester.tap(retake);
+    await tester.pumpAndSettle();
+    await space(tester);
+    expect(inAppSound.recording.value, isTrue);
+    await tester.tap(find.byKey(const ValueKey('camera-close')));
+    await tester.pumpAndSettle();
+    expect(inAppSound.recording.value, isFalse);
+
+    camera
+      ..toldAtStart = null
+      ..startError = CameraException('busy', 'busy');
+    await open(tester, startInVideo: true);
+    await space(tester);
+    await tester.pumpAndSettle();
+    expect(camera.toldAtStart, isTrue);
+    expect(inAppSound.recording.value, isFalse);
+    await tester.pump(const Duration(seconds: 5));
+  });
 
   testWidgets('closing mid-recording keeps nothing', (tester) async {
     final result = await open(tester, startInVideo: true);

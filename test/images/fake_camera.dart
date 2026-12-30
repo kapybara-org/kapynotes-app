@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:camera_platform_interface/camera_platform_interface.dart';
+import 'package:kapy_notes/audio/in_app_sound.dart';
 import 'package:kapy_notes/images/camera_capture.dart';
 import 'package:kapy_notes/images/desktop_camera.dart';
 import 'package:material_ui/material_ui.dart';
@@ -40,6 +41,12 @@ class FakeCameraPlatform extends CameraPlatform {
 
   /// What the last recording was started with.
   VideoCaptureOptions? capture;
+
+  /// Whether the app had said it records when the last recording started.
+  bool? toldAtStart;
+
+  /// Thrown by the next recording's start.
+  CameraException? startError;
   FlashMode flash = FlashMode.off;
   int videoBytes = 1024;
 
@@ -107,6 +114,8 @@ class FakeCameraPlatform extends CameraPlatform {
   @override
   Future<void> startVideoCapturing(VideoCaptureOptions options) async {
     calls.add('startVideo');
+    toldAtStart = inAppSound.recording.value;
+    if (startError case final error?) throw error;
     capture = options;
   }
 
@@ -256,6 +265,12 @@ class FakeDesktopCamera implements DesktopCamera {
   /// Where the recording going on is written.
   String? recordingPath;
 
+  /// Whether the app had said it records when the last recording started.
+  bool? toldAtStart;
+
+  /// Thrown by the next recording's start.
+  Object? startError;
+
   @override
   Future<List<DesktopCameraDevice>> cameras() async {
     if (listTrouble case final trouble?) throw DesktopCameraException(trouble);
@@ -304,6 +319,8 @@ class _FakeDesktopSession implements DesktopCameraSession {
   @override
   Future<void> startRecording(String path) async {
     camera.calls.add('start');
+    camera.toldAtStart = inAppSound.recording.value;
+    if (camera.startError case final error?) throw error;
     camera.recordingPath = path;
     File(path).writeAsBytesSync(const [1]);
   }

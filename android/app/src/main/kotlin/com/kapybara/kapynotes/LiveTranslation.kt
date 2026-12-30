@@ -143,7 +143,7 @@ class LiveTranslation private constructor(
             }
             "remove" -> remove(call.argument<String>("language")?.lowercase(), result)
             "translate" -> translate(from, to, call.argument<List<String>>("texts"), result)
-            "start" -> start(from, to, call.argument<String>("path"), result)
+            "start" -> start(from, to, call.argument<String>("path"), call.argument<Boolean>("besideCall") ?: false, result)
             "pause" -> {
                 session?.pause()
                 result.success(null)
@@ -389,14 +389,14 @@ class LiveTranslation private constructor(
 
     /** With no [to], as dictation asks, the words are heard and nothing is translated. */
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private fun start(from: String?, to: String?, path: String?, result: MethodChannel.Result) {
+    private fun start(from: String?, to: String?, path: String?, besideCall: Boolean, result: MethodChannel.Result) {
         when {
             session != null -> result.error("busy", "A live session is already running.", null)
             from == null || path == null -> result.error("unavailable", "Missing arguments.", null)
             !hasMicrophone() -> result.error("denied", "The microphone isn't allowed.", null)
             !SpeechRecognizer.isOnDeviceRecognitionAvailable(context) -> result.error("unavailable", "No on-device recogniser.", null)
             else -> {
-                val started = Session(from, to, File(path))
+                val started = Session(from, to, File(path), besideCall)
                 if (!started.begin()) {
                     result.error("unavailable", "The microphone can't be opened.", null)
                     return
@@ -413,10 +413,18 @@ class LiveTranslation private constructor(
      * two; a recogniser or translator that can't go on sends one "error"
      * and is let go, while the audio and the levels keep coming.
      *
+     * With [besideCall], a call with Kapy goes on and keeps the phone's
+     * sound, which taking it would pause.
+     *
      * Main thread only, but for [feed], which the capture thread writes to.
      */
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private inner class Session(private val from: String, private val to: String?, private val file: File) {
+    private inner class Session(
+        private val from: String,
+        private val to: String?,
+        private val file: File,
+        private val besideCall: Boolean,
+    ) {
         private val capture = LiveCapture(
             file,
             context.mainExecutor,
@@ -479,7 +487,7 @@ class LiveTranslation private constructor(
         /** False when the microphone or the file can't be had. */
         fun begin(): Boolean {
             if (!capture.start()) return false
-            audio?.requestAudioFocus(focus)
+            if (!besideCall) audio?.requestAudioFocus(focus)
             if (to != null) openTranslator(from, to) { opened ->
                 when {
                     failed || (ended && stopping == null) -> opened?.close()
@@ -530,7 +538,7 @@ class LiveTranslation private constructor(
                 }
                 return
             }
-            audio?.requestAudioFocus(focus)
+            if (!besideCall) audio?.requestAudioFocus(focus)
             paused = false
             if (interrupted) {
                 interrupted = false

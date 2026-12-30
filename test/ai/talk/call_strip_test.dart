@@ -6,8 +6,10 @@ import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/talk/kapy_talk.dart';
 import 'package:kapy_notes/ai/talk/talk_protocol.dart';
 import 'package:kapy_notes/app.dart';
+import 'package:kapy_notes/audio/in_app_sound.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/share_inbox.dart';
+import 'package:kapy_notes/core/toast.dart';
 import 'package:kapy_notes/calendar/calendar_source.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
@@ -286,6 +288,64 @@ void main() {
     );
     await finish(tester, talk);
   });
+
+  testWidgets('while the app records, the strip says Muted, and Mute waits '
+      'for it', (tester) async {
+    await pump(tester, _layouts.first);
+    final talk = await call(tester);
+    connection.say({'t': 'state', 'state': 'speaking'});
+    talk.giveWay(true);
+    await tester.pump();
+    expect(
+      find.descendant(of: _mute, matching: find.text('Muted')),
+      findsOneWidget,
+    );
+    expect(tester.widget<PageRowChip>(_mute).onTap, isNull);
+    expect(find.byTooltip('Muted while you record'), findsOneWidget);
+    expect(_end.hitTestable(), findsOneWidget);
+    talk.giveWay(false);
+    await tester.pump();
+    expect(
+      find.descendant(of: _mute, matching: find.text('Mute')),
+      findsOneWidget,
+    );
+    expect(tester.widget<PageRowChip>(_mute).onTap, isNotNull);
+    await finish(tester, talk);
+  });
+
+  for (final layout in [_layouts.first, _layouts.last]) {
+    testWidgets('on ${layout.name} Talk stays where it is while the app '
+        'records, and says why', (tester) async {
+      final one = Object();
+      addTearDown(() => inAppSound.records(one, false));
+      await pump(tester, layout);
+      if (layout.name == 'a phone') {
+        await tester.tap(find.byKey(const ValueKey('note-back')));
+        await tester.pumpAndSettle();
+        await openAskBox(tester);
+      } else {
+        await tester.tap(find.byKey(const ValueKey('page-kapy-ai')));
+        await tester.pumpAndSettle();
+      }
+      final button = find.byKey(const ValueKey('kapy-talk'));
+      final pro = find.byKey(const ValueKey('kapy-talk-pro'));
+      inAppSound.records(one, true);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.text('Stop the recording first'), findsOneWidget);
+      expect(button.hitTestable(), findsOneWidget);
+      expect(pro, findsNothing);
+
+      Toast.debugTimeUp();
+      inAppSound.records(one, false);
+      await tester.runAsync(pumpEventQueue);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(pro, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('a limit that ends the call in its strip takes the strip away '
       'and says why', (tester) async {

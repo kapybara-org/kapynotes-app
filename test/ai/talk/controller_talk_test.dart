@@ -374,4 +374,43 @@ void main() {
     await pumpEventQueue();
     expect(talk.heldOff, isFalse);
   });
+
+  test('while anything in the app records the call gives way, and hears again '
+      'once all of it stopped', () async {
+    final ai = await build();
+    final talk = await started(ai);
+    final note = Object(), meeting = Object();
+    addTearDown(() {
+      inAppSound
+        ..records(note, false)
+        ..records(meeting, false);
+    });
+    inAppSound.records(note, true);
+    // At once: the recorder opens the microphone next.
+    expect(talk.recording, isTrue);
+    expect(connection.sent.last, {'t': 'mute', 'muted': true});
+    inAppSound
+      ..records(meeting, true)
+      ..records(note, false);
+    await pumpEventQueue();
+    expect(talk.recording, isTrue);
+    inAppSound.records(meeting, false);
+    await pumpEventQueue();
+    expect(talk.recording, isFalse);
+    expect(talk.stopped, isNull);
+    expect(connection.sent.last, {'t': 'mute', 'muted': false});
+  });
+
+  test('a recording that starts as a call does still goes first', () async {
+    final ai = await build();
+    final one = Object();
+    addTearDown(() => inAppSound.records(one, false));
+    inAppSound.records(one, true);
+    final talk = await started(ai);
+    expect(talk.recording, isTrue);
+    expect(talk.silent, isTrue);
+    inAppSound.records(one, false);
+    await pumpEventQueue();
+    expect(talk.silent, isFalse);
+  });
 }

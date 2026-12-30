@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/audio/adts.dart';
 import 'package:kapy_notes/audio/dictation.dart';
+import 'package:kapy_notes/audio/in_app_sound.dart';
 import 'package:kapy_notes/audio/live_voice_recorder.dart';
 import 'package:kapy_notes/audio/voice_recorder.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -24,6 +25,9 @@ class FakeMicrophone implements VoiceRecorderBackend {
   String? writes;
   final levels = StreamController<double>.broadcast();
 
+  /// Whether the app had said it records when the microphone was opened.
+  bool? toldAtStart;
+
   @override
   Future<bool> hasMicrophone() async => microphone;
 
@@ -36,6 +40,7 @@ class FakeMicrophone implements VoiceRecorderBackend {
   @override
   Future<void> start(String path) async {
     calls.add('start');
+    toldAtStart = inAppSound.recording.value;
     if (startError case final error?) throw error;
     this.path = path;
     // A phone writes the stream beside the file until it stops.
@@ -351,6 +356,49 @@ void main() {
       expect(heard, 'what is on my list today');
       expect(await elsewhere.exists(), isFalse);
       expect(await leftBehind(), isEmpty);
+    });
+  });
+
+  group('A call with Kapy gives way', () {
+    test('while it listens, not while the words are written', () async {
+      final written = Completer<void>();
+      device.hold = written.future;
+      final dictation = make();
+      await dictation.start(composer, (_, {required done}) {});
+      expect(microphone.toldAtStart, isTrue);
+      expect(inAppSound.recording.value, isTrue);
+      final stopping = dictation.stop();
+      while (device.asked.isEmpty) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      expect(inAppSound.recording.value, isFalse);
+      written.complete();
+      await stopping;
+      expect(inAppSound.recording.value, isFalse);
+    });
+
+    test('until it is cancelled', () async {
+      final dictation = make();
+      await dictation.start(composer, (_, {required done}) {});
+      await dictation.cancel(composer);
+      await pumpEventQueue();
+      expect(inAppSound.recording.value, isFalse);
+    });
+
+    test('and hears again when a recorder won\'t start', () async {
+      microphone.startError = StateError('busy');
+      final dictation = make();
+      await dictation.start(composer, (_, {required done}) {});
+      await pumpEventQueue();
+      expect(microphone.toldAtStart, isTrue);
+      expect(inAppSound.recording.value, isFalse);
+    });
+
+    test('and not for one that never opens the microphone', () async {
+      microphone.permission = false;
+      final dictation = make();
+      await dictation.start(composer, (_, {required done}) {});
+      expect(inAppSound.recording.value, isFalse);
     });
   });
 

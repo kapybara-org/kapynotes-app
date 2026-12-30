@@ -7,6 +7,7 @@ import 'package:kapy_notes/ai/talk/talk_audio.dart';
 import 'package:kapy_notes/ai/talk/talk_protocol.dart';
 import 'package:kapy_notes/ai/talk/talk_socket.dart';
 import 'package:kapy_notes/app.dart';
+import 'package:kapy_notes/audio/in_app_sound.dart';
 import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/data/check_in_prefs.dart';
@@ -242,6 +243,35 @@ void main() {
       expect(ai.openings, [TalkOpening.day]);
     },
   );
+  testWidgets('Call Kapy pressed on the question while the app records calls '
+      'nobody and says why, and calls once it stopped', (tester) async {
+    final one = Object();
+    addTearDown(() => inAppSound.records(one, false));
+    inAppSound.records(one, true);
+    final (:ai, account: _, :host, :payload, checkIn: _) =
+        await _launchedByCall(tester);
+    final why = find.text('Stop the recording first');
+    var said = false;
+    for (var i = 0; i < 20; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 30)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      said |= why.evaluate().isNotEmpty;
+    }
+    expect(said, isTrue);
+    expect(ai.openings, isEmpty);
+    inAppSound.records(one, false);
+    await tester.runAsync(pumpEventQueue);
+    host.onTap!(payload, ReminderAction.call.name);
+    for (var i = 0; i < 5; i++) {
+      await tester.runAsync(pumpEventQueue);
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(ai.openings, [TalkOpening.day]);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
   testWidgets('Call Kapy pressed again during a call shows that call, whose '
       'words are in My day once it ends', (tester) async {
     final (:ai, account: _, :host, :payload, :checkIn) = await _launchedByCall(

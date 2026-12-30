@@ -177,7 +177,11 @@ class _DesktopCameraWindowState extends State<DesktopCameraWindow>
     WidgetsBinding.instance.removeObserver(this);
     _ticker?.cancel();
     _generation++;
-    unawaited(_session?.close());
+    unawaited(
+      Future.value(
+        _session?.close(),
+      ).whenComplete(() => inAppSound.records(this, false)),
+    );
     _session = null;
     if (!_keptCapture) _delete(_captured?.path);
     _focus.dispose();
@@ -305,6 +309,7 @@ class _DesktopCameraWindowState extends State<DesktopCameraWindow>
     setState(() => _busy = true);
     try {
       final path = await _capturePath('mp4');
+      inAppSound.records(this, true);
       await session.startRecording(path);
       if (!mounted) return;
       _ticks = 0;
@@ -316,6 +321,7 @@ class _DesktopCameraWindowState extends State<DesktopCameraWindow>
     } catch (_) {
       if (mounted) _say('Could not start recording. Try again.');
     } finally {
+      if (!_recording) inAppSound.records(this, false);
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -366,6 +372,7 @@ class _DesktopCameraWindowState extends State<DesktopCameraWindow>
       setState(() => _recordingPath = null);
       _say('Could not save that video. Try again.');
     } finally {
+      inAppSound.records(this, false);
       _stopping = false;
     }
   }
