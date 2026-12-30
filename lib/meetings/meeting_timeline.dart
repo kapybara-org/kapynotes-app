@@ -83,6 +83,28 @@ int meetingSoundMs(NoteMeetingRef ref) {
   return (ref.durationMs - off).clamp(0, ref.durationMs);
 }
 
+/// Where [ms] after [ref]'s start is in its sound: what was recorded before
+/// it, with a moment nothing was recorded at where the sound goes on.
+int meetingSoundAt(NoteMeetingRef ref, int ms) {
+  var off = 0;
+  for (final (at, length) in ref.gaps) {
+    if (ms <= at) break;
+    off += ms - at < length ? ms - at : length;
+  }
+  return ms - off;
+}
+
+/// Where [soundMs] into [ref]'s sound is after its start: past every
+/// stretch nothing was recorded before it.
+int meetingAtSound(NoteMeetingRef ref, int soundMs) {
+  var ms = soundMs;
+  for (final (at, length) in ref.gaps) {
+    if (at > ms) break;
+    ms += length;
+  }
+  return ms;
+}
+
 /// "8 sec", "3 min", "1 hr 12 min".
 String meetingSpan(int ms) {
   final seconds = (ms / 1000).round();
@@ -98,8 +120,8 @@ String meetingSpeaker(int? speaker) =>
     speaker == meetingYou ? 'You' : 'The others';
 
 /// [ref] as plain markdown, for an export or a copy that can't carry the
-/// block: what the meeting came to, then who said what. Times are from the
-/// start of the recording, which reads the same in any time zone.
+/// block: what the meeting came to, then who said what. Times are into the
+/// sound, as its player shows them, which read the same in any time zone.
 String meetingMarkdown(NoteMeetingRef ref) {
   final out = <String>[];
   void section(String title, List<String> lines) {
@@ -110,12 +132,13 @@ String meetingMarkdown(NoteMeetingRef ref) {
       ..addAll(lines);
   }
 
+  String clock(int ms) => meetingClock(meetingSoundAt(ref, ms));
   final outline = ref.outline;
   final summary = outline?.summary.trim() ?? '';
   if (summary.isNotEmpty) section('Summary', [summary]);
   section('Decisions', [
     for (final decision in outline?.decisions ?? const <MeetingMoment>[])
-      '- [${meetingClock(decision.ms)}] ${decision.t}',
+      '- [${clock(decision.ms)}] ${decision.t}',
   ]);
   section('To-dos', [
     for (final todo in outline?.todos ?? const <MeetingTodo>[])
@@ -125,12 +148,15 @@ String meetingMarkdown(NoteMeetingRef ref) {
   section('Timeline', [
     for (final row in meetingTimeline(ref))
       row.notRecorded == null
-          ? '- [${meetingClock(row.ms)}] ${row.t}'
-          : '- [${meetingClock(row.ms)}] ${row.t} · ${meetingSpan(row.notRecorded!)}',
+          ? '- [${clock(row.ms)}] ${row.t}'
+          : '- [${clock(row.ms)}] ${row.t} · ${meetingSpan(row.notRecorded!)}',
   ]);
   final segments = ref.transcript?.segments ?? const <TranscriptSegment>[];
   section('Transcript', [
-    for (final line in meetingScript(segments).split('\n'))
+    for (final line in meetingScript(
+      segments,
+      time: (ms) => meetingSoundAt(ref, ms),
+    ).split('\n'))
       if (line.trim().isNotEmpty) '$line  ',
   ]);
   return out.join('\n');

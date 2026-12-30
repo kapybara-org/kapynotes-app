@@ -24,7 +24,6 @@ class MeetingPlayer extends ChangeNotifier {
   bool _playing = false;
   bool _disposed = false;
   int _lengthMs = 0;
-  int _soundMs = 0;
   double _speed = 1;
 
   /// Where playback is, in milliseconds after the meeting started.
@@ -36,23 +35,6 @@ class MeetingPlayer extends ChangeNotifier {
 
   /// To the end of the last thing recorded, in meeting time.
   int get lengthMs => _lengthMs;
-
-  /// How long the sound is: the leading track's, with nothing of the
-  /// stretches off the record or asleep, which it never holds.
-  int get soundMs => _soundMs;
-
-  /// Where [meetingMs] is in the sound: for a moment nothing was recorded,
-  /// where the sound goes on.
-  int soundAt(int meetingMs) => _tracks.isEmpty
-      ? meetingMs
-      : trackTimeOf(meetingMs, _tracks.first.pieces).clamp(0, _soundMs);
-
-  /// Goes to [soundMs] into the sound.
-  Future<void> seekSound(int soundMs) => seek(
-    _tracks.isEmpty
-        ? soundMs
-        : meetingTimeOf(soundMs.clamp(0, _soundMs), _tracks.first.pieces),
-  );
 
   /// Opens [tracks]. False when neither of its files opens.
   Future<bool> open(MeetingTracks tracks) async {
@@ -67,7 +49,6 @@ class MeetingPlayer extends ChangeNotifier {
         final length = await audio.load(file);
         if (length == null) throw StateError('no length');
         _tracks.add((audio: audio, pieces: pieces));
-        if (_tracks.length == 1) _soundMs = length.inMilliseconds;
         final end = meetingTimeOf(length.inMilliseconds, pieces);
         if (end > _lengthMs) _lengthMs = end;
       } catch (_) {
@@ -134,7 +115,6 @@ class MeetingPlayer extends ChangeNotifier {
     final tracks = [..._tracks];
     _tracks.clear();
     _lengthMs = 0;
-    _soundMs = 0;
     _playing = false;
     for (final track in tracks) {
       await track.audio.dispose();

@@ -156,11 +156,13 @@ String meetingClock(int ms) {
 }
 
 /// The meeting's words as lines of who said what and when, `[12:04] You:
-/// …`, one speaker's run of segments joined into one line.
+/// …`, one speaker's run of segments joined into one line. Each time is
+/// after the meeting's start, or what [time] makes of it.
 String meetingScript(
   List<TranscriptSegment> segments, {
   String you = 'You',
   String others = 'The others',
+  int Function(int ms)? time,
 }) {
   final lines = <String>[];
   int? speaker;
@@ -169,7 +171,9 @@ String meetingScript(
   void flush() {
     if (speaker == null || run.isEmpty) return;
     final who = speaker == meetingYou ? you : others;
-    lines.add('[${meetingClock(at)}] $who: ${run.toString().trim()}');
+    lines.add(
+      '[${meetingClock(time?.call(at) ?? at)}] $who: ${run.toString().trim()}',
+    );
     run.clear();
   }
 

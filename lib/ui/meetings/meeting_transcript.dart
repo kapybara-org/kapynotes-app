@@ -237,7 +237,12 @@ class _MeetingTranscriptState extends State<MeetingTranscript> {
                 radius: SidePanelHeader.button.radius,
                 onPressed: () => unawaited(
                   Clipboard.setData(
-                    ClipboardData(text: meetingScript(segments)),
+                    ClipboardData(
+                      text: meetingScript(
+                        segments,
+                        time: (ms) => meetingSoundAt(ref, ms),
+                      ),
+                    ),
                   ),
                 ),
                 icon: const KapyIcon(KapyIcons.copyRounded, size: 16),
@@ -361,16 +366,17 @@ class _MeetingTranscriptState extends State<MeetingTranscript> {
       case _Sound.here:
         return ListenableBuilder(
           listenable: _player,
-          builder: (context, _) => _PlayerRow(player: _player),
+          builder: (context, _) => _PlayerRow(player: _player, ref: widget.ref),
         );
     }
   }
 }
 
 class _PlayerRow extends StatelessWidget {
-  const _PlayerRow({required this.player});
+  const _PlayerRow({required this.player, required this.ref});
 
   final MeetingPlayer player;
+  final NoteMeetingRef ref;
 
   static const _speeds = [1.0, 1.5, 2.0];
 
@@ -380,7 +386,7 @@ class _PlayerRow extends StatelessWidget {
     final playing = player.playing;
     // Beside the sound, the sound's own time: a stretch off the record isn't
     // in it, and the bar and the clock go on past it where the sound does.
-    final length = player.soundMs;
+    final length = meetingSoundMs(ref);
     final touch = !AppPlatform.hasPointer;
     return ValueListenableBuilder<int>(
       valueListenable: player.position,
@@ -409,7 +415,12 @@ class _PlayerRow extends StatelessWidget {
                 LayoutBuilder(
                   builder: (context, box) {
                     void seekTo(double dx) => unawaited(
-                      player.seekSound((dx / box.maxWidth * length).round()),
+                      player.seek(
+                        meetingAtSound(
+                          ref,
+                          (dx / box.maxWidth * length).round(),
+                        ),
+                      ),
                     );
                     return GestureDetector(
                       behavior: HitTestBehavior.opaque,
@@ -423,7 +434,7 @@ class _PlayerRow extends StatelessWidget {
                             child: LinearProgressIndicator(
                               value: length == 0
                                   ? 0
-                                  : player.soundAt(at) / length,
+                                  : meetingSoundAt(ref, at) / length,
                               minHeight: 4,
                               backgroundColor: palette.controlBackground,
                               color: palette.textSecondary,
@@ -435,7 +446,7 @@ class _PlayerRow extends StatelessWidget {
                   },
                 ),
                 Text(
-                  '${meetingClock(player.soundAt(at))} of ${meetingClock(length)}',
+                  '${meetingClock(meetingSoundAt(ref, at))} of ${meetingClock(length)}',
                   style: chromeStyle(
                     size: 12,
                     line: 16,
