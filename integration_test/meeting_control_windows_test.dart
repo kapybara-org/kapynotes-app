@@ -64,7 +64,17 @@ class _Windows {
     return bar != 0 && _isVisible(bar) != 0;
   }
 
+  late final _mouse = _user32
+      .lookupFunction<
+        Void Function(Uint32, Uint32, Uint32, Uint32, UintPtr),
+        void Function(int, int, int, int, int)
+      >('mouse_event');
+
   void toFront(int window) => _toFront(window);
+
+  /// Windows lets a background app come to the front only when it had the
+  /// last input. An event that moves and presses nothing counts as one.
+  void allowToFront() => _mouse(0, 0, 0, 0, 0);
 }
 
 void main() {
@@ -107,6 +117,12 @@ void main() {
         'app ${tester.binding.lifecycleState}',
       );
       expect(done(), isTrue, reason: what);
+    }
+
+    /// Asks for the front the way the app does, as a person's click would.
+    Future<void> kapyToFront() async {
+      windows.allowToFront();
+      await windowManager.focus();
     }
 
     /// What was reached still holds two seconds later.
@@ -153,7 +169,7 @@ void main() {
     final otherWindow = windows.named(_otherTitle);
     windows.toFront(otherWindow);
     await until(() => windows.front() == otherWindow, 'the other app first');
-    await windowManager.focus();
+    await kapyToFront();
     await until(() {
       final front = windows.front();
       return front != 0 && front != otherWindow;
@@ -194,7 +210,7 @@ void main() {
 
     other.kill();
     await other.exitCode;
-    await windowManager.focus();
+    await kapyToFront();
     await until(() => windows.front() == kapy, 'Kapy Notes in front again');
     await until(
       () => !panel.isShown && !windows.barVisible,
