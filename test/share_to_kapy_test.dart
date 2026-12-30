@@ -18,6 +18,7 @@ import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/ui/instant_capture.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_kapy_ai.dart';
@@ -181,6 +182,70 @@ const _photo = KapyAttachBatch(
 );
 
 Finder get _panel => find.byKey(const ValueKey('kapy-ai-panel'));
+
+KapyAttachBatch _picture(String hash) => KapyAttachBatch(
+  attached: [
+    KapyAttachment(
+      kind: KapyAttachmentKind.picture,
+      hash: hash,
+      name: '$hash.jpg',
+      mime: 'image/jpeg',
+      bytes: 3,
+    ),
+  ],
+);
+
+KapyAiPanelController _composer(WidgetTester tester) =>
+    tester.widget<KapyAiPanel>(find.byType(KapyAiPanel)).controller;
+
+String _typed(WidgetTester tester) => tester
+    .widget<TextField>(find.byKey(const ValueKey('kapy-ai-field')))
+    .controller!
+    .text;
+
+Finder _chip(String hash) => find.byKey(ValueKey('kapy-ai-attached-$hash'));
+
+Future<void> _press(WidgetTester tester, String key) async {
+  await tester.tap(find.byKey(ValueKey(key)));
+  await tester.pump();
+  ai.set(answering: false);
+  await tester.pumpAndSettle();
+}
+
+/// A share of one picture, which Kapy AI knows by [hash].
+Future<void> _sharePicture(WidgetTester tester, String hash) async {
+  ai.attachBatches.add(_picture(hash));
+  _share(hash, [('$hash.jpg', 'image/jpeg')]);
+  inbox.debugArrived();
+  await _settle(tester);
+}
+
+/// Types [words] and attaches a picture known by [hash], sending neither.
+Future<void> _leaveUnsent(
+  WidgetTester tester,
+  String words,
+  String hash,
+) async {
+  await tester.enterText(find.byKey(const ValueKey('kapy-ai-field')), words);
+  await _composer(tester).attachments.add(
+    tester.element(find.byType(KapyAiPanel)),
+    ai,
+    (_) async => _picture(hash),
+  );
+  await tester.pumpAndSettle();
+}
+
+/// Kapy AI open beside the page on a computer.
+Future<void> _openBesidePage(WidgetTester tester) async {
+  notes.create(body: 'Groceries');
+  await _pump(
+    tester,
+    size: const Size(1400, 900),
+    platform: TargetPlatform.macOS,
+  );
+  await tester.tap(find.byKey(const ValueKey('page-kapy-ai')));
+  await tester.pumpAndSettle();
+}
 
 /// Kapy AI that holds files being attached until [done] completes.
 class _SlowAi extends FakeKapyAi {
@@ -781,7 +846,7 @@ void main() {
   });
 
   testWidgets('with Kapy AI already open, the share goes on a new question '
-      'there and leaves what is typed', (tester) async {
+      'there, without what was typed', (tester) async {
     notes.create(body: 'Groceries');
     await _pump(
       tester,
@@ -804,11 +869,11 @@ void main() {
       ai.calls,
       containsAllInOrder(['newChat', 'attachFiles:IMG_1.jpg:8']),
     );
-    expect(find.text('Sort these'), findsOneWidget);
+    expect(find.text('Sort these'), findsNothing);
   });
 
   testWidgets('with Kapy AI\'s sheet up on a phone, the share takes a full '
-      'sheet of its own, with what is typed and the caret', (tester) async {
+      'sheet of its own, with the caret', (tester) async {
     notes.create(body: 'Groceries');
     await _pump(tester);
     // A phone's sheet rises from the ask bar's question (KAP-1000).
@@ -832,7 +897,7 @@ void main() {
     inbox.debugArrived();
     await _settle(tester);
     expect(find.byKey(const ValueKey('kapy-ai-sheet')), findsOneWidget);
-    expect(find.text('Sort these'), findsOneWidget);
+    expect(find.text('Sort these'), findsNothing);
     final field = tester.widget<TextField>(
       find.byKey(const ValueKey('kapy-ai-field')),
     );
@@ -874,7 +939,7 @@ void main() {
     );
   });
 
-  testWidgets('files past the room the question has left are counted too', (
+  testWidgets('the limit of files counts only what was just shared', (
     tester,
   ) async {
     notes.create(body: 'Groceries');
@@ -898,14 +963,11 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
 
-    _share('b', [for (var i = 4; i <= 9; i++) ('IMG_$i.jpg', 'image/jpeg')]);
+    _share('b', [for (var i = 4; i <= 11; i++) ('IMG_$i.jpg', 'image/jpeg')]);
     inbox.debugArrived();
     await _settle(tester);
-    expect(_attached.last, endsWith(':5'));
-    expect(
-      find.text('A question takes up to 8 files, so 1 was left out.'),
-      findsOneWidget,
-    );
+    expect(_attached.last, endsWith(':8'));
+    expect(find.textContaining('left out'), findsNothing);
   });
 
   testWidgets('a share with nothing that could be read only says so', (
@@ -1114,6 +1176,150 @@ void main() {
     await _settle(tester);
     expect(_attached, isEmpty);
     expect(root.listSync(), isEmpty);
+  });
+
+  group('what was unsent before a share', () {
+    testWidgets('on a phone, a photo shared and closed unsent is not sent '
+        'with the next one', (tester) async {
+      notes.create(body: 'Groceries');
+      await _pump(tester);
+      await _sharePicture(tester, 'old');
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+
+      await _sharePicture(tester, 'new');
+      expect(_chip('new'), findsOneWidget);
+      expect(_chip('old'), findsNothing);
+
+      await _press(tester, 'kapy-ai-send');
+      expect(ai.askedAttached.single.map((file) => file.hash), ['new']);
+      expect(_chip('old'), findsNothing);
+
+      // The next new question has it again.
+      await _press(tester, 'kapy-ai-new-chat');
+      expect(_chip('old'), findsOneWidget);
+      expect(ai.letGoOf, isEmpty);
+    });
+
+    testWidgets('in a chat stays with that chat', (tester) async {
+      final at = DateTime(2026, 12, 20);
+      ai.chatList = [
+        KapyChat(
+          id: 'trip',
+          title: 'Trip',
+          createdAt: at,
+          updatedAt: at,
+          model: ai.model,
+        ),
+      ];
+      await _openBesidePage(tester);
+      ai.openChat('trip');
+      await tester.pumpAndSettle();
+      await _leaveUnsent(tester, 'And the hotel?', 'map');
+
+      await _sharePicture(tester, 'new');
+      expect(_typed(tester), isEmpty);
+      expect(_chip('new'), findsOneWidget);
+      expect(_chip('map'), findsNothing);
+
+      ai.openChat('trip');
+      await tester.pumpAndSettle();
+      expect(_typed(tester), 'And the hotel?');
+      expect(_chip('map'), findsOneWidget);
+      expect(_chip('new'), findsNothing);
+
+      // What was shared, not sent either, waits in the new question.
+      _composer(tester).composer.clear();
+      _composer(tester).attachments.take();
+      await _press(tester, 'kapy-ai-new-chat');
+      expect(_chip('new'), findsOneWidget);
+    });
+
+    testWidgets('in a new question comes back only once what was shared is '
+        'cleared', (tester) async {
+      await _openBesidePage(tester);
+      await _leaveUnsent(tester, 'Sort these', 'old');
+
+      await _sharePicture(tester, 'new');
+      expect(_typed(tester), isEmpty);
+      expect(_chip('old'), findsNothing);
+
+      // New chat by hand keeps what is unsent, as ever.
+      await _press(tester, 'kapy-ai-new-chat');
+      expect(_chip('new'), findsOneWidget);
+      expect(_chip('old'), findsNothing);
+
+      await _press(tester, 'kapy-ai-attached-new-remove');
+      expect(_chip('old'), findsNothing);
+      await _press(tester, 'kapy-ai-new-chat');
+      expect(_typed(tester), 'Sort these');
+      expect(_chip('old'), findsOneWidget);
+    });
+
+    testWidgets('is there again as Kapy AI is next opened on a new question', (
+      tester,
+    ) async {
+      await _openBesidePage(tester);
+      await _leaveUnsent(tester, 'Sort these', 'old');
+      await _sharePicture(tester, 'new');
+      expect(_chip('old'), findsNothing);
+      await _press(tester, 'kapy-ai-attached-new-remove');
+
+      await _press(tester, 'page-kapy-ai');
+      expect(_panel, findsNothing);
+      await _press(tester, 'page-kapy-ai');
+      expect(_typed(tester), 'Sort these');
+      expect(_chip('old'), findsOneWidget);
+    });
+
+    testWidgets('stays away from a share none of whose files could be added', (
+      tester,
+    ) async {
+      notes.create(body: 'Groceries');
+      await _pump(tester);
+      await _sharePicture(tester, 'old');
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+
+      _share('b', [('Clip.mp4', 'video/mp4')]);
+      inbox.debugArrived();
+      await _settle(tester);
+      expect(_panel, findsOneWidget);
+      expect(_chip('old'), findsNothing);
+    });
+
+    testWidgets('keeps what it picked, and files still being added', (
+      tester,
+    ) async {
+      await _openBesidePage(tester);
+      final context = tester.element(find.byType(KapyAiPanel));
+      final controller = KapyAiPanelController();
+      addTearDown(controller.dispose);
+      const pick = KapyMention(
+        kind: KapyMentionKind.note,
+        id: 'n1',
+        label: 'Groceries',
+      );
+      final done = Completer<KapyAttachBatch>();
+      controller
+        ..turnTo('trip')
+        ..mention(pick);
+      final adding = controller.attachments.add(
+        context,
+        ai,
+        (_) => done.future,
+      );
+
+      controller.setUnsentAside();
+      done.complete(_picture('late'));
+      await adding;
+      expect(controller.attachments.files, isEmpty);
+      expect(controller.mentions, isEmpty);
+
+      controller.turnTo('trip');
+      expect(controller.attachments.files.single.hash, 'late');
+      expect(controller.mentions, [pick]);
+    });
   });
 
   group('text and links', () {

@@ -43,6 +43,14 @@ import 'kapy_ai_picker.dart';
 import 'kapy_ai_quick.dart';
 import 'kapy_ai_talk.dart';
 
+/// A question typed and not sent: its words, files and picks.
+typedef _Unsent = ({
+  TextEditingValue words,
+  KapyAttachDraft files,
+  List<KapyMention> mentions,
+  RecapPeriod? period,
+});
+
 /// Whether the panel is open, which note is open beside it, and the period
 /// a chat about one carries in its chip.
 ///
@@ -156,7 +164,89 @@ class KapyAiPanelController extends ChangeNotifier {
   final composerFocus = FocusNode(debugLabel: 'kapy-ai-composer');
 
   /// The files waiting for the next question, kept with what is typed.
-  final attachments = KapyAttachDraft();
+  KapyAttachDraft get attachments => _attachments;
+  var _attachments = KapyAttachDraft();
+
+  /// The questions set aside for what was shared, by the chat each was
+  /// written in, null for a new one, the latest last. Kept in memory only.
+  final _aside = <String?, List<_Unsent>>{};
+
+  /// The chat the composer was last on, null on a new question.
+  String? _composingIn;
+
+  /// Whether the new question is one a share opened, which takes nothing back
+  /// until it has been put away.
+  bool _shared = false;
+
+  bool get _hasUnsent =>
+      composer.text.trim().isNotEmpty ||
+      !_attachments.isEmpty ||
+      _mentions.isNotEmpty;
+
+  /// Leaves the composer empty for what was just shared, on a new question.
+  /// What was unsent there waits with its chat.
+  void setUnsentAside() {
+    _keep(_composingIn);
+    _composingIn = null;
+    _shared = true;
+    notifyListeners();
+  }
+
+  /// The composer is on [chatId]'s chat, or on a new question with null. What
+  /// was set aside from a chat comes back there. [quietly] while the panel is
+  /// being built.
+  void turnTo(String? chatId, {bool quietly = false}) {
+    final left = _composingIn;
+    if (chatId == left) return;
+    _composingIn = chatId;
+    if (chatId != null) {
+      _shared = false;
+      _bringBack(chatId, from: left, quietly: quietly);
+    }
+  }
+
+  /// A new question opened: the panel or sheet came up on one, or New chat
+  /// was pressed ([byHand]). An empty one takes back what was set aside from
+  /// a new question.
+  void newQuestion({bool byHand = false, bool quietly = false}) {
+    turnTo(null);
+    if (byHand) _shared = false;
+    if (!_shared && !_hasUnsent) {
+      _bringBack(null, from: null, quietly: quietly);
+    }
+  }
+
+  void _keep(String? chatId) {
+    if (!_hasUnsent) return;
+    (_aside[chatId] ??= []).add((
+      words: composer.value,
+      files: _attachments,
+      mentions: takeMentions(),
+      period: _period,
+    ));
+    composer.clear();
+    _attachments = KapyAttachDraft();
+  }
+
+  /// Puts what was set aside from [chatId] back in the composer, and what is
+  /// there now with [from], the chat it was on.
+  void _bringBack(
+    String? chatId, {
+    required String? from,
+    required bool quietly,
+  }) {
+    final waiting = _aside[chatId];
+    if (waiting == null || waiting.isEmpty) return;
+    final unsent = waiting.removeLast();
+    _keep(from);
+    composer.value = unsent.words;
+    _attachments = unsent.files;
+    _mentions
+      ..clear()
+      ..addAll(unsent.mentions);
+    _period ??= unsent.period;
+    if (!quietly) notifyListeners();
+  }
 
   /// The draft for the composer, once. It goes after anything already typed
   /// there, on a line of its own.
@@ -170,6 +260,7 @@ class KapyAiPanelController extends ChangeNotifier {
     if (!_open) return;
     _open = false;
     _large = false;
+    _shared = false;
     ChangeWash.letGo();
     notifyListeners();
   }
@@ -180,7 +271,10 @@ class KapyAiPanelController extends ChangeNotifier {
   void dispose() {
     composer.dispose();
     composerFocus.dispose();
-    attachments.dispose();
+    _attachments.dispose();
+    for (final unsent in _aside.values.expand((waiting) => waiting)) {
+      unsent.files.dispose();
+    }
     super.dispose();
   }
 
@@ -518,10 +612,15 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   @override
   void initState() {
     super.initState();
+    final chat = _ai.current;
+    if (chat == null) {
+      widget.controller.newQuestion(quietly: true);
+    } else {
+      widget.controller.turnTo(chat.id, quietly: true);
+    }
     _takeDraft();
     _field.addListener(_typed);
     widget.controller.addListener(_takeDraft);
-    final chat = _ai.current;
     _chatId = chat?.id;
     // Opened onto a chat about a period from nowhere in particular, the chip
     // is that period's: a question there is about it.
@@ -674,6 +773,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       }
     }
     final chat = _ai.current;
+    widget.controller.turnTo(chat?.id);
     if (chat?.id != _chatId && (_renaming || _deleting)) {
       setState(() => _renaming = _deleting = false);
     }
@@ -771,6 +871,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
 
   void _newChat() {
     _ai.newChat();
+    widget.controller.newQuestion(byHand: true);
     setState(() {
       _chats = false;
       _picking = false;

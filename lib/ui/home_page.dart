@@ -1992,7 +1992,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       }
       return;
     }
-    final room = _kapyPanel.attachments.room;
     final written = shared == null ? null : await _sharedWordsFile(shared);
     if (!mounted) return;
     final files = [?written, ...items.files];
@@ -2002,7 +2001,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (written != null) unawaited(_deleteSharedWordsFile(written));
     }
     if (!mounted) return;
-    final past = files.length - room;
+    final past = files.length - KapyAttachment.perQuestion;
     _sayWhatShareLeft(
       ai,
       items,
@@ -7087,6 +7086,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final ai = _kapyAi;
     if (ai == null || !ai.enabled) return;
     ai.newChat();
+    _kapyPanel.newQuestion(byHand: true);
     _openKapyAi(fromNote: true, typing: true);
     if (_windowLayout == WindowLayout.phone) return;
     _keepTypingForComposer();
@@ -7312,11 +7312,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       TypeAhead.hold(ready: () => _kapyPanel.composerFocus.hasPrimaryFocus);
 
   /// Kapy AI on a new question about no note, not even the one on screen,
-  /// with [files] in its composer and [words], when given, typed there after
-  /// anything already typed.
+  /// with only [files] in its composer and [words], when given, typed there.
+  /// What was unsent there before waits with its chat.
   Future<void> _openKapyAiWithFiles(List<XFile> files, {String? words}) async {
     final ai = _kapyAi;
     if (ai == null || !ai.enabled) return;
+    _kapyPanel.setUnsentAside();
     ai.newChat();
     // With the caret in Kapy AI's field and the keyboard up, which stays
     // while the files are added, for words to go with them at once. A sheet
