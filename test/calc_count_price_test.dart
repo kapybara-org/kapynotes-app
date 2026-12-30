@@ -664,6 +664,26 @@ const charges = <Note>[
   ]),
   Note('Income: 5000\nSavings: 10% of Income', ['5,000', '500', '5,000']),
   Note(
+    'Bill: 80\nTip: 15% of Bill\nTip: 15% of Bill',
+    ['80', '12', '12', '92'],
+    was: ['80', '12', '12', '80'],
+  ),
+  Note(
+    'Bill 80\nTip 15% of Bill\nTip 15% of Bill',
+    ['80', '12', '12', '92'],
+    was: ['80', null, null, '80'],
+  ),
+  Note(
+    'Bill: 80\nService charge: 10% of Bill\nService charge: 10% of Bill',
+    ['80', '8', '8', '88'],
+    was: ['80', '8', '8', '80'],
+  ),
+  Note(
+    'Bill: 80\nDiscount: 10% of Bill\nDiscount: 10% of Bill',
+    ['80', '8', '8', '72'],
+    was: ['80', '8', '8', '80'],
+  ),
+  Note(
     'Rent 1200\nFood 300\nSubtotal: Rent + Food\nSavings 10% of Subtotal',
     ['1,200', '300', '1,500', '150', '1,500'],
     was: ['1,200', '300', null, null, '1,500'],
@@ -1079,7 +1099,7 @@ void main() {
       }
     });
 
-    test('says why a tax it leaves out adds nothing', () {
+    test('says why a charge it leaves out adds nothing', () {
       const above =
           'Rent: 1200\nFood: 300\nSubtotal: Rent + Food\n'
           'Tax: 10% of Subtotal\n';
@@ -1091,6 +1111,30 @@ void main() {
         note('${above}Tax: 10% of Rent').results[4]?.count?.text,
         'Not added again: this amount is taxed above',
       );
+      for (final (typed, why) in const [
+        (
+          'Bill: 80\nTip: 15% of Bill\nTip: 15% of Bill',
+          'Not added again: the same tip is above',
+        ),
+        (
+          'Bill 80\nTip 15% of Bill\nTip 15% of Bill',
+          'Not added again: the same tip is above',
+        ),
+        (
+          'Bill: 80\nService charge: 10% of Bill\nService charge: 10% of Bill',
+          'Not added again: the same service charge is above',
+        ),
+        (
+          'Bill: 80\nDiscount: 10% of Bill\nDiscount: 10% of Bill',
+          'Not taken off again: the same discount is above',
+        ),
+      ]) {
+        expect(
+          note('$typed\nTotal').results[2]?.count?.text,
+          why,
+          reason: typed,
+        );
+      }
     });
 
     test('and the footer agrees with a Total typed there', () {

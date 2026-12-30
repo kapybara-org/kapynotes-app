@@ -255,17 +255,68 @@ class _EvaluatedLine {
 /// What a note's taxes were worked out on so far, so that the same tax
 /// never counts an amount twice and no tax counts another.
 class _Charges {
-  /// The lines each name is built from, its own among them.
-  final built = <String, Set<int>>{};
+  /// The line that last gave each name its value.
+  final definedAt = <String, int>{};
+
+  /// The lines whose names each line read, as they stood then.
+  final reads = <int, List<int>>{};
 
   /// The lines of the taxes the total took in.
   final taxes = <int>{};
 
-  /// The lines each tax was worked out on.
-  final taxedOn = <String, Set<int>>{};
+  /// The lines each charge word was worked out on.
+  final chargedOn = <String, Set<int>>{};
+
+  /// The last line of each tax worked out on the total above it, as
+  /// `VAT 20%` is.
+  final onTotal = <String, int>{};
 
   /// The lines each charge the total took in was worked out on.
   final on = <int, Set<int>>{};
+
+  /// The lines built from a tax, so that no walk goes past them again.
+  final fromTax = <int>{};
+
+  /// The lines built from what each charge word was worked out on.
+  final fromCharged = <String, Set<int>>{};
+
+  /// Notes that line [line] gives [name] its value from [names].
+  void define(String name, int line, List<String> names) {
+    CalcEngine.debugChargeSteps += names.length;
+    reads[line] = [for (final read in names) ?definedAt[read]];
+    definedAt[name] = line;
+  }
+
+  /// The lines [names] are built from, theirs among them; or, walking
+  /// back only as far as the first line [stop] stops at, what it says of
+  /// it and the lines that led there.
+  ({Set<int>? on, String? why, List<int> path}) under(
+    Iterable<String> names,
+    String? Function(int line) stop,
+  ) {
+    final from = <int, int?>{};
+    final next = <(int, int?)>[
+      for (final name in names)
+        if (definedAt[name] case final at?) (at, null),
+    ];
+    while (next.isNotEmpty) {
+      final (line, via) = next.removeLast();
+      CalcEngine.debugChargeSteps++;
+      if (from.containsKey(line)) continue;
+      from[line] = via;
+      if (stop(line) case final why?) {
+        return (
+          on: null,
+          why: why,
+          path: [for (int? at = line; at != null; at = from[at]) at],
+        );
+      }
+      for (final read in reads[line] ?? const <int>[]) {
+        next.add((read, line));
+      }
+    }
+    return (on: from.keys.toSet(), why: null, path: const []);
+  }
 }
 
 /// Evaluates a note, one line at a time, against a scope that carries
@@ -279,6 +330,10 @@ class _Charges {
 /// and reads a line again only when its text or one of those reads changes,
 /// so a keystroke in a long note costs a line or two rather than the note.
 class CalcEngine {
+  /// How many steps working out what charges are built on has taken, for
+  /// tests that a keystroke in a long note costs about the note once.
+  static int debugChargeSteps = 0;
+
   final UnitRegistry registry;
   final DateTime Function() _now;
   final String? timeZoneId;
@@ -428,10 +483,7 @@ class CalcEngine {
         if (evaluated.tax case (:final name, :final amount, :final base)?) {
           scope.addTax(name, amount, base);
           charges.taxes.add(i);
-          (charges.taxedOn[name] ??= {}).addAll([
-            for (final entry in scope.counted)
-              if (entry.line < i) entry.line,
-          ]);
+          charges.onTotal[name] = i;
         }
         var node = evaluated.node;
         if (_plainName(pass.lines[i], evaluated, scope, plain)
@@ -444,11 +496,7 @@ class CalcEngine {
           plain.remove(name);
         }
         if (node case AssignNode(:final name, :final value)) {
-          charges.built[name] = {
-            i,
-            for (final read in Contribution.namesIn(value))
-              ...?charges.built[read],
-          };
+          charges.define(name, i, Contribution.namesIn(value));
         }
         scope.record(
           i,
@@ -1944,22 +1992,39 @@ class CalcEngine {
     final word = _chargeName(line);
     if (word == null) return null;
     final value = evaluated.result.value;
-    final on = {for (final read in reads) ...?charges.built[read]};
-    if (_tax.hasMatch(word)) {
-      if (on.any(charges.taxes.contains)) {
-        return Contribution(
-          defines: name,
-          skipped: "Not added: tax isn't added on tax",
-        );
+    final tax = _tax.hasMatch(word);
+    const onTax = "Not added: tax isn't added on tax";
+    final charged = charges.chargedOn[word] ?? const <int>{};
+    final fromCharged = charges.fromCharged[word] ??= {};
+    final onTotal = charges.onTotal[word];
+    Set<int>? inTotal;
+    final (:on, :why, :path) = charges.under(reads, (line) {
+      if (tax &&
+          (charges.taxes.contains(line) || charges.fromTax.contains(line))) {
+        return onTax;
       }
-      if (charges.taxedOn[word] case final taxed? when on.any(taxed.contains)) {
-        return Contribution(
-          defines: name,
-          skipped: 'Not added again: this amount is taxed above',
-        );
+      if (charged.contains(line) ||
+          fromCharged.contains(line) ||
+          (onTotal != null &&
+              line < onTotal &&
+              (inTotal ??= {
+                for (final entry in scope.counted) entry.line,
+              }).contains(line))) {
+        return switch (word) {
+          _ when tax => 'Not added again: this amount is taxed above',
+          'discount' => 'Not taken off again: the same discount is above',
+          _ => 'Not added again: the same $word is above',
+        };
       }
+      return null;
+    });
+    if (on == null) {
+      (why == onTax ? charges.fromTax : fromCharged).addAll(path);
+      return Contribution(defines: name, skipped: why);
+    }
+    (charges.chargedOn[word] ??= {}).addAll(on);
+    if (tax) {
       charges.taxes.add(index);
-      (charges.taxedOn[word] ??= {}).addAll(on);
       try {
         scope.addTax(word, value, evaluator.evaluate(base));
       } on CalcError {
