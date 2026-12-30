@@ -81,7 +81,7 @@ take() {
   status=1
 }
 
-for pair in "ipad:iPad Pro 13-inch (M5)"; do
+for pair in; do
   set_name=${pair%%:*}
   type=${pair#*:}
   echo "::group::$set_name on $type"
