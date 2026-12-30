@@ -96,7 +96,12 @@ void main() {
       expect(find.text('Copy'), findsOneWidget);
     }
 
-    await tester.longPressAt(box('Line 9 ').centerLeft + const Offset(12, 0));
+    // Two taps select a word on every phone. A long press on an iPhone moves
+    // the cursor instead when the note already has the keyboard.
+    final word = box('Line 9 ').centerLeft + const Offset(12, 0);
+    await tester.tapAt(word);
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.tapAt(word);
     await tester.pumpAndSettle();
     final selected = note.value.selection;
     expect(selected.isCollapsed, isFalse);
