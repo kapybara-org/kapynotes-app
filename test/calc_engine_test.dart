@@ -900,6 +900,35 @@ void main() {
       }
     });
 
+    test('reads the total in a list item as the plain line does', () {
+      const above = 'Design: €1800\n+ 500';
+      List<String?> read(String line) {
+        final read = engine.evaluateDocumentWithSummary('$above\n$line');
+        return [read.results[2]?.text, read.totalText];
+      }
+
+      final plain = {
+        for (final words in ['Total', 'Sum', 'Total in EUR'])
+          words: read(words),
+      };
+      expect(plain['Total'], ['2,300.00 EUR', null]);
+      // A markdown list reaches the calculator as a bullet, and a markdown
+      // task as two marks.
+      for (final mark in ['• ', '◦ ', '▪ ', '☐ ', '☑ ', '  • ', '• •   ']) {
+        for (final MapEntry(key: words, value: expected) in plain.entries) {
+          expect(read('$mark$words'), expected, reason: '$mark$words');
+        }
+      }
+    });
+
+    test('keeps an item that says more than total as text', () {
+      final read = engine.evaluateDocumentWithSummary(
+        'Design: €1800\n• Total cost of ownership',
+      );
+      expect(read.results[1], isNull);
+      expect(read.totalText, '1,800.00 EUR');
+    });
+
     test('keeps the footer under an avg or prev line', () {
       expect(total('Rent = 1200\nFood = 300\navg'), '1,500');
       expect(total('Rent = 1200\nFood = 300\nprev'), '1,500');

@@ -761,6 +761,10 @@ class NoteEditorState extends State<NoteEditor>
 
   Map<int, LineResult> _results = const {};
 
+  /// The lines the calculator answers, whether or not it shows the answer yet:
+  /// an amount standing alone shows one only once something counts it.
+  Set<int> _answered = const {};
+
   /// The times [NoteEditor.taskTimes] gives this note, by the digest of each
   /// task's words.
   Map<String, TaskDue> _taskTimes = const {};
@@ -8052,6 +8056,7 @@ class NoteEditorState extends State<NoteEditor>
           in evaluation.results.entries)
         if (result.shows) line: result,
     };
+    _answered = evaluation.results.keys.toSet();
     _colourCalculations();
     final calculates = _results.isNotEmpty || evaluation.totalText != null;
     if (_calculationsSaid != (widget.noteId, calculates)) {
@@ -8273,10 +8278,15 @@ class NoteEditorState extends State<NoteEditor>
     );
   }
 
+  bool get _answersVisible =>
+      widget.resultsVisible && !widget.calculationsHidden;
+
+  /// Whether the note answers [line], for what `+ ` typed under it means.
+  bool _answersLine(int line) => _answersVisible && _answered.contains(line);
+
   /// Draws the lines whose results show in the calculator's colours, and
   /// none while the results are hidden.
-  void _colourCalculations() => _controller.calculating =
-      widget.resultsVisible && !widget.calculationsHidden
+  void _colourCalculations() => _controller.calculating = _answersVisible
       ? _results.keys.toSet()
       : const {};
 
@@ -12004,6 +12014,7 @@ class NoteEditorState extends State<NoteEditor>
                     _MarkdownShortcutFormatter(
                       _controller.markdownFor,
                       _markdownShortcut,
+                      answered: _answersLine,
                     ),
                     _MarkdownTypingFormatter(
                       _controller.markdownFor,
@@ -12428,16 +12439,29 @@ class _MarkdownTypingFormatter extends TextInputFormatter {
 /// Markdown shortcuts as they are typed, and Backspace straight after one
 /// giving back what was typed. See [markdownShortcutEdit].
 class _MarkdownShortcutFormatter extends TextInputFormatter {
-  const _MarkdownShortcutFormatter(this.markdown, this.shortcut);
+  const _MarkdownShortcutFormatter(
+    this.markdown,
+    this.shortcut, {
+    required this.answered,
+  });
 
   final MarkdownAnalysis Function(String text) markdown;
   final MarkdownShortcut shortcut;
+  final bool Function(int line) answered;
 
   @override
   TextEditingValue formatEditUpdate(
     TextEditingValue oldValue,
     TextEditingValue newValue,
-  ) => markdownShortcutEdit(oldValue, newValue, markdown, shortcut) ?? newValue;
+  ) =>
+      markdownShortcutEdit(
+        oldValue,
+        newValue,
+        markdown,
+        shortcut,
+        answered: answered,
+      ) ??
+      newValue;
 }
 
 /// Undo or Redo, unless [first] takes it: a markdown shortcut that was the

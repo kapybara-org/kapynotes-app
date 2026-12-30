@@ -26,11 +26,23 @@ class TaskMenuChoice {
     this.onSelected, {
     this.destructive = false,
     this.submenu,
-  });
+  }) : onSelectedAt = null;
+
+  /// A line that opens a panel of its own where the menu was asked from. It
+  /// gets no anchor from a screen reader's action, which asks from nowhere.
+  TaskMenuChoice.opening(
+    this.label,
+    this.icon,
+    void Function(Rect? anchor) open,
+  ) : onSelectedAt = open,
+      onSelected = (() => open(null)),
+      destructive = false,
+      submenu = null;
 
   final String label;
   final KapyIconData icon;
   final VoidCallback onSelected;
+  final ValueChanged<Rect>? onSelectedAt;
   final bool destructive;
   final List<TaskMenuChoice>? submenu;
 }
@@ -162,10 +174,11 @@ List<List<TaskMenuChoice>> taskMenu(
     ],
     if (mine && !done)
       [
-        TaskMenuChoice(
+        TaskMenuChoice.opening(
           timed ? 'Change time…' : 'Add a time…',
           KapyIcons.scheduleRounded,
-          () => unawaited(editTaskWhen(context, tasks, item)),
+          (anchor) =>
+              unawaited(editTaskWhen(context, tasks, item, anchor: anchor)),
         ),
         if (phone)
           ...moveTo
@@ -176,10 +189,12 @@ List<List<TaskMenuChoice>> taskMenu(
             () {},
             submenu: moveTo,
           ),
-        TaskMenuChoice(
+        TaskMenuChoice.opening(
           'Repeat…',
           ReminderIcons.repeat,
-          () => unawaited(editTaskWhen(context, tasks, item, atRepeat: true)),
+          (anchor) => unawaited(
+            editTaskWhen(context, tasks, item, atRepeat: true, anchor: anchor),
+          ),
         ),
         if (timed)
           TaskMenuChoice(
@@ -327,8 +342,12 @@ Future<void> showTaskMenu(
       return true;
     },
   );
-  if (choice != null && lines[choice]?.submenu == null) {
-    lines[choice]?.onSelected();
+  final line = choice == null ? null : lines[choice];
+  if (line == null || line.submenu != null) return;
+  if (line.onSelectedAt case final open?) {
+    open(position & Size.zero);
+  } else {
+    line.onSelected();
   }
 }
 

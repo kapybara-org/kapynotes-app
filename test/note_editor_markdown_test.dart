@@ -61,6 +61,7 @@ Widget harness(
   ValueChanged<List<NoteFormatRange>>? onFormatsChanged,
   ValueChanged<bool>? onMarkdownEnabledChanged,
   bool phone = false,
+  bool calculationsHidden = false,
 }) {
   Widget bound(Widget editor) => width == null
       ? editor
@@ -85,6 +86,7 @@ Widget harness(
           engine: engine,
           highlighter: Highlighter(engine.registry),
           resultsVisible: true,
+          calculationsHidden: calculationsHidden,
           markdownEnabled: markdown,
           readOnly: readOnly,
           onMarkdownEnabledChanged: onMarkdownEnabledChanged,
@@ -683,6 +685,110 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       await tester.pumpAndSettle();
       expect(controllerOf(tester).text, '1. one\n2. two');
+    });
+  });
+
+  group('a plus typed under an amount (KAP-1098)', () {
+    const above = 'T\nDesign: €1800\n';
+    setUp(() => engine = CalcEngine(ratesPerUsd: const {'EUR': 0.5}));
+
+    Future<void> openAtEnd(
+      WidgetTester tester,
+      String body, {
+      bool calculationsHidden = false,
+    }) async {
+      final phone = switch (defaultTargetPlatform) {
+        TargetPlatform.android || TargetPlatform.iOS => true,
+        _ => false,
+      };
+      AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await tester.pumpWidget(
+        harness(
+          body,
+          editorKey: UniqueKey(),
+          autofocus: true,
+          phone: phone,
+          calculationsHidden: calculationsHidden,
+        ),
+      );
+      await tester.pumpAndSettle();
+      controllerOf(tester).selection = TextSelection.collapsed(
+        offset: body.length,
+      );
+      await tester.pump();
+    }
+
+    testWidgets('stays a plus and adds to it, key by key', (tester) async {
+      await openAtEnd(tester, above);
+
+      await typeKeys(tester, '+ 500\n+ 9%');
+      await tester.pumpAndSettle();
+
+      expect(controllerOf(tester).text, '$above\\+ 500\n\\+ 9%');
+      expect(chipWithText('2,300.00 EUR'), findsOneWidget);
+      expect(chipWithText('2,507.00 EUR'), findsOneWidget);
+    }, variant: TargetPlatformVariant.all());
+
+    testWidgets(
+      'Backspace and Undo take the space back',
+      (tester) async {
+        await openAtEnd(tester, above);
+        // Open a while, so the history holds the note as it was opened.
+        await tester.pump(const Duration(seconds: 1));
+
+        await typeKeys(tester, '+ ');
+        expect(controllerOf(tester).text, '$above\\+ ');
+        await softBackspace(tester);
+        expect(controllerOf(tester).text, '$above+');
+
+        await typeKeys(tester, ' ');
+        expect(controllerOf(tester).text, '$above\\+ ');
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pump();
+        expect(controllerOf(tester).text, '$above+');
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.linux,
+      }),
+    );
+
+    testWidgets('makes a bullet everywhere else', (tester) async {
+      for (final (body, typed, made) in [
+        // Nothing answered above, a blank line between, or the title.
+        ('T\nGroceries\n', '+ milk', '+ milk'),
+        ('$above\n', '+ 500', '+ 500'),
+        ('Budget 500\n', '+ milk', '+ milk'),
+        // The other bullets, under an amount too.
+        (above, '- 500', '- 500'),
+        (above, '* 12', '* 12'),
+        // Inside an item, a plus is still the item's own marker.
+        ('$above- ', '+ milk', 'milk'),
+      ]) {
+        await openAtEnd(tester, body);
+
+        await typeKeys(tester, typed);
+        await tester.pumpAndSettle();
+
+        final text = controllerOf(tester).text;
+        expect(text, '$body$made', reason: '$body$typed');
+        expect(
+          MarkdownAnalyzer.analyzeWhole(text).listItems,
+          hasLength(1),
+          reason: '$body$typed',
+        );
+      }
+    });
+
+    testWidgets('makes a bullet while the answers are hidden', (tester) async {
+      await openAtEnd(tester, above, calculationsHidden: true);
+
+      await typeKeys(tester, '+ 500');
+
+      expect(controllerOf(tester).text, '$above+ 500');
     });
   });
 
