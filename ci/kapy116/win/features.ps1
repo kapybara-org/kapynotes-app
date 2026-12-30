@@ -18,17 +18,46 @@ function Toast-Watch([double] $seconds = 5) {
   while (((Get-Date) - $t).TotalSeconds -lt $seconds) { $hit = @(Says | Where-Object { $_ -match 'Added to the end of the list' }); if ($hit) { return $hit[0] }; Start-Sleep -Milliseconds 300 }
   return $null
 }
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class KAct {
+  [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr hwnd, int id, ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object found);
+  [DllImport("oleacc.dll")] static extern int AccessibleChildren(Accessibility.IAccessible parent, int start, int count, [Out] object[] children, out int obtained);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string title);
+  // The default action (what a screen reader's "press" does) of the first node named exactly so.
+  public static string Press(IntPtr top, string name) {
+    if (top == IntPtr.Zero) return "no window";
+    IntPtr view = FindWindowEx(top, IntPtr.Zero, "FLUTTERVIEW", null);
+    if (view == IntPtr.Zero) view = top;
+    var iid = new Guid("618736E0-3C3D-11CF-810C-00AA00389B71");
+    object found;
+    if (AccessibleObjectFromWindow(view, -4, ref iid, out found) != 0 || found == null) return "no accessible";
+    return Walk((Accessibility.IAccessible)found, name, 0) ?? "not found";
+  }
+  static string Walk(Accessibility.IAccessible parent, string name, int depth) {
+    if (depth > 60) return null;
+    int count = 0;
+    try { count = parent.accChildCount; } catch { }
+    if (count <= 0) return null;
+    var children = new object[count]; int got;
+    if (AccessibleChildren(parent, 0, count, children, out got) != 0) return null;
+    for (int i = 0; i < got; i++) {
+      var child = children[i] as Accessibility.IAccessible;
+      var owner = child ?? parent;
+      object id = child != null ? (object)0 : children[i];
+      string n = null;
+      try { n = owner.get_accName(id); } catch { }
+      if (n == name) { try { owner.accDoDefaultAction(id); return "pressed"; } catch (Exception e) { return "press failed: " + e.Message; } }
+      if (child != null) { var r = Walk(child, name, depth + 1); if (r != null) return r; }
+    }
+    return null;
+  }
+}
+'@ -ReferencedAssemblies Accessibility
 function Invoke-Name([string] $name) {
-  try {
-    $root = [System.Windows.Automation.AutomationElement]::FromHandle((Win))
-    $c = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $name)
-    $e = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $c)
-    if (-not $e) { $alt = Find-Name @("$name.") 1 -Prefix; if ($alt) { $e = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $alt.Name))) } }
-    if (-not $e) { Note "invoke: no '$name'"; return $false }
-    $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    Note "invoked '$name'"; return $true
-  } catch { Note "invoke '$name' failed: $($_.Exception.Message)"; return $false }
+  $r = [KAct]::Press((Win), $name)
+  Note "press '$name': $r"
+  return ($r -eq 'pressed')
 }
 function Paste([string] $text) { Set-Clipboard -Value $text; Start-Sleep -Milliseconds 300; Keys '^v'; Start-Sleep -Milliseconds 600 }
 function Side([string] $tag) {
@@ -58,7 +87,7 @@ Info "When's time chips: $(($chips | ForEach-Object { $_.Name }) -join ' | ')"
 $chip = $chips | Select-Object -Last 1
 if ($chip) { if (-not (Invoke-Name $chip.Name)) { [KScreen]::Click([int]($chip.X + $chip.W / 2), [int]($chip.Y + $chip.H / 2)) }; Note "chose time '$($chip.Name)'"; Start-Sleep 1 }
 Dump 'after time'
-if (-not (Invoke-Name 'Add')) {
+if (-not (Invoke-Name 'Add task')) {
   $f = @(Nodes | Where-Object { $_.Role -eq 42 -and $_.Value -eq 'Pick up the parcel' }) | Select-Object -First 1
   if ($f) { [KScreen]::Click([int]($f.X + $f.W - 20), [int]($f.Y + $f.H / 2)); Start-Sleep -Milliseconds 500 }
   Keys '{ENTER}'; Note 'Add not invoked; Enter in the field'
