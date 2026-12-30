@@ -17,6 +17,7 @@ import 'package:material_ui/material_ui.dart';
 import 'app_test.dart' show MemoryStore, pressShortcut;
 import 'golden_test.dart';
 import 'test_fonts.dart';
+import 'support/offered_name.dart';
 
 void main() {
   setUpAll(loadTestFonts);
@@ -635,6 +636,26 @@ void main() {
         (folder) => folder.name == 'Zebra',
       );
       expect(pageTitle(tester), zebra.name);
+    });
+
+    testWidgets('Find offers a new notebook by the whole name typed, on up to '
+        'two lines (KAP-1104)', (tester) async {
+      await pumpWindow(tester);
+      for (var i = 0; i <= NotebookTree.findPast; i++) {
+        goldenFolders.create('Trip $i');
+      }
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'rail-notebooks');
+      final field = find.byKey(const ValueKey('notebooks-find'));
+      final offer = find.byKey(const ValueKey('notebooks-find-new'));
+
+      await tester.enterText(field, 'Sample notebook for the whole year ahead');
+      await tester.pumpAndSettle();
+      expect(offeredName(tester, offer), (lines: 2, cut: false));
+
+      await tester.enterText(field, 'WWWWW ' * 10);
+      await tester.pumpAndSettle();
+      expect(offeredName(tester, offer), (lines: 2, cut: true));
     });
 
     testWidgets('"Not in a notebook" counts and opens the notes in none, by '

@@ -1258,6 +1258,7 @@ Future<({String? folderId, bool picked})?> _pickFolderAt(
       spot,
       mediaPadding: MediaQuery.paddingOf(context),
       beside: beside,
+      keepWidth: TagPopover.defaultWidth,
     ),
     child: _FolderPicker(
       store: store,
@@ -1347,7 +1348,19 @@ class _FolderPickerState extends State<_FolderPicker> {
   void _reveal(int index) {
     if (!_scroll.hasClients) return;
     final position = _scroll.position;
-    final recent = _places().where((place) => place.recent).length;
+    final places = _places();
+    // The offer of a new notebook is last and may be taller than a row, which
+    // the list only knows once it has laid the offer out.
+    if (index == places.length) {
+      position.jumpTo(position.maxScrollExtent);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _scroll.hasClients) {
+          position.jumpTo(position.maxScrollExtent);
+        }
+      });
+      return;
+    }
+    final recent = places.where((place) => place.recent).length;
     final headings = recent == 0 ? 0 : (index < recent ? 1 : 2);
     final top = index * _rowHeight + headings * _headingHeight;
     final bottom = top + _rowHeight - position.viewportDimension;
@@ -1453,6 +1466,7 @@ class _FolderPickerState extends State<_FolderPicker> {
         String? detail,
         int depth = 1,
         bool ticked = false,
+        int lines = 1,
       }) {
         final on = enabled(index);
         return MouseRegion(
@@ -1463,8 +1477,14 @@ class _FolderPickerState extends State<_FolderPicker> {
             behavior: HitTestBehavior.opaque,
             onTap: on ? () => choose(index) : null,
             child: Container(
-              height: _rowHeight,
-              padding: EdgeInsets.only(left: 8 + (depth - 1) * 12.0, right: 8),
+              height: lines == 1 ? _rowHeight : null,
+              constraints: const BoxConstraints(minHeight: _rowHeight),
+              padding: EdgeInsets.fromLTRB(
+                8 + (depth - 1) * 12.0,
+                lines == 1 ? 0 : 7,
+                8,
+                lines == 1 ? 0 : 7,
+              ),
               decoration: BoxDecoration(
                 color: index == at && on ? palette.menuHighlight : null,
                 borderRadius: BorderRadius.circular(AppRadii.control),
@@ -1500,7 +1520,7 @@ class _FolderPickerState extends State<_FolderPicker> {
                             ),
                         ],
                       ),
-                      maxLines: 1,
+                      maxLines: lines,
                       overflow: TextOverflow.ellipsis,
                       style: _chrome(
                         13,
@@ -1594,6 +1614,7 @@ class _FolderPickerState extends State<_FolderPicker> {
             key: const ValueKey('folder-pick-new'),
             icon: KapyIcons.folderAddOutlined,
             label: 'New notebook “$created”',
+            lines: 2,
           ),
       ];
       final refusal = _refusal;

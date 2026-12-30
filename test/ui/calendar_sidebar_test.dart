@@ -12,6 +12,7 @@ import 'package:kapy_notes/data/task_folds.dart';
 import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
+import 'package:kapy_notes/ui/calendar/calendar_parts.dart' show CalendarTap;
 import 'package:kapy_notes/ui/calendar/calendar_sidebar.dart';
 import 'package:kapy_notes/ui/sidebar.dart' show SidebarWindowBar;
 import 'package:kapy_notes/ui/tasks/task_marks.dart' show NoteDot;
@@ -179,6 +180,100 @@ void main() {
     expect(find.text('Wrap the gift'), findsOneWidget);
   }, variant: onMac);
 
+  group('the first list belongs to the day Day shows (KAP-1104)', () {
+    final newYear = DateTime(2027, 1, 1);
+    List<String> tab(WidgetTester tester) => [
+      for (final text in tester.widgetList<Text>(
+        find.descendant(
+          of: key('calendar-list-today'),
+          matching: find.byType(Text),
+        ),
+      ))
+        text.data!,
+    ];
+
+    testWidgets('another day is named on its tab and holds its own tasks, '
+        'and today is Today again', (tester) async {
+      await setUpTasks();
+      await tester.runAsync(
+        () => tasks.setDone(item('Wrap the gift'), done: true),
+      );
+      await tasks.reconcileNow();
+      final memory = await pump(
+        tester,
+        today: [item('Check our passport dates')],
+        times: FakeCalendarTimes(
+          tasks: {'Buy stamps': (day: newYear, minute: 540, alert: false)},
+          days: {'Return the library books': newYear, 'Wrap the gift': newYear},
+        ),
+      );
+      expect(tab(tester), ['Today', '1']);
+
+      memory.showDay(newYear);
+      await tester.pumpAndSettle();
+      expect(tab(tester), ['Fri 1', '2']);
+      expect(find.text('Return the library books'), findsOneWidget);
+      expect(find.text('Buy stamps'), findsOneWidget);
+      expect(find.text('Wrap the gift'), findsNothing);
+      expect(find.text('Check our passport dates'), findsNothing);
+      expect(
+        tester.widget<CalendarTap>(key('calendar-list-today')).label,
+        'Fri 1, 2 tasks',
+      );
+
+      memory.showDay(DateTime(2027, 1, 2));
+      await tester.pumpAndSettle();
+      expect(tab(tester), ['Sat 2', '0']);
+      expect(find.text('No tasks for Saturday 2 January'), findsOneWidget);
+
+      memory.showToday();
+      await tester.pumpAndSettle();
+      expect(tab(tester), ['Today', '1']);
+      expect(find.text('Check our passport dates'), findsOneWidget);
+    }, variant: onMac);
+
+    testWidgets('with nothing today: No tasks for today, and Week, which '
+        'shows no one day, keeps it', (tester) async {
+      await setUpTasks();
+      final memory = await pump(tester, today: []);
+      expect(find.text('No tasks for today'), findsOneWidget);
+      memory.showDay(newYear);
+      await tester.pumpAndSettle();
+      expect(find.text('No tasks for Friday 1 January'), findsOneWidget);
+      memory.setView(CalendarView.week);
+      await tester.pumpAndSettle();
+      expect(tab(tester), ['Today', '0']);
+      expect(find.text('No tasks for today'), findsOneWidget);
+    }, variant: onMac);
+
+    testWidgets('the longest day and month fit at every sidebar width, with '
+        'large text', (tester) async {
+      await setUpTasks();
+      for (final width in [
+        LayoutPrefs.minSidebarWidth,
+        LayoutPrefs.defaultSidebarWidth,
+        LayoutPrefs.maxSidebarWidth,
+      ]) {
+        final memory = await pump(tester, width: width, textScale: 1.3);
+        memory.showDay(DateTime(2026, 9, 30));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(tab(tester).first, 'Wed 30');
+        expect(
+          tester.getRect(key('calendar-list-today')).right,
+          lessThanOrEqualTo(width),
+        );
+        final empty = tester.renderObject<RenderParagraph>(
+          find.descendant(
+            of: find.text('No tasks for Wednesday 30 September'),
+            matching: find.byType(RichText),
+          ),
+        );
+        expect(empty.didExceedMaxLines, isFalse);
+      }
+    }, variant: onMac);
+  });
+
   group('Add a task says where the task went', () {
     Future<void> add(WidgetTester tester, String words, {DateTime? on}) async {
       await tester.enterText(key('tasks-add-field'), words);
@@ -206,6 +301,19 @@ void main() {
       final memory = await pump(tester);
       memory.showTaskList(CalendarTaskList.toPlan);
       await tester.pumpAndSettle();
+      await add(tester, 'Buy milk');
+      expect(find.text('Added to Today'), findsOneWidget);
+    }, variant: onMac);
+
+    testWidgets('over another day\'s list: Added to Today without a day, and '
+        'no message for that day', (tester) async {
+      await setUpTasks();
+      final memory = await pump(tester);
+      final saturday = DateTime(2026, 12, 12);
+      memory.showDay(saturday);
+      await tester.pumpAndSettle();
+      await add(tester, 'Pack the charger', on: saturday);
+      expect(find.textContaining('Added'), findsNothing);
       await add(tester, 'Buy milk');
       expect(find.text('Added to Today'), findsOneWidget);
     }, variant: onMac);
