@@ -151,7 +151,8 @@ class _VoiceRecordingBarState extends State<VoiceRecordingBar> {
               return _SilentHold(
                 status: _status,
                 elapsed: elapsed,
-                compact: compact,
+                // Its choices and Stop need more room than the live bar's.
+                compact: constraints.maxWidth < 540,
                 onKeep: widget.onKeep,
                 onChooseMicrophone: widget.onChooseMicrophone,
                 onDiscard: widget.onCancel,
@@ -282,10 +283,7 @@ class _SilentHold extends StatelessWidget {
             color: palette.textSecondary,
           ),
         ),
-        if (withStop) ...[
-          SizedBox(width: AppControlMetrics.footerButtonGap),
-          stop,
-        ],
+        if (withStop) ...[const SizedBox(width: 8), stop],
       ],
     );
     final discard = TonalButton(
