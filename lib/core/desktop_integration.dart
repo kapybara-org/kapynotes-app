@@ -14,6 +14,7 @@ import '../calendar/calendar_region.dart';
 import '../calendar/next_meetings.dart';
 import '../data/layout_prefs.dart';
 import '../data/shortcut_prefs.dart';
+import '../meetings/meeting_recorder.dart';
 import 'app_tray.dart';
 import 'linux_autostart.dart';
 import 'linux_desktop.dart';
@@ -69,6 +70,9 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
       onChooseMeetings: () =>
           unawaited(openInWindow((window) => window.openMenuBarSettings())),
       onTimeChanged: () => unawaited(_meetings?.refresh()),
+      onRecord: () => _recordingActions?.record(),
+      onOffTheRecord: () => _recordingActions?.offTheRecord(),
+      onStopRecording: () => _recordingActions?.stop(),
     );
     // Whoever changes the preference — the settings pane today, anything
     // else later — the OS follows from here, rather than every caller having
@@ -95,6 +99,9 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
   List<CalendarEvent> _menuMeetings = const [];
   Uri? _menuJoin;
   final Set<ShortcutAction> _taken = {};
+  ValueListenable<MeetingRecorderState>? _recorder;
+  ({VoidCallback record, VoidCallback offTheRecord, VoidCallback stop})?
+  _recordingActions;
   bool _disposed = false;
 
   final Map<ShortcutAction, HotKey> _hotKeys = {};
@@ -214,6 +221,37 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
           null => null,
         },
       )),
+    );
+  }
+
+  /// Offers [recorder]'s recording in the icon's menu from now on, while
+  /// meeting notes are on: [record] starts one, [offTheRecord] takes the one
+  /// under way off the record or back on it, and [stop] stops it.
+  void showRecording(
+    ValueListenable<MeetingRecorderState> recorder, {
+    required VoidCallback record,
+    required VoidCallback offTheRecord,
+    required VoidCallback stop,
+  }) {
+    _recorder?.removeListener(_recordingChanged);
+    _recorder = recorder..addListener(_recordingChanged);
+    _recordingActions = (
+      record: record,
+      offTheRecord: offTheRecord,
+      stop: stop,
+    );
+    _recordingChanged();
+  }
+
+  void _recordingChanged() {
+    if (_disposed) return;
+    unawaited(
+      _tray.setRecording(switch (_recorder?.value) {
+        null => TrayRecording.none,
+        OffTheRecord() => TrayRecording.offTheRecord,
+        InProgress() => TrayRecording.recording,
+        _ => TrayRecording.idle,
+      }),
     );
   }
 
@@ -857,6 +895,7 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
   @override
   void dispose() {
     _disposed = true;
+    _recorder?.removeListener(_recordingChanged);
     _windowGeometryDebounce?.cancel();
     windowManager.removeListener(this);
     SystemShutdown.stopListening();

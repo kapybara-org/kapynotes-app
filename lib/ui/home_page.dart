@@ -9154,6 +9154,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       focusMode: AppPlatform.isDesktop && !_touchLayout
           ? widget.prefs.focusMode
           : null,
+      recording: widget.meetingControl?.recorder,
       phone: _touchLayout,
       drawings: field && _space == LibrarySpace.drawings,
       field: _touchLayout ? _findWords : null,
@@ -9213,6 +9214,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         unawaited(_editNoteTime(note));
       case FocusModeChoice():
         _toggleFocusMode();
+      case RecordMeetingChoice():
+        if (widget.meetingControl case final control?) {
+          unawaited(_recordByHand(control));
+        }
+      case OffTheRecordChoice():
+        if (widget.meetingControl case final control?) {
+          unawaited(
+            control.recorder.value is OffTheRecord
+                ? control.resume()
+                : control.offTheRecord(),
+          );
+        }
+      case StopRecordingChoice():
+        unawaited(widget.meetingControl?.stop());
       case OpenFolderChoice(:final folderId)
           when _touchLayout && _windowLayout != WindowLayout.regular:
         _openNotebookFromPage(folderId);
@@ -11611,7 +11626,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       MacMenuItem(
         'recordMeeting',
         'Record Meeting',
-        onChoose: recording ? null : () => unawaited(control.record()),
+        onChoose: recording ? null : () => unawaited(_recordByHand(control)),
       ),
       MacMenuItem(
         'offTheRecord',
@@ -11648,6 +11663,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             : null,
       ),
     ];
+  }
+
+  /// Records a meeting now, from a menu, with or without a call: one that
+  /// can't start says so on the control, as it does from the question.
+  Future<void> _recordByHand(MeetingControl control) async {
+    try {
+      await control.record();
+    } on MeetingAudioException {
+      return;
+    }
   }
 
   /// Split Here from the menu bar: a recording that can't go on says so on

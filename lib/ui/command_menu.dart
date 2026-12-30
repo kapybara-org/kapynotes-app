@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -19,6 +20,7 @@ import '../data/notes_store.dart';
 import '../data/shortcut_prefs.dart';
 import '../data/tags.dart';
 import '../data/task_board.dart';
+import '../meetings/meeting_recorder.dart';
 import 'clear_of_window_buttons.dart';
 import 'compact_icon_button.dart';
 import 'editor/editor_context_menu.dart';
@@ -136,6 +138,22 @@ class OpenSettingsChoice extends CommandChoice {
   const OpenSettingsChoice();
 }
 
+/// Record a meeting now, with or without a call, as the Mac's Note › Record
+/// Meeting does.
+class RecordMeetingChoice extends CommandChoice {
+  const RecordMeetingChoice();
+}
+
+/// Stop the recording under way.
+class StopRecordingChoice extends CommandChoice {
+  const StopRecordingChoice();
+}
+
+/// Take the recording under way off the record, or back on it.
+class OffTheRecordChoice extends CommandChoice {
+  const OffTheRecordChoice();
+}
+
 /// Makes the widget that hands [CommandMenu] the settings search index.
 typedef SettingsHost = Widget Function(ValueChanged<SettingsIndex> lend);
 
@@ -202,6 +220,7 @@ Future<CommandChoice?> showCommandMenu(
   Note? fileNote,
   ({Note note, String action})? timeNote,
   bool? focusMode,
+  ValueListenable<MeetingRecorderState>? recording,
   List<TagMark> Function(String noteId)? marksOf,
   bool phone = false,
   bool drawings = false,
@@ -230,6 +249,7 @@ Future<CommandChoice?> showCommandMenu(
       fileNote: fileNote,
       timeNote: timeNote,
       focusMode: focusMode,
+      recording: recording,
       phone: phone,
       drawings: drawings,
       field: field,
@@ -341,6 +361,7 @@ class CommandMenu extends StatefulWidget {
     this.fileNote,
     this.timeNote,
     this.focusMode,
+    this.recording,
     this.phone = false,
     this.drawings = false,
     this.field,
@@ -357,6 +378,11 @@ class CommandMenu extends StatefulWidget {
   /// Whether only the note shows, for the action that turns it on or off.
   /// Null where there is nothing around the note to put away.
   final bool? focusMode;
+
+  /// The meeting recording, while meeting notes are on: Record meeting
+  /// starts one, and Off the record and Stop recording act on the one under
+  /// way. Null where meetings aren't recorded.
+  final ValueListenable<MeetingRecorderState>? recording;
 
   /// Inside the ask bar's box (KAP-1000): the results alone, under the box's
   /// own [field], in one card that lists from the bottom, with Ask Kapy last,
@@ -517,6 +543,21 @@ const _focusModeWords = [
   'show everything',
 ];
 
+/// What someone might type for Record meeting.
+const _recordWords = [
+  'record meeting',
+  'record a meeting',
+  'start recording',
+  'record the room',
+  'record call',
+  'meeting notes',
+];
+
+/// What someone might type for the recording under way's two commands.
+const _stopWords = ['stop recording', 'end recording', 'stop meeting'];
+const _offWords = ['off the record', 'pause recording'];
+const _resumeWords = ['resume recording', 'back on the record'];
+
 class _CommandMenuState extends State<CommandMenu> {
   late final TextEditingController _field =
       widget.field ?? TextEditingController();
@@ -536,6 +577,7 @@ class _CommandMenuState extends State<CommandMenu> {
   @override
   void initState() {
     super.initState();
+    widget.recording?.addListener(_recordingChanged);
     final box = widget.box;
     if (box == null) return;
     _searched = _field.text;
@@ -564,8 +606,61 @@ class _CommandMenuState extends State<CommandMenu> {
   /// the place of the menu's results and of its field.
   TagPickerController? _picker;
 
+  /// A recording that starts or ends while the menu is open changes its
+  /// rows, keeping the row picked where it still is.
+  void _recordingChanged() {
+    if (!mounted) return;
+    final picked = _lines.elementAtOrNull(_highlight)?.title;
+    setState(() {
+      _lines = _build(_field.text);
+      _rowKeys.clear();
+      final again = _rows.where((row) => _lines[row].title == picked);
+      _highlight = again.firstOrNull ?? _rows.firstOrNull ?? 0;
+    });
+  }
+
+  /// What the menu offers for the meeting recording now: Record meeting, or
+  /// for the one under way Off the record (Resume recording) and Stop
+  /// recording. Empty where meetings aren't recorded.
+  List<({_Line line, List<String> names})> get _recordingRows {
+    final state = widget.recording?.value;
+    if (state == null) return const [];
+    if (state is! InProgress) {
+      return const [
+        (
+          line: _Line.row(
+            icon: KapyIcons.micRounded,
+            title: 'Record meeting',
+            choice: RecordMeetingChoice(),
+          ),
+          names: _recordWords,
+        ),
+      ];
+    }
+    final off = state is OffTheRecord;
+    return [
+      (
+        line: _Line.row(
+          icon: off ? KapyIcons.playRounded : KapyIcons.pauseRounded,
+          title: off ? 'Resume recording' : 'Off the record',
+          choice: const OffTheRecordChoice(),
+        ),
+        names: off ? _resumeWords : _offWords,
+      ),
+      (
+        line: const _Line.row(
+          icon: KapyIcons.stopRounded,
+          title: 'Stop recording',
+          choice: StopRecordingChoice(),
+        ),
+        names: _stopWords,
+      ),
+    ];
+  }
+
   @override
   void dispose() {
+    widget.recording?.removeListener(_recordingChanged);
     if (widget.box case final box?) {
       _field.removeListener(_followBox);
       box.pickFirst = null;
@@ -874,6 +969,11 @@ class _CommandMenuState extends State<CommandMenu> {
         keycap: _keycap(ShortcutAction.newDrawing),
         choice: const NewDrawingChoice(),
       ),
+      if (_recordingRows case final rows when rows.isNotEmpty) ...[
+        if (widget.recording!.value is InProgress)
+          const _Line.heading('Recording'),
+        for (final row in rows) row.line,
+      ],
       const _Line.heading('Go to'),
       for (final space in widget.destinations)
         _Line.row(
@@ -1063,6 +1163,8 @@ class _CommandMenuState extends State<CommandMenu> {
           ),
           names: _focusModeWords,
         ),
+      for (final row in _recordingRows)
+        if (named && row.names.any((name) => name.startsWith(lowered))) row,
       if (timeNote != null &&
           named &&
           timeNote.action.toLowerCase().startsWith(lowered))

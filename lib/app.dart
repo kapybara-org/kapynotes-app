@@ -1151,6 +1151,16 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     unawaited(widget.notes.sweepBlobs());
   }
 
+  /// Records a meeting now, from the tray's menu: one that can't start says
+  /// so on the control, as it does from the question.
+  Future<void> _recordByHand(MeetingControl control) async {
+    try {
+      await control.record();
+    } on MeetingAudioException {
+      return;
+    }
+  }
+
   /// Ends any recording, then flushes. The order matters: the recording has
   /// to become a ref in a note *before* the note is written to disk.
   /// Watches for calls. Where the live control can be shown, asks about
@@ -1269,6 +1279,16 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       ..onNews = _onMeetingNews;
     widget.notes.sweepMeetings = writer.sweep;
     widget.desktopIntegration?.summonInstead = _openReadyMeeting;
+    widget.desktopIntegration?.showRecording(
+      recorder,
+      record: () => unawaited(_recordByHand(control)),
+      offTheRecord: () => unawaited(
+        recorder.value is OffTheRecord
+            ? control.resume()
+            : control.offTheRecord(),
+      ),
+      stop: () => unawaited(control.stop()),
+    );
     recorder.addListener(() => _onMeetingRecorder(recorder, writer));
     _localModels?.addListener(() => unawaited(writer.drain()));
     _voicePrefs?.addListener(() {
