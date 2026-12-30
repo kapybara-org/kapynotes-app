@@ -27,8 +27,7 @@ import UniformTypeIdentifiers
 // at exactly that size from its master into build/branding/, so run that first.
 //
 // The panel is drawn at the largest size Inno asks for, its 250% DPI size,
-// and it scales it down for everything below that. The palette is the disk image's,
-// so the two downloads read as the same product.
+// and it scales it down for everything below that.
 
 private let fileManager = FileManager.default
 private let root = URL(fileURLWithPath: fileManager.currentDirectoryPath)

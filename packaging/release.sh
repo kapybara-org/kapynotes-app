@@ -59,7 +59,7 @@ APP_NAME="Kapy Notes"
 DMG_NAME="KapyNotes"
 
 # Installer window geometry. These match packaging/dmg/background.tiff, which
-# tool/generate_dmg_background.swift draws at exactly WINDOW_W x WINDOW_H;
+# tool/generate_dmg_background.py draws at exactly WINDOW_W x WINDOW_H;
 # change one and regenerate the other.
 WINDOW_W=640
 WINDOW_H=448

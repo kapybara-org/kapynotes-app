@@ -27,7 +27,10 @@ drawing, where a master has them; those crops are tuned for small pixels.
 The app reads the four `app-*` SVGs once before its first frame
 (`BrandMark.ready` in `lib/ui/app_logo.dart`), so a mark never pops in.
 
-The disk image's background and the Windows installer's tall panel are drawn
-separately by `tool/generate_dmg_background.swift` and
-`tool/generate_windows_installer_art.swift`, on a Mac. Run the generator first:
-the installer panel reads its mark from `build/branding/installer-mark.png`.
+`python3 tool/generate_dmg_background.py` uses the same dependencies to draw
+the disk image's background from `packaging/dmg/background.svg`. Keep the
+head in that drawing identical to the `head` group in `mac.svg` apart from
+its placement and scale.
+
+On a Mac, run `swift tool/generate_windows_installer_art.swift` after the icon
+generator: the Windows panel reads its mark from `build/branding/installer-mark.png`.
