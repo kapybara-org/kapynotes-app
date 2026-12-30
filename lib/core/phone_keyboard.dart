@@ -3,6 +3,17 @@ import 'package:flutter/widgets.dart';
 
 import 'platform.dart';
 
+/// The app's rule for a finger outside a text field, as it lands and as it
+/// lifts.
+final touchUnfocusActions = <Type, Action<Intent>>{
+  EditableTextTapOutsideIntent: TouchUnfocusAction(),
+  EditableTextTapUpOutsideIntent: _TouchUpUnfocusAction(),
+};
+
+/// The fingers down outside a field with words selected in it, each with those
+/// words, until it lifts or moves too far to be a tap.
+final _presses = <int, (PointerDownEvent, TextSelection)>{};
+
 /// On a phone, a finger that lands outside a text field's tap group puts its
 /// keyboard away, as a click outside one already does on the desktop.
 /// Flutter keeps a touch's focus everywhere but the web, which left a field
@@ -11,7 +22,8 @@ import 'platform.dart';
 /// field closes it the same way, since it starts with that finger.
 ///
 /// Words selected in the field stay selected through a scroll, since they are
-/// drawn only while it has the focus; a tap outside lets them go.
+/// drawn only while it has the focus; a tap outside lets them go as the finger
+/// lifts, which takes the rest of [touchUnfocusActions].
 ///
 /// Every other pointer, and every desktop, gets Flutter's own rule. The note
 /// editor is no [EditableText] and keeps a rule of its own, so a finger under
@@ -19,43 +31,56 @@ import 'platform.dart';
 class TouchUnfocusAction extends Action<EditableTextTapOutsideIntent> {
   @override
   Object? invoke(EditableTextTapOutsideIntent intent) {
-    if (AppPlatform.isMobile &&
-        intent.pointerDownEvent.kind == PointerDeviceKind.touch) {
-      final field = intent.focusNode.context
-          ?.findAncestorStateOfType<EditableTextState>();
-      if (field == null || field.textEditingValue.selection.isCollapsed) {
+    final down = intent.pointerDownEvent;
+    if (AppPlatform.isMobile && down.kind == PointerDeviceKind.touch) {
+      final selected = _selectionIn(intent.focusNode);
+      if (selected == null || selected.isCollapsed) {
         intent.focusNode.unfocus();
       } else {
-        _unfocusOnTap(intent.focusNode, field, intent.pointerDownEvent);
+        _presses[down.pointer] = (down, selected);
+        GestureBinding.instance.pointerRouter.addRoute(down.pointer, _follow);
       }
       return null;
     }
     return callingAction?.invoke(intent);
   }
 
-  void _unfocusOnTap(
-    FocusNode focusNode,
-    EditableTextState field,
-    PointerDownEvent down,
-  ) {
-    final selected = field.textEditingValue.selection;
-    final router = GestureBinding.instance.pointerRouter;
-    void watch(PointerEvent event) {
-      final moved = (event.position - down.position).distance > kTouchSlop;
-      final over = event is PointerUpEvent || event is PointerCancelEvent;
-      if (!moved && !over) return;
-      router.removeRoute(down.pointer, watch);
-      if (!moved &&
-          event is PointerUpEvent &&
-          field.mounted &&
-          field.textEditingValue.selection == selected) {
-        focusNode.unfocus();
-      }
+  static void _follow(PointerEvent event) {
+    final down = _presses[event.pointer]?.$1;
+    if (down != null &&
+        event is! PointerUpEvent &&
+        event is! PointerCancelEvent &&
+        !_moved(down, event)) {
+      return;
     }
-
-    router.addRoute(down.pointer, watch);
+    _presses.remove(event.pointer);
+    GestureBinding.instance.pointerRouter.removeRoute(event.pointer, _follow);
   }
 }
+
+/// Lets go of the words on a tap. Flutter tells a field of the lift before any
+/// recognizer hears of it, so a tap that asks for the focus, for this field or
+/// another, asks after this and gets it.
+class _TouchUpUnfocusAction extends Action<EditableTextTapUpOutsideIntent> {
+  @override
+  void invoke(EditableTextTapUpOutsideIntent intent) {
+    final up = intent.pointerUpEvent;
+    if (_presses[up.pointer] case (
+      final down,
+      final selected,
+    ) when !_moved(down, up) && _selectionIn(intent.focusNode) == selected) {
+      intent.focusNode.unfocus();
+    }
+  }
+}
+
+bool _moved(PointerDownEvent down, PointerEvent event) =>
+    (event.position - down.position).distance > kTouchSlop;
+
+TextSelection? _selectionIn(FocusNode focusNode) => focusNode.context
+    ?.findAncestorStateOfType<EditableTextState>()
+    ?.textEditingValue
+    .selection;
 
 /// A control that works with the keyboard up, such as Send or the model
 /// picker. On a phone it joins the text fields' tap group, so touching it
