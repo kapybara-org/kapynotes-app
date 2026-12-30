@@ -86,27 +86,35 @@ void main() {
       return note.toGlobal(box.topLeft) & box.size;
     }
 
+    // The menu comes back a moment after the note stops moving, as it does
+    // once the keyboard is up, and nothing is drawn until then.
+    Future<void> menuBack() async {
+      for (var i = 0; i < 50 && find.text('Copy').evaluate().isEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('Copy'), findsOneWidget);
+    }
+
     await tester.longPressAt(box('Line 9 ').centerLeft + const Offset(12, 0));
     await tester.pumpAndSettle();
     final selected = note.value.selection;
     expect(selected.isCollapsed, isFalse);
-    expect(find.text('Copy'), findsOneWidget);
+    await menuBack();
     await screenshot('pinch-words-selected', device: true);
 
     final before = scroll.offset;
-    await tester.dragFrom(
-      box('Line 12 ').centerRight,
+    await tester.timedDragFrom(
+      box('Line 5 ').centerRight,
       Offset(0, -note.rowHeight * 4),
-      touchSlopY: 0,
+      const Duration(milliseconds: 600),
     );
-    await tester.pumpAndSettle();
-    await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
     expect(scroll.offset, greaterThan(before));
     expect(note.value.selection, selected);
     expect(note.state.widget.focusNode.hasFocus, isTrue);
     expect(note.selectionColor, isNotNull);
-    expect(find.text('Copy'), findsOneWidget);
+    await menuBack();
     await screenshot('pinch-words-selected-scrolled', device: true);
 
     // Everything drawn round the note, by its icons.
@@ -117,32 +125,35 @@ void main() {
     ];
     final chrome = around();
     expect(chrome, isNotEmpty);
-    final between = box('Line 14 ').center;
-    final height = box('Line 14 ').height;
+    // Side by side on a line clear of the menu and the handles.
+    final between = Offset(
+      tester.getCenter(find.byType(NoteEditor)).dx,
+      box('Line 12 ').center.dy,
+    );
+    final height = box('Line 12 ').height;
     final keyboard = tester.view.viewInsets.bottom;
 
     final first = await tester.createGesture(pointer: 71);
     final second = await tester.createGesture(pointer: 72);
-    await first.down(between - const Offset(0, 50));
+    await first.down(between - const Offset(50, 0));
     await tester.pump(const Duration(milliseconds: 30));
-    await second.down(between + const Offset(0, 50));
+    await second.down(between + const Offset(50, 0));
     for (var i = 1; i <= 20; i++) {
-      await first.moveTo(between - Offset(0, 50 + i * 2));
-      await second.moveTo(between + Offset(0, 50 + i * 2));
+      await first.moveTo(between - Offset(50 + i * 2, 0));
+      await second.moveTo(between + Offset(50 + i * 2, 0));
       await tester.pump(const Duration(milliseconds: 16));
     }
-    final held = box('Line 14 ');
+    final held = box('Line 12 ');
     expect(held.height, greaterThan(height * 1.3));
     expect((held.center.dy - between.dy).abs(), lessThan(5));
     await tester.pump(const Duration(milliseconds: 200));
     await first.up();
     await second.up();
     await tester.pumpAndSettle();
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.pumpAndSettle();
+    await menuBack();
 
-    expect(box('Line 14 ').height, closeTo(held.height, 0.5));
-    expect((box('Line 14 ').center.dy - held.center.dy).abs(), lessThan(1));
+    expect(box('Line 12 ').height, closeTo(held.height, 0.5));
+    expect((box('Line 12 ').center.dy - held.center.dy).abs(), lessThan(1));
     expect(around(), chrome);
     expect(tester.view.viewInsets.bottom, keyboard);
     expect(note.value.selection, selected);
