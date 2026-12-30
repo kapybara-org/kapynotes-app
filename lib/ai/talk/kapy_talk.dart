@@ -855,7 +855,7 @@ class KapyTalk extends ChangeNotifier {
 
   /// [byItself]: the talk ended without the person ending it, so a short
   /// tone says so to someone listening with the screen off, but never into
-  /// a recording.
+  /// a recording, nor while the phone has the sound for a call.
   void _finish(TalkStop why, {bool byItself = false}) {
     if (_stopped != null) return;
     _stopped = why;
@@ -875,7 +875,9 @@ class KapyTalk extends ChangeNotifier {
     _voice.close();
     unawaited(
       _audio.close(
-        tone: byItself && _began != null && !_recording ? hangUpTone() : null,
+        tone: byItself && _began != null && !_recording && !_pausedForCall
+            ? hangUpTone()
+            : null,
       ),
     );
     notifyListeners();

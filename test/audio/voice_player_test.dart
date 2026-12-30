@@ -11,6 +11,7 @@ class FakeBackend implements VoicePlayerBackend {
 
   final positionController = StreamController<Duration>.broadcast();
   final completionController = StreamController<void>.broadcast();
+  final aloudController = StreamController<bool>.broadcast();
 
   final loaded = <String>[];
   int plays = 0;
@@ -51,6 +52,8 @@ class FakeBackend implements VoicePlayerBackend {
 
   @override
   Stream<void> get completions => completionController.stream;
+  @override
+  Stream<bool> get aloud => aloudController.stream;
 
   @override
   Future<void> dispose() async => disposals++;
@@ -105,6 +108,31 @@ void main() {
     backend.completionController.add(null);
     await pumpEventQueue();
     expect(inAppSound.playing.value, isFalse);
+  });
+
+  test('the engine pausing by itself, as headphones coming out, shows it '
+      'paused where it stopped and no longer heard in the app', () async {
+    await player.play('a');
+    backend.positionController.add(const Duration(seconds: 4));
+    backend.aloudController.add(false);
+    await pumpEventQueue();
+    expect(player.playing, isFalse);
+    expect(inAppSound.playing.value, isFalse);
+
+    backend.seekedTo = null;
+    await player.play('a');
+    expect(backend.seekedTo, isNull, reason: 'it goes on from there');
+    expect(backend.plays, 2);
+    await pumpEventQueue();
+    expect(inAppSound.playing.value, isTrue);
+
+    // Paused for another app's sound, the engine starts again by itself.
+    backend.aloudController.add(false);
+    await pumpEventQueue();
+    backend.aloudController.add(true);
+    await pumpEventQueue();
+    expect(player.playing, isTrue);
+    expect(inAppSound.playing.value, isTrue);
   });
 
   test('pausing and resuming still keeps its place', () async {

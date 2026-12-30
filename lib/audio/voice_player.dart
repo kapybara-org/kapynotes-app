@@ -24,6 +24,10 @@ abstract class VoicePlayerBackend {
 
   /// Fires when a recording reaches its end.
   Stream<void> get completions;
+
+  /// Whether it plays aloud, each time the engine starts or stops, by itself
+  /// too: headphones coming out or another app's sound pause it.
+  Stream<bool> get aloud;
   Future<void> dispose();
 }
 
@@ -37,8 +41,24 @@ class JustAudioBackend implements VoicePlayerBackend {
   /// audio session.
   /// It never takes the phone's sound itself: [play] does, except during a
   /// call with Kapy, which would pause or lose its microphone.
-  AudioPlayer get _live =>
-      _player ??= AudioPlayer(handleAudioSessionActivation: false);
+  AudioPlayer get _live => _player ??= _made();
+
+  AudioPlayer _made() {
+    final player = AudioPlayer(handleAudioSessionActivation: false);
+    var aloud = false;
+    _states = player.playerStateStream.listen((state) {
+      // just_audio still says playing at a recording's end.
+      final now =
+          state.playing && state.processingState != ProcessingState.completed;
+      if (now == aloud) return;
+      aloud = now;
+      _aloud.add(now);
+    });
+    return player;
+  }
+
+  StreamSubscription<PlayerState>? _states;
+  final _aloud = StreamController<bool>.broadcast();
 
   /// Whether playing is still wanted once the phone's sound is had.
   bool _wanted = false;
@@ -59,7 +79,13 @@ class JustAudioBackend implements VoicePlayerBackend {
     _wanted = true;
     if (!inAppSound.callOn) {
       final session = await AudioSession.instance;
-      if (!await session.setActive(true) || !_wanted) return;
+      final had = await session.setActive(true);
+      if (!_wanted) return;
+      if (!had) {
+        _wanted = false;
+        _aloud.add(false);
+        return;
+      }
     }
     await _live.play();
   }
@@ -91,8 +117,13 @@ class JustAudioBackend implements VoicePlayerBackend {
   );
 
   @override
+  Stream<bool> get aloud => _aloud.stream;
+
+  @override
   Future<void> dispose() async {
     _wanted = false;
+    await _states?.cancel();
+    _states = null;
     await _player?.dispose();
     _player = null;
   }
@@ -186,6 +217,7 @@ class VoicePlayer extends ChangeNotifier {
 
   StreamSubscription<Duration>? _positions;
   StreamSubscription<void>? _completions;
+  StreamSubscription<bool>? _aloud;
   Timer? _idle;
 
   final Map<String, ValueNotifier<double?>> _progress = {};
@@ -337,6 +369,7 @@ class VoicePlayer extends ChangeNotifier {
 
     _positions = _backend.positions.listen(_onPosition);
     _completions = _backend.completions.listen((_) => _onCompleted());
+    _aloud = _backend.aloud.listen(_onAloud);
     _playing = start;
     _notify();
     if (start) {
@@ -424,6 +457,19 @@ class VoicePlayer extends ChangeNotifier {
     _startIdleTimer();
   }
 
+  /// The engine started or stopped, mostly as asked. When it did so by itself,
+  /// the play button says so and a call with Kapy hears again.
+  void _onAloud(bool aloud) {
+    if (_disposed || aloud == _playing) return;
+    _playing = aloud;
+    _notify();
+    if (aloud) {
+      _idle?.cancel();
+    } else {
+      _startIdleTimer();
+    }
+  }
+
   /// Position goes to the per-hash notifier, not through `notifyListeners`.
   ///
   /// At four updates a second, notifying the whole tree would rebuild the
@@ -446,8 +492,10 @@ class VoicePlayer extends ChangeNotifier {
     if (hash == null) return;
     await _positions?.cancel();
     await _completions?.cancel();
+    await _aloud?.cancel();
     _positions = null;
     _completions = null;
+    _aloud = null;
     _notifierFor(hash).value = null;
     _activeHash = null;
     _playing = false;
@@ -488,6 +536,7 @@ class VoicePlayer extends ChangeNotifier {
     _idle?.cancel();
     unawaited(_positions?.cancel());
     unawaited(_completions?.cancel());
+    unawaited(_aloud?.cancel());
     unawaited(_backend.dispose());
     for (final notifier in _progress.values) {
       notifier.dispose();

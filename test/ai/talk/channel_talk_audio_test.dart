@@ -56,6 +56,23 @@ void main() {
     ]);
   });
 
+  test('closing while a recording or a video plays keeps the iPhone\'s sound '
+      'for it', () async {
+    final closed = <Object?>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'close') closed.add(call.arguments);
+      return null;
+    });
+    final one = Object();
+    addTearDown(() => inAppSound.plays(one, false));
+    inAppSound.plays(one, true);
+    await pumpEventQueue();
+    await ChannelTalkAudio(showsOutside: false).close();
+    expect(closed, [
+      {'recording': true},
+    ]);
+  });
+
   test('Android shows a talk from the moment its sound starts; the iPhone '
       'once the server is ready', () async {
     final states = <Object?>[];

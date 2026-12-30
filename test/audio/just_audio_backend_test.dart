@@ -20,6 +20,8 @@ void main() {
   late Directory temp;
   late File file;
   late JustAudioBackend backend;
+  MockStreamHandlerEventSink? events;
+  MockStreamHandlerEventSink? data;
 
   setUp(() async {
     temp = await Directory.systemTemp.createTemp('kapy-just-audio');
@@ -45,14 +47,13 @@ void main() {
     messenger.setMockMethodCallHandler(methods, (call) async {
       if (call.method != 'init') return <String, Object?>{};
       final id = (call.arguments as Map)['id'] as String;
-      MockStreamHandlerEventSink? events;
       messenger.setMockStreamHandler(
         EventChannel('com.ryanheise.just_audio.events.$id'),
         MockStreamHandler.inline(onListen: (arguments, sink) => events = sink),
       );
       messenger.setMockStreamHandler(
         EventChannel('com.ryanheise.just_audio.data.$id'),
-        MockStreamHandler.inline(onListen: (arguments, sink) {}),
+        MockStreamHandler.inline(onListen: (arguments, sink) => data = sink),
       );
       void report(int state, Duration duration) => events?.success({
         'processingState': state,
@@ -77,6 +78,41 @@ void main() {
       return null;
     });
   }
+
+  test('it says when just_audio pauses or starts again by itself, and when a '
+      'recording ends', () async {
+    player(
+      answer: const Duration(seconds: 3),
+      length: const Duration(seconds: 3),
+    );
+    final aloud = <bool>[];
+    backend.aloud.listen(aloud.add);
+    Future<void> settle() =>
+        Future<void>.delayed(const Duration(milliseconds: 100));
+
+    await backend.load(file);
+    await settle();
+    expect(aloud, isEmpty);
+    unawaited(backend.play());
+    await settle();
+    expect(aloud, [true]);
+    data!.success({'playing': false});
+    await settle();
+    expect(aloud, [true, false]);
+    data!.success({'playing': true});
+    await settle();
+    expect(aloud, [true, false, true]);
+    events!.success({
+      'processingState': 4,
+      'updatePosition': 3000000,
+      'updateTime': DateTime.now().millisecondsSinceEpoch,
+      'bufferedPosition': 3000000,
+      'duration': 3000000,
+      'currentIndex': 0,
+    });
+    await settle();
+    expect(aloud, [true, false, true, false]);
+  });
 
   test('a load that answers with the length keeps it', () async {
     player(answer: const Duration(seconds: 3));

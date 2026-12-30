@@ -202,6 +202,33 @@ void main() {
     });
   });
 
+  test('while the phone has the sound for a call, nothing goes to the speaker, '
+      'and only what comes afterwards is said', () {
+    fakeAsync((async) {
+      for (final speed in [1.0, 1.5]) {
+        final speaker = _Speaker();
+        final voice = TalkVoice(speaker, speed: speed)..add(1, tone(4));
+        async.elapse(const Duration(seconds: 1));
+        final said = speaker.samples(1);
+        voice.hushed = true;
+        voice
+          ..add(1, tone(1))
+          ..add(2, tone(1));
+        async.elapse(const Duration(seconds: 10));
+        expect(speaker.samples(1), said);
+        expect(speaker.played.keys, [1]);
+        expect(voice.playing, isFalse);
+
+        voice.hushed = false;
+        async.elapse(const Duration(seconds: 3));
+        expect(speaker.samples(1), said);
+        voice.add(3, tone(1));
+        async.elapse(const Duration(seconds: 3));
+        expect(speaker.samples(3) / 24000, closeTo(1 / speed, 0.1));
+      }
+    });
+  });
+
   test('played samples map back to the voice\'s own', () {
     expect(TalkVoice.ownSamples([(2400, 2400), (2400, 1200)], 3000), 3600);
     expect(TalkVoice.ownSamples([(2400, 1200), (0, 360)], 1560), 2400);

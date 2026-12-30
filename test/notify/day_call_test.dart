@@ -366,6 +366,23 @@ void main() {
     );
   });
 
+  test('the account\'s notes removed from this device take the call\'s words '
+      'with them', () async {
+    final ai = await build();
+    final talk = await dayCall(ai);
+    keeping(talk);
+    connection.say({'t': 'ready', 'usage': _usage, 'talk': 'talk-1'});
+    connection
+      ..say({'t': 'final', 'turn': 2, 'text': 'Work was long.'})
+      ..say({'t': 'partial', 'text': 'I walked home'});
+    await pumpEventQueue();
+    notes.forgetEverything();
+    ai.hangUp();
+    await pumpEventQueue();
+    expect(talk.stopped, isNotNull);
+    expect(notes.allNotes, isEmpty);
+  });
+
   group('the words', () {
     TalkLine line(bool kapy, String text, [int turn = 1]) =>
         TalkLine(kapy: kapy, turn: turn, text: text);

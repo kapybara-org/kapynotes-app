@@ -57,7 +57,8 @@ class DayCallKept {
 
 /// Keeps a call from the day's question in [day]'s entry once it stops,
 /// however it stops: ended, put away for writing, or cut off. Once, and
-/// only what the person said: see [dayCallWords].
+/// only what the person said: see [dayCallWords]. Never once the account's
+/// notes were removed from this device: the words go with them.
 class DayCallKeeper {
   DayCallKeeper({
     required this.talk,
@@ -66,7 +67,8 @@ class DayCallKeeper {
     required NotesStore notes,
     required this.onKept,
   }) : _checkIn = checkIn,
-       _notes = notes {
+       _notes = notes,
+       _timesForgotten = notes.timesForgotten {
     talk.addListener(_changed);
     _changed();
   }
@@ -77,6 +79,7 @@ class DayCallKeeper {
   final DateTime day;
   final DayCheckIn _checkIn;
   final NotesStore _notes;
+  final int _timesForgotten;
 
   /// The words went in.
   final void Function(DayCallKept kept) onKept;
@@ -107,6 +110,7 @@ class DayCallKeeper {
     if (hearing.isNotEmpty) _unfinished = talk.hearing;
     if (talk.stopped == null) return;
     dispose();
+    if (_notes.timesForgotten != _timesForgotten) return;
     final kept = keep(dayCallWords(talk.lines, unfinished: _unfinished));
     if (kept != null) onKept(kept);
   }

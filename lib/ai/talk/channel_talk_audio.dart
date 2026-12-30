@@ -161,9 +161,9 @@ class ChannelTalkAudio implements TalkAudio {
     _queued.clear();
     _turn = null;
     // The iPhone's sound is given back with the talk, which would end a
-    // recording made meanwhile.
+    // recording made or played meanwhile.
     await _channel.invokeMethod<void>('close', {
-      'recording': inAppSound.recording.value,
+      'recording': inAppSound.recording.value || inAppSound.playing.value,
     });
   }
 }

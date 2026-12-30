@@ -582,6 +582,28 @@ void main() {
     }
   });
 
+  test('a talk the server ends while the phone has the sound for a call asks '
+      'nothing of the speaker, not even the tone', () async {
+    final it = talk();
+    await it.start();
+    connection.say({'t': 'ready', 'usage': usage});
+    connection.say({'t': 'say', 'turn': 1, 'text': 'Hello there.'});
+    connection.say({'t': 'state', 'state': 'speaking'});
+    connection.voiceIn.add((turn: 1, pcm: Uint8List(48000 * 3)));
+    await pumpEventQueue();
+    expect(audio.played, isNotEmpty);
+    audio.pressed.add(TalkPress.call);
+    final played = audio.played.length;
+    connection.voiceIn.add((turn: 1, pcm: Uint8List(48000)));
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    connection.say({'t': 'end', 'reason': 'quiet', 'usage': usage});
+    await pumpEventQueue();
+    expect(it.stopped, TalkStop.quiet);
+    expect(audio.played, hasLength(played));
+    expect(audio.closed, isTrue);
+    expect(audio.closingTone, isNull);
+  });
+
   test(
     'Hidden Notes closing tells the server to forget what read them',
     () async {

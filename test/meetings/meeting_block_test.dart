@@ -122,6 +122,7 @@ class _Opened {
 class _Backend implements VoicePlayerBackend {
   final positionController = StreamController<Duration>.broadcast();
   final completionController = StreamController<void>.broadcast();
+  final aloudController = StreamController<bool>.broadcast();
   final seeks = <Duration>[];
   int plays = 0;
   int disposals = 0;
@@ -142,6 +143,8 @@ class _Backend implements VoicePlayerBackend {
   Stream<Duration> get positions => positionController.stream;
   @override
   Stream<void> get completions => completionController.stream;
+  @override
+  Stream<bool> get aloud => aloudController.stream;
   @override
   Future<void> dispose() async => disposals++;
 }
@@ -746,6 +749,22 @@ void main() {
       );
       expect(await player.open(gone), isFalse);
       expect(await aloud(), isFalse);
+      player.dispose();
+    });
+
+    test('its engine pausing by itself, as headphones coming out, shows it '
+        'paused and no longer heard in the app', () async {
+      final player = MeetingPlayer(backend: () => backend);
+      expect(await player.open(tracks()), isTrue);
+      await player.play();
+      backend.aloudController.add(false);
+      await pumpEventQueue();
+      expect(player.playing, isFalse);
+      expect(inAppSound.playing.value, isFalse);
+      backend.aloudController.add(true);
+      await pumpEventQueue();
+      expect(player.playing, isTrue);
+      expect(inAppSound.playing.value, isTrue);
       player.dispose();
     });
 

@@ -50,18 +50,18 @@ class TalkVoice {
   /// The person may be speaking over Kapy: turns the voice down at once, so
   /// they can be heard, or back up when it was nothing.
   void duck(bool down) {
-    _ducked = down;
-    _gainTo = _hushed ? 0 : (down ? ducked : 1);
+    _gainTo = down ? ducked : 1;
   }
 
-  bool _ducked = false;
-  bool _hushed = false;
-
-  /// Silent from the next moment on, as for a phone call, or heard again.
+  /// While the phone has the sound for a call: what is still to be said is
+  /// dropped, and so is what comes meanwhile, so nothing is asked of a
+  /// speaker the phone took. The server cuts the answer as well.
   set hushed(bool value) {
     _hushed = value;
-    duck(_ducked);
+    if (value) close();
   }
+
+  bool _hushed = false;
 
   /// How loud the voice is while turned down.
   static const double ducked = 0.25;
@@ -89,7 +89,7 @@ class TalkVoice {
   /// Queues [pcm] of [turn], 24 kHz mono 16-bit little-endian.
   void add(int turn, Uint8List pcm) {
     if (_withheld) unawaited(stop(turn));
-    if (_stopped.containsKey(turn) || pcm.lengthInBytes < 2) return;
+    if (_hushed || _stopped.containsKey(turn) || pcm.lengthInBytes < 2) return;
     final samples = Int16List(pcm.lengthInBytes ~/ 2);
     final bytes = ByteData.sublistView(pcm);
     for (var i = 0; i < samples.length; i++) {
@@ -202,6 +202,8 @@ class TalkVoice {
     _pump?.cancel();
     _pump = null;
     _waiting.clear();
+    _waitingAt = 0;
+    _stretcher.reset();
   }
 
   /// [played] samples of a turn that [went] as it did, in the voice's own

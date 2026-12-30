@@ -1002,7 +1002,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       );
       widget.account?.addListener(mcp.accountChanged);
     }
-    widget.account?.onDataRemoved = _forgetRemovedAccount;
+    widget.account
+      ?..onRemovingData = (() => _kapyAi?.hangUp())
+      ..onDataRemoved = _forgetRemovedAccount;
     _ready = true;
     _offerDayCall();
     _noise?.resumePending();

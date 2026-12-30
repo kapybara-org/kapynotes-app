@@ -710,6 +710,46 @@ void main() {
       await tester.pumpAndSettle();
       expect((await outcome as KapyAskQuestion).attached, [card]);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    for (final keyboard in [0.0, 336.0]) {
+      testWidgets('a message sits above the box, never over it, with the '
+          'keyboard at $keyboard', (tester) async {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+        addTearDown(() {
+          AppPlatform.debugTargetPlatformOverride = null;
+          debugKapyAttachPicker = null;
+        });
+        final ai = _ai();
+        await _open(tester, ai: ai, keyboard: keyboard);
+        debugKapyAttachPicker = (context, source) async => [XFile('/tmp/a')];
+        ai.attachBatches.add(
+          KapyAttachBatch(
+            attached: [
+              for (var i = 0; i < 9; i++)
+                KapyAttachment(
+                  kind: KapyAttachmentKind.picture,
+                  hash: '$i' * 64,
+                  name: 'p$i.jpg',
+                  mime: 'image/jpeg',
+                  bytes: 10,
+                ),
+            ],
+          ),
+        );
+        await tester.tap(find.byKey(const ValueKey('kapy-ai-attach')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Photos'));
+        await tester.pumpAndSettle();
+        final message = tester.getRect(
+          find.byKey(const ValueKey('toast-surface')),
+        );
+        final box = tester.getRect(
+          find.byKey(const ValueKey('kapy-ask-composer')),
+        );
+        expect(message.bottom, lessThanOrEqualTo(box.top));
+        expect(message.top, greaterThan(0));
+      }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+    }
   });
 
   testWidgets('under reduce motion it opens with a quick fade', (tester) async {

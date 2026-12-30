@@ -292,7 +292,9 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
   }
 
   private func play(turn: Int, pcm: Data) {
-    guard turn != stoppedTurn, let player = player else { return }
+    // A player told to play while its engine is stopped, as during a phone
+    // call, ends the app.
+    guard turn != stoppedTurn, let player = player, engine?.isRunning == true else { return }
     let frames = pcm.count / 2
     guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: voiceFormat, frameCapacity: AVAudioFrameCount(frames))
     else { return }
@@ -319,7 +321,7 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
       played = playerTime.sampleTime
     }
     player.stop()
-    player.play()
+    if engine?.isRunning == true { player.play() }
     scheduled = 0
     turnStarts = [:]
     return Int(max(0, min(played, scheduledEnd(start)) - start) * 1000 / AVAudioFramePosition(Self.outRate))
@@ -345,7 +347,8 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
     turnStarts = [:]
   }
 
-  /// With `recording`, the app still records, and keeps the phone's sound.
+  /// With `recording`, the app still records, or plays a recording or a
+  /// video, and keeps the phone's sound.
   func close(recording: Bool = false) {
     stopEngine()
     stoppedTurn = -1
