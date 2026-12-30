@@ -844,6 +844,16 @@ class CalcEngine {
     caseSensitive: false,
   );
 
+  static final _listMarks = RegExp(r'^(?:[•◦▪☐☑]\s+)+');
+
+  /// [line] without the bullets and boxes in front of it where what is left is
+  /// a total line, so an item that says only that reads the total as a plain
+  /// line does. A markdown task comes here as two marks.
+  static String _unlistedTotal(String line) {
+    final item = line.replaceFirst(_listMarks, '');
+    return _totalLine.hasMatch(item) ? item : line;
+  }
+
   /// For each line, whether a total line closes the block it is in: comes
   /// after it with no blank line between. With [titled], the line under the
   /// title starts a block, since the title is a heading of its own.
@@ -854,7 +864,7 @@ class CalcEngine {
     final cover = List.filled(lines.length, _Cover.none);
     var closed = false;
     for (var i = lines.length - 1; i >= 0; i--) {
-      final line = lines[i].trim();
+      final line = _unlistedTotal(lines[i].trim());
       if (line.isEmpty) {
         closed = false;
         continue;
@@ -1693,7 +1703,7 @@ class CalcEngine {
   ///
   /// Returns null for lines that should stay plain text.
   String? _prepare(String rawLine, CalcScope scope) {
-    var line = rawLine.trim();
+    var line = _unlistedTotal(rawLine.trim());
     if (line.isEmpty) return null;
     // A list item is not arithmetic, but one that gives a name its value,
     // `• rent = 1200`, gives it to the lines below as a line of its own does.
