@@ -508,6 +508,73 @@ void main() {
     expect(restored.notes.single.formats, formats);
   });
 
+  group('a shared space that ends', () {
+    late DateTime now;
+    late NotesStore notes;
+
+    /// Three notes written on one day and two on earlier days, out of order,
+    /// with two of them since moved into a shared space.
+    Future<List<String>> seeded() async {
+      notes = NotesStore(_MemoryStore(), now: () => now);
+      await notes.load();
+      final ids = <String, String>{};
+      for (final (name, day, hour) in [
+        ('noon', 9, 12),
+        ('last week', 2, 8),
+        ('morning', 9, 9),
+        ('yesterday', 8, 20),
+        ('evening', 9, 18),
+      ]) {
+        now = DateTime.utc(2026, 9, day, hour);
+        ids[name] = notes.create(body: name).id;
+      }
+      final shared = [ids['last week']!, ids['morning']!];
+      for (final (index, id) in shared.indexed) {
+        now = DateTime.utc(2026, 9, 9, 19, index);
+        notes.moveToSpace(id, spaceId: 'space-1', contentKey: Uint8List(32));
+      }
+      now = DateTime.utc(2026, 9, 9, 20);
+      notes.create(body: 'later');
+      now = DateTime.utc(2026, 9, 9, 21);
+      return shared;
+    }
+
+    List<String> shown() => [for (final note in notes.notes) note.body];
+
+    test('puts the notes it keeps first, as their new time says', () async {
+      await seeded();
+
+      notes.forgetSpace('space-1');
+
+      expect(shown(), [
+        'morning',
+        'last week',
+        'later',
+        'evening',
+        'noon',
+        'yesterday',
+      ]);
+    });
+
+    test(
+      'puts the notes it brings home first, as their new time says',
+      () async {
+        final shared = await seeded();
+
+        notes.bringHome(shared, at: now);
+
+        expect(shown(), [
+          'morning',
+          'last week',
+          'later',
+          'evening',
+          'noon',
+          'yesterday',
+        ]);
+      },
+    );
+  });
+
   group('updateAttachment', () {
     const anchor = NoteAttachmentRef.placeholder;
 

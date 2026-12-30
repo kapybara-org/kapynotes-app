@@ -1106,10 +1106,14 @@ class _CommandMenuState extends State<CommandMenu> {
           folder,
     ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     final archived = notes.searchArchived(text).length;
+    // Where something of the person's has the words at the start of a word,
+    // a setting that only has them inside one is left out. Tasks are in notes
+    // and drawings are notes, so [found] answers for all three.
     final settings = [
       for (final entry in searchSettings<SettingsSection>(
         _settings?.call() ?? const [],
         text,
+        midWord: !found.any((note) => note.matchesFromWordStart(text)),
       ))
         if (entry.elsewhere == null) entry,
     ].take(CommandMenu.perKind);

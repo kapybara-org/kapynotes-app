@@ -227,16 +227,17 @@ class NotesStore extends ChangeNotifier {
 
   List<Note> _sortedNotes(Object? raw) {
     if (raw is! List) return const [];
-    final notes = <({int storedIndex, Note note})>[];
-    for (var index = 0; index < raw.length; index++) {
-      final note = Note.fromJson(raw[index]);
-      if (note != null) notes.add((storedIndex: index, note: note));
-    }
-    notes.sort((a, b) {
-      final recency = b.note.updatedAt.compareTo(a.note.updatedAt);
-      return recency != 0 ? recency : a.storedIndex.compareTo(b.storedIndex);
-    });
-    return List.unmodifiable(notes.map((entry) => entry.note));
+    return _latestFirst([for (final entry in raw) ?Note.fromJson(entry)]);
+  }
+
+  /// [notes] as the list holds them, the latest changed first. Those changed
+  /// at the same moment stay in the order given.
+  static List<Note> _latestFirst(List<Note> notes) {
+    mergeSort<Note>(
+      notes,
+      compare: (a, b) => b.updatedAt.compareTo(a.updatedAt),
+    );
+    return List.unmodifiable(notes);
   }
 
   List<Tombstone> _readTombstones(Object? raw) {
@@ -1182,7 +1183,7 @@ class NotesStore extends ChangeNotifier {
     final wanted = ids.toSet();
     if (wanted.isEmpty) return;
     String? oldSpace;
-    _notes = List.unmodifiable([
+    _notes = _latestFirst([
       for (final note in _notes)
         if (wanted.contains(note.id))
           () {
@@ -1216,7 +1217,7 @@ class NotesStore extends ChangeNotifier {
   List<String> forgetSpace(String spaceId) {
     final kept = <String>[];
     final at = _now();
-    _notes = List.unmodifiable(
+    _notes = _latestFirst(
       [
         for (final note in _notes)
           if (note.spaceId != spaceId)
@@ -1243,7 +1244,7 @@ class NotesStore extends ChangeNotifier {
               _encoded.remove(note.id);
               return null;
             }(),
-      ].whereType<Note>(),
+      ].whereType<Note>().toList(),
     );
     _tombstones = List.unmodifiable(
       _tombstones.where((stone) => stone.spaceId != spaceId),

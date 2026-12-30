@@ -372,6 +372,115 @@ void main() {
     });
   });
 
+  // KAP-1101: "Rent" is inside "current", so commands about the current note
+  // stood with the notes that have the word.
+  group('a setting that has the words only inside one', () {
+    const inside = ['Bulleted list', 'Archive current note'];
+
+    void threeAboutRent() {
+      notes.create(body: 'Rent 2026\nPaid on the first');
+      notes.create(body: 'Flat hunting\nAsk about the rent');
+      notes.create(body: 'Rent receipts\nScan them');
+    }
+
+    for (final phone in [false, true]) {
+      testWidgets('is left out where notes have them at the start of one '
+          '(phone: $phone)', (tester) async {
+        await setUpNotes(tester);
+        threeAboutRent();
+        await pumpMenu(tester, phone: phone, withSettings: true);
+        await type(tester, 'Rent');
+
+        expect(groupHeading('Settings'), findsNothing);
+        for (final title in inside) {
+          expect(row(title), findsNothing);
+        }
+        for (final title in ['Rent 2026', 'Flat hunting', 'Rent receipts']) {
+          expect(row(title), findsOneWidget);
+        }
+        expect(
+          row(phone ? 'New note “Rent”' : 'New note: Rent'),
+          findsOneWidget,
+        );
+      });
+    }
+
+    testWidgets('is left out for a note that has them only in its text, or a '
+        'drawing', (tester) async {
+      await setUpNotes(tester);
+      final flat = notes.create(body: 'Flat hunting\nAsk about the rent');
+      await pumpMenu(tester, withSettings: true);
+      await type(tester, 'rent');
+      expect(row('Flat hunting'), findsOneWidget);
+      expect(groupHeading('Settings'), findsNothing);
+
+      notes.archive(flat.id);
+      final drawing = notes.create(drawing: true);
+      notes.updateDrawing(drawing.id, NoteDrawing.empty, title: 'Rent split');
+      await type(tester, 'rent split');
+      await type(tester, 'rent');
+      expect(row('Rent split'), findsOneWidget);
+      expect(groupHeading('Settings'), findsNothing);
+    });
+
+    testWidgets('stays where nothing of theirs has them at the start of a '
+        'word', (tester) async {
+      await setUpNotes(tester);
+      await pumpMenu(tester, withSettings: true);
+      await type(tester, 'rent');
+      for (final title in inside) {
+        expect(row(title), findsOneWidget);
+      }
+
+      notes.create(body: 'Exchange\nThe current rate');
+      await tester.pumpAndSettle();
+      await type(tester, 'rent ');
+      expect(row('Exchange'), findsOneWidget);
+      for (final title in inside) {
+        expect(row(title), findsOneWidget);
+      }
+    });
+
+    testWidgets('a setting found by another of its words stays, past the note '
+        'named so', (tester) async {
+      await setUpNotes(tester);
+      notes.create(body: 'Night train\nBook a berth');
+      await pumpMenu(tester, withSettings: true);
+      await type(tester, 'night');
+      expect(row('Light or dark'), findsOneWidget);
+      // Nearest the field first: the rows rise from it.
+      expect(
+        tester.getTopLeft(row('Night train')).dy,
+        greaterThan(tester.getTopLeft(row('Light or dark')).dy),
+      );
+    });
+
+    testWidgets('the start of a command still puts it first', (tester) async {
+      await setUpNotes(tester);
+      threeAboutRent();
+      final recorder = ValueNotifier<MeetingRecorderState>(
+        const NotRecording(),
+      );
+      addTearDown(recorder.dispose);
+      for (final (typed, title) in [
+        ('bull', 'Bulleted list'),
+        ('arch', 'Archive current note'),
+        ('rec', 'Record meeting'),
+      ]) {
+        chosen = null;
+        await pumpMenu(tester, withSettings: true, recording: recorder);
+        await type(tester, typed);
+        expect(row(title), findsOneWidget, reason: typed);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        if (typed == 'rec') {
+          expect(chosen, isA<RecordMeetingChoice>(), reason: typed);
+        } else {
+          expect(chosen, isA<RevealSettingChoice>(), reason: typed);
+        }
+      }
+    });
+  });
+
   // KAP-893: a note nobody named is called by its first line, so two of them
   // never make two rows that read alike.
   group('notes nobody named', () {

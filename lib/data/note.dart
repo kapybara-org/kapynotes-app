@@ -469,6 +469,32 @@ class Note {
     );
   }
 
+  /// Whether [matches] finds [query] with every word of it at the start of a
+  /// word of the note, not only inside one, as "rent" is inside "current".
+  bool matchesFromWordStart(String query) {
+    final candidates = [for (final c in _findable()) c.normalized];
+    return noteSearchTerms(query).every(
+      (term) => candidates.any((candidate) => _startsAWord(candidate, term)),
+    );
+  }
+
+  static final _wordCharacter = RegExp(r'[\p{L}\p{M}\p{N}]', unicode: true);
+
+  static bool _startsAWord(String text, String term) {
+    for (
+      var at = text.indexOf(term);
+      at >= 0;
+      at = text.indexOf(term, at + 1)
+    ) {
+      if (at == 0 ||
+          !_wordCharacter.hasMatch(text[at - 1]) ||
+          !_wordCharacter.hasMatch(term[0])) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /// What [matches] looks through, each piece lower-cased with its runs of
   /// space as one: what an assistant's read copy of this note searches.
   List<String> get searchTexts => [

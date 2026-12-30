@@ -7503,8 +7503,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       !note.isArchived &&
       !note.isDrawing;
 
-  /// What Add to a note offers: today's notes, earliest first, then every
-  /// other note it may add to, latest first, and a search over them all.
+  /// What Add to a note offers: today's notes, then every other note it may
+  /// add to, both latest changed first, and a search over them all.
   KapyNoteSource _kapyNoteSource() {
     final today = _todayShown;
     final notes = [
@@ -7513,9 +7513,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     return (
       today: [
-        for (final note in notes.reversed)
+        for (final note in notes)
           if (_dayOfNote(note) == today) note,
-      ]..sort((a, b) => a.createdAt.compareTo(b.createdAt)),
+      ],
       latest: notes,
       search: (query) => [
         for (final note in widget.notes.search(query))
