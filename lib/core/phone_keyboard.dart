@@ -10,6 +10,9 @@ import 'platform.dart';
 /// keyboard and reach the bar under it. A scroll that starts outside the
 /// field closes it the same way, since it starts with that finger.
 ///
+/// Words selected in the field stay selected through a scroll, since they are
+/// drawn only while it has the focus; a tap outside lets them go.
+///
 /// Every other pointer, and every desktop, gets Flutter's own rule. The note
 /// editor is no [EditableText] and keeps a rule of its own, so a finger under
 /// a note's text still puts the caret there.
@@ -18,10 +21,39 @@ class TouchUnfocusAction extends Action<EditableTextTapOutsideIntent> {
   Object? invoke(EditableTextTapOutsideIntent intent) {
     if (AppPlatform.isMobile &&
         intent.pointerDownEvent.kind == PointerDeviceKind.touch) {
-      intent.focusNode.unfocus();
+      final field = intent.focusNode.context
+          ?.findAncestorStateOfType<EditableTextState>();
+      if (field == null || field.textEditingValue.selection.isCollapsed) {
+        intent.focusNode.unfocus();
+      } else {
+        _unfocusOnTap(intent.focusNode, field, intent.pointerDownEvent);
+      }
       return null;
     }
     return callingAction?.invoke(intent);
+  }
+
+  void _unfocusOnTap(
+    FocusNode focusNode,
+    EditableTextState field,
+    PointerDownEvent down,
+  ) {
+    final selected = field.textEditingValue.selection;
+    final router = GestureBinding.instance.pointerRouter;
+    void watch(PointerEvent event) {
+      final moved = (event.position - down.position).distance > kTouchSlop;
+      final over = event is PointerUpEvent || event is PointerCancelEvent;
+      if (!moved && !over) return;
+      router.removeRoute(down.pointer, watch);
+      if (!moved &&
+          event is PointerUpEvent &&
+          field.mounted &&
+          field.textEditingValue.selection == selected) {
+        focusNode.unfocus();
+      }
+    }
+
+    router.addRoute(down.pointer, watch);
   }
 }
 

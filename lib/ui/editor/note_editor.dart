@@ -801,6 +801,11 @@ class NoteEditorState extends State<NoteEditor>
   /// note. See [_handlePointerDown].
   int? _cellPress;
 
+  /// The finger that landed outside an open cell with words selected in it,
+  /// until it proves to be a scroll, a tap or a press-and-hold.
+  int? _keptCellPress;
+  Timer? _keptCellTimer;
+
   /// The end of the table whose room under its grid the press that is held
   /// went down in: the caret it puts there goes to the line of words below,
   /// as it would on the blank line that room stands for. See [_roomUnder].
@@ -1137,6 +1142,7 @@ class NoteEditorState extends State<NoteEditor>
     _keyboardGoneTimer?.cancel();
     _keyboardSettleTimer?.cancel();
     _selectionToolbarTimer?.cancel();
+    _keptCellTimer?.cancel();
     _caretMenuTimer?.cancel();
     _keywordHoverTimer?.cancel();
     _kapyPeekIdleTimer?.cancel();
@@ -1217,6 +1223,15 @@ class NoteEditorState extends State<NoteEditor>
     _reportActivity(edited: false);
   }
 
+  /// Whether any words are selected where the writing goes on: in the open
+  /// table cell, or else in the note.
+  bool get _wordsSelected {
+    final selection = _editingCell == null
+        ? _controller.selection
+        : _cellEditor.field.selection;
+    return selection.isValid && !selection.isCollapsed;
+  }
+
   bool _handleEditorScrollNotification(ScrollNotification notification) {
     if (!AppPlatform.isMobile ||
         notification.metrics.axis != Axis.vertical ||
@@ -1227,9 +1242,11 @@ class NoteEditorState extends State<NoteEditor>
     // (including keeping the caret visible) reports no drag details and keeps
     // the keyboard up. Dismissing at the start also works when the note is
     // already at an edge and the gesture produces overscroll rather than an
-    // update.
+    // update. Words that are selected stay selected: they are drawn only
+    // while their field has the focus (KAP-1106).
     if (notification is ScrollStartNotification &&
-        notification.dragDetails != null) {
+        notification.dragDetails != null &&
+        !_wordsSelected) {
       _keyboardRetryTimer?.cancel();
       FocusManager.instance.primaryFocus?.unfocus();
     }
@@ -5764,6 +5781,19 @@ class NoteEditorState extends State<NoteEditor>
         _tableFrames().any((frame) => frame.grid.contains(event.position));
     _stillPress = event.pointer;
     _cellPress = null;
+    // Words selected in a cell stay so while a finger outside it scrolls the
+    // note: the cell closes once the finger turns out to be a tap or a
+    // press-and-hold (KAP-1106).
+    _keptCellTimer?.cancel();
+    _keptCellPress = touch && _editingCell != null && _wordsSelected
+        ? event.pointer
+        : null;
+    if (_keptCellPress != null) {
+      _keptCellTimer = Timer(
+        kLongPressTimeout - const Duration(milliseconds: 20),
+        () => _closeKeptCell(event.pointer, event.position),
+      );
+    }
     _pressUnder = _field == null
         ? null
         : _tableEndAbove(_field!, event.position);
@@ -5804,11 +5834,23 @@ class NoteEditorState extends State<NoteEditor>
           (event.position - down.position).distance >
               computeHitSlop(event.kind, null)) {
         _stillPress = null;
+        if (_keptCellPress == event.pointer) _forgetKeptCell();
       }
     }
     if (_cellPress == event.pointer && _stillPress != event.pointer) {
       _cellEditor.extendTo(event.position);
     }
+  }
+
+  void _forgetKeptCell() {
+    _keptCellTimer?.cancel();
+    _keptCellPress = null;
+  }
+
+  void _closeKeptCell(int pointer, Offset position) {
+    if (_keptCellPress != pointer) return;
+    _forgetKeptCell();
+    if (mounted && _editingCell != null) _cellTappedOutside(position);
   }
 
   void _releaseStillPress(int pointer) {
@@ -5976,6 +6018,7 @@ class NoteEditorState extends State<NoteEditor>
   void _handlePointerCancel(PointerCancelEvent event) {
     _pointerDownDetails.remove(event.pointer);
     if (_stillPress == event.pointer) _stillPress = null;
+    if (_keptCellPress == event.pointer) _forgetKeptCell();
     if (_cellPress == event.pointer) _endCellPress();
   }
 
@@ -6011,6 +6054,7 @@ class NoteEditorState extends State<NoteEditor>
     // After the field's own tap, which lands later in this same event.
     scheduleMicrotask(() => _pressUnder = null);
     final down = _pointerDownDetails.remove(event.pointer);
+    _closeKeptCell(event.pointer, event.position);
     _releaseStillPress(event.pointer);
     _lastTouchTap = down != null && down.wasTouch
         ? (at: down.position, up: event.timeStamp)
@@ -9762,7 +9806,7 @@ class NoteEditorState extends State<NoteEditor>
   /// note the keyboard only for the next cell to take it back, and on a phone
   /// the keyboard went down in that exchange and stayed down.
   void _cellTappedOutside(Offset position) {
-    if (_tableControls.claims(position)) return;
+    if (_keptCellPress != null || _tableControls.claims(position)) return;
     final active = _activeTableCell();
     final field = _field;
     final box = field?.box;
