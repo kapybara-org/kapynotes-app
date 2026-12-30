@@ -21,6 +21,7 @@
 # A file that is still running after PHONE_FILE_MINUTES (20 by default; the
 # first file, which pays for the cold build, PHONE_FIRST_FILE_MINUTES, 35) is
 # stopped with everything it started, counts as failed, and the next file runs.
+# phone_share's file limit is never under its 18 minutes, plus 2.
 # A file that hangs is stopped sooner, with a screenshot of where, and runs
 # once more:
 # - its app hasn't connected PHONE_LAUNCH_SECONDS (150) after its launch, which
@@ -504,7 +505,8 @@ drive() {
   wanted "$1" || return 0
   local tries=0 code target=integration_test/$1_test.dart built=() first_hang=
   local test_seconds=600
-  [[ $1 == phone_share ]] && test_seconds=1080
+  # Only an iPhone's phone_share shares through Photos' and Safari's sheets.
+  if [[ $1 == phone_share ]] && ! $android; then test_seconds=1080; fi
   if [[ -n ${PHONE_APP:-} ]]; then
     target=integration_test/phones.dart
     built=(--use-application-binary "$PHONE_APP")
@@ -544,6 +546,8 @@ drive() {
       fi
     fi
     local stopped=false hang= connected=false size=0 now launched= why= served anr_at= anr_seen=0
+    # Never under the test's own time, whatever PHONE_FILE_MINUTES says.
+    local file_limit=$(( limit > test_seconds + 120 ? limit : test_seconds + 120 ))
     note "$1_test.dart run $(( tries + 1 )) started"
     set -m
     flutter "${args[@]}" >&3 2>&1 &
@@ -571,9 +575,9 @@ drive() {
         echo "$1_test.dart's app connected, then nothing new reached the log for $stall seconds, so it was stopped"
         hang=stall
         why=$(hang_said stall)
-      elif (( SECONDS - started >= limit )); then
-        echo "::error::$1_test.dart was still running after $(( limit / 60 )) minutes and was stopped"
-        why="still running after $(( limit / 60 )) minutes"
+      elif (( SECONDS - started >= file_limit )); then
+        echo "::error::$1_test.dart was still running after $(( file_limit / 60 )) minutes and was stopped"
+        why="still running after $(( file_limit / 60 )) minutes"
       elif $android && { grep -q 'Exception attempting to connect to the VM Service' "$log" ||
         (( $(grep -c 'unusually long time to connect' "$log") >= 30 )); }; then
         echo "::warning::$1_test.dart could not reach the app's VM Service and was stopped"
