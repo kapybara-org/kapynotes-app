@@ -3098,6 +3098,85 @@ void main() {
     });
   });
 
+  group('a new task the card shows has no toast (KAP-1095)', () {
+    Future<void> add(WidgetTester tester, String words) async {
+      addFocus.requestFocus();
+      await tester.pump();
+      await tester.pump();
+      await tester.enterText(
+        find.byKey(const ValueKey('tasks-add-field')),
+        words,
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+      await tester.pump();
+    }
+
+    for (final phone in [false, true]) {
+      final on = phone ? 'a phone' : 'a computer';
+
+      testWidgets('on $on, a first task is Do now, with no toast', (
+        tester,
+      ) async {
+        await setUpTasks(tester, 'Errands');
+        await pumpScreen(tester, phone: phone);
+        await add(tester, 'Book the dentist');
+        await settle(tester);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('tasks-do-now')),
+            matching: find.text('Book the dentist'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Added to the end of the list'), findsNothing);
+      });
+
+      testWidgets('on $on, a second task is one of the pair, with no toast', (
+        tester,
+      ) async {
+        await setUpTasks(tester, 'Errands\n☐ Pay the rent');
+        await pumpScreen(tester, phone: phone);
+        await add(tester, 'Book the dentist');
+        await settle(tester);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('tasks-pair')),
+            matching: find.text('Book the dentist'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Added to the end of the list'), findsNothing);
+      });
+
+      testWidgets('on $on, a task for a note the filter hides keeps the '
+          'toast', (tester) async {
+        await setUpTasks(tester, 'Errands\n☐ Pay the rent');
+        notes.create(body: 'Garden\n☐ Weed the beds');
+        await tasks.reconcileNow();
+        final errands = item('Pay the rent').note.id;
+        final garden = item('Weed the beds').note.id;
+        await pumpScreen(
+          tester,
+          phone: phone,
+          filter: TaskFilter.note(errands),
+          onFilter: (_) {},
+        );
+        addFocus.requestFocus();
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('tasks-note-picker')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ValueKey('task-note-choice-$garden')));
+        await tester.pumpAndSettle();
+        await add(tester, 'Buy compost');
+        expect(item('Buy compost').note.id, garden);
+        expect(find.text('Added to the end of the list'), findsOneWidget);
+        await settle(tester);
+      });
+    }
+  });
+
   group('the band', () {
     Future<void> pumpBand(WidgetTester tester, {ThemeData? theme}) async {
       await tester.pumpWidget(

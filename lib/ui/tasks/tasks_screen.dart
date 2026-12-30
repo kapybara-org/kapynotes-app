@@ -670,6 +670,11 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       closeFind(top: true);
       return;
     }
+    _toTop();
+  }
+
+  /// The page back to its top, where the cards are.
+  void _toTop() {
     final scroll = _scroll;
     if (scroll != null && scroll.hasPixels && scroll.pixels > 0) {
       unawaited(
@@ -715,8 +720,13 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     if (id != null) _tasks.noteAdded(id);
     setState(() => _washId = id);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (id != null && _onCard(id)) {
+        _toTop();
+        return;
+      }
       final row = _washKey.currentContext;
-      if (!mounted || (row != null && _inSight(row))) return;
+      if (row != null && _inSight(row)) return;
       if (row != null) {
         unawaited(
           Scrollable.ensureVisible(
@@ -733,6 +743,16 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       Toast.show(context, 'Added to the end of the list');
     });
   }
+
+  /// Whether the card on show holds [id]: a first task is Do now, a second
+  /// one of the pair.
+  bool _onCard(String id) =>
+      !widget.filter.done &&
+      switch (_choice.stage) {
+        DoNowStage(:final item) => item.id == id,
+        PairStage(:final left, :final right) => left.id == id || right.id == id,
+        _ => false,
+      };
 
   /// Whether a row shows whole on screen, above the keyboard and a phone's
   /// add field, so its wash alone says where a new task went.
