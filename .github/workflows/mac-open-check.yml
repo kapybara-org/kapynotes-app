@@ -1451,6 +1451,24 @@ jobs:
           pgrep -x "$exe" >/dev/null || { open -a "$app" >/dev/null 2>&1 & sleep 12; }
           front; code 53; sleep 1; front; se 'set position of window 1 to {0, 31}' >/dev/null; se 'set size of window 1 to {1100, 760}' >/dev/null; sleep 2
 
+          echo "-- The two shortcuts, ⇧⌘N (New task) and ⌥⌘6 (Calendar), with a note open and nothing else in front"
+          frontapp() { osa 'tell application "System Events" to get name of first process whose frontmost is true'; }
+          page() { if ax exact 'New task' >/dev/null 2>&1; then echo Tasks; elif ax exact 'Month' >/dev/null 2>&1 && ax exact 'Week' >/dev/null 2>&1; then echo Calendar; elif ax exact 'New note' >/dev/null 2>&1; then echo Notes; else echo '?'; fi; }
+          infront() { echo "front app: $(frontapp | tr -d '\n') | Kapy's windows: $(within 20 /tmp/wins | grep -c 'Kapy Notes') | sheet or panel: $(ax find 'Share with people' >/dev/null 2>&1 && echo Share || ax find 'Close Kapy AI' >/dev/null 2>&1 && echo 'Kapy AI' || echo none)"; }
+          tonote() { front; ax xpress Notes >/dev/null 2>&1; sleep 2; code 53; sleep 1; ax press 'Welcome to Kapy Notes' >/dev/null 2>&1; sleep 2; }
+          clicknote() { local t r fr x0 y0; t=$(ax find 'Welcome to Kapy Notes' 2>/dev/null | grep -v AXButton | head -1); r=$(echo "$t" | sed -n 's/.* at \([0-9-]*\),\([0-9-]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p')
+            if [ -n "$r" ]; then set -- $r; /tmp/ax at $(( $1 + 40 )) $(( $2 + $4 / 2 )); echo "clicked into the note's title at $(( $1 + 40 )),$(( $2 + $4 / 2 ))"
+            else fr=$(frame | tr -d ' '); x0=${fr%%,*}; y0=$(echo "$fr" | cut -d, -f2); /tmp/ax at $(( x0 + 280 )) $(( y0 + 115 )); echo "clicked where the note's title sits ($(( x0 + 280 )),$(( y0 + 115 )))"; fi; }
+          tonote; infront; line "shortcuts: page before, no click: $(page)"
+          keys n "command down, shift down"; sleep 3; fpic k0-shift-cmd-n-no-click; line "shortcuts: ⇧⌘N with no click into the note: now on $(page)"
+          tonote; c=$(clicknote); sleep 2; fpic k1-clicked; infront; line "shortcuts: $c; page $(page)"
+          keys n "command down, shift down"; sleep 3; fpic k2-shift-cmd-n; p1=$(page); line "shortcuts: ⇧⌘N (keystroke) after a click into the note: now on $p1"
+          if [ "$p1" != Tasks ]; then tonote; clicknote >/dev/null; sleep 2; osa 'tell application "System Events" to key code 45 using {shift down, command down}' >/dev/null; sleep 3; fpic k2b-shift-cmd-n-keycode; line "shortcuts: ⇧⌘N (key code 45) after a click: now on $(page)"; fi
+          tonote; clicknote >/dev/null; sleep 2; line "shortcuts: before ⌥⌘6, page $(page)"
+          osa 'tell application "System Events" to key code 22 using {option down, command down}' >/dev/null; sleep 4; fpic k3-opt-cmd-6; p2=$(page); line "shortcuts: ⌥⌘6 (key code 22) after a click into the note: now on $p2"
+          if [ "$p2" != Calendar ]; then tonote; clicknote >/dev/null; sleep 2; keys 6 "option down, command down"; sleep 4; fpic k3b-opt-cmd-6-keystroke; line "shortcuts: ⌥⌘6 (keystroke) after a click: now on $(page)"; fi
+          line "shortcuts: the View menu's items with their keys: $(osa 'tell application "System Events" to tell process "Kapy Notes" to get name of every menu item of menu 1 of menu bar item "View" of menu bar 1' | tr '\n' ' ' | cut -c1-300)"
+          tonote
           echo "-- Tasks: two new tasks, Just added, Do now, Find a task"
           front; echo "   to Tasks: $(ax xpress Tasks 2>&1 | head -1)"; sleep 3
           newtask() { ax xpress 'New task' >/dev/null 2>&1 || keys n "command down, shift down"; sleep 2; }
