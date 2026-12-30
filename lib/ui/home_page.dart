@@ -1992,7 +1992,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       }
       return;
     }
-    final room = _kapyPanel.attachments.room;
     final written = shared == null ? null : await _sharedWordsFile(shared);
     if (!mounted) return;
     final files = [?written, ...items.files];
@@ -2002,7 +2001,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (written != null) unawaited(_deleteSharedWordsFile(written));
     }
     if (!mounted) return;
-    final past = files.length - room;
+    final past = files.length - KapyAttachment.perQuestion;
     _sayWhatShareLeft(
       ai,
       items,
@@ -7087,6 +7086,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final ai = _kapyAi;
     if (ai == null || !ai.enabled) return;
     ai.newChat();
+    _kapyPanel.newQuestion(byHand: true);
     _openKapyAi(fromNote: true, typing: true);
     if (_windowLayout == WindowLayout.phone) return;
     _keepTypingForComposer();
@@ -7224,7 +7224,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       unawaited(_openAskBox(period: (period: period, label: label)));
       return true;
     }
-    if (ai.current?.scope != period) ai.newChat();
+    if (ai.current?.scope != period) {
+      // A question of its own, unless one about the period is being written.
+      _kapyPanel.setUnsentAside(keeping: period);
+      ai.newChat();
+    }
     _openKapyAi(period: period);
     return true;
   }
@@ -7312,11 +7316,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       TypeAhead.hold(ready: () => _kapyPanel.composerFocus.hasPrimaryFocus);
 
   /// Kapy AI on a new question about no note, not even the one on screen,
-  /// with [files] in its composer and [words], when given, typed there after
-  /// anything already typed.
+  /// with only [files] in its composer and [words], when given, typed there.
+  /// What was unsent there before waits with its chat.
   Future<void> _openKapyAiWithFiles(List<XFile> files, {String? words}) async {
     final ai = _kapyAi;
     if (ai == null || !ai.enabled) return;
+    _kapyPanel.setUnsentAside();
     ai.newChat();
     // With the caret in Kapy AI's field and the keyboard up, which stays
     // while the files are added, for words to go with them at once. A sheet
@@ -13292,17 +13297,29 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// A question from the bar: a new chat, its answer rising over the page
   /// in Kapy AI's sheet. Asked while another is being answered, it waits in
-  /// the sheet's field instead. Asked beside a note, the sheet rests over
-  /// the note, as the note's own button had it. A suggestion about a note
-  /// ([KapyAskQuestion.pick]) reads that note, as one picked with @ does.
+  /// the sheet's field instead, with its files, by itself. Asked beside a note,
+  /// the sheet rests over the note, as the note's own button had it. A
+  /// suggestion about a note ([KapyAskQuestion.pick]) reads that note, as one
+  /// picked with @ does.
   void _askFromBar(KapyAskQuestion question) {
     final ai = _kapyAi;
     if (ai == null || !ai.enabled) return;
     final noteId = question.period == null ? question.onScreen : null;
     final pick = question.period == null ? question.pick : null;
     final picked = pick == null ? null : _kapyNoteOf(pick);
+    final mentions = [
+      if (picked != null)
+        KapyMention(kind: KapyMentionKind.note, id: pick!, label: picked.title),
+    ];
     if (ai.answering) {
-      _kapyPanel.open(noteId: noteId, draft: question.text);
+      _kapyPanel.setUnsentAside(chatId: ai.current?.id);
+      _kapyPanel.attachments.restore(ai, question.attached);
+      mentions.forEach(_kapyPanel.mention);
+      _kapyPanel.open(
+        noteId: noteId,
+        period: question.period,
+        draft: question.text,
+      );
     } else {
       ai.newChat();
       unawaited(
@@ -13310,14 +13327,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           question.text,
           onScreen: noteId,
           period: question.period,
-          mentions: [
-            if (picked != null)
-              KapyMention(
-                kind: KapyMentionKind.note,
-                id: pick!,
-                label: picked.title,
-              ),
-          ],
+          mentions: mentions,
           attached: question.attached,
         ),
       );

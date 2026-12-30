@@ -219,6 +219,98 @@ void main() {
     expect(find.text('What did I get done this week?'), findsOneWidget);
   });
 
+  final field = find.byKey(const ValueKey('kapy-ai-field'));
+  final chip = find.byKey(const ValueKey('kapy-ai-period-chip'));
+  String typed(WidgetTester tester) =>
+      tester.widget<TextField>(field).controller!.text;
+
+  Future<void> openPanel(WidgetTester tester) async {
+    await pump(
+      tester,
+      size: const Size(1500, 800),
+      platform: TargetPlatform.macOS,
+    );
+    await tester.tap(find.byKey(const ValueKey('page-kapy-ai')));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('has a question of its own, while an unsent one waits with its '
+      'chat', (tester) async {
+    await openPanel(tester);
+    final at = DateTime(2026, 11, 17, 12);
+    final trip = KapyChat(
+      id: 'trip',
+      title: 'Trip',
+      createdAt: at,
+      updatedAt: at,
+      model: KapyModel.cloud,
+    );
+    ai.set(chats: [trip], current: trip);
+    await tester.pumpAndSettle();
+    await tester.enterText(field, 'And the hotel?');
+
+    expect(openKapyAiForPeriod(underHome(tester), _week), isTrue);
+    await tester.pumpAndSettle();
+    expect(typed(tester), isEmpty);
+    expect(chip, findsOneWidget);
+
+    ai.openChat('trip');
+    await tester.pumpAndSettle();
+    expect(typed(tester), 'And the hotel?');
+    expect(chip, findsNothing);
+  });
+
+  testWidgets('keeps a question already being written about the week', (
+    tester,
+  ) async {
+    await openPanel(tester);
+    expect(openKapyAiForPeriod(underHome(tester), _week), isTrue);
+    await tester.pumpAndSettle();
+    await tester.enterText(field, 'What slipped?');
+
+    expect(openKapyAiForPeriod(underHome(tester), _week), isTrue);
+    await tester.pumpAndSettle();
+    expect(typed(tester), 'What slipped?');
+    expect(chip, findsOneWidget);
+  });
+
+  testWidgets('leaves an unsent new question for the next one', (tester) async {
+    await openPanel(tester);
+    await tester.enterText(field, 'Sort these');
+    await tester.tap(find.byKey(const ValueKey('page-kapy-ai')));
+    await tester.pumpAndSettle();
+
+    expect(openKapyAiForPeriod(underHome(tester), _week), isTrue);
+    await tester.pumpAndSettle();
+    expect(typed(tester), isEmpty);
+    expect(chip, findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('kapy-ai-new-chat')));
+    await tester.pumpAndSettle();
+    expect(typed(tester), 'Sort these');
+    expect(chip, findsNothing);
+  });
+
+  testWidgets('on a phone, asked while Kapy answers, waits in the sheet '
+      'about the week', (tester) async {
+    await pump(
+      tester,
+      size: const Size(393, 852),
+      platform: TargetPlatform.iOS,
+    );
+    ai.set(answering: true);
+    expect(openKapyAiForPeriod(underHome(tester), _week), isTrue);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('kapy-ask-field')),
+      'What slipped?',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pumpAndSettle();
+    expect(typed(tester), 'What slipped?');
+    expect(chip, findsOneWidget);
+  });
+
   testWidgets('goes back to the chat about the same week', (tester) async {
     await pump(
       tester,
