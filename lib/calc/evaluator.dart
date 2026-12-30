@@ -32,6 +32,9 @@ class CalcScope {
   final Map<String, CalcValue> _variables = {};
   CalcValue? _prev;
 
+  /// The line [_prev] is from.
+  int? _prevLine;
+
   /// Every amount some line has added to the note's total, in line order.
   final List<CountedAmount> _entries = [];
 
@@ -212,6 +215,7 @@ class CalcScope {
     bool counts = false,
   }) {
     _prev = value;
+    _prevLine = line;
     if (claim.skipped case final reason?) _skipped[line] = CountNote(reason);
     final name = claim.defines;
     final standsFor = <CountedAmount>{
@@ -261,6 +265,27 @@ class CalcScope {
     } else {
       _owners[name] = holds;
     }
+  }
+
+  /// Takes out of the total what line [line] carries on, so that its own
+  /// amount stands in their place: the line above, as `+ 12` carries on
+  /// `100`, or with [all] every amount so far, as `+ 20% VAT` carries on
+  /// the whole quote.
+  /// Returns the lines it took out.
+  Set<int> carryOn(int line, {required bool all}) {
+    final carried = <int>{};
+    // Amounts are in line order, so the line above's are at the end.
+    for (var i = _entries.length - 1; i >= 0; i--) {
+      final entry = _entries[i];
+      if (!all && entry.line != _prevLine) {
+        if (entry.line < (_prevLine ?? 0)) break;
+        continue;
+      }
+      if (!entry.live) continue;
+      _retire(entry, line, 'used as a base by line ${line + 1}');
+      carried.add(entry.line);
+    }
+    return carried;
   }
 
   /// Whether the total holds nothing but headcounts that money was

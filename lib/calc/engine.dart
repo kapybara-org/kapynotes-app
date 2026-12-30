@@ -355,6 +355,8 @@ class CalcEngine {
     final dates = <int>{};
     final unread = <int, String>{};
     final unanswered = <int, String>{};
+    // The lines a later line carries on, which still show what they say.
+    final carried = <int>{};
     final totalsAt = <int, bool>{};
     final pass = _memo.begin(body);
     final cover = _coverByTotal(pass.lines, titled: titled);
@@ -384,13 +386,20 @@ class CalcEngine {
       // Aggregate readouts, including conversions such as `total to usd`,
       // report the total without becoming another entry in it.
       if (!evaluated.isAggregateReadout) {
+        // A line that builds on the ones above it counts in the total, in
+        // the place of what it builds on.
+        final builds = _continuation(pass.lines[i].trim());
+        final carries = builds != _Builds.none && scope.prev != null;
+        if (carries && builds != _Builds.onTop) {
+          carried.addAll(scope.carryOn(i, all: builds == _Builds.onTotal));
+        }
         scope.record(
           i,
           evaluated.result.value,
           Contribution.of(
             evaluated.node,
             evaluated.result.value,
-            readsAggregate: evaluated.readsAggregate,
+            readsAggregate: evaluated.readsAggregate && !carries,
             owner: scope.liveOwner,
             valueOf: (name) => scope[name],
           ),
@@ -414,6 +423,7 @@ class CalcEngine {
             !dates.contains(line) &&
             !_scaled(pass.lines[line]) &&
             !counted.contains(line) &&
+            !carried.contains(line) &&
             !unread.containsKey(line) &&
             !_givesAName(pass.lines[line]))
           line,
@@ -450,12 +460,15 @@ class CalcEngine {
     final inHome = home != null && scope.totalsMoney ? home : null;
     if (inHome != null) {
       final inTotal = scope.counted.toSet();
-      for (final entry in inTotal) {
-        final result = results[entry.line];
-        final adds = lastTotal < 0 && quiet.contains(entry.line);
+      for (final line in [
+        for (final entry in inTotal) entry.line,
+        ...carried,
+      ]) {
+        final result = results[line];
+        final adds = lastTotal < 0 && quiet.contains(line);
         if (result == null || !(result.shows || adds)) continue;
         if (result.value case NumberValue(:final value, :final decimals)) {
-          results[entry.line] = result
+          results[line] = result
               ._as(QuantityValue(value, inHome, decimals))
               ._copy(count: result.count, shows: true);
         }
@@ -760,12 +773,18 @@ class CalcEngine {
     final prepared = _prepare(rawLine, scope);
     if (prepared == null) return null;
     final source = Phrases.spoken(prepared) ?? prepared;
+    if (_charged(source, index, scope) case final charge?) return charge;
 
     final whole = _evaluateExpression(source, index, evaluator, scope);
     if (whole != null) {
       _keepColonNameALabel(source, scope);
       return whole;
     }
+    final tokens = Lexer(source)
+        .tokenize()
+        .where((t) => t.isSignificant && t.type != TokenType.eof)
+        .toList();
+    if (_isSize(tokens)) return null;
     final assigned = _labelledAssignment(source, index, evaluator, scope);
     if (assigned != null) return assigned;
     final labelled =
@@ -1301,12 +1320,14 @@ class CalcEngine {
           writesNumberedName(tokens, i - 2, registry, scope.defines)) {
         continue;
       }
-      final evaluated = _evaluateExpression(
-        '$head${source.substring(tokens[i].start)}',
-        index,
-        evaluator,
-        scope,
-      );
+      final evaluated =
+          _evaluateExpression(
+            '$head${source.substring(tokens[i].start)}',
+            index,
+            evaluator,
+            scope,
+          ) ??
+          _share(source, tokens, i, index, evaluator, scope, head: head);
       if (evaluated == null) continue;
       final kind = evaluated.result.value.kind;
       if (kind == ResultKind.currency || kind == ResultKind.unit) {
@@ -1325,6 +1346,39 @@ class CalcEngine {
       }
     }
     return null;
+  }
+
+  /// `$1200/3 people` from [at] in [tokens]: a price shared out among a
+  /// number of something the calculator doesn't know, which is that price
+  /// divided by the number. `$120 / 3 months`, over a unit, is a rate and
+  /// read as one elsewhere.
+  _EvaluatedLine? _share(
+    String source,
+    List<Token> tokens,
+    int at,
+    int index,
+    Evaluator evaluator,
+    CalcScope scope, {
+    required String head,
+  }) {
+    if (tokens[at].type != TokenType.currencySymbol ||
+        at + 4 >= tokens.length ||
+        tokens[at + 1].type != TokenType.number ||
+        !_isPerOperator(tokens[at + 2]) ||
+        tokens[at + 2].type != TokenType.operator ||
+        tokens[at + 3].type != TokenType.number ||
+        !tokens.skip(at + 4).every((token) => _isLabelWord(token, scope))) {
+      return null;
+    }
+    final evaluated = _evaluateExpression(
+      '$head${source.substring(tokens[at].start, tokens[at + 3].end)}',
+      index,
+      evaluator,
+      scope,
+    );
+    return evaluated?.result.value.kind == ResultKind.currency
+        ? evaluated
+        : null;
   }
 
   /// Whether the words before [at] in [tokens] name the amount from [at]
@@ -1647,13 +1701,16 @@ class CalcEngine {
     if (line.isEmpty) return null;
 
     // A line starting with an operator continues the one above it, so a
-    // column of `+ 12` reads as a running tally. `-` is excluded because
-    // `-5` on its own is a perfectly good negative number. Only such a line
-    // asks about the line above, so that no other line depends on it.
-    if (line.length > 1 &&
-        const ['+', '*', '/', '^', '×', '÷'].contains(line[0]) &&
-        scope.prev != null) {
-      line = 'prev $line';
+    // column of `+ 12` reads as a running tally. A percentage, `+ 20% VAT`
+    // or `- 10% discount`, is of the total so far. Only such
+    // a line asks about the line above, so that no other line depends on it.
+    switch (_continuation(line)) {
+      case _Builds.onLine when scope.prev != null:
+        line = 'prev $line';
+      case _Builds.onTotal when scope.prev != null:
+        line = 'total $line';
+      default:
+        break;
     }
 
     return _looksLikeMath(line, scope.defines) ? line : null;
@@ -1661,6 +1718,102 @@ class CalcEngine {
 
   /// The bullet or box an item of this app's lists starts with, at any depth.
   static final _listMark = RegExp(r'^[•◦▪☐☑]\s+');
+
+  /// How [line], trimmed, builds on the lines above it: a line that starts
+  /// with an operator, `+ 12` or `× 12`, carries on the line above, and one
+  /// that adds or takes off a percentage, `+ 20% VAT` or `− 10% discount`,
+  /// carries on the total so far. A tax, a tip or a discount written as a
+  /// percentage with no sign, `VAT 20%`, is added on top of it.
+  static _Builds _continuation(String line) {
+    if (line.length < 2) return _Builds.none;
+    final first = line[0];
+    final rest = line.substring(1).trimLeft();
+    // `- 1 x 100A isolator` is an item of a list written out, and `-5` a
+    // number below zero: only a percentage carries on after a minus.
+    if (first == '-' || first == '−') {
+      return line[1].trim().isEmpty && _percent.hasMatch(rest)
+          ? _Builds.onTotal
+          : _Builds.none;
+    }
+    if (!const ['+', '*', '/', '^', '×', '÷'].contains(first)) {
+      return line.contains('%') && _charge.hasMatch(line)
+          ? _Builds.onTop
+          : _Builds.none;
+    }
+    return first == '+' && _percent.hasMatch(rest)
+        ? _Builds.onTotal
+        : _Builds.onLine;
+  }
+
+  static final _percent = RegExp(r'^[0-9]+(?:\.[0-9]+)?\s*%');
+
+  static const _chargeWords =
+      'vat|gst|tax|sales tax|service charge|service|tip|discount';
+
+  /// `VAT 20%`, `20% GST`, `Discount 10%`, as a list item or not.
+  static final _charge = RegExp(
+    '^(?:[•◦▪☐☑]\\s+)?(?:($_chargeWords)\\s+([0-9]+(?:\\.[0-9]+)?)\\s*%|'
+    '([0-9]+(?:\\.[0-9]+)?)\\s*%\\s+($_chargeWords))\$',
+    caseSensitive: false,
+  );
+
+  /// `VAT 20%` under a price: the tax on everything above it, which the
+  /// total takes in, or for a discount what it takes off. Read only where
+  /// the total so far is money; otherwise the line reads as it always did.
+  _EvaluatedLine? _charged(String line, int index, CalcScope scope) {
+    final match = _charge.firstMatch(line);
+    if (match == null) return null;
+    final total = scope.runningSum;
+    if (total is! QuantityValue || !total.unit.isCurrency) return null;
+    final word = (match[1] ?? match[4])!.toLowerCase();
+    final rate = double.parse(match[2] ?? match[3]!) / 100;
+    final value = Arith.scale(total, word == 'discount' ? -rate : rate);
+    return _EvaluatedLine(
+      result: LineResult(
+        line: index,
+        value: value,
+        text: ResultFormatter.display(value, grouping: grouping),
+        copyText: ResultFormatter.copy(value),
+        grouping: grouping,
+        calculates: true,
+      ),
+      isAggregateReadout: false,
+    );
+  }
+
+  /// A size, `Bed 140 x 200`: words, then two whole numbers of two digits or
+  /// more with `x` or `×` between them, and no price, colon, `at` or `each`
+  /// on the line. It is no sum: the line shows nothing and adds nothing.
+  bool _isSize(List<Token> tokens) {
+    if (tokens.isEmpty || tokens.first.type != TokenType.identifier) {
+      return false;
+    }
+    bool whole(Token token) =>
+        token.type == TokenType.number &&
+        RegExp(r'^[0-9][0-9,]*[0-9]$').hasMatch(token.text);
+    var sized = false;
+    for (var i = 0; i < tokens.length; i++) {
+      final token = tokens[i];
+      final word = token.text.toLowerCase();
+      if (token.type == TokenType.currencySymbol ||
+          (token.type == TokenType.operator && token.text == ':') ||
+          (token.type == TokenType.unknown && token.text == '@') ||
+          (token.type == TokenType.identifier &&
+              (word == 'at' ||
+                  word == 'each' ||
+                  (registry.lookup(token.text)?.isCurrency ?? false)))) {
+        return false;
+      }
+      if (i > 0 &&
+          i + 1 < tokens.length &&
+          (word == 'x' || token.text == '×') &&
+          whole(tokens[i - 1]) &&
+          whole(tokens[i + 1])) {
+        sized = true;
+      }
+    }
+    return sized;
+  }
 
   /// Whether [line] gives a name its value with `=`, as `rent = 1200` does.
   static bool _assigns(String line) {
@@ -1738,6 +1891,11 @@ class CalcEngine {
         Phrases.unreadAmount(line) != null;
   }
 }
+
+/// How a line builds on the lines above it: not at all; carrying on the
+/// line above, `+ 12`; carrying on the total so far, `+ 20% VAT`; or added
+/// on top of the total so far, `VAT 20%`.
+enum _Builds { none, onLine, onTotal, onTop }
 
 /// Where a total line closing a line's block puts the line: in no such
 /// block, on the block's first line, or further down it.

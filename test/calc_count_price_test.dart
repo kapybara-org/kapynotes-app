@@ -23,6 +23,17 @@ class Line {
   static const same = 'the same';
 }
 
+/// A note of a few lines, with `Total` under it (KAP-1089): what each line
+/// shows and, last, what the total line shows; and, where it differed, what
+/// they showed before.
+class Note {
+  final String typed;
+  final List<String?> right;
+  final List<String?>? was;
+
+  const Note(this.typed, this.right, {this.was});
+}
+
 /// The same small rate table as calc_engine_test, so amounts are fixed.
 const _rates = <String, double>{
   'EUR': 0.5,
@@ -243,7 +254,6 @@ const plainNumbers = <Line>[
   Line('iPhone 16 x 2', '32'),
   Line('PIN 4 x 4', '16'),
   Line('Size 10 x 2', '20'),
-  Line('Bed 140 x 200', '28,000'),
 ];
 
 /// Lines with a count, a sign and a price the note can't work out: no
@@ -252,6 +262,171 @@ const leftOut = <Line>[
   Line('Tiles 60 x 60 cm × €25', null, was: '1,500 cm·EUR'),
   Line('Hotel 2 rooms x 3 nights x €90', null, was: '90.00 EUR'),
   Line('Hours 12 @ €80/h', null, was: '80 EUR/h'),
+];
+
+/// Lines that build on the ones above them (KAP-1089): a line that starts
+/// with an operator takes the place of the line it carries on, a
+/// percentage after + or - is of the total so far, a tax, tip or discount
+/// written as a percentage is added on top of it; a size is no sum, and a
+/// price shared among people is each one's share.
+const builds = <Note>[
+  Note(
+    '100\n+ 12\n+ 5',
+    ['100', '112', '117', '117'],
+    was: ['100', '112', '117', '100'],
+  ),
+  Note(
+    '1400\n× 12',
+    ['1,400', '16,800', '16,800'],
+    was: ['1,400', '16,800', '1,400'],
+  ),
+  Note(
+    '1400\n* 12',
+    ['1,400', '16,800', '16,800'],
+    was: ['1,400', '16,800', '1,400'],
+  ),
+  Note(
+    'Rent: 1200\n÷ 4',
+    ['1,200', '300', '300'],
+    was: ['1,200', '300', '1,200'],
+  ),
+  Note(
+    '100\n+ 50\n* 2',
+    ['100', '150', '300', '300'],
+    was: ['100', '150', '300', '100'],
+  ),
+  Note(
+    'Design: €1800\n+ 20% VAT',
+    ['1,800.00 EUR', '2,160.00 EUR', '2,160.00 EUR'],
+    was: ['1,800.00 EUR', '2,160.00 EUR', '1,800.00 EUR'],
+  ),
+  Note(
+    'Design: €1800\n+ 20%',
+    ['1,800.00 EUR', '2,160.00 EUR', '2,160.00 EUR'],
+    was: ['1,800.00 EUR', '2,160.00 EUR', '1,800.00 EUR'],
+  ),
+  Note(
+    'Design: €1800\nHosting: €100\n+ 20% VAT',
+    ['1,800.00 EUR', '100.00 EUR', '2,280.00 EUR', '2,280.00 EUR'],
+    was: ['1,800.00 EUR', '100.00 EUR', '120.00 EUR', '1,900.00 EUR'],
+  ),
+  Note(
+    'Design: €1800\nHosting: €100\n- 10% discount\n+ 20% VAT',
+    [
+      '1,800.00 EUR',
+      '100.00 EUR',
+      '1,710.00 EUR',
+      '2,052.00 EUR',
+      '2,052.00 EUR',
+    ],
+    was: ['1,800.00 EUR', '100.00 EUR', null, '0.1', '1,900.00 EUR'],
+  ),
+  Note(
+    'Design: €1800\nHosting: €100\n− 10% discount\n+ 20% VAT',
+    [
+      '1,800.00 EUR',
+      '100.00 EUR',
+      '1,710.00 EUR',
+      '2,052.00 EUR',
+      '2,052.00 EUR',
+    ],
+    was: ['1,800.00 EUR', '100.00 EUR', null, '0.1', '1,900.00 EUR'],
+  ),
+  Note(
+    'Logo: 3 hours x \$80\nDesign: 4 x \$100\n+ 20% VAT',
+    ['240.00 USD', '400.00 USD', '768.00 USD', '768.00 USD'],
+    was: ['240.00 USD', '400.00 USD', '480.00 USD', '640.00 USD'],
+  ),
+  Note(
+    'Design: €1800\n+ €200 rush fee',
+    ['1,800.00 EUR', '2,000.00 EUR', '2,000.00 EUR'],
+    was: ['1,800.00 EUR', '2,000.00 EUR', '1,800.00 EUR'],
+  ),
+  Note(
+    'Design: €1800\nVAT 20%',
+    ['1,800.00 EUR', '360.00 EUR', '2,160.00 EUR'],
+    was: ['1,800.00 EUR', null, '1,800.00 EUR'],
+  ),
+  Note(
+    'Design: €1800\n20% VAT',
+    ['1,800.00 EUR', '360.00 EUR', '2,160.00 EUR'],
+    was: ['1,800.00 EUR', null, '1,800.00 EUR'],
+  ),
+  Note(
+    'Design: €1800\nHosting: €100\nDiscount 10%\nVAT 20%',
+    ['1,800.00 EUR', '100.00 EUR', '-190.00 EUR', '342.00 EUR', '2,052.00 EUR'],
+    was: ['1,800.00 EUR', '100.00 EUR', null, null, '1,900.00 EUR'],
+  ),
+  Note(
+    'Dinner €120\nTip 15%',
+    ['120.00 EUR', '18.00 EUR', '138.00 EUR'],
+    was: ['120.00 EUR', null, '120.00 EUR'],
+  ),
+  Note(
+    'Dinner €120\nService charge 12.5%',
+    ['120.00 EUR', '15.00 EUR', '135.00 EUR'],
+    was: ['120.00 EUR', null, '120.00 EUR'],
+  ),
+  Note(
+    'Dinner €120\nSales tax 8%',
+    ['120.00 EUR', '9.60 EUR', '129.60 EUR'],
+    was: ['120.00 EUR', null, '120.00 EUR'],
+  ),
+  Note(
+    'Laptop ₹80,000\nGST 18%',
+    ['80,000.00 INR', '14,400.00 INR', '94,400.00 INR'],
+    was: ['80,000.00 INR', null, '80,000.00 INR'],
+  ),
+  Note(
+    'Groceries £60\ntax 5%',
+    ['60.00 GBP', '3.00 GBP', '63.00 GBP'],
+    was: ['60.00 GBP', null, '60.00 GBP'],
+  ),
+  Note(
+    '• Dinner €120\n• Tip 10%',
+    ['120.00 EUR', '12.00 EUR', '132.00 EUR'],
+    was: ['120.00 EUR', null, '120.00 EUR'],
+  ),
+  Note('Design: €1800\nVAT 20% incl.', ['1,800.00 EUR', null, '1,800.00 EUR']),
+  Note('Design: €1800\nincl. 20% VAT', ['1,800.00 EUR', null, '1,800.00 EUR']),
+  Note('Design: €1800\nVAT 20% included', [
+    '1,800.00 EUR',
+    null,
+    '1,800.00 EUR',
+  ]),
+  Note('Design: €1800\nincluding 20% VAT', [
+    '1,800.00 EUR',
+    null,
+    '1,800.00 EUR',
+  ]),
+  Note('Design: €1800\nVAT: 20%', ['1,800.00 EUR', null, '1,800.00 EUR']),
+  Note('VAT 20%', [null, null]),
+  Note('20% VAT', [null, null]),
+  Note('20% vat in 120', ['20', '20']),
+  Note('Bed 140 x 200', [null, null], was: ['28,000', '28,000']),
+  Note(
+    'Bed 140 x 200\nLamp €30',
+    [null, '30.00 EUR', '30.00 EUR'],
+    was: ['28,000', '30.00 EUR', '28,030.00 EUR'],
+  ),
+  Note('Monitor 1920 x 1080', [null, null], was: ['2,073,600', '2,073,600']),
+  Note('Rug 160 x 230 cm', [null, null], was: ['230 cm', '230 cm']),
+  Note('Rent \$1200/3 people', ['400.00 USD', '400.00 USD'], was: [null, null]),
+  Note('Dinner €186 / 4 people', ['46.50 EUR', '46.50 EUR'], was: [null, null]),
+  Note('Rent \$1200/3 months', ['400 USD/month', '400 USD/month']),
+  Note(
+    'lunch \$12\n-5\n+ 12',
+    ['12.00 USD', '-5', '7', '19.00 USD'],
+    was: ['12.00 USD', '-5', '7', '7.00 USD'],
+  ),
+  Note(
+    'lunch \$12\nrent 1200\n+ 12',
+    ['12.00 USD', '1,200', '1,212', '1,224.00 USD'],
+    was: ['12.00 USD', '1,200', '1,212', '1,212.00 USD'],
+  ),
+  Note('100\n-5', ['100', '-5', '95']),
+  Note('100\n- 5', ['100', '-5', '95']),
+  Note('- 1 x 100A isolator\n- 3 x 100A fuses', [null, null, null]),
 ];
 
 late CalcEngine engine;
@@ -469,6 +644,54 @@ void main() {
       final read = note('Design: €100\nTotal\nTiles 60 x 60 cm × €25\nTotal');
       expect(read.results[1]?.count?.mark, isFalse);
       expect(read.results[3]?.count?.mark, isTrue);
+    });
+  });
+
+  group('a line that builds on the ones above it', () {
+    test('counts in the total in the place of what it builds on', () {
+      for (final note in builds) {
+        expect(withTotal(note.typed), note.right, reason: note.typed);
+      }
+    });
+
+    test('and the footer agrees with a Total typed there', () {
+      for (final (typed, total) in const [
+        ('100\n+ 12\n+ 5', '117'),
+        ('1400\n× 12', '16,800'),
+        ('Design: €1800\n+ 20% VAT', '2,160.00 EUR'),
+        ('Design: €1800\nHosting: €100\n+ 20% VAT', '2,280.00 EUR'),
+        (
+          'Design: €1800\nHosting: €100\n- 10% discount\n+ 20% VAT',
+          '2,052.00 EUR',
+        ),
+        ('Design: €1800\nVAT 20%', '2,160.00 EUR'),
+        ('Dinner €120\nTip 15%', '138.00 EUR'),
+        ('Bed 140 x 200\nLamp €30', '30.00 EUR'),
+        ('Rent \$1200/3 people', '400.00 USD'),
+      ]) {
+        expect(note(typed).totalText, total, reason: typed);
+      }
+    });
+
+    test('says on the line it carries on where it went', () {
+      final read = note('Design: €1800\nHosting: €100\n+ 20% VAT');
+      expect(
+        read.results[0]?.count?.text,
+        'Not in the total: used as a base by line 3',
+      );
+      expect(
+        read.results[1]?.count?.text,
+        'Not in the total: used as a base by line 3',
+      );
+      expect(read.results[2]?.count, isNull);
+    });
+
+    test('leaves an item of a list written with dashes as it was', () {
+      expect(withTotal('Design: €1800\n- 1 x 100A isolator'), [
+        '1,800.00 EUR',
+        null,
+        '1,800.00 EUR',
+      ]);
     });
   });
 

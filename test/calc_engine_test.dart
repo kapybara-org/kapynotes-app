@@ -1702,6 +1702,9 @@ void main() {
       }, reason: 'a currency written on the line is its own');
     });
 
+    // KAP-1089: a line that starts with an operator now counts, in the place
+    // of the line it carries on, so `+ 12` is in the total and shows in the
+    // default currency as every line the total counts does.
     test('a line worked out from the one above or from the total shows as '
         'it did before KAP-886', () {
       final engine = CalcEngine(ratesPerUsd: _rates, defaultCurrency: 'USD');
@@ -1713,14 +1716,14 @@ void main() {
       expect(shown('lunch \$12\n-5\n+ 12\ntotal'), {
         0: '12.00 USD',
         1: '-5.00 USD',
-        2: '7',
-        3: '7.00 USD',
+        2: '7.00 USD',
+        3: '19.00 USD',
       });
       expect(shown('lunch \$12\nrent 1200\n+ 12\ntotal'), {
         0: '12.00 USD',
         1: '1,200.00 USD',
-        2: '1,212',
-        3: '1,212.00 USD',
+        2: '1,212.00 USD',
+        3: '1,224.00 USD',
       });
       expect(shown('lunch \$12\n20% of 300\ntotal / 2\ntotal'), {
         0: '12.00 USD',
