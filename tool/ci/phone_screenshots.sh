@@ -15,7 +15,9 @@
 # is seen clear of those buttons too.
 #
 # Every test file runs even when one fails, and the script exits 1 if any did.
-# A test that hangs is stopped after 10 minutes, with a screenshot of where.
+# A test that hangs is stopped after 10 minutes (phone_share, which on an
+# iPhone shares through Photos' and Safari's sheets, after 18), with a
+# screenshot of where.
 # A file that is still running after PHONE_FILE_MINUTES (20 by default; the
 # first file, which pays for the cold build, PHONE_FIRST_FILE_MINUTES, 35) is
 # stopped with everything it started, counts as failed, and the next file runs.
@@ -501,6 +503,8 @@ restart_adb() {
 drive() {
   wanted "$1" || return 0
   local tries=0 code target=integration_test/$1_test.dart built=() first_hang=
+  local test_seconds=600
+  [[ $1 == phone_share ]] && test_seconds=1080
   if [[ -n ${PHONE_APP:-} ]]; then
     target=integration_test/phones.dart
     built=(--use-application-binary "$PHONE_APP")
@@ -521,7 +525,7 @@ drive() {
       --target "$target" ${built[@]+"${built[@]}"}
       --dart-define=KAPYNOTES_SYNC=false
       --dart-define=KAPYNOTES_DEVICE_SHOTS="$device"
-      --timeout=600 --screenshot=build/screenshots)
+      --timeout="$test_seconds" --screenshot=build/screenshots)
     # A marker sent through the tee lands in $log after anything the last run
     # printed that the tee hasn't written yet, so once it's there, emptying
     # $log leaves none of the last run's lines to be read as this run's.
