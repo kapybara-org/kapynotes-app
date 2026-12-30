@@ -156,6 +156,9 @@ String changeDate(DateTime at, {DateTime? now}) {
 
 String changeDevice(KeyChange change) => change.device ?? 'another device';
 
+/// Said once, after the sentence that says a code was sent.
+const codeInJunkLine = 'Not there? Look in Junk or Spam.';
+
 /// s•••@gmail.com: enough to recognise, not enough to read over a shoulder.
 String maskedEmail(String email) {
   final at = email.indexOf('@');
@@ -434,6 +437,8 @@ class _KeyChangeDialogState extends State<_KeyChangeDialog> {
     return PopScope(
       canPop: !_busy,
       child: AlertDialog(
+        // The code step's field stays in reach above a phone's keyboard.
+        scrollable: _step == _Step.code,
         title: Text(title),
         content: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 380),
@@ -616,7 +621,11 @@ class _KeyChangeDialogState extends State<_KeyChangeDialog> {
   (String, List<Widget>, List<Widget>) _codeStep() => (
     'Enter the code',
     [
-      _Line('We sent a 6-digit code to $_email. It works for 10 minutes.'),
+      _Line(
+        'We sent a 6-digit code to $_email. It works for 10 minutes.',
+        last: true,
+      ),
+      const _Line(codeInJunkLine),
       TextField(
         key: const ValueKey('key-change-code'),
         contextMenuBuilder: kapyTextFieldMenu,
