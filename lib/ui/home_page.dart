@@ -14809,6 +14809,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           displayTime: widget.prefs.displayTime,
           writingFont: widget.prefs.writingFont,
           editorTextScale: widget.prefs.editorTextScale,
+          onEditorTextScaleChanged: (scale) =>
+              widget.prefs.editorTextScale = scale,
           lastSlashCommand: SlashCommandType.values
               .asNameMap()[widget.prefs.lastSlashCommand],
           onSlashCommandChosen: (command) =>
@@ -14934,6 +14936,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           displayTime: widget.prefs.displayTime,
           writingFont: widget.prefs.writingFont,
           editorTextScale: widget.prefs.editorTextScale,
+          onEditorTextScaleChanged: (scale) =>
+              widget.prefs.editorTextScale = scale,
           lastSlashCommand: SlashCommandType.values
               .asNameMap()[widget.prefs.lastSlashCommand],
           onSlashCommandChosen: (command) =>

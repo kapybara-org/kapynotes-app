@@ -452,6 +452,124 @@ class NoteFieldState extends State<NoteField>
           ..coveredBelow = _coveredIn
           ..onEndKept = _tellScrolled
           ..onSideScrolled = _scheduleAfterFrame;
+    if (_held != null) {
+      if (current != null) _layout!.resize(current);
+      _layout!.revealOnLayout = _placeHeld;
+    }
+  }
+
+  /// The words two fingers hold: the row at [offset], how far down it they
+  /// are as a part of its height, how far past it in pixels when they are
+  /// over no words, and where in the field they are now (KAP-1107).
+  ({int offset, double down, double past, double at})? _held;
+
+  /// How far over its top the note was pulled when it was taken hold of.
+  double _heldOver = 0;
+  bool _lettingGo = false;
+
+  /// Takes hold of the words under [global], a point on the screen. Until
+  /// [letWordsGo] they stay under the point [carryWords] gives, whatever
+  /// size they become.
+  void holdWords(Offset global) {
+    _lettingGo = false;
+    _held = null;
+    _putToolbarAway();
+    final scroll = widget.scrollController;
+    if (layout.heights == null || !scroll.hasClients) return;
+    final at = _heightIn(global);
+    final offset = positionAt(global).offset;
+    final row = _heldRow(offset);
+    final into = at + scroll.offset - row.top;
+    final down = row.height <= 0 ? 0.0 : clampDouble(into / row.height, 0, 1);
+    _heldOver = math.min(0, scroll.offset);
+    _held = (
+      offset: offset,
+      down: down,
+      past: into - down * row.height,
+      at: at,
+    );
+  }
+
+  void carryWords(Offset global) {
+    final held = _held;
+    final scroll = widget.scrollController;
+    if (held == null || scroll is! FieldScrollController) return;
+    _held = (
+      offset: held.offset,
+      down: held.down,
+      past: held.past,
+      at: _heightIn(global),
+    );
+    if (layout.heights == null || !scroll.hasClients) return;
+    scroll.carryTo(_heldScroll(scroll.position.viewportDimension));
+  }
+
+  /// Lets them go once the last size has been laid out, which can still be to
+  /// come when a finger lifts in the frame it last moved in.
+  void letWordsGo() {
+    _lettingGo = true;
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (_lettingGo) _held = null;
+      })
+      ..ensureVisualUpdate();
+    _toolbarBackOnceStill();
+  }
+
+  double _heightIn(Offset global) =>
+      (context.findRenderObject()! as RenderBox).globalToLocal(global).dy;
+
+  /// The row of writing at [offset], in the note's own height. A line of one
+  /// row is held by its whole height, which a picture or a table's row gives
+  /// it rather than its writing.
+  ({double top, double height}) _heldRow(int offset) {
+    final line = _lines.lineAt(offset);
+    final height = layout.measure(line);
+    final top = layout.heights!.topOf(line);
+    final paragraph = layout.paragraphOf(line);
+    if (paragraph.computeLineMetrics().length < 2) {
+      return (top: top, height: height);
+    }
+    final position = TextPosition(offset: offset - _lines.startOf(line));
+    return (
+      top: top + paragraph.getOffsetForCaret(position, Rect.zero).dy,
+      height: paragraph.getFullHeightForCaret(position, Rect.zero),
+    );
+  }
+
+  /// How far the note is scrolled with the held words where the fingers are,
+  /// or as near as its ends let it.
+  double _heldScroll(double viewport) {
+    final held = _held!;
+    final row = _heldRow(math.min(held.offset, _text.length));
+    final end = layout.heights!.total + _roomBelow(viewport) - viewport;
+    return clampDouble(
+      row.top + held.down * row.height + held.past - held.at,
+      _heldOver,
+      math.max(0, end),
+    );
+  }
+
+  /// Places the held words in the first frame at their new size. The lines
+  /// from the top of the view down to them are measured first, as their
+  /// tops are guesses until then.
+  double? _placeHeld(SliverConstraints constraints) {
+    final held = _held;
+    final scroll = widget.scrollController;
+    if (held == null || !scroll.hasClients) return null;
+    // The title too, which the row under it measures once this is laid out.
+    layout.measure(0);
+    var above = held.at;
+    for (
+      var line = _lines.lineAt(math.min(held.offset, _text.length)) - 1;
+      line >= 0 && above > 0;
+      line--
+    ) {
+      above -= layout.measure(line);
+    }
+    final to = _heldScroll(constraints.viewportMainAxisExtent);
+    _tellScrolled();
+    return constraints.scrollOffset + to - scroll.position.pixels;
   }
 
   /// A wheel turned with Shift, or a sideways swipe's scroll, over a code
@@ -1891,17 +2009,25 @@ class NoteFieldState extends State<NoteField>
   bool _liftToolbar(ScrollNotification notification) {
     if (_desktop || notification.depth != 0) return false;
     if (notification is ScrollStartNotification) {
-      _toolbarSettleTimer?.cancel();
-      if (_overlay?.toolbarIsVisible ?? false) {
-        hideToolbar(false);
-        _toolbarLiftedFrom = _value.selection;
-      }
-    } else if (notification is ScrollEndNotification &&
-        _toolbarLiftedFrom != null) {
-      _toolbarSettleTimer?.cancel();
-      _toolbarSettleTimer = Timer(_toolbarSettle, _settleToolbar);
+      _putToolbarAway();
+    } else if (notification is ScrollEndNotification) {
+      _toolbarBackOnceStill();
     }
     return false;
+  }
+
+  void _putToolbarAway() {
+    _toolbarSettleTimer?.cancel();
+    if (_overlay?.toolbarIsVisible ?? false) {
+      hideToolbar(false);
+      _toolbarLiftedFrom = _value.selection;
+    }
+  }
+
+  void _toolbarBackOnceStill() {
+    if (_toolbarLiftedFrom == null) return;
+    _toolbarSettleTimer?.cancel();
+    _toolbarSettleTimer = Timer(_toolbarSettle, _settleToolbar);
   }
 
   void _settleToolbar() {

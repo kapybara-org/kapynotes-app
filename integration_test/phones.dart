@@ -53,6 +53,7 @@ import 'phone_note_page_test.dart' as phone_note_page;
 import 'phone_note_swipe_test.dart' as phone_note_swipe;
 import 'phone_notebooks_sidebar_test.dart' as phone_notebooks_sidebar;
 import 'phone_page_turn_test.dart' as phone_page_turn;
+import 'phone_pinch_test.dart' as phone_pinch;
 import 'phone_recap_rail_test.dart' as phone_recap_rail;
 import 'phone_recap_story_test.dart' as phone_recap_story;
 import 'phone_recording_away_test.dart' as phone_recording_away;
@@ -99,6 +100,7 @@ const _tests = <String, void Function()>{
   'phone_note_swipe': phone_note_swipe.main,
   'phone_notebooks_sidebar': phone_notebooks_sidebar.main,
   'phone_page_turn': phone_page_turn.main,
+  'phone_pinch': phone_pinch.main,
   'phone_recap_rail': phone_recap_rail.main,
   'phone_recap_story': phone_recap_story.main,
   'phone_recording_away': phone_recording_away.main,
