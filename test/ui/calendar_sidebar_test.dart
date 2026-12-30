@@ -237,9 +237,11 @@ void main() {
         ].join('\n'),
       );
       await tester.runAsync(tasks.reconcileNow);
+      // Tall enough that the list keeps scrolling on its own under the
+      // open Add a task….
       final memory = await pump(
         tester,
-        size: const Size(1000, 625),
+        size: const Size(1000, 700),
         live: true,
       );
       await add(tester, 'Buy milk');
@@ -584,6 +586,44 @@ void main() {
       expect(
         rect(key('tasks-note-picker')).top,
         greaterThanOrEqualTo(rect(key('tasks-add-field')).bottom),
+      );
+    }, variant: onMac);
+
+    testWidgets('the month and the list read as two parts: the widest gap '
+        'is under the month, and a note\'s first task sits closer to its '
+        'name than to the group before', (tester) async {
+      Rect rect(Finder finder) => tester.getRect(finder);
+      await setUpTasks();
+      await pump(tester);
+      final lastWeek = rect(key('calendar-small-12-31'));
+      // With no calendar connected, Connect a calendar ends the month.
+      final connect = rect(key('calendar-connect'));
+      final tabs = rect(key('calendar-list-today'));
+      final field = rect(key('tasks-add-row'));
+      final lisbon = named('Lisbon trip');
+      final birthdays = named('Birthdays');
+      final firstHead = rect(key('calendar-group-${lisbon.id}'));
+      final underMonth = tabs.top - connect.bottom;
+      final underTabs = field.top - tabs.bottom;
+      final underField = firstHead.top - field.bottom;
+      expect(underMonth, 28);
+      expect(connect.top - lastWeek.bottom, 16);
+      expect(underTabs, 16);
+      expect(underField, 20);
+      expect(underMonth, greaterThan(underField));
+
+      final head = rect(key('calendar-group-${birthdays.id}'));
+      final lastBefore = rect(
+        key('calendar-side-${item('Ask Ana which palace to see').id}'),
+      );
+      final firstUnder = rect(
+        key('calendar-side-${item("Order Ana's birthday cake").id}'),
+      );
+      expect(head.height, 36);
+      expect(head.top - lastBefore.bottom, 16);
+      expect(
+        firstUnder.top - head.bottom,
+        lessThan(head.top - lastBefore.bottom),
       );
     }, variant: onMac);
   });

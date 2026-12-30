@@ -152,6 +152,7 @@ class _CalendarSidebarState extends State<CalendarSidebar> {
       key: _top,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const SizedBox(height: _Grid.underTitle),
         _SmallMonth(memory: widget.memory, today: today),
         if (source == null)
           _Connect(onConnect: widget.actions.connect)
@@ -162,7 +163,7 @@ class _CalendarSidebarState extends State<CalendarSidebar> {
                 ? const SizedBox.shrink()
                 : _Connect(onConnect: widget.actions.connect),
           ),
-        const SizedBox(height: _Grid.block),
+        const SizedBox(height: _Grid.monthToTabs),
         ListenableBuilder(
           listenable: widget.memory,
           builder: (context, _) => _Tabs(
@@ -174,7 +175,7 @@ class _CalendarSidebarState extends State<CalendarSidebar> {
           ),
         ),
         if (widget.tasks case final tasks?) ...[
-          const SizedBox(height: _Grid.block),
+          const SizedBox(height: _Grid.tabsToField),
           _AddTask(
             tasks: tasks,
             memory: widget.memory,
@@ -182,7 +183,7 @@ class _CalendarSidebarState extends State<CalendarSidebar> {
             onAdded: _added,
           ),
         ],
-        const SizedBox(height: _Grid.block),
+        const SizedBox(height: _Grid.fieldToList),
       ],
     );
     return SafeArea(
@@ -197,8 +198,11 @@ class _CalendarSidebarState extends State<CalendarSidebar> {
               child: LayoutBuilder(
                 builder: (context, box) {
                   final row = _Grid.rowIn(context);
+                  // Until the parts over the groups are measured, the
+                  // whole sidebar scrolls, so a short window never
+                  // overflows on its first frame.
                   final roomy =
-                      _topHeight == null ||
+                      _topHeight != null &&
                       box.maxHeight - _topHeight! >= _leastRows * row;
                   final groups = ListenableBuilder(
                     listenable: widget.memory,
@@ -293,12 +297,32 @@ abstract final class _Grid {
   /// The line a task's words sit on, and one row's height beside a
   /// pointer and for touch.
   static const double line = 20;
-  static double get row => AppPlatform.hasPointer ? 32 : 44;
+  static double get row => AppPlatform.hasPointer ? 36 : 44;
 
-  /// The one gap between the month, the tabs, Add a task… and the list,
-  /// and the one between two notes' groups.
-  static const double block = AppSpace.s12;
-  static const double group = AppSpace.s8;
+  /// From the page's title to the month's name.
+  static const double underTitle = AppSpace.s12;
+
+  /// From the month's name to the weekday letters, and from the letters
+  /// to the first week.
+  static const double underMonthName = AppSpace.s12;
+  static const double underLetters = AppSpace.s8;
+
+  /// A day's cell in the small month, and the air between two weeks.
+  static const double day = 28;
+  static const double betweenWeeks = 6;
+
+  /// From the month to the tabs: the sidebar's widest gap, so the month
+  /// and the list read as two parts. Connect a calendar, under the month
+  /// while none is, sits [tabsToField] under it.
+  static const double monthToTabs = 28;
+
+  /// From the tabs to Add a task…, and from Add a task… to the list.
+  static const double tabsToField = AppSpace.s16;
+  static const double fieldToList = AppSpace.s20;
+
+  /// Between two notes' groups: more than a row's own air, so a note's
+  /// first task sits closer to its name than to the group before.
+  static const double group = AppSpace.s16;
 
   /// [row] at the reader's text size.
   static double rowIn(BuildContext context) =>
@@ -1181,7 +1205,7 @@ class _Connect extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     return Padding(
-      padding: const EdgeInsets.only(top: _Grid.block),
+      padding: const EdgeInsets.only(top: _Grid.tabsToField),
       child: CalendarTap(
         key: const ValueKey('calendar-connect'),
         onTap: onConnect,
@@ -1280,7 +1304,7 @@ class _SmallMonthState extends State<_SmallMonth> {
           Padding(
             padding: const EdgeInsetsDirectional.only(
               start: _Grid.inner,
-              bottom: AppSpace.s4,
+              bottom: _Grid.underMonthName,
             ),
             child: Row(
               children: [
@@ -1312,10 +1336,9 @@ class _SmallMonthState extends State<_SmallMonth> {
               ),
               child: Builder(
                 builder: (context) {
-                  final cell = 24 * calendarGrowth(context, 12);
+                  final cell = _Grid.day * calendarGrowth(context, 12);
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: AppSpace.s2,
                     children: [
                       Row(
                         children: [
@@ -1330,7 +1353,12 @@ class _SmallMonthState extends State<_SmallMonth> {
                             ),
                         ],
                       ),
-                      for (var week = 0; week < weeks; week++)
+                      for (var week = 0; week < weeks; week++) ...[
+                        SizedBox(
+                          height: week == 0
+                              ? _Grid.underLetters
+                              : _Grid.betweenWeeks,
+                        ),
                         Builder(
                           builder: (context) {
                             final start = DateTime(
@@ -1465,6 +1493,7 @@ class _SmallMonthState extends State<_SmallMonth> {
                             );
                           },
                         ),
+                      ],
                     ],
                   );
                 },
