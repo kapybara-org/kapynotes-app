@@ -632,11 +632,16 @@ class PopoverAtSpot extends SingleChildLayoutDelegate {
     this.spot, {
     required this.mediaPadding,
     this.beside = false,
+    this.keepWidth = 0,
   });
 
   final MenuSpot spot;
   final EdgeInsets mediaPadding;
   final bool beside;
+
+  /// The width the list keeps where its side of [spot] has less room than
+  /// this: it shifts over the spot instead of narrowing.
+  final double keepWidth;
 
   /// Between a menu's edge and the list beside it, as the View menu keeps.
   static const double _besideGap = 4;
@@ -686,7 +691,10 @@ class PopoverAtSpot extends SingleChildLayoutDelegate {
         ? point.dy - safe.top
         : safe.bottom - point.dy;
     return loose.copyWith(
-      maxWidth: roomX.clamp(0.0, loose.maxWidth).toDouble(),
+      maxWidth: math
+          .max(roomX, keepWidth)
+          .clamp(0.0, loose.maxWidth)
+          .toDouble(),
       maxHeight: roomY.clamp(0.0, loose.maxHeight).toDouble(),
     );
   }
@@ -736,7 +744,8 @@ class PopoverAtSpot extends SingleChildLayoutDelegate {
   bool shouldRelayout(PopoverAtSpot oldDelegate) =>
       spot != oldDelegate.spot ||
       mediaPadding != oldDelegate.mediaPadding ||
-      beside != oldDelegate.beside;
+      beside != oldDelegate.beside ||
+      keepWidth != oldDelegate.keepWidth;
 }
 
 /// One line of a note's actions menu, wherever it opens: a note's row in the

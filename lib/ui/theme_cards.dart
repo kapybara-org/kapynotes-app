@@ -259,7 +259,9 @@ class KapyWindowPicture extends StatelessWidget {
   }
 }
 
-/// A theme as a coin: its dark page on the left, its light page on the right.
+/// A theme as a coin: its dark page on the left, its light page on the right,
+/// and in the middle the colour it is known by. The pages alone are too close
+/// to tell the six apart.
 class ThemeSwatch extends StatelessWidget {
   const ThemeSwatch(this.theme, {super.key, this.size = 16});
 
@@ -268,8 +270,18 @@ class ThemeSwatch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dark = KapyTheme.palette(theme, Brightness.dark).sidebarBackground;
+    final night = KapyTheme.palette(theme, Brightness.dark);
+    final dark = night.sidebarBackground;
     final light = KapyTheme.palette(theme, Brightness.light).sidebarBackground;
+    // Each from the look's own palette, after the colour its line names.
+    final own = switch (theme) {
+      AppTheme.riverbank => night.tagDots[4],
+      AppTheme.graphite => night.textTertiary,
+      AppTheme.midnight => dark,
+      AppTheme.dusk => night.tagDots[5],
+      AppTheme.lamplight => night.tagDots[0],
+      AppTheme.fjord => night.tagDots[3],
+    };
     return Container(
       width: size,
       height: size,
@@ -282,6 +294,13 @@ class ThemeSwatch extends StatelessWidget {
         border: Border.all(
           color: context.palette.switchTrackOff,
           strokeAlign: BorderSide.strokeAlignOutside,
+        ),
+      ),
+      alignment: Alignment.center,
+      child: SizedBox.square(
+        dimension: size * 0.56,
+        child: DecoratedBox(
+          decoration: BoxDecoration(shape: BoxShape.circle, color: own),
         ),
       ),
     );
