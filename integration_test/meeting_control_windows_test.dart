@@ -137,7 +137,27 @@ void main() {
     );
     await tester.pump(const Duration(seconds: 1));
     await windowManager.ensureInitialized();
+
+    // The test binding forgets the app's lifecycle as a test starts, and
+    // Windows tells it again only when it changes: another app comes first.
+    final other = await Process.start('powershell', [
+      '-NoProfile',
+      '-Command',
+      'Add-Type -AssemblyName System.Windows.Forms; '
+          r'$form = New-Object System.Windows.Forms.Form; '
+          "\$form.Text = '$_otherTitle'; "
+          r'[System.Windows.Forms.Application]::Run($form)',
+    ]);
+    addTearDown(other.kill);
+    await until(() => windows.named(_otherTitle) != 0, 'another app');
+    final otherWindow = windows.named(_otherTitle);
+    windows.toFront(otherWindow);
+    await until(() => windows.front() == otherWindow, 'the other app first');
     await windowManager.focus();
+    await until(() {
+      final front = windows.front();
+      return front != 0 && front != otherWindow;
+    }, 'Kapy Notes first');
     await until(
       () => tester.binding.lifecycleState == AppLifecycleState.resumed,
       'Kapy Notes in front',
@@ -157,17 +177,6 @@ void main() {
     );
     await stays(false);
 
-    final other = await Process.start('powershell', [
-      '-NoProfile',
-      '-Command',
-      'Add-Type -AssemblyName System.Windows.Forms; '
-          r'$form = New-Object System.Windows.Forms.Form; '
-          "\$form.Text = '$_otherTitle'; "
-          r'[System.Windows.Forms.Application]::Run($form)',
-    ]);
-    addTearDown(other.kill);
-    await until(() => windows.named(_otherTitle) != 0, 'another app');
-    final otherWindow = windows.named(_otherTitle);
     windows.toFront(otherWindow);
     await until(() => windows.front() == otherWindow, 'the other app in front');
     await until(
