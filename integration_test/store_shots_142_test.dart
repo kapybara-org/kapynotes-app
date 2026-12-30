@@ -699,9 +699,7 @@ void main() {
   }
 
   /// A computer's window at 1280 by 800; the toolbar row is its title bar.
-  /// The app is told that size too: a Mac can keep drawing at the old one
-  /// when the window is resized under a test.
-  Future<void> window(WidgetTester tester) async {
+  Future<void> window() async {
     if (!_computer) return;
     await windowManager.ensureInitialized();
     await windowManager.setTitleBarStyle(
@@ -711,9 +709,36 @@ void main() {
     await windowManager.setSize(const Size(1280, 800));
     await windowManager.center();
     await windowManager.focus();
-    tester.view.physicalSize =
-        const Size(1280, 800) * tester.view.devicePixelRatio;
-    addTearDown(tester.view.resetPhysicalSize);
+  }
+
+  /// A Mac can keep drawing at its old size after a window is resized under a
+  /// test, and then shows nothing drawn at any other. So the window is resized
+  /// again, with the app on screen, until the app hears of it.
+  Future<void> fit(WidgetTester tester) async {
+    if (!_computer) return;
+    Future<void> settle() async {
+      await Future<void>.delayed(const Duration(seconds: 1));
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+    }
+
+    for (var attempt = 0; attempt < 5; attempt++) {
+      final wanted = const Size(1280, 800) * tester.view.devicePixelRatio;
+      await logLine(
+        'window, try $attempt: the app draws ${tester.view.physicalSize} '
+        'at ${tester.view.devicePixelRatio}x, the window is '
+        '${await windowManager.getBounds()} on ${tester.view.display.size}',
+      );
+      if (tester.view.physicalSize == wanted) return;
+      for (final height in [760.0, 800.0]) {
+        await windowManager.setSize(Size(1280, height));
+        await settle();
+      }
+      await windowManager.setTitleBarStyle(
+        TitleBarStyle.hidden,
+        windowButtonVisibility: true,
+      );
+      await settle();
+    }
   }
 
   Future<void> open(
@@ -721,9 +746,10 @@ void main() {
     AppearanceMode look = AppearanceMode.light,
     bool week = true,
   }) async {
-    await window(tester);
+    await window();
     await tester.pumpWidget(await _app(look: look, week: week));
     await tester.pumpAndSettle(const Duration(seconds: 1));
+    await fit(tester);
     await keyboardDown(tester);
     expect(tester.takeException(), isNull);
   }
