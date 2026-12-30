@@ -573,6 +573,25 @@ void main() {
         ]);
       },
     );
+
+    test(
+      'puts a note marked to go up again first, as its new time says',
+      () async {
+        await seeded();
+        final noon = notes.notes.singleWhere((note) => note.body == 'noon');
+
+        notes.touch(noon.id);
+
+        expect(shown(), [
+          'noon',
+          'later',
+          'morning',
+          'last week',
+          'evening',
+          'yesterday',
+        ]);
+      },
+    );
   });
 
   group('updateAttachment', () {

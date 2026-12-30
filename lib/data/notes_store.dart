@@ -1694,7 +1694,7 @@ class NotesStore extends ChangeNotifier {
   void touch(String id) {
     final index = indexOf(id);
     if (index < 0) return;
-    _replace(index, _notes[index].copyWith(updatedAt: _now()));
+    _replace(index, _notes[index].copyWith(updatedAt: _now()), toFront: true);
   }
 
   /// Keeps a note's local text as a separate personal note.
