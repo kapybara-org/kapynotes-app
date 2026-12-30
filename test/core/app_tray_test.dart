@@ -609,4 +609,119 @@ void main() {
       expect(changed, 1);
     });
   });
+
+  // KAP-1092: the menu records a meeting by hand, and stops it, on every
+  // computer, while meeting notes are on.
+  group('the meeting recording', () {
+    late List<String> chosen;
+
+    AppTray recordingTray() => AppTray(
+      onOpen: () {},
+      onNewNote: () {},
+      onNewTask: () {},
+      onSettings: () {},
+      onQuit: () {},
+      onClick: () async => false,
+      onRecord: () => chosen.add('record'),
+      onOffTheRecord: () => chosen.add('off'),
+      onStopRecording: () => chosen.add('stop'),
+    );
+
+    setUp(() => chosen = []);
+
+    List<Map> lastItems() => [
+      for (final item
+          in ((calls
+                          .lastWhere((call) => call.method == 'setContextMenu')
+                          .arguments
+                      as Map)['menu']
+                  as Map)['items']
+              as List)
+        item as Map,
+    ];
+
+    List<Object?> labels() => [
+      for (final item in lastItems())
+        item['type'] == 'separator' ? '—' : item['label'],
+    ];
+
+    void choose(AppTray tray, String label) {
+      final item = lastItems().singleWhere((item) => item['label'] == label);
+      tray.onTrayMenuItemClick(MenuItem(key: item['key'] as String?));
+    }
+
+    test('on Windows and Linux: Record meeting under New note, then Off the '
+        'record and Stop recording while it records', () async {
+      for (final platform in [TargetPlatform.windows, TargetPlatform.linux]) {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        calls.clear();
+        final subject = recordingTray();
+        await subject.setVisible(true);
+        expect(labels(), [
+          'Open Kapy Notes',
+          'New note',
+          '—',
+          'Quit Kapy Notes',
+        ]);
+
+        await subject.setRecording(TrayRecording.idle);
+        expect(labels(), [
+          'Open Kapy Notes',
+          'New note',
+          'Record meeting',
+          '—',
+          'Quit Kapy Notes',
+        ]);
+        choose(subject, 'Record meeting');
+
+        await subject.setRecording(TrayRecording.recording);
+        expect(labels(), [
+          'Open Kapy Notes',
+          'New note',
+          'Off the record',
+          'Stop recording',
+          '—',
+          'Quit Kapy Notes',
+        ]);
+        choose(subject, 'Off the record');
+
+        await subject.setRecording(TrayRecording.offTheRecord);
+        expect(labels(), contains('Resume recording'));
+        choose(subject, 'Resume recording');
+        choose(subject, 'Stop recording');
+        await subject.setVisible(false);
+      }
+      expect(chosen, [
+        for (var i = 0; i < 2; i++) ...['record', 'off', 'off', 'stop'],
+      ]);
+    });
+
+    test('on a Mac, in title case after New Task', () async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      final subject = recordingTray();
+      await subject.setRecording(TrayRecording.idle);
+      await subject.setVisible(true);
+      expect(labels().take(4), [
+        'Open Kapy Notes',
+        'New Note',
+        'New Task',
+        'Record Meeting',
+      ]);
+      await subject.setRecording(TrayRecording.offTheRecord);
+      expect(labels().skip(3).take(2), ['Resume Recording', 'Stop Recording']);
+    });
+
+    test(
+      'with meeting notes off, or the icon gone, the menu is untouched',
+      () async {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+        final subject = recordingTray();
+        await subject.setRecording(TrayRecording.idle);
+        expect(calls, isEmpty);
+        await subject.setVisible(true);
+        await subject.setRecording(TrayRecording.none);
+        expect(labels(), isNot(contains('Record meeting')));
+      },
+    );
+  });
 }

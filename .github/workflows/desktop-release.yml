@@ -367,7 +367,7 @@ jobs:
 
       # release.sh leaves the Dart symbols under build/release/symbols/
       # <version>/macos, and the archive keeps the dSYMs of our own Swift
-      # (Runner.app.dSYM) and of the plugins' frameworks, without which a Mac
+      # (Kapy Notes.app.dSYM) and of the plugins' frameworks, without which a Mac
       # crash report shows their frames as bare addresses. Zipped together
       # here so the publish job can attach them. App.framework's Dart is in
       # the Dart symbols already, so its dSYM stays out. The zip is public:
@@ -381,9 +381,21 @@ jobs:
           (cd "build/release/symbols/$VERSION" && zip -qr "$zip" macos)
           archive=build/archives/kapy-developerid.xcarchive
           # A missing dSYM never holds up publish, which waits for this job.
-          if [ ! -d "$archive/dSYMs/Runner.app.dSYM" ]; then
-            echo "::warning::$archive has no Runner.app.dSYM, so our own frames in a Mac crash report would stay addresses"
+          if [ ! -d "$archive/dSYMs/Kapy Notes.app.dSYM" ]; then
+            echo "::warning::$archive has no Kapy Notes.app.dSYM, so our own frames in a Mac crash report would stay addresses"
           fi
+          # The code assets' frameworks (kapy_denoise, LiteRtLm, objective_c,
+          # StreamProxy) reach the archive twice, the second time as
+          # "<name> 1.dSYM" with the same bytes; each goes in the zip once.
+          for copy in "$archive"/dSYMs/*" 1.dSYM"; do
+            [ -d "$copy" ] || continue
+            first="${copy% 1.dSYM}.dSYM"
+            if [ -d "$first" ] && diff -rq "$first" "$copy" > /dev/null; then
+              rm -rf "$copy"
+            else
+              echo "::warning::$(basename "$copy") differs from its first copy, so both stay in the zip"
+            fi
+          done
           if [ -d "$archive/dSYMs" ]; then
             (cd "$archive" && zip -qry "$zip" dSYMs -x 'dSYMs/App.framework.dSYM/*')
             echo "dSYMs kept:"; ls "$archive/dSYMs" | grep -vx 'App.framework.dSYM' || true

@@ -467,9 +467,11 @@ void main() {
       });
     });
 
-    test('a recording stays up, never expiring, with Off the record and '
-        'Stop, and no clock: GNOME keeps the title in its list, and screen '
-        'readers would read it again each second', () {
+    test('a recording stays, never expiring, with Off the record and Stop, '
+        'and no clock: GNOME keeps the title in its list, and screen '
+        'readers would read it again each second. It asks nothing, so it '
+        'isn\'t critical: its banner goes after its seconds and leaves it in '
+        'the list, never over the window\'s top (KAP-1092)', () {
       fakeAsync((time) {
         make(time);
         recorder.value = const Asked(_zoom);
@@ -478,15 +480,21 @@ void main() {
         notifications.press('record');
         time.flushMicrotasks();
         var notice = notifications.current!;
-        expect(notifications.currentId, id, reason: 'replaces the question');
+        // A new notification in the question's place, not the question
+        // changed: GNOME keeps a banner as it first came, so a critical one
+        // turned normal would stay over the window's top (KAP-1092).
+        expect(notifications.currentId, isNot(id));
+        expect(notifications.onScreen, hasLength(1), reason: 'in its place');
+        expect(recorder.value, isA<Recording>(), reason: 'not stopped');
         expect(notice.title, 'Recording');
         expect(notice.actions, [
           ('off-the-record', 'Off the record'),
           ('stop', 'Stop'),
         ]);
-        expect(notice.urgency, NoticeUrgency.critical);
+        expect(notice.urgency, NoticeUrgency.normal);
         expect(notice.resident, isTrue);
         time.elapse(MeetingControl.startedFor + const Duration(seconds: 1));
+        expect(notifications.current!.urgency, NoticeUrgency.normal);
         final sent = notifications.shown.length;
         time.elapse(const Duration(seconds: 12));
         notice = notifications.current!;
@@ -677,7 +685,10 @@ void main() {
         control.ready(ready);
         time.flushMicrotasks();
         notice = notifications.current!;
-        expect(notifications.currentId, id, reason: 'replaces Writing');
+        // Critical after normal: a new notification in Writing's place,
+        // whose banner comes forward with its buttons.
+        expect(notifications.currentId, isNot(id));
+        expect(notifications.onScreen, hasLength(1), reason: 'in its place');
         expect(notice.title, 'Notes are ready');
         expect(notice.body, 'Weekly design sync · 31 min · 2 to-dos');
         expect(notice.actions, [('share', 'Share'), ('open', 'Open')]);

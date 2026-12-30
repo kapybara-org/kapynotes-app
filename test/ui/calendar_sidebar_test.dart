@@ -1,5 +1,8 @@
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_region.dart';
+import 'package:kapy_notes/core/theme.dart' show AppFonts;
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note.dart';
@@ -11,10 +14,12 @@ import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
 import 'package:kapy_notes/ui/calendar/calendar_sidebar.dart';
 import 'package:kapy_notes/ui/sidebar.dart' show SidebarWindowBar;
+import 'package:kapy_notes/ui/tasks/task_marks.dart' show NoteDot;
 import 'package:kapy_notes/ui/tasks/tasks_controller.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../calendar/agenda_fixtures.dart';
+import '../calendar/calendar_fakes.dart' show FakeCalendarTimes;
 import '../test_fonts.dart';
 import 'calendar_harness.dart';
 
@@ -91,6 +96,8 @@ void main() {
     double width = 340,
     CalendarRegion region = monday24,
     bool live = false,
+    FakeCalendarTimes? times,
+    double textScale = 1,
   }) async {
     final memory = memoryAt(calendarNow)..showDay(calendarToday);
     final board = tasks.read();
@@ -98,34 +105,45 @@ void main() {
       open: board.open,
       done: board.done,
       notes: notes.notes.toList(),
+      times: times,
     );
     await pumpCalendar(
       tester,
       region: region,
       size: size,
-      SizedBox(
-        width: width,
-        child: ListenableBuilder(
-          // As the page has it: Today follows the list as tasks join it.
-          listenable: live ? tasks : const AlwaysStoppedAnimation(0),
-          builder: (context, _) => CalendarSidebar(
-            memory: memory,
-            source: null,
-            agenda: agenda,
-            actions: ActionLog().actions,
-            now: () => calendarNow,
-            tasks: CalendarSidebarTasks(
-              controller: tasks,
-              today: today ?? (live ? tasks.read().open : board.open),
-              labelOf: (note) => note.title,
-              folds: folds,
-            ),
-            windowBar: SidebarWindowBar(
-              title: 'Calendar',
-              count: 0,
-              noun: 'task',
-              countLabel: 'to plan',
-              onHide: () {},
+      Builder(
+        builder: (context) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: width,
+              child: ListenableBuilder(
+                // As the page has it: Today follows the list as tasks join it.
+                listenable: live ? tasks : const AlwaysStoppedAnimation(0),
+                builder: (context, _) => CalendarSidebar(
+                  memory: memory,
+                  source: null,
+                  agenda: agenda,
+                  actions: ActionLog().actions,
+                  now: () => calendarNow,
+                  tasks: CalendarSidebarTasks(
+                    controller: tasks,
+                    today: today ?? (live ? tasks.read().open : board.open),
+                    labelOf: (note) => note.title,
+                    folds: folds,
+                  ),
+                  windowBar: SidebarWindowBar(
+                    title: 'Calendar',
+                    count: 0,
+                    noun: 'task',
+                    countLabel: 'to plan',
+                    onHide: () {},
+                  ),
+                ),
+              ),
             ),
           ),
         ),
@@ -230,7 +248,12 @@ void main() {
       await tester.pumpAndSettle();
       final row = find.text('Buy milk');
       expect(row, findsOneWidget);
-      final view = tester.getRect(key('calendar-groups-scroll'));
+      // The open Add a task… may leave the list too little room, so that
+      // the whole sidebar scrolls instead: the row is in view either way.
+      final whole = key('calendar-sidebar-scrolls');
+      final view = tester.getRect(
+        whole.evaluate().isEmpty ? key('calendar-groups-scroll') : whole,
+      );
       final at = tester.getRect(row);
       expect(at.top, greaterThanOrEqualTo(view.top));
       expect(at.bottom, lessThanOrEqualTo(view.bottom));
@@ -373,4 +396,238 @@ void main() {
     expect(x(6), lessThan(x(7)), reason: 'Sunday the 6th starts its week');
     expect(x(6), lessThan(x(12)));
   }, variant: onMac);
+
+  group('one grid, three sizes and steady rows (KAP-1094)', () {
+    const long = 'A very long note name about the club, the garden and the van';
+    const ladder =
+        'Book the van for Saturday morning and ask whether they can '
+        'bring the long ladder as well';
+
+    Future<Note> setUpLong(WidgetTester tester) async {
+      await setUpTasks();
+      final note = notes.create(body: '$long\n☐ $ladder\n☐ Sweep the patio');
+      await tester.runAsync(tasks.reconcileNow);
+      return note;
+    }
+
+    Note named(String title) =>
+        notes.notes.firstWhere((note) => note.title == title);
+
+    testWidgets('a note\'s mark and a task\'s box share a centre, its name '
+        'and the task\'s words a left edge, and counts and times end on '
+        'one right edge', (tester) async {
+      Rect rect(Finder finder) => tester.getRect(finder);
+      await setUpTasks();
+      await pump(
+        tester,
+        times: FakeCalendarTimes(
+          tasks: {
+            'Buy stamps': (
+              day: calendarToday,
+              minute: 16 * 60 + 30,
+              alert: false,
+            ),
+          },
+        ),
+      );
+      final home = named('Home');
+      final stamps = item('Buy stamps');
+      final head = key('calendar-group-${home.id}');
+      final dot = find.descendant(of: head, matching: find.byType(NoteDot));
+      expect(
+        tester.getCenter(dot).dx,
+        closeTo(tester.getCenter(key('calendar-tick-${stamps.id}')).dx, 0.01),
+      );
+      expect(rect(find.text('Home')).left, rect(find.text('Buy stamps')).left);
+      expect(
+        rect(key('calendar-group-count-${home.id}')).right,
+        closeTo(rect(key('calendar-side-when-${stamps.id}')).right, 0.01),
+      );
+
+      // The tabs, the lit week, Add a task… and a row share both edges,
+      // and what is read inside starts on one inner edge.
+      final column = rect(key('tasks-add-row'));
+      for (final part in [
+        rect(key('calendar-small-lit')),
+        rect(head),
+        rect(key('calendar-side-${stamps.id}')),
+      ]) {
+        expect(part.left, column.left);
+        expect(part.right, column.right);
+      }
+      expect(rect(key('calendar-list-today')).left, column.left);
+      final inner = rect(find.text('December 2026')).left - column.left;
+      expect(inner, greaterThan(0));
+      expect(
+        rect(
+          find.descendant(
+            of: key('calendar-list-today'),
+            matching: find.text('Today'),
+          ),
+        ).left,
+        column.left + inner,
+      );
+    }, variant: onMac);
+
+    testWidgets('every one-line row is one height, and a task of two lines '
+        'keeps its box on its first line', (tester) async {
+      Rect rect(Finder finder) => tester.getRect(finder);
+      final note = await setUpLong(tester);
+      await pump(tester, width: 300);
+      final home = named('Home');
+      final row = rect(key('calendar-group-${home.id}')).height;
+      expect(rect(key('calendar-group-${note.id}')).height, row);
+      expect(rect(key('calendar-side-${item('Buy stamps').id}')).height, row);
+      expect(
+        rect(key('calendar-side-${item('Sweep the patio').id}')).height,
+        row,
+      );
+
+      final words = rect(find.text(ladder));
+      final tick = rect(key('calendar-tick-${item(ladder).id}'));
+      final rowRect = rect(key('calendar-side-${item(ladder).id}'));
+      expect(words.height, greaterThan(row / 1.4), reason: 'two lines');
+      expect(
+        tick.center.dy,
+        lessThan(words.top + words.height / 2),
+        reason: 'on its first line, not between the two',
+      );
+      expect(
+        words.top - rowRect.top,
+        closeTo(rowRect.bottom - words.bottom, 0.01),
+        reason: 'the same air over and under it',
+      );
+      expect(tester.takeException(), isNull);
+    }, variant: onMac);
+
+    testWidgets('a note\'s name stays on one line, ending in … with the '
+        'whole of it in a tooltip, and a short one has none', (tester) async {
+      await setUpLong(tester);
+      await pump(tester, width: 300);
+      final name = tester.widget<Text>(find.text(long));
+      expect(name.maxLines, 1);
+      expect(name.overflow, TextOverflow.ellipsis);
+      expect(
+        find.byWidgetPredicate((w) => w is Tooltip && w.message == long),
+        findsOneWidget,
+      );
+      expect(
+        find.byWidgetPredicate((w) => w is Tooltip && w.message == 'Home'),
+        findsNothing,
+      );
+    }, variant: onMac);
+
+    testWidgets('under the title, three text sizes at most', (tester) async {
+      await setUpLong(tester);
+      await pump(
+        tester,
+        times: FakeCalendarTimes(
+          tasks: {
+            'Buy stamps': (
+              day: calendarToday,
+              minute: 16 * 60 + 30,
+              alert: false,
+            ),
+          },
+        ),
+      );
+      final bar = find.byType(SidebarWindowBar);
+      final inBar = find
+          .descendant(of: bar, matching: find.byType(RichText))
+          .evaluate()
+          .map((element) => element.renderObject)
+          .toSet();
+      final sizes = <double>{};
+      for (final element
+          in find
+              .descendant(
+                of: find.byType(CalendarSidebar),
+                matching: find.byType(RichText),
+              )
+              .evaluate()) {
+        final paragraph = element.renderObject! as RenderParagraph;
+        if (inBar.contains(paragraph)) continue;
+        paragraph.text.visitChildren((span) {
+          final style = (span as TextSpan).style;
+          if (style?.fontFamily == AppFonts.ui && style?.fontSize != null) {
+            sizes.add(style!.fontSize!);
+          }
+          return true;
+        });
+      }
+      expect(sizes.length, lessThanOrEqualTo(3), reason: '$sizes');
+    }, variant: onMac);
+
+    testWidgets('Add a task… is one calm line: No note has no tile until the '
+        'pointer is over it', (tester) async {
+      await setUpTasks();
+      await pump(tester);
+      Color? tile() => tester
+          .widgetList<Container>(
+            find.descendant(
+              of: key('tasks-note-picker'),
+              matching: find.byType(Container),
+            ),
+          )
+          .map((box) => (box.decoration as BoxDecoration?)?.color)
+          .first;
+      expect(tile(), isNull);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: Offset.zero);
+      await mouse.moveTo(tester.getCenter(key('tasks-note-picker')));
+      await tester.pumpAndSettle();
+      expect(tile(), isNotNull);
+    }, variant: onMac);
+
+    testWidgets('at the narrowest sidebar and large text nothing overflows: '
+        'No note goes under the words', (tester) async {
+      Rect rect(Finder finder) => tester.getRect(finder);
+      await setUpLong(tester);
+      await pump(tester, width: LayoutPrefs.minSidebarWidth, textScale: 1.2);
+      expect(tester.takeException(), isNull);
+      expect(
+        rect(key('tasks-note-picker')).top,
+        greaterThanOrEqualTo(rect(key('tasks-add-field')).bottom),
+      );
+    }, variant: onMac);
+
+    testWidgets('the month and the list read as two parts: the widest gap '
+        'is under the month, and a note\'s first task sits closer to its '
+        'name than to the group before', (tester) async {
+      Rect rect(Finder finder) => tester.getRect(finder);
+      await setUpTasks();
+      await pump(tester);
+      final lastWeek = rect(key('calendar-small-12-31'));
+      // With no calendar connected, Connect a calendar ends the month.
+      final connect = rect(key('calendar-connect'));
+      final tabs = rect(key('calendar-list-today'));
+      final field = rect(key('tasks-add-row'));
+      final lisbon = named('Lisbon trip');
+      final birthdays = named('Birthdays');
+      final firstHead = rect(key('calendar-group-${lisbon.id}'));
+      final underMonth = tabs.top - connect.bottom;
+      final underTabs = field.top - tabs.bottom;
+      final underField = firstHead.top - field.bottom;
+      expect(underMonth, 28);
+      expect(connect.top - lastWeek.bottom, 16);
+      expect(underTabs, 16);
+      expect(underField, 20);
+      expect(underMonth, greaterThan(underField));
+
+      final head = rect(key('calendar-group-${birthdays.id}'));
+      final lastBefore = rect(
+        key('calendar-side-${item('Ask Ana which palace to see').id}'),
+      );
+      final firstUnder = rect(
+        key('calendar-side-${item("Order Ana's birthday cake").id}'),
+      );
+      expect(head.height, 36);
+      expect(head.top - lastBefore.bottom, 16);
+      expect(
+        firstUnder.top - head.bottom,
+        lessThan(head.top - lastBefore.bottom),
+      );
+    }, variant: onMac);
+  });
 }

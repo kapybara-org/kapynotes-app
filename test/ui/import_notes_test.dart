@@ -176,6 +176,7 @@ void main() {
     ArchiveContents? backup,
     ValueChanged<String>? onShowFolder,
     List<ImportSource>? sources,
+    bool evernote = false,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -204,6 +205,10 @@ void main() {
     );
     await tester.tap(find.text('go'));
     await tester.pumpAndSettle();
+    if (evernote) {
+      await tester.tap(find.byKey(const ValueKey('import-app-evernote')));
+      await tester.pumpAndSettle();
+    }
   }
 
   Future<void> tapKey(WidgetTester tester, String key) async {
@@ -217,7 +222,7 @@ void main() {
     await open(tester);
     expect(find.text('Import notes'), findsOneWidget);
     expect(find.byKey(const ValueKey('import-app-keep')), findsOneWidget);
-    expect(find.textContaining('Right-click a notebook'), findsOneWidget);
+    expect(find.textContaining('Request a copy of your data'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('import-app-keep')));
     await tester.pumpAndSettle();
     expect(find.textContaining('Google Takeout'), findsWidgets);
@@ -232,6 +237,7 @@ void main() {
       tester,
       picks: ['$_evernote/Travel.enex', '$_evernote/Recipes.enex'],
       onShowFolder: (id) => shown = id,
+      evernote: true,
     );
     await tapKey(tester, 'import-choose');
 
@@ -286,6 +292,7 @@ void main() {
         tester,
         picks: ['$_evernote/Travel.enex', '$_evernote/Recipes.enex'],
         onShowFolder: (_) {},
+        evernote: true,
       );
       await tapKey(tester, 'import-choose');
       expect(find.textContaining(preview), findsOneWidget);
@@ -306,7 +313,7 @@ void main() {
   }
 
   testWidgets('importing the same files again adds nothing', (tester) async {
-    await open(tester, picks: ['$_evernote/Recipes.enex']);
+    await open(tester, picks: ['$_evernote/Recipes.enex'], evernote: true);
     await tapKey(tester, 'import-choose');
     await tapKey(tester, 'import-confirm');
     await tapKey(tester, 'import-close');
@@ -314,6 +321,7 @@ void main() {
 
     await tester.tap(find.text('go'));
     await tester.pumpAndSettle();
+    await tapKey(tester, 'import-app-evernote');
     await tapKey(tester, 'import-choose');
     expect(
       find.text('Everything here is already in Kapy Notes'),
@@ -328,6 +336,7 @@ void main() {
     await open(
       tester,
       picks: ['test/fixtures/import/ticktick/TickTick-backup-2026-12-01.csv'],
+      evernote: true,
     );
     await tapKey(tester, 'import-choose');
     expect(find.text('This file isn’t an Evernote export'), findsOneWidget);
@@ -340,6 +349,7 @@ void main() {
     await open(
       tester,
       picks: ['$_evernote/Recipes.enex', '$_evernote/broken.enex'],
+      evernote: true,
     );
     await tapKey(tester, 'import-choose');
     expect(find.text('Part of broken.enex couldn’t be read'), findsOneWidget);
@@ -347,7 +357,7 @@ void main() {
   });
 
   testWidgets('a file cut off before any note says so', (tester) async {
-    await open(tester, picks: ['$_evernote/broken.enex']);
+    await open(tester, picks: ['$_evernote/broken.enex'], evernote: true);
     await tapKey(tester, 'import-choose');
     expect(find.text('broken.enex couldn’t be read'), findsOneWidget);
   });
@@ -446,13 +456,13 @@ void main() {
       await narrow(tester, const Size(1000, 700), 1);
       await open(tester);
       expect(list, findsOneWidget);
-      expect(find.textContaining('Right-click a notebook'), findsOneWidget);
+      expect(find.text('Read from Notes'), findsOneWidget);
       expect(toApps, findsNothing);
     });
   });
 
   testWidgets('while it writes, Stop is the only way out', (tester) async {
-    await open(tester, picks: ['$_evernote/Travel.enex']);
+    await open(tester, picks: ['$_evernote/Travel.enex'], evernote: true);
     await tapKey(tester, 'import-choose');
     await tester.tap(find.byKey(const ValueKey('import-confirm')));
     await tester.pump();
@@ -897,24 +907,30 @@ void main() {
       await tapKey(tester, 'import-choose');
     }
 
-    testWidgets('is offered on every computer, with how to ask Apple', (
-      tester,
-    ) async {
-      for (final platform in [TargetPlatform.windows, TargetPlatform.linux]) {
+    testWidgets('is offered first on every computer and phone, with how to '
+        'ask Apple (KAP-1091)', (tester) async {
+      for (final platform in [
+        TargetPlatform.windows,
+        TargetPlatform.linux,
+        TargetPlatform.android,
+      ]) {
         AppPlatform.debugTargetPlatformOverride = platform;
         expect(importAppsHere(const []).take(3), [
-          ImportApp.evernote,
           ImportApp.appleCopy,
+          ImportApp.evernote,
           ImportApp.keep,
         ]);
       }
-      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
-      expect(importAppsHere(const []).take(4), [
-        ImportApp.evernote,
-        ImportApp.appleNotes,
-        ImportApp.appleCopy,
-        ImportApp.reminders,
-      ]);
+      for (final platform in [TargetPlatform.macOS, TargetPlatform.iOS]) {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        expect(importAppsHere(const []).take(5), [
+          ImportApp.appleNotes,
+          ImportApp.appleCopy,
+          ImportApp.evernote,
+          ImportApp.reminders,
+          ImportApp.keep,
+        ]);
+      }
       AppPlatform.debugTargetPlatformOverride = null;
 
       await open(tester);

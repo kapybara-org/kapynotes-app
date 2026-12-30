@@ -363,8 +363,8 @@ class HowTasksWorksCard extends StatelessWidget {
   final bool floating;
 
   static const _lines = [
-    'Today has one list. New tasks join the end. Do now on a task starts '
-        'it at once.',
+    'Today has one list. New tasks show under Just added first, then join '
+        'the end. Do now on a task starts it at once.',
     'To choose, Tasks shows two at a time. Pick the more important one with '
         '← or →, and the next one comes in.',
     'Your last pick becomes Do now, and earlier picks wait in Up next. Not '

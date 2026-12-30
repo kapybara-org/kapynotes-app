@@ -214,6 +214,50 @@ void main() {
     await quit(tester);
   });
 
+  // KAP-1092: on every computer, a meeting is recorded by hand from ⌘K or
+  // Ctrl+K, without a call or a calendar, and stopped from there.
+  for (final platform in [
+    TargetPlatform.windows,
+    TargetPlatform.linux,
+    TargetPlatform.macOS,
+  ]) {
+    testWidgets('on ${platform.name}, Ctrl+K records a meeting with no call, '
+        'then takes it off the record, back on, and stops it', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final audio = await launch(tester);
+      await until(tester, () => audio.watching);
+      final control = home(tester).meetingControl!;
+      final modifier = platform == TargetPlatform.macOS
+          ? LogicalKeyboardKey.metaLeft
+          : LogicalKeyboardKey.controlLeft;
+
+      Future<void> command(String title) async {
+        await tester.pump(const Duration(seconds: 1));
+        await tester.sendKeyDownEvent(modifier);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+        await tester.sendKeyUpEvent(modifier);
+        await tester.pump(const Duration(milliseconds: 400));
+        final row = find.byKey(ValueKey('command-menu-row-$title'));
+        expect(row, findsOneWidget, reason: title);
+        await tester.tap(row);
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+
+      await command('Record meeting');
+      await until(tester, () => control.recorder.value is InProgress);
+      expect((control.recorder.value as InProgress).call, isNull);
+      await command('Off the record');
+      await until(tester, () => control.recorder.value is OffTheRecord);
+      await command('Resume recording');
+      await until(tester, () => control.recorder.value is! OffTheRecord);
+      expect(control.recorder.value, isA<InProgress>());
+      await command('Stop recording');
+      await until(tester, () => control.recorder.value is! InProgress);
+      await quit(tester);
+    });
+  }
+
   testWidgets("the Mac's Note menu holds the recording's commands, greyed "
       'until one is under way, and Stop and Delete… asks first', (
     tester,
@@ -391,7 +435,7 @@ void main() {
         expect(faces.whereType<ControlWriting>(), isEmpty);
         final ready = (control.face as ControlReady).notes;
         expect(ready.noteId, meetingNotes().single);
-        expect(ready.title, startsWith('Call at '));
+        expect(ready.title, startsWith('Meeting at '));
         expect(
           ready.holds,
           NotesHold.recording,

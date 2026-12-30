@@ -37,7 +37,6 @@ import '../calendar/calendar_details.dart' show CalendarDetails;
 import '../page_taken.dart' show PageTaken, onePage;
 import '../page_toolbar.dart'
     show ActionsRoom, ToolbarActionsRoom, ToolbarCrumb;
-import '../reminders/reminder_time.dart';
 import '../reminders/when_picker.dart' show WhenFor;
 import '../reminders/when_route.dart';
 import '../side_panel.dart';
@@ -671,6 +670,11 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       closeFind(top: true);
       return;
     }
+    _toTop();
+  }
+
+  /// The page back to its top, where the cards are.
+  void _toTop() {
     final scroll = _scroll;
     if (scroll != null && scroll.hasPixels && scroll.pixels > 0) {
       unawaited(
@@ -716,8 +720,13 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     if (id != null) _tasks.noteAdded(id);
     setState(() => _washId = id);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (id != null && _onCard(id)) {
+        _toTop();
+        return;
+      }
       final row = _washKey.currentContext;
-      if (!mounted || (row != null && _inSight(row))) return;
+      if (row != null && _inSight(row)) return;
       if (row != null) {
         unawaited(
           Scrollable.ensureVisible(
@@ -734,6 +743,16 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       Toast.show(context, 'Added to the end of the list');
     });
   }
+
+  /// Whether the card on show holds [id]: a first task is Do now, a second
+  /// one of the pair.
+  bool _onCard(String id) =>
+      !widget.filter.done &&
+      switch (_choice.stage) {
+        DoNowStage(:final item) => item.id == id,
+        PairStage(:final left, :final right) => left.id == id || right.id == id,
+        _ => false,
+      };
 
   /// Whether a row shows whole on screen, above the keyboard and a phone's
   /// add field, so its wash alone says where a new task went.
@@ -1826,6 +1845,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
             label: labelOf(item),
             images: widget.images,
             phone: phone,
+            now: now,
             doneShortcut: doneShortcutLabel,
             onOpen: () => _openSheet(item),
             onNotFinished: () => _tasks.notFinished(item, noteId: _noteId),
@@ -2723,27 +2743,6 @@ class _PhoneRows extends StatelessWidget {
   }
 }
 
-/// A task's time as its row shows it, its day alone when it has no hour
-/// ("Tomorrow"), or null when it has no date.
-String? _listTime(TaskItem item, DateTime now) => switch (item.entry.due) {
-  (:final day, time: final time?) => listWhen(
-    day,
-    time.minute,
-    today: dateOnly(now),
-  ),
-  (:final day, time: null) => reminderDay(day, today: dateOnly(now)),
-  null => null,
-};
-
-/// Whether [item]'s time has gone by with it still open: its hour has
-/// passed, or with no hour its day has. Its time then reads in the danger
-/// colour, as on the calendar.
-bool _overdue(TaskItem item, DateTime now) => switch (item.entry.due) {
-  (:final day, time: final time?) => atMinute(day, time.minute).isBefore(now),
-  (:final day, time: null) => day.isBefore(dateOnly(now)),
-  null => false,
-};
-
 /// Later: how many tasks wait for their day, and the soonest of
 /// those days. A tap opens the note that comes first.
 class _LaterRow extends StatelessWidget {
@@ -3084,7 +3083,7 @@ class _TaskRowState extends State<_TaskRow> {
     final hovered = _hovered && !done && !editing;
     final quiet = TextRole.secondary.inColor(ink.quiet, touch: false);
     final scaler = MediaQuery.textScalerOf(context);
-    final time = done ? null : widget.day ?? _listTime(item, widget.now);
+    final time = done ? null : widget.day ?? taskListTime(item, widget.now);
     final onDoNow = widget.onDoNow;
     final doNowShows =
         onDoNow != null &&
@@ -3122,7 +3121,7 @@ class _TaskRowState extends State<_TaskRow> {
         Text(
           underNote ? '·  $time' : time,
           key: const ValueKey('task-time'),
-          style: _overdue(item, widget.now)
+          style: taskOverdue(item, widget.now)
               ? quiet.copyWith(color: context.palette.desk.overdue)
               : quiet,
         ),
@@ -3684,7 +3683,7 @@ class _PhoneTaskRow extends StatelessWidget {
     final ink = TaskInk.of(context);
     final meta = TextRole.body.inColor(ink.quiet, touch: false);
     final notFinished = item.entry.enteredAt != 0 && !done;
-    final time = done ? null : day ?? _listTime(item, now);
+    final time = done ? null : day ?? taskListTime(item, now);
     final onDoNow = this.onDoNow;
     return Semantics(
       customSemanticsActions: taskMenuSemantics(menu),
@@ -3771,7 +3770,7 @@ class _PhoneTaskRow extends StatelessWidget {
                                   Text(
                                     ownNote ? time : '·  $time',
                                     key: const ValueKey('task-time'),
-                                    style: _overdue(item, now)
+                                    style: taskOverdue(item, now)
                                         ? meta.copyWith(
                                             color: context.palette.desk.overdue,
                                           )

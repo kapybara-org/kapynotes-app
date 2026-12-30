@@ -221,18 +221,26 @@ class TaskCardMeta extends StatelessWidget {
     required this.item,
     required this.label,
     this.added,
+    this.now,
     this.phone = false,
   });
 
   final TaskItem item;
   final String? label;
   final String? added;
+
+  /// The clock its time is read by, as the row's; null leaves the time out.
+  final DateTime? now;
   final bool phone;
 
   @override
   Widget build(BuildContext context) {
     final ink = TaskInk.of(context);
     final words = [?label, ?added].join(' · ');
+    final style = phone
+        ? TextRole.body.inColor(ink.secondary, touch: false)
+        : TextRole.secondary.inColor(ink.secondary, touch: false);
+    final shown = words.isEmpty ? (phone ? 'No note' : '') : words;
     return Row(
       children: [
         if (label != null) ...[
@@ -241,14 +249,20 @@ class TaskCardMeta extends StatelessWidget {
         ],
         Flexible(
           child: Text(
-            words.isEmpty ? (phone ? 'No note' : '') : words,
+            shown,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: phone
-                ? TextRole.body.inColor(ink.secondary, touch: false)
-                : TextRole.secondary.inColor(ink.secondary, touch: false),
+            style: style,
           ),
         ),
+        if (now case final now?)
+          ...taskCardTime(
+            context,
+            item,
+            now,
+            style,
+            afterNote: shown.isNotEmpty,
+          ),
         if (item.entry.enteredAt != 0) ...[
           const SizedBox(width: 6),
           KapyIcon(KapyIcons.undoRounded, size: 14, color: ink.quiet),
@@ -350,6 +364,7 @@ class _TaskPairCardState extends State<TaskPairCard> {
         item: pair.left,
         label: widget.labelOf(pair.left),
         added: _added(pair.left, joined: false),
+        now: widget.now,
         phone: phone,
       ),
       keyLabel: widget.keysWork ? '←' : null,
@@ -367,6 +382,7 @@ class _TaskPairCardState extends State<TaskPairCard> {
         item: pair.right,
         label: widget.labelOf(pair.right),
         added: _added(pair.right, joined: pair.joined),
+        now: widget.now,
         phone: phone,
       ),
       keyLabel: widget.keysWork ? '→' : null,
@@ -1135,11 +1151,15 @@ class TaskDoNowCard extends StatelessWidget {
     this.onMenu,
     this.images,
     this.doneShortcut,
+    required this.now,
     this.phone = false,
   });
 
   final TaskItem item;
   final String? label;
+
+  /// The clock its time is read by, as the row's in Up next.
+  final DateTime now;
   final VoidCallback onOpen;
   final VoidCallback onNotFinished;
 
@@ -1157,6 +1177,9 @@ class TaskDoNowCard extends StatelessWidget {
     final ink = TaskInk.of(context);
     final details = item.details;
     final label = this.label;
+    final noteStyle = phone
+        ? TextRole.body.inColor(ink.quiet, line: 16, touch: false)
+        : TextRole.secondary.inColor(ink.quiet, touch: false);
     final notFinished = TaskButton(
       key: const ValueKey('tasks-not-finished'),
       semantics: 'Not finished',
@@ -1271,10 +1294,15 @@ class TaskDoNowCard extends StatelessWidget {
                   label ?? (phone ? 'No note' : ''),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: phone
-                      ? TextRole.body.inColor(ink.quiet, line: 16, touch: false)
-                      : TextRole.secondary.inColor(ink.quiet, touch: false),
+                  style: noteStyle,
                 ),
+              ),
+              ...taskCardTime(
+                context,
+                item,
+                now,
+                noteStyle,
+                afterNote: label != null || phone,
               ),
             ],
           ),

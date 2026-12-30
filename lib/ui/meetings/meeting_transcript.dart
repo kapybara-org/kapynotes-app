@@ -237,7 +237,12 @@ class _MeetingTranscriptState extends State<MeetingTranscript> {
                 radius: SidePanelHeader.button.radius,
                 onPressed: () => unawaited(
                   Clipboard.setData(
-                    ClipboardData(text: meetingScript(segments)),
+                    ClipboardData(
+                      text: meetingScript(
+                        segments,
+                        time: (ms) => meetingSoundAt(ref, ms),
+                      ),
+                    ),
                   ),
                 ),
                 icon: const KapyIcon(KapyIcons.copyRounded, size: 16),
@@ -361,16 +366,17 @@ class _MeetingTranscriptState extends State<MeetingTranscript> {
       case _Sound.here:
         return ListenableBuilder(
           listenable: _player,
-          builder: (context, _) => _PlayerRow(player: _player),
+          builder: (context, _) => _PlayerRow(player: _player, ref: widget.ref),
         );
     }
   }
 }
 
 class _PlayerRow extends StatelessWidget {
-  const _PlayerRow({required this.player});
+  const _PlayerRow({required this.player, required this.ref});
 
   final MeetingPlayer player;
+  final NoteMeetingRef ref;
 
   static const _speeds = [1.0, 1.5, 2.0];
 
@@ -378,89 +384,102 @@ class _PlayerRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final playing = player.playing;
-    final length = player.lengthMs;
+    // Beside the sound, the sound's own time: a stretch off the record isn't
+    // in it, and the bar and the clock go on past it where the sound does.
+    final length = meetingSoundMs(ref);
     final touch = !AppPlatform.hasPointer;
     return ValueListenableBuilder<int>(
       valueListenable: player.position,
-      builder: (context, position, _) => Row(
-        spacing: 10,
-        children: [
-          IconButton.filled(
-            key: const ValueKey('meeting-play'),
-            tooltip: playing ? 'Pause' : 'Play',
-            iconSize: 16,
-            constraints: BoxConstraints.tight(Size.square(touch ? 44 : 32)),
-            padding: EdgeInsets.zero,
-            onPressed: () =>
-                unawaited(playing ? player.pause() : player.play()),
-            icon: KapyIcon(
-              playing ? KapyIcons.pauseRounded : KapyIcons.playRounded,
-              size: 16,
+      builder: (context, at, _) {
+        // A file a little longer than the note says never reads past it.
+        final place = meetingSoundAt(ref, at).clamp(0, length);
+        return Row(
+          spacing: 10,
+          children: [
+            IconButton.filled(
+              key: const ValueKey('meeting-play'),
+              tooltip: playing ? 'Pause' : 'Play',
+              iconSize: 16,
+              constraints: BoxConstraints.tight(Size.square(touch ? 44 : 32)),
+              padding: EdgeInsets.zero,
+              onPressed: () =>
+                  unawaited(playing ? player.pause() : player.play()),
+              icon: KapyIcon(
+                playing ? KapyIcons.pauseRounded : KapyIcons.playRounded,
+                size: 16,
+              ),
             ),
-          ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              spacing: 4,
-              children: [
-                LayoutBuilder(
-                  builder: (context, box) {
-                    void seekTo(double dx) => unawaited(
-                      player.seek((dx / box.maxWidth * length).round()),
-                    );
-                    return GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTapDown: (d) => seekTo(d.localPosition.dx),
-                      onHorizontalDragUpdate: (d) => seekTo(d.localPosition.dx),
-                      child: SizedBox(
-                        height: 16,
-                        child: Center(
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(2),
-                            child: LinearProgressIndicator(
-                              value: length == 0 ? 0 : position / length,
-                              minHeight: 4,
-                              backgroundColor: palette.controlBackground,
-                              color: palette.textSecondary,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                spacing: 4,
+                children: [
+                  LayoutBuilder(
+                    builder: (context, box) {
+                      void seekTo(double dx) => unawaited(
+                        player.seek(
+                          meetingAtSound(
+                            ref,
+                            (dx / box.maxWidth * length).round(),
+                          ),
+                        ),
+                      );
+                      return GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTapDown: (d) => seekTo(d.localPosition.dx),
+                        onHorizontalDragUpdate: (d) =>
+                            seekTo(d.localPosition.dx),
+                        child: SizedBox(
+                          height: 16,
+                          child: Center(
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(2),
+                              child: LinearProgressIndicator(
+                                value: length == 0 ? 0 : place / length,
+                                minHeight: 4,
+                                backgroundColor: palette.controlBackground,
+                                color: palette.textSecondary,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    );
-                  },
-                ),
-                Text(
-                  '${meetingClock(position)} of ${meetingClock(length)}',
-                  style: chromeStyle(
-                    size: 12,
-                    line: 16,
-                    weight: AppWeight.regular,
-                    color: palette.textSecondary,
-                    tabular: true,
+                      );
+                    },
                   ),
-                ),
-              ],
+                  Text(
+                    '${meetingClock(place)} of ${meetingClock(length)}',
+                    style: chromeStyle(
+                      size: 12,
+                      line: 16,
+                      weight: AppWeight.regular,
+                      color: palette.textSecondary,
+                      tabular: true,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          TextButton(
-            key: const ValueKey('meeting-speed'),
-            onPressed: () {
-              final next =
-                  _speeds[(_speeds.indexOf(player.speed) + 1) % _speeds.length];
-              unawaited(player.setSpeed(next));
-            },
-            style: TextButton.styleFrom(
-              minimumSize: const Size(36, 28),
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            TextButton(
+              key: const ValueKey('meeting-speed'),
+              onPressed: () {
+                final next =
+                    _speeds[(_speeds.indexOf(player.speed) + 1) %
+                        _speeds.length];
+                unawaited(player.setSpeed(next));
+              },
+              style: TextButton.styleFrom(
+                minimumSize: const Size(36, 28),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Text(
+                '${player.speed == player.speed.roundToDouble() ? player.speed.round() : player.speed}×',
+              ),
             ),
-            child: Text(
-              '${player.speed == player.speed.roundToDouble() ? player.speed.round() : player.speed}×',
-            ),
-          ),
-        ],
-      ),
+          ],
+        );
+      },
     );
   }
 }

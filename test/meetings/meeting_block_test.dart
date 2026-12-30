@@ -5,6 +5,7 @@ import 'dart:ui' show PointerDeviceKind;
 
 import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart' show SystemChannels;
 import 'package:kapy_notes/audio/voice_player.dart';
 import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -12,6 +13,7 @@ import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/meetings/meeting_folder.dart';
 import 'package:kapy_notes/meetings/meeting_player.dart';
+import 'package:kapy_notes/meetings/meeting_timeline.dart';
 import 'package:kapy_notes/ui/meetings/meeting_block.dart';
 import 'package:kapy_notes/ui/meetings/meeting_transcript.dart';
 import 'package:material_ui/material_ui.dart';
@@ -38,6 +40,7 @@ NoteMeetingRef _ref({
   bool stoppedQuiet = false,
   String? language,
   int? soundUntil,
+  int durationMs = 42 * 60000 + 10000,
 }) => NoteMeetingRef(
   stoppedQuiet: stoppedQuiet,
   language: language,
@@ -46,7 +49,7 @@ NoteMeetingRef _ref({
   hash: 'meeting-20270108T101500-a9ee088e',
   key: Uint8List(32),
   startedAt: DateTime(2027, 1, 8, 10, 15).millisecondsSinceEpoch,
-  durationMs: 42 * 60000 + 10000,
+  durationMs: durationMs,
   stage: stage,
   gaps: const [(20343, 8483)],
   device: device,
@@ -555,6 +558,46 @@ void main() {
       expect(opened.transcripts, [('n', null)]);
     });
 
+    testWidgets('says how long the sound is, without the time off the '
+        'record (KAP-1092)', (tester) async {
+      final half = NoteMeetingRef(
+        offset: 0,
+        hash: 'meeting-20270108T101500-a9ee088e',
+        key: Uint8List(32),
+        startedAt: DateTime(2027, 1, 8, 10, 15).millisecondsSinceEpoch,
+        durationMs: 30 * 60000,
+        stage: MeetingNoteStage.done,
+        gaps: const [(5 * 60000, 20 * 60000)],
+        device: _device,
+      );
+      expect(meetingSoundMs(half), 10 * 60000);
+      await pump(
+        tester,
+        MeetingRecordedChip(ref: half, noteId: 'n', phone: false),
+      );
+      expect(find.text('Recording · 10 min'), findsOneWidget);
+    });
+
+    test('a time after the start reads as a time into the sound, and back; '
+        'the export\'s stamps are the sound\'s (KAP-1092)', () {
+      final ref = _ref(durationMs: 58730, outline: _outline);
+      expect(meetingSoundAt(ref, 4500), 4500);
+      expect(meetingSoundAt(ref, 20343), 20343);
+      // Nothing was recorded from 20.3 s for 8.5 s: there, the sound goes on.
+      expect(meetingSoundAt(ref, 25000), 20343);
+      expect(meetingSoundAt(ref, 30110), 30110 - 8483);
+      expect(meetingAtSound(ref, 4500), 4500);
+      expect(meetingAtSound(ref, 20343), 28826);
+      expect(meetingAtSound(ref, 30110 - 8483), 30110);
+      final markdown = meetingMarkdown(ref);
+      expect(markdown, contains('[0:21] The others: Agreed.'));
+      expect(markdown, contains('[0:20] Not recorded · 8 sec'));
+      expect(
+        meetingMarkdown(_ref(outline: _outline)),
+        contains('- [15:51] Launch on Fri 22 Jan, not the 15th'),
+      );
+    });
+
     test('due days read as a person says them', () {
       final today = DateTime(2027, 1, 8);
       expect(meetingDue('2027-01-08', today), 'Today');
@@ -677,10 +720,13 @@ void main() {
       });
     });
 
-    testWidgets('plays from a line, in meeting time', (tester) async {
-      await pump(tester, panel(_ref(), tracks: tracks()));
+    testWidgets('plays from a line, in meeting time; beside the sound, the '
+        'sound\'s own length and place, the stretch nothing was recorded '
+        'left out (KAP-1092)', (tester) async {
+      await pump(tester, panel(_ref(durationMs: 58730), tracks: tracks()));
       await tester.pumpAndSettle();
-      expect(find.text('0:00 of 0:58'), findsOneWidget);
+      // 58.7 s of meeting, 50 s of sound: 8.5 s weren't recorded.
+      expect(find.text('0:00 of 0:50'), findsOneWidget);
       await tester.tap(find.text('Agreed. I’ll confirm with them on Monday.'));
       await tester.pump();
       expect(backend.plays, 1);
@@ -688,11 +734,58 @@ void main() {
         backend.seeks.last,
         const Duration(milliseconds: 20096 + 30110 - 28826),
       );
+      // The line said 30.1 s into the meeting is 21.4 s into the sound.
+      expect(find.text('0:21 of 0:50'), findsOneWidget);
       backend.positionController.add(
-        const Duration(milliseconds: 20096 + 2000),
+        const Duration(milliseconds: 20096 + 3000),
       );
       await tester.pump();
-      expect(find.text('0:30 of 0:58'), findsOneWidget);
+      await tester.pump();
+      // 23 s into the sound, 31.8 s into the meeting: the place goes on past
+      // the join where the sound does, with no jump.
+      expect(find.text('0:23 of 0:50'), findsOneWidget);
+      // A file a little longer than the note says stops at its length.
+      backend.positionController.add(const Duration(milliseconds: 52000));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('0:50 of 0:50'), findsOneWidget);
+
+      // Halfway along the bar is halfway through the sound: 25.1 s, past
+      // the join, 33.6 s into the meeting.
+      final bar = find.byType(LinearProgressIndicator);
+      await tester.tapAt(tester.getCenter(bar));
+      await tester.pump();
+      expect(
+        backend.seeks.last,
+        const Duration(milliseconds: 25124 + 8483 - 28826 + 20096),
+      );
+    });
+
+    testWidgets('Copy what was said stamps each line in the sound\'s time, '
+        'as the player shows it (KAP-1092)', (tester) async {
+      final copied = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied.add((call.arguments as Map)['text'] as String);
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      await pump(tester, panel(_ref(durationMs: 58730), tracks: tracks()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('meeting-transcript-copy')));
+      await tester.pump();
+      // Said 30.1 s into the meeting, after 8.5 s off the record.
+      expect(copied.single, contains('[0:21] The others: Agreed.'));
+      expect(copied.single, contains('[0:04] The others: Morning'));
     });
 
     testWidgets('opened at a moment, it starts there', (tester) async {

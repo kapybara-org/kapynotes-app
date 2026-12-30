@@ -10,6 +10,8 @@ import 'package:kapy_notes/core/system_shutdown.dart';
 import 'package:kapy_notes/core/window_chrome.dart';
 import 'package:kapy_notes/core/window_pin.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
+import 'package:kapy_notes/meetings/meeting_audio.dart';
+import 'package:kapy_notes/meetings/meeting_recorder.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 
@@ -451,6 +453,51 @@ void main() {
     await settle();
 
     expect(tray.calls, contains('destroy'));
+  });
+
+  test('the tray menu offers the meeting recording as it stands: Record '
+      'Meeting, then Off the Record and Stop Recording (KAP-1092)', () async {
+    await startWithoutTray();
+    prefs.keepRunningInBackground = true;
+    await settle();
+    List<Object?> labels() => [
+      for (final item
+          in ((tray.lastArguments['setContextMenu'] as Map)['menu']
+                  as Map)['items']
+              as List)
+        (item as Map)['label'],
+    ];
+    expect(labels(), isNot(contains('Record Meeting')));
+
+    final recorder = ValueNotifier<MeetingRecorderState>(const NotRecording());
+    addTearDown(recorder.dispose);
+    integration.showRecording(
+      recorder,
+      record: () {},
+      offTheRecord: () {},
+      stop: () {},
+    );
+    await settle();
+    expect(labels(), contains('Record Meeting'));
+
+    final recording = Recording(
+      call: null,
+      startedAt: DateTime(2026, 12, 30, 10),
+      hearing: MeetingHearing.roomOnly,
+    );
+    recorder.value = recording;
+    await settle();
+    expect(labels(), containsAll(['Off the Record', 'Stop Recording']));
+    expect(labels(), isNot(contains('Record Meeting')));
+
+    recorder.value = recording.offTheRecord;
+    await settle();
+    expect(labels(), contains('Resume Recording'));
+
+    recorder.value = const Ended(EndReason.stopped, null);
+    await settle();
+    expect(labels(), contains('Record Meeting'));
+    expect(labels(), isNot(contains('Stop Recording')));
   });
 
   test('a close is a hide only while the app is set to stay', () async {

@@ -6,6 +6,7 @@ import '../../data/task_board.dart';
 import '../../data/task_repeat.dart';
 import '../checklist_pie.dart';
 import '../reminders/reminder_notices.dart';
+import '../reminders/reminder_time.dart';
 import '../../sync/spaces.dart';
 import '../tag_colours.dart';
 
@@ -105,6 +106,56 @@ class TaskDetailsIcon extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A task's time as its row shows it, its day alone when it has no hour
+/// ("Tomorrow"), or null when it has no date.
+String? taskListTime(TaskItem item, DateTime now) => switch (item.entry.due) {
+  (:final day, time: final time?) => listWhen(
+    day,
+    time.minute,
+    today: dateOnly(now),
+  ),
+  (:final day, time: null) => reminderDay(day, today: dateOnly(now)),
+  null => null,
+};
+
+/// Whether [item]'s time has gone by with it still open: its hour has
+/// passed, or with no hour its day has. Its time then reads in the danger
+/// colour, as on the calendar.
+bool taskOverdue(TaskItem item, DateTime now) => switch (item.entry.due) {
+  (:final day, time: final time?) => atMinute(day, time.minute).isBefore(now),
+  (:final day, time: null) => day.isBefore(dateOnly(now)),
+  null => false,
+};
+
+/// An open task's time on a card's quiet line, as its row in Up next says
+/// it: after the note, in the line's [style], the danger colour once it has
+/// gone by, then the repeat mark. Nothing for a task with no date.
+List<Widget> taskCardTime(
+  BuildContext context,
+  TaskItem item,
+  DateTime now,
+  TextStyle style, {
+  required bool afterNote,
+}) {
+  final time = item.line.done ? null : taskListTime(item, now);
+  if (time == null) return const [];
+  return [
+    if (afterNote) const SizedBox(width: 6),
+    Text(
+      afterNote ? '·  $time' : time,
+      key: const ValueKey('task-card-time'),
+      maxLines: 1,
+      style: taskOverdue(item, now)
+          ? style.copyWith(color: context.palette.desk.overdue)
+          : style,
+    ),
+    if (item.entry.repeating case final rule?) ...[
+      const SizedBox(width: 4),
+      RepeatMark(rule: rule, color: style.color!),
+    ],
+  ];
 }
 
 /// The repeat mark: 14 px, right after a task's time, in the time's own

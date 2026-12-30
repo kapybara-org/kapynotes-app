@@ -33,6 +33,16 @@ List<Note> taskPickerNotes(
   ];
 }
 
+/// Where a window's Add row starts its +, in from the row's edge, so the
+/// stroke falls on the Calendar sidebar's inner edge (KAP-1094).
+const double taskComposerStart = 8;
+
+/// The + of a window's Add row.
+const double taskComposerMark = 16;
+
+/// Where a window's Add row starts its words, in from [taskComposerStart].
+double get taskComposerIndent => AppPlatform.hasPointer ? 30 : 36;
+
 /// Adding a task (Phone 2, Desktop 3): the words, and under them, while it
 /// is being written, a quiet Description line, then When, the note it goes
 /// into, and Add. Return in either field adds and keeps the composer for the
@@ -197,7 +207,7 @@ class TaskComposer extends StatelessWidget {
         decoration: _bare('Description', quiet, ink),
       ),
     );
-    Widget picker(double maxWidth) => _NotePicker(
+    Widget picker(double maxWidth, {bool boxed = true}) => _NotePicker(
       fields: [(focus, controller), (descriptionFocus, description)],
       target: target,
       labelOf: labelOf,
@@ -207,6 +217,7 @@ class TaskComposer extends StatelessWidget {
       chevron: true,
       phone: phone,
       maxWidth: maxWidth,
+      boxed: boxed,
     );
     final time = this.time;
     final when = Builder(
@@ -305,12 +316,12 @@ class TaskComposer extends StatelessWidget {
             ],
           );
         }
-        final indent = AppPlatform.hasPointer ? 26.0 : 28.0;
+        final indent = taskComposerIndent;
         return Container(
           key: const ValueKey('tasks-add-row'),
-          constraints: const BoxConstraints(minHeight: 42),
+          constraints: const BoxConstraints(minHeight: 40),
           padding: EdgeInsets.fromLTRB(
-            AppPlatform.hasPointer ? 12 : 16,
+            taskComposerStart,
             open ? 11 : 0,
             8,
             open ? 8 : 0,
@@ -337,62 +348,96 @@ class TaskComposer extends StatelessWidget {
                         width: AppHairline.of(context),
                       ),
                     ),
-          // Closed, its words and its note sit in the middle of the row.
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
+          // Closed, its words and its note sit in the middle of the row; in
+          // a row too narrow for both, the note goes under the words.
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final under =
+                  !open &&
+                  box.maxWidth <
+                      MediaQuery.textScalerOf(context).scale(_besideLeast);
+              // At rest the note is words alone; its tile comes under the
+              // pointer, and once the row is in use.
+              final resting = picker(
+                under
+                    ? math.max(0.0, box.maxWidth - indent + _pickerInset)
+                    : 200,
+                boxed: false,
+              );
+              return Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  KapyIcon(
-                    KapyIcons.addRounded,
-                    size: 16,
-                    color: focused ? ink.sage : ink.quiet,
-                  ),
-                  SizedBox(width: indent - 16),
-                  Expanded(child: title),
-                  if (!open) ...[
-                    const SizedBox(width: 8),
-                    picker(200),
-                    if (shortcut != null) ...[
-                      const SizedBox(width: 10),
-                      TaskKey(shortcut!),
+                  Row(
+                    children: [
+                      KapyIcon(
+                        KapyIcons.addRounded,
+                        size: taskComposerMark,
+                        color: focused ? ink.sage : ink.quiet,
+                      ),
+                      SizedBox(width: indent - taskComposerMark),
+                      Expanded(child: title),
+                      if (!open && !under) ...[
+                        const SizedBox(width: 8),
+                        resting,
+                        if (shortcut != null) ...[
+                          const SizedBox(width: 10),
+                          TaskKey(shortcut!),
+                        ],
+                      ],
                     ],
+                  ),
+                  if (under)
+                    Padding(
+                      padding: EdgeInsets.only(
+                        left: indent - _pickerInset,
+                        bottom: 6,
+                      ),
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: resting,
+                      ),
+                    ),
+                  if (open) ...[
+                    Padding(
+                      padding: EdgeInsets.only(left: indent, top: 6, bottom: 8),
+                      child: details,
+                    ),
+                    Padding(
+                      padding: EdgeInsets.only(left: indent - 2),
+                      // Narrow, Do now leaves its chord to ↵ Add's side.
+                      child: LayoutBuilder(
+                        builder: (context, box) => Row(
+                          children: [
+                            when,
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: picker(200),
+                              ),
+                            ),
+                            ?doNow(chord: box.maxWidth >= 480),
+                            add,
+                          ],
+                        ),
+                      ),
+                    ),
                   ],
                 ],
-              ),
-              if (open) ...[
-                Padding(
-                  padding: EdgeInsets.only(left: indent, top: 6, bottom: 8),
-                  child: details,
-                ),
-                Padding(
-                  padding: EdgeInsets.only(left: indent - 2),
-                  // Narrow, Do now leaves its chord to ↵ Add's side.
-                  child: LayoutBuilder(
-                    builder: (context, box) => Row(
-                      children: [
-                        when,
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Align(
-                            alignment: AlignmentDirectional.centerStart,
-                            child: picker(200),
-                          ),
-                        ),
-                        ?doNow(chord: box.maxWidth >= 480),
-                        add,
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ],
+              );
+            },
           ),
         );
       },
     );
   }
+
+  /// The narrowest a window's closed row keeps its note beside its words.
+  static const double _besideLeast = 200;
+
+  /// How far a note chip's swatch sits in from its tile's edge.
+  static const double _pickerInset = 9;
 }
 
 /// When, on the composer: an outlined chip until a time is chosen, then
@@ -702,8 +747,14 @@ class _NotePicker extends StatefulWidget {
     required this.chevron,
     required this.phone,
     required this.maxWidth,
+    this.boxed = true,
     this.onPicking,
   });
+
+  /// Whether its tile shows when the pointer isn't over it: not on a
+  /// window's Add row at rest, where it is its words alone unless
+  /// Increase contrast is on.
+  final bool boxed;
 
   /// Told when the menu opens and closes.
   final ValueChanged<bool>? onPicking;
@@ -732,6 +783,7 @@ class _NotePickerState extends State<_NotePicker> {
   /// on a desktop already took it away by the time the menu opens.
   (FocusNode, TextEditingController)? _held;
   bool _pressed = false;
+  bool _hovered = false;
 
   (FocusNode, TextEditingController)? _focused() {
     for (final field in widget.fields) {
@@ -745,6 +797,9 @@ class _NotePickerState extends State<_NotePicker> {
     final ink = TaskInk.of(context);
     final target = widget.target;
     final radius = widget.phone ? 7.0 : AppRadii.pill;
+    // Increase contrast keeps every control's edge in sight, at rest too.
+    final edge = taskContrastEdge(context, radius);
+    final boxed = widget.boxed || _hovered || edge != null;
     return Tooltip(
       message: 'Add to a note',
       child: Listener(
@@ -756,6 +811,7 @@ class _NotePickerState extends State<_NotePicker> {
           key: const ValueKey('tasks-note-picker'),
           canRequestFocus: false,
           borderRadius: BorderRadius.circular(radius),
+          onHover: (on) => setState(() => _hovered = on),
           onTap: () => _open(context),
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: widget.phone ? 44 : 28),
@@ -768,14 +824,14 @@ class _NotePickerState extends State<_NotePicker> {
                   maxWidth: widget.maxWidth,
                 ),
                 padding: EdgeInsets.only(
-                  left: widget.phone ? 10 : 9,
+                  left: widget.phone ? 10 : TaskComposer._pickerInset,
                   right: widget.phone ? 10 : 8,
                 ),
                 decoration: BoxDecoration(
-                  color: ink.fill,
+                  color: boxed ? ink.fill : null,
                   borderRadius: BorderRadius.circular(radius),
                 ),
-                foregroundDecoration: taskContrastEdge(context, radius),
+                foregroundDecoration: edge,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
