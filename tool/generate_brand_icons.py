@@ -149,6 +149,9 @@ def windows() -> None:
     small = Image.new("RGBA", (side, side), (0, 0, 0, 0))
     small.alpha_composite(render(family("windows-linux", side - 2 * inset), side - 2 * inset), (inset, inset))
     save(small, "packaging/windows/wizard-small.png")
+    # The tall panel's mark, at the 230 px generate_windows_installer_art.swift
+    # draws it, so the Mac script never shrinks a bigger bitmap. Not committed.
+    save(render("windows-linux", 230), "build/branding/installer-mark.png")
 
     msix = ROOT / "packaging/windows/msix/Assets"
     for old in msix.glob("*.png"):

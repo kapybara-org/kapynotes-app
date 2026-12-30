@@ -29,4 +29,5 @@ The app reads the four `app-*` SVGs once before its first frame
 
 The disk image's background and the Windows installer's tall panel are drawn
 separately by `tool/generate_dmg_background.swift` and
-`tool/generate_windows_installer_art.swift`, on a Mac.
+`tool/generate_windows_installer_art.swift`, on a Mac. Run the generator first:
+the installer panel reads its mark from `build/branding/installer-mark.png`.

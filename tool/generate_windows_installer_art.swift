@@ -23,6 +23,9 @@ import UniformTypeIdentifiers
 //                      tool/generate_brand_icons.py draws that one from the
 //                      icon masters
 //
+// The panel's mark is drawn 230 px tall, and generate_brand_icons.py renders it
+// at exactly that size from its master into build/branding/, so run that first.
+//
 // The panel is drawn at the largest size Inno asks for, its 250% DPI size,
 // and it scales it down for everything below that. The palette is the disk image's,
 // so the two downloads read as the same product.
@@ -31,7 +34,7 @@ private let fileManager = FileManager.default
 private let root = URL(fileURLWithPath: fileManager.currentDirectoryPath)
 private let outputDirectory = root.appendingPathComponent("packaging/windows")
 private let fontURL = root.appendingPathComponent("assets/fonts/OdinRounded-Bold.otf")
-private let markURL = root.appendingPathComponent("linux/runner/resources/icons/512.png")
+private let markURL = root.appendingPathComponent("build/branding/installer-mark.png")
 
 /// The waving Kapy is artwork, and artwork lives in the other repository —
 /// `assets/` carries only what the app itself ships, and its mascot frames are
@@ -55,7 +58,7 @@ guard CTFontManagerRegisterFontsForURL(fontURL as CFURL, .process, nil) else {
   fatalError("Could not register \(fontURL.lastPathComponent)")
 }
 guard let mark = NSImage(contentsOf: markURL) else {
-  fatalError("Could not load \(markURL.path)")
+  fatalError("Could not load \(markURL.path). Run python3 tool/generate_brand_icons.py first.")
 }
 guard let mascotURL = mascotCandidates
   .map({ root.appendingPathComponent($0).standardizedFileURL })
