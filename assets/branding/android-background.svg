@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+<g id="background" transform="translate(18 18) scale(0.0703125)">
+  <defs>
+    <linearGradient id="lake" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="1024">
+      <stop offset="0%" stop-color="#E5F6FA"/>
+      <stop offset="29%" stop-color="#F1FAF9"/>
+      <stop offset="51%" stop-color="#FFFCF3"/>
+      <stop offset="70.4%" stop-color="#F9ECD4"/>
+      <stop offset="70.4%" stop-color="#76BFB9"/>
+      <stop offset="84%" stop-color="#B8E3DD"/>
+      <stop offset="100%" stop-color="#ECF8F8"/>
+    </linearGradient>
+  </defs>
+  <rect x="-256" y="-256" width="1536" height="1536" fill="url(#lake)"/>
+  <path d="M101 782Q153 777 263 783 M768 788Q840 781 935 786 M282 835Q371 827 515 834 M627 878Q691 873 773 877" fill="none" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round" opacity=".78"/>
+</g>
+</svg>

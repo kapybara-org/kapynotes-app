@@ -4,7 +4,7 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-// Draws the two pictures Inno Setup puts in the Windows installer, so the
+// Draws the tall picture Inno Setup puts in the Windows installer, so the
 // wizard wears the app's own mark rather than Inno's default artwork.
 //
 //   swift tool/generate_windows_installer_art.swift
@@ -19,17 +19,22 @@ import UniformTypeIdentifiers
 //                      page — and of the Welcome page, for anyone who turns
 //                      that back on with DisableWelcomePage=no
 //   wizard-small.png   the mark in the top right of every other page, which
-//                      is the one most of an install is spent looking at
+//                      is the one most of an install is spent looking at;
+//                      tool/generate_brand_icons.py draws that one from the
+//                      icon masters
 //
-// Both are drawn at the largest size Inno asks for, its 250% DPI sizes, and it
-// scales them down for everything below that. The palette is the disk image's,
+// The panel's mark is drawn 230 px tall, and generate_brand_icons.py renders it
+// at exactly that size from its master into build/branding/, so run that first.
+//
+// The panel is drawn at the largest size Inno asks for, its 250% DPI size,
+// and it scales it down for everything below that. The palette is the disk image's,
 // so the two downloads read as the same product.
 
 private let fileManager = FileManager.default
 private let root = URL(fileURLWithPath: fileManager.currentDirectoryPath)
 private let outputDirectory = root.appendingPathComponent("packaging/windows")
 private let fontURL = root.appendingPathComponent("assets/fonts/OdinRounded-Bold.otf")
-private let markURL = root.appendingPathComponent("assets/branding/kapynotes_mark_soft.png")
+private let markURL = root.appendingPathComponent("build/branding/installer-mark.png")
 
 /// The waving Kapy is artwork, and artwork lives in the other repository —
 /// `assets/` carries only what the app itself ships, and its mascot frames are
@@ -44,8 +49,6 @@ private let mascotCandidates = [
 
 /// Inno's image areas at 250% DPI. Anything smaller it scales this down to.
 private let banner = NSSize(width: 534, height: 1022)
-private let smallSide = 159
-private let smallMarkInsetRatio: CGFloat = 0.14
 
 private let cream = NSColor(srgbRed: 1.0, green: 0.973, blue: 0.933, alpha: 1)
 private let terracottaTop = NSColor(srgbRed: 0.945, green: 0.573, blue: 0.404, alpha: 1)
@@ -55,7 +58,7 @@ guard CTFontManagerRegisterFontsForURL(fontURL as CFURL, .process, nil) else {
   fatalError("Could not register \(fontURL.lastPathComponent)")
 }
 guard let mark = NSImage(contentsOf: markURL) else {
-  fatalError("Could not load \(markURL.path)")
+  fatalError("Could not load \(markURL.path). Run python3 tool/generate_brand_icons.py first.")
 }
 guard let mascotURL = mascotCandidates
   .map({ root.appendingPathComponent($0).standardizedFileURL })
@@ -224,29 +227,4 @@ write(
   to: outputDirectory.appendingPathComponent("wizard-image.png")
 )
 
-// Transparent, because it sits on the wizard's own header rather than on
-// anything this draws — the soft corners have to show what is behind them.
-// Inno anchors the whole image control at the window's top-right edge, so the
-// mark needs its own even inset or it looks jammed against that edge despite
-// being mathematically centred inside the control.
-write(
-  png(width: smallSide, height: smallSide, opaque: false) {
-    let inset = CGFloat(smallSide) * smallMarkInsetRatio
-    mark.draw(
-      in: NSRect(
-        x: inset,
-        y: inset,
-        width: CGFloat(smallSide) - (inset * 2),
-        height: CGFloat(smallSide) - (inset * 2)
-      ),
-      from: NSRect(origin: .zero, size: mark.size),
-      operation: .sourceOver,
-      fraction: 1,
-      respectFlipped: false,
-      hints: [.interpolation: NSImageInterpolation.high]
-    )
-  },
-  to: outputDirectory.appendingPathComponent("wizard-small.png")
-)
-
-print("Wrote packaging/windows/wizard-image.png and wizard-small.png")
+print("Wrote packaging/windows/wizard-image.png")

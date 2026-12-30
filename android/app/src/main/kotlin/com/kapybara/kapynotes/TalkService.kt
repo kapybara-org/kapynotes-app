@@ -201,10 +201,11 @@ class TalkService : Service() {
             val size = 288
             val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
-            canvas.drawColor(ContextCompat.getColor(context, R.color.ic_launcher_background))
-            ContextCompat.getDrawable(context, R.mipmap.ic_launcher_foreground)?.apply {
-                setBounds(0, 0, size, size)
-                draw(canvas)
+            for (layer in intArrayOf(R.mipmap.ic_launcher_background, R.mipmap.ic_launcher_foreground)) {
+                ContextCompat.getDrawable(context, layer)?.apply {
+                    setBounds(0, 0, size, size)
+                    draw(canvas)
+                }
             }
             return IconCompat.createWithAdaptiveBitmap(bitmap).also { face = it }
         }

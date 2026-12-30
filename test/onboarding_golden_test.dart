@@ -47,17 +47,9 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// The mark is decoded at the size it is drawn, a cache entry of its own.
+  /// The app reads its marks before its first frame, which a test skips.
   Future<void> warmMarks(WidgetTester tester) async {
-    await tester.runAsync(
-      () => Future.wait([
-        for (final image in tester.widgetList<Image>(find.byType(Image)))
-          if (image.image case ResizeImage(
-            imageProvider: AssetImage(assetName: AppLogo.assetPath),
-          ))
-            precacheImage(image.image, tester.element(find.byWidget(image))),
-      ]),
-    );
+    await tester.runAsync(BrandMark.ready);
     await tester.pumpAndSettle();
   }
 

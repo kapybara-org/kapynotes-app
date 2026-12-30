@@ -602,19 +602,11 @@ void pinCovers() {
   walk(null);
 }
 
-/// The mark is decoded at the size it is drawn, which is a cache entry of
-/// its own: warming the asset itself leaves the first image to draw it
-/// without one, and so an image that depends on which test ran before.
+/// The app reads its marks before its first frame; a test pumps the app
+/// without main, so it reads them here, or the first test to draw one
+/// would draw an empty square.
 Future<void> warmAppLogo(WidgetTester tester) async {
-  await tester.runAsync(
-    () => Future.wait([
-      for (final image in tester.widgetList<Image>(find.byType(Image)))
-        if (image.image case ResizeImage(
-          imageProvider: AssetImage(assetName: AppLogo.assetPath),
-        ))
-          precacheImage(image.image, tester.element(find.byWidget(image))),
-    ]),
-  );
+  await tester.runAsync(BrandMark.ready);
   await tester.pumpAndSettle();
 }
 

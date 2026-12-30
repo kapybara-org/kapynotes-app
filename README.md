@@ -230,7 +230,8 @@ packaging/release.sh dmg-template
 
 The Windows wizard would otherwise wear Inno Setup's own pictures. Two replace
 them, both committed under `packaging/windows/`: `wizard-small.png` is the mark
-in the top right of every page, and `wizard-image.png` the tall panel down the
+in the top right of every page, drawn with the app icons by
+`tool/generate_brand_icons.py`, and `wizard-image.png` the tall panel down the
 left of the Setup Completed page. The `.exe`'s icon is separate again, and
 already the app's — that is `SetupIconFile`.
 

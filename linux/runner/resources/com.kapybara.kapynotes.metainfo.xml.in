@@ -48,8 +48,8 @@
   </supports>
 
   <branding>
-    <color type="primary" scheme_preference="light">#FBF1E3</color>
-    <color type="primary" scheme_preference="dark">#E8772E</color>
+    <color type="primary" scheme_preference="light">#E5F6FA</color>
+    <color type="primary" scheme_preference="dark">#102035</color>
   </branding>
 
   <content_rating type="oars-1.1">

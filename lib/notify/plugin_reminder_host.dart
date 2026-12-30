@@ -193,7 +193,7 @@ class PluginReminderHost implements ReminderHost {
                 guid: windowsActivator,
                 iconPath:
                     '${File(Platform.resolvedExecutable).parent.path}'
-                    r'\data\flutter_assets\assets\branding\kapy_notes_logo.png',
+                    r'\data\flutter_assets\assets\branding\kapynotes_notification.png',
               )
             : null,
       ),

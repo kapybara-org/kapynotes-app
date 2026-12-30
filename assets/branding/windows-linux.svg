@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<g id="background">
+  <defs>
+    <linearGradient id="lake" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="1024">
+      <stop offset="0%" stop-color="#E5F6FA"/>
+      <stop offset="29%" stop-color="#F1FAF9"/>
+      <stop offset="51%" stop-color="#FFFCF3"/>
+      <stop offset="70.4%" stop-color="#F9ECD4"/>
+      <stop offset="70.4%" stop-color="#76BFB9"/>
+      <stop offset="84%" stop-color="#B8E3DD"/>
+      <stop offset="100%" stop-color="#ECF8F8"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="153.6" fill="url(#lake)"/>
+  <path d="M101 782Q153 777 263 783 M768 788Q840 781 935 786 M282 835Q371 827 515 834 M627 878Q691 873 773 877" fill="none" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round" opacity=".78"/>
+</g>
+<g id="head" transform="translate(104.960000000 134.791565217) scale(17.6973913043)">
+  <path d="M4 34V32C4 26 5 20 9 15C4 7 11 4 16 10Q20 8 26 10C30 4 36 8 34 14Q36 17 37 19C45 22 45 31 40 34Z" fill="#EC8E45"/>
+    <path d="M37 19C26 16 22 22 24 29Q24.8 31.8 27 34H40C45 31 45 22 37 19Z" fill="#FFF0D6"/>
+    <path d="M4 34V32C4 26 5 20 9 15C4 7 11 4 16 10Q20 8 26 10C30 4 36 8 34 14Q36 17 37 19C45 22 45 31 40 34" fill="none" stroke="#171717" stroke-linejoin="round" stroke-width="2.7"/>
+    <path d="M37 19C26 16 22 22 24 29M11.4 10.9L13.4 12.9M34 24V28M30 29Q32 31 34 28Q36 30 38 29" fill="none" stroke="#171717" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.25"/>
+    <path d="M34.45388 19.58254C34.93 19.6636 35.74 19.9693 36.52598 20.26404L37 19L34.45388 18.5Z" fill="#171717"/>
+    <ellipse cx="18" cy="20.5" rx="2" ry="2.35" fill="#171717"/>
+    <path d="M30 23Q34 21.7 38 23Q38 26 34 26Q30 26 30 23Z" fill="#171717"/>
+    <path d="M2 34H43.6" fill="none" stroke="#171717" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.7"/>
+</g>
+</svg>

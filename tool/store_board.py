@@ -356,7 +356,7 @@ def feature():
     headline, line, capture = FEATURE
     board = Image.new("RGB", (1024, 500), GROUND)
     draw = ImageDraw.Draw(board)
-    icon = Image.open(ROOT / "assets" / "branding" / "kapynotes_app_icon.png").convert("RGB")
+    icon = Image.open(ROOT / "packaging" / "store-assets" / "play-store" / "icon-512.png").convert("RGB")
     board.paste(icon.resize((64, 64), Image.LANCZOS), (64, 72), rounded_mask((64, 64), 14))
     draw.text((145, 104), "Kapy Notes", font=font("Geist-Variable.ttf", 31, 500), fill=SOFT, anchor="lm")
     width = 520
