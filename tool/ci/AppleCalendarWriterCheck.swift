@@ -254,9 +254,11 @@ struct Check {
     let answer = writer.change(change(before[1], title: "Review moved", by: 3600))
     expect(answer["outcome"] as? String == "done", name, "answered \(answer)")
     let after = events()
-    expect(titles(after) == ["Review", "Review moved", "Review", "Review"], name, "titles are \(titles(after))")
+    let titled = titles(after)
+    expect(titled == ["Review", "Review moved", "Review", "Review"], name, "titles are \(titled)")
     let moved = starts(before).enumerated().map { $0 == 1 ? $1.addingTimeInterval(3600) : $1 }
-    expect(starts(after) == moved, name, "starts are \(starts(after))")
+    let started = starts(after)
+    expect(started == moved, name, "starts are \(started)")
   }
 
   mutating func changesAllOfSeries() throws {
@@ -267,9 +269,11 @@ struct Check {
     let answer = writer.change(change(before[2], title: "Planning moved", by: 1800, span: "all"))
     expect(answer["outcome"] as? String == "done", name, "answered \(answer)")
     let after = events()
-    expect(titles(after) == Array(repeating: "Planning moved", count: 4), name, "titles are \(titles(after))")
+    let titled = titles(after)
+    expect(titled == Array(repeating: "Planning moved", count: 4), name, "titles are \(titled)")
     let moved = starts(before).map { $0.addingTimeInterval(1800) }
-    expect(starts(after) == moved, name, "starts are \(starts(after))")
+    let started = starts(after)
+    expect(started == moved, name, "starts are \(started)")
   }
 
   mutating func deletesOneOfSeries() throws {
@@ -290,6 +294,7 @@ struct Check {
     guard before.count == 4 else { return fail(name, "the series has \(before.count)") }
     let answer = writer.delete(target(before[2], span: "all"))
     expect(answer["outcome"] as? String == "done", name, "answered \(answer)")
-    expect(events().isEmpty, name, "left \(starts(events()))")
+    let left = starts(events())
+    expect(left.isEmpty, name, "left \(left)")
   }
 }
