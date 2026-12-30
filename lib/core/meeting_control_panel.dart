@@ -56,6 +56,7 @@ class MeetingControlPanel extends ChangeNotifier with WidgetsBindingObserver {
           WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
     }
     control.addListener(_follow);
+    control.pageCovered.addListener(_follow);
     prefs.addListener(_follow);
     _follow();
   }
@@ -85,10 +86,12 @@ class MeetingControlPanel extends ChangeNotifier with WidgetsBindingObserver {
   /// While Kapy Notes is in front, the recording under way is the window's
   /// own, at the top of the page with its time and Stop, and the control
   /// would only cover the window's title and tabs. It comes back as soon as
-  /// another app is in front. A Mac's control sits in the menu bar, clear
-  /// of every window.
+  /// another app is in front, or Settings or Kapy AI made large covers the
+  /// page ([MeetingControl.pageCovered]). A Mac's control sits in the menu
+  /// bar, clear of every window.
   bool get _stepsAside =>
       _front &&
+      !control.pageCovered.value &&
       control.recorder.value is InProgress &&
       switch (control.face) {
         ControlStarted() || ControlLive() => true,
@@ -295,6 +298,7 @@ class MeetingControlPanel extends ChangeNotifier with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _channel.setMethodCallHandler(null);
     control.removeListener(_follow);
+    control.pageCovered.removeListener(_follow);
     prefs.removeListener(_follow);
     super.dispose();
   }

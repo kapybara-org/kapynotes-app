@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -41,12 +43,14 @@ void main() {
     );
   }
 
-  void make() {
+  void make({MeetingRecorder? using}) {
     prefs = MeetingPrefs(MemoryLocalStore());
-    recorder = MeetingRecorder(
-      audio: FakeMeetingAudio(),
-      folders: () => throw StateError('never records here'),
-    );
+    recorder =
+        using ??
+        MeetingRecorder(
+          audio: FakeMeetingAudio(),
+          folders: () => throw StateError('never records here'),
+        );
     control = MeetingControl(
       recorder: recorder,
       prefs: prefs,
@@ -181,11 +185,11 @@ void main() {
   });
 
   group('Kapy Notes in front', () {
-    Future<void> shown(WidgetTester tester) async {
+    Future<void> shown(WidgetTester tester, {MeetingRecorder? using}) async {
       native(tester);
       answers['isSupported'] = (_) => true;
       answers['show'] = (_) => tester.view.viewId;
-      make();
+      make(using: using);
       await tester.pumpWidget(
         wrapWithView: false,
         MeetingControlView(
@@ -272,6 +276,128 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
       expect(methods().last, 'hide');
+      await tester.pump(MeetingControl.startedFor);
+      recorder.value = const NotRecording();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('on Linux the app’s lifecycle alone never moves it: only '
+        'the window being in front does', (tester) async {
+      await shown(tester);
+      answers['screen'] = (_) => {'front': false};
+      recorder.value = recording();
+      await tester.pumpAndSettle();
+      expect(panel.isShown, isTrue);
+
+      calls.clear();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(methods(), isNot(contains('hide')));
+      expect(panel.isShown, isTrue);
+
+      await front(tester, true);
+      expect(panel.isShown, isFalse);
+      calls.clear();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pumpAndSettle();
+      expect(methods(), isNot(contains('show')));
+      expect(panel.isShown, isFalse);
+      await tester.pump(MeetingControl.startedFor);
+      recorder.value = const NotRecording();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('while a split has no recording under way, the page has no '
+        'Stop, so the control is there', (tester) async {
+      final splitting = _SplitRecorder();
+      await shown(tester, using: splitting);
+      answers['screen'] = (_) => {'front': true};
+      recorder.value = recording();
+      await tester.pump(MeetingControl.startedFor);
+      await tester.pumpAndSettle();
+      expect(control.face, isA<ControlLive>());
+      expect(panel.isShown, isFalse);
+
+      calls.clear();
+      final split = control.split();
+      await tester.pump();
+      expect(recorder.value, isA<Ended>());
+      expect(control.face, isA<ControlLive>());
+      await front(tester, true);
+      expect(methods(), containsAllInOrder(['show', 'reveal']));
+      expect(panel.isShown, isTrue);
+
+      splitting.between.complete();
+      await split;
+      await tester.pumpAndSettle();
+      expect(recorder.value, isA<Recording>());
+      expect(panel.isShown, isFalse);
+      await tester.pump(MeetingControl.startedFor);
+      recorder.value = const NotRecording();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('in front as the screen is asked, it is never shown', (
+      tester,
+    ) async {
+      await shown(tester);
+      answers['screen'] = (_) => {'front': true};
+      recorder.value = recording();
+      await tester.pumpAndSettle();
+      expect(methods(), contains('screen'));
+      expect(methods(), isNot(contains('show')));
+      expect(panel.isShown, isFalse);
+      await tester.pump(MeetingControl.startedFor);
+      recorder.value = const NotRecording();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('in front while it is being drawn, it is hidden, never '
+        'revealed', (tester) async {
+      await shown(tester);
+      answers['screen'] = (_) => {'front': false};
+      answers['show'] = (_) {
+        answers['screen'] = (_) => {'front': true};
+        scheduleMicrotask(
+          () => tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+            _channel.name,
+            _channel.codec.encodeMethodCall(const MethodCall('front', true)),
+            (_) {},
+          ),
+        );
+        return tester.view.viewId;
+      };
+      recorder.value = recording();
+      await tester.pumpAndSettle();
+      expect(methods(), contains('show'));
+      expect(methods(), isNot(contains('reveal')));
+      expect(methods().last, 'hide');
+      expect(panel.isShown, isFalse);
+      await tester.pump(MeetingControl.startedFor);
+      recorder.value = const NotRecording();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('something covering the page keeps it on screen with Kapy '
+        'Notes in front, and it steps aside again once that is gone', (
+      tester,
+    ) async {
+      await shown(tester);
+      answers['screen'] = (_) => {'front': true};
+      recorder.value = recording();
+      await tester.pumpAndSettle();
+      expect(panel.isShown, isFalse);
+
+      control.pageCovered.value = true;
+      await tester.pumpAndSettle();
+      expect(methods(), containsAllInOrder(['show', 'reveal']));
+      expect(panel.isShown, isTrue);
+
+      calls.clear();
+      control.pageCovered.value = false;
+      await tester.pumpAndSettle();
+      expect(methods().last, 'hide');
+      expect(panel.isShown, isFalse);
       await tester.pump(MeetingControl.startedFor);
       recorder.value = const NotRecording();
       await tester.pumpAndSettle();
@@ -635,4 +761,27 @@ class _NoChanges implements Listenable {
 
   @override
   void removeListener(VoidCallback listener) {}
+}
+
+/// Holds a split between the recording kept and the next one started.
+class _SplitRecorder extends MeetingRecorder {
+  _SplitRecorder()
+    : super(
+        audio: FakeMeetingAudio(),
+        folders: () => throw StateError('never records here'),
+      );
+
+  final between = Completer<void>();
+
+  @override
+  Future<void> split() async {
+    final call = (value as InProgress).call;
+    value = const Ended(EndReason.split, null);
+    await between.future;
+    value = Recording(
+      call: call,
+      startedAt: DateTime.now(),
+      hearing: MeetingHearing.callAndRoom,
+    );
+  }
 }

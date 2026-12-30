@@ -272,6 +272,12 @@ class MeetingControl extends ChangeNotifier {
   bool get recordedOnly => _recordedOnly;
   bool _recordedOnly = false;
 
+  /// Whether something as large as the page covers it, and with it the
+  /// recording there and its Stop: Settings, or Kapy AI made large. The
+  /// live control then stays on screen while Kapy Notes is in front. Small
+  /// dialogs and menus don't count.
+  final pageCovered = ValueNotifier<bool>(false);
+
   /// How long a started recording stays open before it shrinks.
   static const Duration startedFor = Duration(seconds: 8);
 
@@ -871,6 +877,7 @@ class MeetingControl extends ChangeNotifier {
     _disposed = true;
     recorder.removeListener(_onRecorder);
     prefs.removeListener(notifyListeners);
+    pageCovered.dispose();
     _startedTimer?.cancel();
     _deletedTimer?.cancel();
     _failedTimer?.cancel();

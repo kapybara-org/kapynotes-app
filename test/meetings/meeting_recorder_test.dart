@@ -590,6 +590,41 @@ void main() {
       expect(ended.tracks, isNotNull);
     });
 
+    test('a level of exactly -80 dBFS is still silence; just over it is '
+        'kept', () async {
+      await recorder.record();
+      audio.play(const Duration(seconds: 15));
+      audio.soundLevel(MeetingRecorder.silenceCeiling);
+      await silence();
+      await recorder.stop();
+      expect((recorder.value as Ended).reason, EndReason.silent);
+      expect(root.listSync(recursive: true), isEmpty);
+
+      await recorder.record();
+      audio.play(const Duration(seconds: 15));
+      audio.soundLevel(MeetingRecorder.silenceCeiling * 1.01);
+      await silence();
+      await recorder.stop();
+      expect((recorder.value as Ended).reason, EndReason.stopped);
+      expect((recorder.value as Ended).tracks, isNotNull);
+    });
+
+    test('a sound while off the record does not keep it', () async {
+      await recorder.record();
+      audio.play(const Duration(seconds: 15));
+      await silence();
+      await recorder.pause();
+      audio.soundLevel(0.5);
+      await settle();
+      await recorder.resume();
+      await silence();
+      await recorder.stop();
+      final ended = recorder.value as Ended;
+      expect(ended.reason, EndReason.silent);
+      expect(ended.tracks, isNull);
+      expect(root.listSync(recursive: true), isEmpty);
+    });
+
     test('kept when the platform says nothing of how loud it is', () async {
       await recorder.record();
       audio.play(const Duration(seconds: 15));
@@ -992,6 +1027,20 @@ void main() {
       expect(end.tracks!.stoppedQuiet, isTrue);
       expect(audio.calledLog.last, 'stop');
       timedFrom(ends.single, asked, wait: answer);
+    });
+
+    test('stopped by itself with nothing heard, it keeps nothing and says '
+        'why', () async {
+      await quietly.record(call: _zoom);
+      audio.play(const Duration(seconds: 2));
+      for (var i = 0; i < 5; i++) {
+        audio.soundLevel(0);
+      }
+      await askedAfter(Duration.zero);
+      final end = await ended();
+      expect(end.reason, EndReason.silent);
+      expect(end.tracks, isNull);
+      expect(root.listSync(recursive: true), isEmpty);
     });
 
     test('stopped by itself with its folder held, it still ends, and is kept '

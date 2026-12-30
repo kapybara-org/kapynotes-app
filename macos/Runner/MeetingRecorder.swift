@@ -895,13 +895,19 @@ extension AVAudioPCMBuffer {
     return false
   }
 
-  /// The first channel's root mean square, 0 for silence and about 0.7 for a
-  /// full-scale tone.
+  /// The loudest channel's root mean square, 0 for silence and about 0.7 for
+  /// a full-scale tone: a microphone on an interface's second input is heard
+  /// as the file, which mixes every channel down, hears it.
   var rms: Float {
     guard let channels = floatChannelData, frameLength > 0 else { return 0 }
-    var value: Float = 0
-    vDSP_rmsqv(channels[0], 1, &value, vDSP_Length(frameLength))
-    return value
+    let count = vDSP_Length(frameLength) * vDSP_Length(format.isInterleaved ? format.channelCount : 1)
+    var loudest: Float = 0
+    for channel in 0..<(format.isInterleaved ? 1 : Int(format.channelCount)) {
+      var value: Float = 0
+      vDSP_rmsqv(channels[channel], 1, &value, count)
+      loudest = max(loudest, value)
+    }
+    return loudest
   }
 
   /// A copy that owns its samples, for a buffer valid only inside a callback.

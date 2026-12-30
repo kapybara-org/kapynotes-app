@@ -1107,6 +1107,8 @@ class NoteEditorState extends State<NoteEditor>
 
   @override
   void dispose() {
+    final sight = _lineSight;
+    if (sight != null) scheduleMicrotask(() => sight.report(this, off: false));
     _focusMove.dispose();
     _releaseCardDrag();
     ChangeWash.latest.removeListener(_onChangeWash);
@@ -1213,6 +1215,7 @@ class NoteEditorState extends State<NoteEditor>
     _clearKeywordTooltip();
     _recordKapyPeekActivity();
     _syncTableCellEditorPosition();
+    _scheduleLineSight();
     // Reading counts as being here, even with the caret parked.
     _reportActivity(edited: false);
   }
@@ -10179,7 +10182,12 @@ class NoteEditorState extends State<NoteEditor>
     final now = (widget.now ?? DateTime.now)();
     final displayTime = widget.displayTime ?? (time) => time.toLocal();
     final shelved = TagShelf.maybeOf(context) != null;
+    _lineSight = context
+        .getInheritedWidgetOfExactType<MeetingLineScope>()
+        ?.sight;
+    _scheduleLineSight();
     return ClipRect(
+      key: _metaClip,
       child: ListenableBuilder(
         listenable: _scrollController,
         builder: (context, meta) {
@@ -10297,11 +10305,53 @@ class NoteEditorState extends State<NoteEditor>
         meta,
         SizedBox(height: EditorMetrics.meetingGap),
         ConstrainedBox(
+          key: _meetingLineBox,
           constraints: BoxConstraints(maxWidth: column),
           child: line,
         ),
       ],
     );
+  }
+
+  final _metaClip = GlobalKey(debugLabel: 'meta-clip');
+  final _meetingLineBox = GlobalKey(debugLabel: 'meeting-line');
+
+  /// Told whether the meeting line has scrolled out of sight.
+  MeetingLineSight? _lineSight;
+
+  /// How far down the page the note can first be seen: below the window's
+  /// row, where the words slide under it.
+  double _sightTop = 0;
+  bool _lineSightScheduled = false;
+
+  void _scheduleLineSight() {
+    if (_lineSightScheduled || _lineSight == null) return;
+    _lineSightScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _lineSightScheduled = false;
+      if (mounted) _reportLineSight();
+    });
+  }
+
+  /// Tells the page whether the meeting line, and the recording under it,
+  /// has scrolled up out of sight, once the page has been laid out where it
+  /// scrolled to: see [MeetingLineSight].
+  void _reportLineSight() {
+    final sight = _lineSight;
+    if (sight == null) return;
+    final line = _meetingLineBox.currentContext?.findRenderObject();
+    final clip = _metaClip.currentContext?.findRenderObject();
+    if (line is! RenderBox ||
+        clip is! RenderBox ||
+        !line.attached ||
+        !clip.attached ||
+        !line.hasSize) {
+      sight.report(this, off: false);
+      return;
+    }
+    final top =
+        line.localToGlobal(Offset.zero).dy - clip.localToGlobal(Offset.zero).dy;
+    sight.report(this, off: top < _sightTop - 0.5);
   }
 
   /// Whether the note shows a meeting line under its meta row, which takes
@@ -10885,6 +10935,7 @@ class NoteEditorState extends State<NoteEditor>
     // top as they scroll.
     final underRow = widget.phone ? 0.0 : RowInset.of(context);
     final underTheRow = underRow > 0 && !_findOpen;
+    _sightTop = underTheRow ? underRow : 0.0;
     final focus = !widget.phone && RowInset.focusOf(context);
     final focusTop = focus && !_findOpen && !widget.cramped;
     final headRoom = EditorMetrics.headRoom(MediaQuery.sizeOf(context));
