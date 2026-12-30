@@ -31,6 +31,30 @@ defines() {
     --dart-define=KAPYNOTES_STORE_SET="$1"
 }
 
+landscape() {
+  local w h
+  w=$(sips -g pixelWidth "$1" 2>/dev/null | awk '/pixelWidth/ {print $2}')
+  h=$(sips -g pixelHeight "$1" 2>/dev/null | awk '/pixelHeight/ {print $2}')
+  [[ -n $w && -n $h && $w -gt $h ]]
+}
+
+# The iPad on its side: the runner's Xcode has no Simulator.app, so AXe sends
+# the device orientation itself. A new simulator's displays can take many
+# minutes to be readable, and it cannot be turned before that.
+rotate() {
+  local i
+  for i in $(seq 1 60); do
+    axe displays --udid "$1" >/dev/null 2>&1 && break
+    sleep 15
+  done
+  for i in $(seq 1 20); do
+    axe rotate left --udid "$1" && sleep 8 && return 0
+    sleep 15
+  done
+  echo "::error::the iPad could not be turned"
+  return 1
+}
+
 # $1 the set, $2 the device, $3 where the captures go, $4... extra drive args.
 take() {
   local set_name=$1 device=$2 out=$3 try line args=()
@@ -46,13 +70,18 @@ take() {
     real_clock
     mkdir -p "$out/try-$try"
     cp -R build/screenshots/. "$out/try-$try/" 2>/dev/null
+    if [[ $set_name == ipad ]] && ! landscape "$out/try-$try/ipad-calendar-device.png"; then
+      echo "::warning::the iPad was not on its side on try $try"
+      ok=false
+      rotate "$device"
+    fi
     $ok && return 0
     echo "::warning::the $set_name captures failed on try $try"
   done
   status=1
 }
 
-for pair in "iphone:iPhone 17 Pro Max" "ipad:iPad Pro 13-inch (M5)"; do
+for pair in "ipad:iPad Pro 13-inch (M5)"; do
   set_name=${pair%%:*}
   type=${pair#*:}
   echo "::group::$set_name on $type"
@@ -76,17 +105,11 @@ for pair in "iphone:iPhone 17 Pro Max" "ipad:iPad Pro 13-inch (M5)"; do
   [[ $set_name == ipad ]] && cellular=(--cellularMode notSupported)
   xcrun simctl status_bar "$udid" override --time "10:15" --dataNetwork wifi --wifiMode active \
     --wifiBars 3 "${cellular[@]}" --batteryState discharging --batteryLevel 100
-  if [[ $set_name == ipad ]]; then
-    # On its side: the runner's Xcode has no Simulator.app, so AXe sends the
-    # device orientation itself.
-    for _ in 1 2 3; do axe describe-ui --udid "$udid" >/dev/null && break; sleep 5; done
-    axe rotate left --udid "$udid" || status=1
-    sleep 8
-  fi
   built=()
   while read -r line; do built+=("$line"); done < <(defines "$set_name" "$udid")
   rm -rf build/ios/iphonesimulator/Runner.app
   if flutter build ios --simulator --debug --no-pub "${built[@]}"; then
+    if [[ $set_name == ipad ]]; then rotate "$udid" || status=1; fi
     take "$set_name" "$udid" "build/store/$set_name" \
       --use-application-binary build/ios/iphonesimulator/Runner.app
   else
@@ -98,6 +121,9 @@ for pair in "iphone:iPhone 17 Pro Max" "ipad:iPad Pro 13-inch (M5)"; do
 done
 
 echo "::group::the Mac window"
+defaults write -g AppleLanguages -array en-GB
+defaults write -g AppleLocale -string en_GB
+defaults write -g AppleICUForce24HourTime -bool true
 clang -fobjc-arc -framework Foundation -framework CoreGraphics \
   tool/ci/virtual_display.m -o "$RUNNER_TEMP/virtual-display" || status=1
 "$RUNNER_TEMP/virtual-display" 1680 1050 > "$RUNNER_TEMP/virtual-display.log" 2>&1 &
