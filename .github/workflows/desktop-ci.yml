@@ -78,11 +78,13 @@ jobs:
       # once another app is (KAP-1103).
       - name: Before and after, in turns
         shell: bash
-        timeout-minutes: 45
+        timeout-minutes: 75
         run: |
           after=0
           for i in 1 2 3 4 5 6 7 8; do
+            if flutter test integration_test/edit_today_test.dart -d windows; then echo "TRIAL $i typing passed"; else echo "TRIAL $i typing FAILED"; fi
             if flutter test integration_test/meeting_control_windows_before_test.dart -d windows; then echo "TRIAL $i before passed"; else echo "TRIAL $i before FAILED"; fi
+            if flutter test integration_test/edit_today_test.dart -d windows; then echo "TRIAL $i typing passed"; else echo "TRIAL $i typing FAILED"; fi
             if flutter test integration_test/meeting_control_windows_test.dart -d windows; then echo "TRIAL $i after passed"; else echo "TRIAL $i after FAILED"; after=1; fi
           done
           exit $after

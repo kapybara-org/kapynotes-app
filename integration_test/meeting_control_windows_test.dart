@@ -72,8 +72,9 @@ class _Windows {
 
   void toFront(int window) => _toFront(window);
 
-  /// Windows lets a background app come to the front only when it had the
-  /// last input. An event that moves and presses nothing counts as one.
+  /// Soon after any input, Windows lets a background app come to the front
+  /// only if that input was its own. An event that moves and presses nothing
+  /// counts as one.
   void allowToFront() => _mouse(0, 0, 0, 0, 0);
 }
 
