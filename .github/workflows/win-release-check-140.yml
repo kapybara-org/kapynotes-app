@@ -31,6 +31,7 @@ env:
   ARTIFACT: windows
   TOOLS_REF: 1244652753f0974945cf33a4a44fd67b2d15b638
   NEW_VERSION: 1.42.0.120
+  OLD_VERSION: 1.41.0.119
   REAL_UPDATE: ''
 
 jobs:
@@ -38,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [update, meeting, features]
+        part: [meeting, meeting-old]
     runs-on: windows-latest
     timeout-minutes: 75
     steps:
@@ -85,11 +86,20 @@ jobs:
           $real = @{}; if ($env:REAL_UPDATE) { $real.Real = $true }
           .\ci\kapy116\win\update.ps1 -Old "$env:RUNNER_TEMP\old-setup.exe" -New $env:NEW_SETUP -Audio "$env:RUNNER_TEMP\mcheck\Release\kapyaudio.exe" -Out "$env:GITHUB_WORKSPACE\out" -NewVersion $env:NEW_VERSION @real
       - name: Install the new version
-        if: matrix.part == 'meeting' || matrix.part == 'features'
+        if: matrix.part == 'meeting' || matrix.part == 'features' || matrix.part == 'meeting-old'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
-          $p = Start-Process $env:NEW_SETUP -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$env:GITHUB_WORKSPACE\out\install.log" -PassThru
+          $dumps = "$env:RUNNER_TEMP\dumps"; New-Item -ItemType Directory -Force $dumps | Out-Null
+          $k = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\kapy_notes.exe'
+          New-Item -Force $k | Out-Null
+          New-ItemProperty -Force $k -Name DumpFolder -PropertyType ExpandString -Value $dumps | Out-Null
+          New-ItemProperty -Force $k -Name DumpType -PropertyType DWord -Value 1 | Out-Null
+          New-ItemProperty -Force $k -Name DumpCount -PropertyType DWord -Value 5 | Out-Null
+          "crash dumps for kapy_notes.exe: $dumps"
+          $setup = if ('${{ matrix.part }}' -eq 'meeting-old') { "$env:RUNNER_TEMP\old-setup.exe" } else { $env:NEW_SETUP }
+          $want = if ('${{ matrix.part }}' -eq 'meeting-old') { $env:OLD_VERSION } else { $env:NEW_VERSION }
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$env:GITHUB_WORKSPACE\out\install.log" -PassThru
           $p.WaitForExit(300000) | Out-Null
           "installer exit $($p.ExitCode)"
           Start-Sleep 15
@@ -97,18 +107,36 @@ jobs:
           $exe = "$env:LOCALAPPDATA\Programs\Kapy Notes\kapy_notes.exe"
           $v = (Get-Item $exe).VersionInfo; $vv = '{0}.{1}.{2}.{3}' -f $v.FileMajorPart, $v.FileMinorPart, $v.FileBuildPart, $v.FilePrivatePart
           "installed: $vv, $((Get-ChildItem "$env:LOCALAPPDATA\Programs\Kapy Notes" -Recurse -File).Count) files"
-          if ($vv -ne $env:NEW_VERSION) { "FAIL version, expected $env:NEW_VERSION"; exit 1 }
+          if ($vv -ne $want) { "FAIL version, expected $want"; exit 1 }
           Start-Sleep 3
       - name: One meeting
-        if: matrix.part == 'meeting'
+        if: matrix.part == 'meeting' || matrix.part == 'meeting-old'
         shell: powershell
         timeout-minutes: 55
+        env:
+          KAPY_OLD: ${{ matrix.part == 'meeting-old' && '1' || '' }}
         run: .\ci\kapy116\win\meeting.ps1 -Bin "$env:RUNNER_TEMP\mcheck\Release" -Out "$env:GITHUB_WORKSPACE\out"
       - name: 1.41.0's new parts
         if: matrix.part == 'features'
         shell: powershell
         timeout-minutes: 20
         run: .\ci\kapy116\win\features.ps1 -Out "$env:GITHUB_WORKSPACE\out"
+      - name: Crash evidence
+        if: always() && (matrix.part == 'meeting' || matrix.part == 'meeting-old')
+        shell: pwsh
+        run: |
+          $since = (Get-Date).AddHours(-3)
+          $ev = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $since } -ErrorAction SilentlyContinue | Where-Object { $_.ProviderName -in 'Application Error', 'Windows Error Reporting', 'Application Hang', '.NET Runtime' -or $_.Message -match 'kapy' }
+          $ev | Sort-Object TimeCreated | ForEach-Object { "==== $($_.TimeCreated.ToString('HH:mm:ss')) $($_.ProviderName) $($_.Id)`n$($_.Message)" } | Set-Content out\app-events.txt
+          "Application events kept: $(@($ev).Count)"; Get-Content out\app-events.txt | Select-Object -First 60
+          Get-ChildItem C:\ProgramData\Microsoft\Windows\WER -Recurse -Filter Report.wer -ErrorAction SilentlyContinue | Where-Object { $_.DirectoryName -match 'kapy' } | ForEach-Object { $n = Split-Path $_.DirectoryName -Leaf; Copy-Item $_.FullName "out\wer-$n.txt"; "WER report: $n" }
+          $dumps = @(Get-ChildItem "$env:RUNNER_TEMP\dumps" -Filter *.dmp -ErrorAction SilentlyContinue)
+          "crash dumps: $($dumps.Count) $(($dumps | ForEach-Object { "$($_.Name) $($_.LastWriteTime.ToString('HH:mm:ss'))" }) -join ', ')"
+          $cdb = @(Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe' -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+          "cdb: $(if ($cdb) { $cdb } else { 'not on this runner' })"
+          foreach ($d in $dumps) {
+            if ($cdb) { & $cdb -z $d.FullName -c '.symfix; .reload; !analyze -v; .ecxr; kn 40; q' 2>&1 | Set-Content "out\dump-$($d.BaseName).txt"; Get-Content "out\dump-$($d.BaseName).txt" | Select-String -Pattern 'FAULTING_MODULE|MODULE_NAME|IMAGE_NAME|EXCEPTION_CODE|FAILURE_BUCKET|SYMBOL_NAME|ExceptionCode' | Select-Object -First 20 }
+          }
       - name: Results
         if: always()
         shell: pwsh

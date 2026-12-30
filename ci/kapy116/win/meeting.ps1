@@ -236,7 +236,41 @@ if ($play) {
   else { Info 'no cable to listen on: Play pressed, not measured' }
 } else { Dump 'no play'; Result $false 'no Play beside the note' }
 
-. (Join-Path $PSScriptRoot 'byhand.ps1')
+# Is the app still there after Play, after ESC while it plays, and after Ctrl+K?
+function Alive([string] $why) {
+  $p = Get-Process -Id $script:AppPid -ErrorAction SilentlyContinue
+  $all = @(Get-Process kapy_notes -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+  $up = [bool]($p -and -not $p.HasExited)
+  Info ("process {0} {1}: {2} (kapy_notes pids now: {3})" -f $script:AppPid, $why, $(if ($up) { 'alive' } else { 'GONE' }), $(if ($all) { $all -join ', ' } else { 'none' }))
+  return $up
+}
+Note '==> the app after Play, ESC while it plays, and Ctrl+K'
+$upPlay = Alive 'right after Play'
+Start-Sleep 3
+$upPlay = (Alive '3 s after Play') -and $upPlay
+Shot 'p0-before-esc'
+if ($upPlay) { [KScreen]::Front((Win)) | Out-Null; Start-Sleep -Milliseconds 400 }
+Keys '{ESC}'
+$upEsc = $true
+foreach ($i in 1..10) { Start-Sleep -Milliseconds 500; if (-not (Get-Process -Id $script:AppPid -ErrorAction SilentlyContinue)) { $upEsc = $false; Info ("process {0}: gone {1:0.0} s after ESC" -f $script:AppPid, ($i / 2)); break } }
+$upEsc = (Alive '5 s after ESC') -and $upEsc
+Shot 'p1-after-esc'
+Keys '^k'
+Start-Sleep 3
+$upK = Alive '3 s after Ctrl+K'
+Shot 'p2-after-ctrl-k'
+if ($upK) { Dump 'after ctrl k' }
+Keys '{ESC}'; Start-Sleep 2
+$step = if (-not $upPlay) { 'after Play, before ESC' } elseif (-not $upEsc) { 'after ESC while it plays' } elseif (-not $upK) { 'after Ctrl+K' } else { '' }
+Result ($step -eq '') "the app stays up through Play beside the note, ESC while it plays, and Ctrl+K$(if ($step) { ": GONE $step" })"
+if ($step) {
+  Start-Process $AppExe
+  $h = Wait-Window 90
+  Info "started again for what follows: $([KScreen]::Describe($h))"
+  Start-Sleep 8; Skip-Welcome; Place-Window; Start-Sleep 2
+}
+
+if ($env:KAPY_OLD) { Info 'by-hand recording: not in 1.41.0; left out' } else { . (Join-Path $PSScriptRoot 'byhand.ps1') }
 
 Get-Process kapy_notes -ErrorAction SilentlyContinue | Stop-Process -Force
 $failed = @(Get-Content $script:Results | Where-Object { $_ -like 'FAIL*' }).Count
