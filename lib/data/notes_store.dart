@@ -1136,7 +1136,8 @@ class NotesStore extends ChangeNotifier {
   /// something. A server id is not an edit: the text is untouched, so
   /// `updatedAt` must not move and the note must not jump to the top of the
   /// list. A transcript *is* content other devices need, and sync only pushes
-  /// dirty notes — so that one bumps `updatedAt`, without reordering.
+  /// dirty notes — so that one bumps `updatedAt`, and the note moves to the
+  /// top, as its new time says.
   bool updateAttachment(
     String id,
     String hash,
@@ -1172,6 +1173,7 @@ class NotesStore extends ChangeNotifier {
         attachments: normalized,
         updatedAt: touch ? _now() : existing.updatedAt,
       ),
+      toFront: touch,
     );
     return true;
   }

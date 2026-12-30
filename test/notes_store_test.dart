@@ -618,20 +618,23 @@ void main() {
 
     test('learning a server id is not an edit', () async {
       final store = await seeded();
-      final before = store.notes.single.updatedAt;
+      final first = store.notes.single.id;
+      final second = store.create().id;
+      final before = store.byId(first)!.updatedAt;
 
       final ok = store.updateAttachment(
-        store.notes.single.id,
+        first,
         'pic',
         (ref) => ref.copyWith(attachmentId: 'server-1'),
       );
 
       expect(ok, isTrue);
-      expect(store.notes.single.attachments.single.attachmentId, 'server-1');
-      expect(store.notes.single.updatedAt, before);
+      expect(store.byId(first)!.attachments.single.attachmentId, 'server-1');
+      expect(store.byId(first)!.updatedAt, before);
+      expect([for (final note in store.notes) note.id], [second, first]);
     });
 
-    test('a transcript is an edit, and does not reorder the list', () async {
+    test('a transcript is an edit, and moves its note to the top', () async {
       final store = await seeded();
       final first = store.notes.single.id;
       final second = store.create().id;
@@ -646,9 +649,7 @@ void main() {
 
       expect(ok, isTrue);
       expect(store.byId(first)!.updatedAt.isAfter(before), isTrue);
-      // Bumped, but still where it was: a transcript arriving must not shuffle
-      // the sidebar under someone who is reading it.
-      expect(store.notes.first.id, second);
+      expect([for (final note in store.notes) note.id], [first, second]);
     });
 
     test('a write racing an edit keeps both', () async {
