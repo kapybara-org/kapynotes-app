@@ -32,7 +32,7 @@ env:
   TOOLS_REF: 1244652753f0974945cf33a4a44fd67b2d15b638
   NEW_VERSION: 1.42.0.120
   OLD_VERSION: 1.41.0.119
-  REAL_UPDATE: ''
+  REAL_UPDATE: '1'
 
 jobs:
   check:
@@ -40,7 +40,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: features, app: new }
+          - { part: update, app: new }
     runs-on: windows-latest
     timeout-minutes: 75
     steps:
