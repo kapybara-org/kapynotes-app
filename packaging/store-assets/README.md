@@ -58,7 +58,9 @@ Lisbon, a call with Arjun, lunch with Priya. They come from
   13-inch simulator on its side, and a 1280 × 800 Mac window on a 2x display.
   They ran on GitHub's macOS runner from
   `tool/ci/store_shots_142_apple.sh` on the branch `kapy383/apple-shots`,
-  which was never merged.
+  which was never merged. Its last version runs the Mac only: commit
+  `77b4f08c28` emptied the list of iPhone and iPad simulators, so take that
+  line from the commit before.
 
 To change a picture:
 1. Retake its screen.
