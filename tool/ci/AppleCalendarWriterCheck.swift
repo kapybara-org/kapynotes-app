@@ -3,7 +3,7 @@ import Foundation
 
 // Checks AppleCalendarWriter (ios/Runner/AppleCalendarWriter.swift, the same
 // file as the Mac's) against a scratch calendar it makes and removes, on an
-// iPhone simulator or a macOS runner: tool/ci/apple_calendar_writer.sh builds
+// iPhone simulator: tool/ci/apple_calendar_writer.sh builds
 // and runs it. Each check prints `ok` or `FAIL`, and the last line says
 // whether all passed. It touches no calendar but its own.
 
@@ -25,7 +25,7 @@ struct Check {
   var writer: AppleCalendarWriter!
 
   mutating func run() {
-    let status = access()
+    let status = EKEventStore.authorizationStatus(for: .event)
     guard status == .fullAccess else {
       fail("access", "calendar access is \(status.rawValue), not full")
       return
@@ -76,19 +76,6 @@ struct Check {
       }
       if failures == before { print("ok \(name)") }
     }
-  }
-
-  /// Asks, as the app does, when nothing is decided yet: tccd answers from
-  /// the grant the script wrote rather than showing a question. A question
-  /// nobody answers ends after a minute as not determined.
-  func access() -> EKAuthorizationStatus {
-    guard EKEventStore.authorizationStatus(for: .event) == .notDetermined else {
-      return EKEventStore.authorizationStatus(for: .event)
-    }
-    let answered = DispatchSemaphore(value: 0)
-    store.requestFullAccessToEvents { _, _ in answered.signal() }
-    _ = answered.wait(timeout: .now() + 60)
-    return EKEventStore.authorizationStatus(for: .event)
   }
 
   /// Each check's own stretch of days, so none reads another's events.
