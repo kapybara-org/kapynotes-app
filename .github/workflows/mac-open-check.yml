@@ -49,17 +49,16 @@
 # 1.40.1 (118) adds: the first call's note opened and read back (screen and disk), and two
 # calls whose app is killed (-9) the moment the recording is written finished, and the moment
 # Leave begins, then started again: the note must be there. The loop ends at LOOP_ENDINGS.
-# 1.41.0 (119): one job (branch -b, fresh), the loop at 6 endings, then a print-and-picture step
-# for 1.41.0's new parts: Tasks' Just added, Do now and Find a task; Calendar's look and a
-# click that makes a task; Share's one sheet; Kapy AI's large view (out/new/).
+# 1.42.0 (120): one job (branch kapy116/mac-check-142, fresh), the loop at 6 endings, then a
+# print-and-picture step for 1.42.0's new parts: a meeting recorded by hand from quick find (⌘K)
+# and the menu bar menu with Off the record, Resume and Stop; Tasks' time on Do now and no
+# "Added to the end of the list"; Calendar's sidebar; the calculator; a recap's Ask Kapy AI (out/new/).
 name: Mac open check
 
 on:
   push:
     branches:
-      - kapy116/mac-check-140-a
-      - kapy116/mac-check-140-b
-      - kapy116/mac-check-140-c
+      - kapy116/mac-check-142
 
 permissions:
   actions: read
@@ -67,8 +66,8 @@ permissions:
 
 env:
   # Release day: the v1.40.0 tag's Desktop release run, whose `macos` artifact is the signed DMG.
-  RUN_ID: '52632887854'
-  EXPECT: 1.41.0 (119)
+  RUN_ID: '52721501794'
+  EXPECT: 1.42.0 (120)
   # KAPY-292's real-call rig (Zoom's test meeting, driven over 127.0.0.1:47393).
   RIG_REF: 138d3add5b4d6504a15d8ccc9cd78c5fb0c8450e
   ARTIFACT: macos
@@ -1430,92 +1429,131 @@ jobs:
           step "6. More calls ($STEP_NAME)"
           calls
 
-      - name: What's new in 1.41.0
+      - name: What's new in 1.42.0
         if: always()
         shell: bash
-        timeout-minutes: 20
+        timeout-minutes: 30
         env:
           VARIANT: ${{ matrix.variant }}
         run: |
           set +e -o pipefail
           source /tmp/k116-state.sh
           exec > >(tee -a "$O/run.txt") 2>&1
-          step "8. What's new in 1.41.0: Tasks, Calendar, Share, Kapy AI"
+          step "8. What's new in 1.42.0: a meeting recorded by hand, Tasks, Calendar, the calculator, Kapy AI"
           F="$O/new"; mkdir -p "$F"
           fpic() { away; shot "new/$1"; }
           fdump() { AX_MAX=5000 ax dump > "$F/$1-ax.txt"; }
           line() { echo "new: $*" | tee -a "$GITHUB_STEP_SUMMARY" "$F/results.txt"; }
-          ypos() { sed -n 's/.* at [0-9-]*,\([0-9-]*\) .*/\1/p' | head -1; }
-          kc() { osa "tell application \"System Events\" to key code $1 using {$2}"; }
-          texts() { grep -E 'AXStaticText|AXButton|AXHeading|AXTextField|AXTextArea|AXGroup' "$F/$1-ax.txt" | grep -v -E 'AXMenu' | sed 's/^ *//' | cut -c1-110 | awk '!s[$0]++' | head -${2:-25}; }
+          now_e() { perl -MTime::HiRes=time -e 'printf "%.1f", time'; }
+          ctl() { for t in 'Off the record' 'Recording, ' 'kept in a note' 'Writing' 'written down'; do r=$(ax find "$t" 2>/dev/null | head -1) && { echo "$r" | cut -c1-110; return 0; }; done; echo none; }
+          waitctl() { local i r; for i in $(seq 1 ${2:-10}); do r=$(ax find "$1" 2>/dev/null | head -1) && { echo "$r" | cut -c1-110; return 0; }; sleep 1; done; return 1; }
+          quick() { front; keys k "command down"; sleep 2; typed "$1"; sleep 2; fdump "quick-$(echo "$1" | tr ' ' '-')"; code 36; sleep 2; echo "   quick find: '$1', Enter"; }
+          mitems() { osa 'tell application "System Events" to tell process "Kapy Notes" to get name of every menu item of menu 1 of menu bar item 1 of menu bar 2' | tr '\n' ' '; }
+          menubar() { local r; osa 'tell application "System Events" to tell process "Kapy Notes" to perform action "AXShowMenu" of menu bar item 1 of menu bar 2' >/dev/null; sleep 1; echo "   menu bar menu: $(mitems)"; shot "new/menubar-$(echo "$1" | tr ' ' '-')"
+            r=$(osa "tell application \"System Events\" to tell process \"Kapy Notes\" to click menu item \"$1\" of menu 1 of menu bar item 1 of menu bar 2"); sleep 2; [[ "$r" == *rror* ]] && { echo "   menu bar menu: no '$1': $r"; code 53; return 1; }; echo "   menu bar menu: clicked '$1'"; }
+          others_say() { afplay "/tmp/o$1.aiff"; }
+          me_say() { say -v Samantha -a 'BlackHole 2ch' "$1" 2>/dev/null || say -a 'BlackHole 2ch' "$1"; }
+          note_after() { # $1 tag, $2 seconds on the record by the clock
+            local mf st i
+            for i in $(seq 1 30); do ax find 'kept in a note' >/dev/null 2>&1 || ax find 'written down' >/dev/null 2>&1 && break; sleep 1; done
+            line "$1: the control after Stop: $(ctl)"
+            sleep 5; mf=$(lastmeeting)
+            st=$(python3 -I /tmp/notecheck.py "$cdir" "$mf")
+            line "$1: the note on disk: $st"
+            line "$1: titled Meeting at: $(echo "$st" | grep -q "title 'Meeting at " && echo yes || echo NO)"
+            tracks=$(for t in room call; do [ -f "$mf/$t.m4a" ] && echo "$t.m4a $(afinfo "$mf/$t.m4a" | awk '/estimated duration/{printf "%.1f", $3}') s"; done | tr '\n' ' ')
+            pieces=$(python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); pl=d.get('pieceList',{}); print(' '.join(f'{k}: {sum(p[1] for p in v)/1e6:.1f} s in {len(v)} pieces' for k,v in pl.items()))" "$mf/meeting.json" 2>/dev/null)
+            line "$1: on the record by the clock $2 s | the tracks: $tracks| meeting.json: $pieces"
+            mkdir -p "$F/$1"; cp "$mf/meeting.json" "$F/$1/" 2>/dev/null
+            ax xpress Open >/dev/null 2>&1; sleep 4; front; fpic "$1-note"; fdump "$1-note"
+            line "$1: the note on screen: $(grep -E 'AXStaticText|AXButton' "$F/$1-note-ax.txt" | grep -E 'Meeting at|[0-9]:[0-9][0-9]|min|Recording|written' | grep -v AXMenu | sed 's/^ *//' | cut -c1-90 | head -6 | tr '\n' ' ')"
+            code 53; sleep 1; }
+
+          rig zoom/quit >/dev/null 2>&1; sleep 3
           pgrep -x "$exe" >/dev/null || { open -a "$app" >/dev/null 2>&1 & sleep 12; }
-          front; code 53; sleep 1; front; se 'set position of window 1 to {0, 31}' >/dev/null; se 'set size of window 1 to {1100, 760}' >/dev/null; sleep 2
+          front; code 53; sleep 1; ax xpress Notes >/dev/null 2>&1; sleep 2
+          se 'set position of window 1 to {0, 31}' >/dev/null; se 'set size of window 1 to {1100, 760}' >/dev/null; sleep 2
+          /tmp/ax at 500 300 >/dev/null; sleep 1
 
-          echo "-- The two shortcuts, ⇧⌘N (New task) and ⌥⌘6 (Calendar), with a note open and nothing else in front"
-          frontapp() { osa 'tell application "System Events" to get name of first process whose frontmost is true'; }
-          page() { if ax exact 'New task' >/dev/null 2>&1; then echo Tasks; elif ax exact 'Month' >/dev/null 2>&1 && ax exact 'Week' >/dev/null 2>&1; then echo Calendar; elif ax exact 'New note' >/dev/null 2>&1; then echo Notes; else echo '?'; fi; }
-          infront() { echo "front app: $(frontapp | tr -d '\n') | Kapy's windows: $(within 20 /tmp/wins | grep -c 'Kapy Notes') | sheet or panel: $(ax find 'Share with people' >/dev/null 2>&1 && echo Share || ax find 'Close Kapy AI' >/dev/null 2>&1 && echo 'Kapy AI' || echo none)"; }
-          tonote() { front; ax xpress Notes >/dev/null 2>&1; sleep 2; code 53; sleep 1; ax press 'Welcome to Kapy Notes' >/dev/null 2>&1; sleep 2; }
-          clicknote() { local t r fr x0 y0; t=$(ax find 'Welcome to Kapy Notes' 2>/dev/null | grep -v AXButton | head -1); r=$(echo "$t" | sed -n 's/.* at \([0-9-]*\),\([0-9-]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p')
-            if [ -n "$r" ]; then set -- $r; /tmp/ax at $(( $1 + 40 )) $(( $2 + $4 / 2 )); echo "clicked into the note's title at $(( $1 + 40 )),$(( $2 + $4 / 2 ))"
-            else fr=$(frame | tr -d ' '); x0=${fr%%,*}; y0=$(echo "$fr" | cut -d, -f2); /tmp/ax at $(( x0 + 280 )) $(( y0 + 115 )); echo "clicked where the note's title sits ($(( x0 + 280 )),$(( y0 + 115 )))"; fi; }
-          tonote; infront; line "shortcuts: page before, no click: $(page)"
-          keys n "command down, shift down"; sleep 3; fpic k0-shift-cmd-n-no-click; line "shortcuts: ⇧⌘N with no click into the note: now on $(page)"
-          tonote; c=$(clicknote); sleep 2; fpic k1-clicked; infront; line "shortcuts: $c; page $(page)"
-          keys n "command down, shift down"; sleep 3; fpic k2-shift-cmd-n; p1=$(page); line "shortcuts: ⇧⌘N (keystroke) after a click into the note: now on $p1"
-          if [ "$p1" != Tasks ]; then tonote; clicknote >/dev/null; sleep 2; osa 'tell application "System Events" to key code 45 using {shift down, command down}' >/dev/null; sleep 3; fpic k2b-shift-cmd-n-keycode; line "shortcuts: ⇧⌘N (key code 45) after a click: now on $(page)"; fi
-          tonote; clicknote >/dev/null; sleep 2; line "shortcuts: before ⌥⌘6, page $(page)"
-          osa 'tell application "System Events" to key code 22 using {option down, command down}' >/dev/null; sleep 4; fpic k3-opt-cmd-6; p2=$(page); line "shortcuts: ⌥⌘6 (key code 22) after a click into the note: now on $p2"
-          if [ "$p2" != Calendar ]; then tonote; clicknote >/dev/null; sleep 2; keys 6 "option down, command down"; sleep 4; fpic k3b-opt-cmd-6-keystroke; line "shortcuts: ⌥⌘6 (keystroke) after a click: now on $(page)"; fi
-          line "shortcuts: the View menu's items with their keys: $(osa 'tell application "System Events" to tell process "Kapy Notes" to get name of every menu item of menu 1 of menu bar item "View" of menu bar 1' | tr '\n' ' ' | cut -c1-300)"
-          tonote
-          echo "-- Tasks: two new tasks, Just added, Do now, Find a task"
-          front; echo "   to Tasks: $(ax xpress Tasks 2>&1 | head -1)"; sleep 3
-          newtask() { ax xpress 'New task' >/dev/null 2>&1 || keys n "command down, shift down"; sleep 2; }
-          newtask
-          typed "Release check task one"; sleep 1; code 36; sleep 3
-          newtask
-          typed "Release check task two"; sleep 1; code 36; sleep 3
-          newtask
-          typed "Release check task three"; sleep 1; code 36; sleep 4
-          fpic t1-just-added; fdump t1
-          ja=$(ax exact 'Just added' 2>/dev/null | head -1); one=$(ax find 'Release check task one' 2>/dev/null | head -1); two=$(ax find 'Release check task three' 2>/dev/null | head -1)
-          line "Tasks: Just added heading: $([[ "$ja" == exact* ]] && echo "yes ($ja)" || echo NO) | task one: ${one:-NOT seen} | task three: ${two:-NOT seen} | the pair: $(ax find 'Which is more important' 2>/dev/null | head -1 | cut -c1-60)"
-          yj=$(echo "$ja" | ypos); y2=$(echo "$two" | ypos)
-          line "Tasks: the new task under Just added: $([ -n "$yj" ] && [ -n "$y2" ] && [ "$y2" -gt "$yj" ] && echo "yes (heading y $yj, task three y $y2)" || echo "NO or not judged (heading y '${yj}', task three y '${y2}')")"
-          dn=$(ax press 'Do now, Release check task three' 2>&1 | head -1); sleep 4; fpic t2-do-now; fdump t2
-          two2=$(ax find 'Release check task three' 2>/dev/null | head -1); card=$(ax exact 'Do now' 2>/dev/null | head -1); done_b=$(ax exact 'Done' 2>/dev/null | head -1)
-          line "Tasks: Do now on task three: $dn | then: 'Do now' label ${card:+$(echo "$card" | cut -c1-80)} | Done ${done_b:+shown} | task three now at y $(echo "$two2" | ypos) (was $y2) | Just added at y $(ax exact 'Just added' 2>/dev/null | ypos)"
-          keys f "command down"; sleep 2; typed "task one"; sleep 3; fpic t3-find; fdump t3
-          f1=$(ax find 'Release check task one' 2>/dev/null | head -1); f2=$(ax find 'Release check task two' 2>/dev/null | head -1); ff=$(grep -c -i 'Find a task' "$F/t3-ax.txt")
-          line "Tasks: Find a task (⌘F, 'task one'): field named Find a task: $([ "$ff" -gt 0 ] && echo yes || echo NO) | task one: $([ -n "$f1" ] && echo found || echo 'NOT found') | task two: $([ -n "$f2" ] && echo 'still shown' || echo 'not shown')"
-          code 53; sleep 2; code 53; sleep 1
+          echo "-- A meeting recorded by hand from quick find (⌘K), no call running"
+          quick 'Record meeting'; r0=$(now_e)
+          rec=$(waitctl 'Recording, ' 10); fpic h1-recording
+          line "by hand, quick find: Record meeting: ${rec:-NO recording}"
+          others_say 0; me_say "${mine[0]}"; others_say 1; me_say "${mine[1]}"
+          quick 'Off the record'; off=$(waitctl 'Off the record' 8); t_off=$(now_e); fpic h2-off
+          line "by hand, quick find: Off the record: ${off:-NOT off}"
+          me_say "This secret part about the warehouse budget must stay out."; sleep 6
+          quick 'Resume recording'; back=$(waitctl 'Recording, ' 8); t_on=$(now_e)
+          line "by hand, quick find: Resume recording: ${back:-NOT back}"
+          others_say 2; me_say "${mine[2]}"
+          quick 'Stop recording'; t_stop=$(now_e)
+          on=$(perl -e "printf '%.0f', ($t_stop - $r0) - ($t_on - $t_off)")
+          line "by hand, quick find: $(perl -e "printf '%.0f', $t_stop - $r0") s from Record to Stop, $(perl -e "printf '%.0f', $t_on - $t_off") s off the record"
+          note_after byhand-quickfind "$on"
 
-          echo "-- Calendar: the new look, and a click on an empty place makes a task"
-          front; echo "   to Calendar: $(ax xpress Calendar 2>&1 | head -1)"; sleep 5; fpic c1-calendar; fdump c1
-          line "Calendar: opened: $(ax find 'Today' 2>/dev/null | head -1 | cut -c1-80) | top of the page: $(texts c1 6 | tr '\n' ' ' | cut -c1-260)"
-          ad=$(ax find 'Add on ' 2>/dev/null | head -1); line "Calendar: an empty place to click: ${ad:-NONE named Add on …}"
-          if [ -n "$ad" ]; then ax press 'Add on ' >/dev/null 2>&1; else ax at 700 520 >/dev/null 2>&1; fi
-          sleep 3; fpic c2-when; fdump c2
-          line "Calendar: after the click: $(texts c2 40 | grep -i -E 'task|note|when|title|add|today|all day' | head -6 | tr '\n' ' ' | cut -c1-260)"
-          typed "Calendar click task"; sleep 1; code 36; sleep 4; fpic c3-added; fdump c3
-          ct=$(ax find 'Calendar click task' 2>/dev/null | head -1)
-          line "Calendar: the task made by the click: $([ -n "$ct" ] && echo "shown: $ct" || echo 'NOT shown')"
-          front; ax xpress Tasks >/dev/null 2>&1; sleep 4; line "Calendar: the same task in Tasks: $(ax find 'Calendar click task' 2>/dev/null | head -1 | cut -c1-100 || true)"; fpic c4-in-tasks
+          echo "-- A meeting recorded by hand from the menu bar menu"
+          if menubar 'Record Meeting'; then
+            r0=$(now_e); rec=$(waitctl 'Recording, ' 10); line "by hand, menu bar: Record Meeting: ${rec:-NO recording}"
+            others_say 3; me_say "${mine[3]}"; sleep 3
+            menubar 'Off the Record'; off=$(waitctl 'Off the record' 8); t_off=$(now_e); line "by hand, menu bar: Off the Record: ${off:-NOT off}"
+            sleep 10
+            menubar 'Resume Recording'; back=$(waitctl 'Recording, ' 8); t_on=$(now_e); line "by hand, menu bar: Resume Recording: ${back:-NOT back}"
+            others_say 4; me_say "${mine[4]}"; sleep 3
+            menubar 'Stop Recording'; t_stop=$(now_e)
+            on=$(perl -e "printf '%.0f', ($t_stop - $r0) - ($t_on - $t_off)")
+            line "by hand, menu bar: $(perl -e "printf '%.0f', $t_stop - $r0") s from Record to Stop, $(perl -e "printf '%.0f', $t_on - $t_off") s off the record"
+            note_after byhand-menubar "$on"
+          else line "by hand, menu bar: the menu bar menu has no Record Meeting: $(mitems)"; fi
+          line "by hand: the words can't be checked on this Mac (no speech to text here, \"Recorded on this Mac\"); Windows checks them"
 
-          echo "-- Share on a note: the one sheet (sharing a page is off on the server tonight)"
-          front; ax xpress Notes >/dev/null 2>&1; sleep 3; keys n "command down"; sleep 2; typed "Shared from the 1.41.0 check"; sleep 3
-          sh=$(ax xpress 'Share…' 2>&1 | head -1)
-          [[ "$sh" == pressed* ]] || { ax xpress 'More' >/dev/null 2>&1; sleep 2; sh="More, then $(ax xpress Share 2>&1 | head -1)"; }
-          sleep 4; fpic s1-share; fdump s1
-          line "Share: $sh"
-          line "Share: the sheet says: $(texts s1 40 | grep -v -i -E 'shared from the 1.41.0 check$' | tr '\n' ' ' | cut -c1-900)"
-          code 53; sleep 2
+          echo "-- Tasks: a first task with a time on the Do now card, and no 'Added to the end of the list'"
+          front; ax xpress Tasks >/dev/null 2>&1; sleep 3
+          ax xpress 'New task' >/dev/null 2>&1 || keys n "command down, shift down"; sleep 2
+          typed "Pick up the parcel"; sleep 1
+          echo "   when: $(ax xpress When 2>&1 | head -1)"; sleep 2; fdump t0-when; fpic t0-when
+          chip=$(grep -o -E "AXButton \[[^]]*\] [0-9]{1,2}(:[0-9]{2})? ?(AM|PM)?( \||$)" "$F/t0-when-ax.txt" | tail -1 | sed -E 's/AXButton \[[^]]*\] //; s/ \|$//')
+          line "Tasks: When's time chips: $(grep -o -E "AXButton \[[^]]*\] [0-9]{1,2}(:[0-9]{2})? ?(AM|PM)?( \||$)" "$F/t0-when-ax.txt" | sed -E 's/AXButton \[[^]]*\] //; s/ \|$//' | tr '\n' ',')"
+          [ -n "$chip" ] && echo "   chip: $(ax xpress "$chip" 2>&1 | head -1)"; sleep 1
+          go=$(AX_MAX=5000 ax dump | grep -o -E "AXButton \[[^]]*\] (Add [^|]*|Save)" | grep -v -E 'Add task|Add as Do now' | head -1 | sed -E 's/AXButton \[[^]]*\] //; s/ +$//')
+          [ -n "$go" ] && echo "   $(ax xpress "$go" 2>&1 | head -1)"; sleep 1
+          ax find 'Pick up the parcel' >/dev/null 2>&1 || { code 36; echo "   Enter"; }
+          toast=""; for i in $(seq 1 10); do toast=$(ax find 'Added to the end of the list' 2>/dev/null | head -1) && break; toast=""; sleep 0.5; done
+          fpic t1-do-now-time; fdump t1
+          line "Tasks: the first task, with time '${chip:-none}': $(grep -E 'Pick up the parcel|Do now' "$F/t1-ax.txt" | grep -v AXMenu | sed 's/^ *//' | cut -c1-100 | head -5 | tr '\n' ' ')"
+          line "Tasks: its time on the Do now card: $([ -n "$chip" ] && grep -q -F "$chip" "$F/t1-ax.txt" && echo "yes ($(grep -F "$chip" "$F/t1-ax.txt" | sed 's/^ *//' | cut -c1-80 | head -2 | tr '\n' ' '))" || echo NO)"
+          line "Tasks: 'Added to the end of the list' after the first task: ${toast:-none}"
+          ax xpress 'New task' >/dev/null 2>&1 || keys n "command down, shift down"; sleep 2; typed "Water the plants"; sleep 1; code 36
+          toast=""; for i in $(seq 1 10); do toast=$(ax find 'Added to the end of the list' 2>/dev/null | head -1) && break; toast=""; sleep 0.5; done
+          fpic t2-second
+          line "Tasks: 'Added to the end of the list' after a second task: ${toast:-none}"
 
-          echo "-- Kapy AI: its chat in the large view (⌥⌘J)"
-          front; kc 38 "option down, command down"; sleep 5; fpic k1-large; fdump k1
-          line "Kapy AI large view: $(texts k1 40 | grep -i -E 'kapy|chat|ask|draft|sign|set up|model|large' | head -10 | tr '\n' ' ' | cut -c1-500)"
-          code 53; sleep 1
+          echo "-- Calendar: its sidebar in a normal and a low window"
+          front; ax xpress Calendar >/dev/null 2>&1; sleep 5; fpic c1-calendar; fdump c1
+          line "Calendar: opened: $(grep -c -E 'AXButton.* (Month|Week|Day)( |$)' "$F/c1-ax.txt") of Day/Week/Month shown"
+          side() { grep -E '\[(7[0-9]|[89][0-9]|[1-3][0-9][0-9]|4[0-5][0-9]),[0-9]+ ' "$F/$1-ax.txt" | grep -v AXMenu | sed -E 's/^ *//' | awk '{print $2, $3, substr($0, index($0,$4), 40)}' | head -30 | tr '\n' ';'; }
+          line "Calendar sidebar (1100x760): $(side c1)"
+          se 'set size of window 1 to {1000, 480}' >/dev/null; sleep 3; fpic c2-calendar-low; fdump c2
+          line "Calendar sidebar (1000x480, window bottom y 511): $(side c2)"
+          se 'set size of window 1 to {1100, 760}' >/dev/null; sleep 2
+
+          echo "-- The calculator"
+          front; ax xpress Notes >/dev/null 2>&1; sleep 2; keys n "command down"; sleep 2
+          printf '%s' "Hotel: 9 nights × €128" | pbcopy; keys v "command down"; sleep 1; code 36
+          printf '%s' "+ 18% VAT" | pbcopy; keys v "command down"; sleep 1; code 36
+          typed "Total"; sleep 3; fpic n1-calculator; fdump n1
+          line "Calculator: $(grep -o -E '[€]?[0-9][0-9,]*\.[0-9]{2}' "$F/n1-ax.txt" | sort -u | tr '\n' ' ') | Total counts the VAT in (1,359.36): $(grep -q -E '1,?359\.36' "$F/n1-ax.txt" && echo yes || echo NO)"
+
+          echo "-- Kapy AI: a recap's Ask Kapy AI while a half-typed question waits"
+          front; keys j "command down"; sleep 4; typed "Half typed question about lunch"; sleep 2; fpic k1-half; fdump k1
+          line "Kapy AI: the half-typed question: $(grep -c 'Half typed question' "$F/k1-ax.txt") place(s)"
+          rc=$(ax find 'recap' 2>/dev/null | head -1); [ -z "$rc" ] && { ax press 'writing streak' >/dev/null 2>&1; sleep 3; rc=$(ax find 'recap' 2>/dev/null | head -1); }
+          if [ -n "$rc" ] && ax press 'recap' >/dev/null 2>&1; then sleep 3; fpic k2-recap; fdump k2
+            if ax press 'Ask Kapy AI' >/dev/null 2>&1; then sleep 4; fpic k3-asked; fdump k3
+              line "Kapy AI: after the recap's Ask, the half-typed question in view: $(grep -c 'Half typed question' "$F/k3-ax.txt") | $(grep -E 'AXStaticText|AXTextArea|AXTextField' "$F/k3-ax.txt" | grep -i -E 'recap|today|week|ask|about' | sed 's/^ *//' | cut -c1-80 | head -4 | tr '\n' ' ')"
+              keys j "command down"; sleep 2; keys j "command down, shift down"; sleep 4; fpic k4-back; fdump k4
+              line "Kapy AI: opened again on a new question, the half-typed one is there: $(grep -q 'Half typed question' "$F/k4-ax.txt" && echo yes || echo NO)"
+            else line "Kapy AI: the recap ($rc) has no Ask Kapy AI here"; fi
+          else line "Kapy AI: no recap reachable on this fresh profile ('${rc}'); left out"; fi
           line "Make a post: left out: it needs an account, and this rig doesn't sign in"
           { declare -f; declare -p O app exe start cdir deadline sys_db user_db mine others wg; } > /tmp/k116-state.sh
 
