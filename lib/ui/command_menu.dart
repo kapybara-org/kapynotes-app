@@ -1200,11 +1200,16 @@ class _CommandMenuState extends State<CommandMenu> {
         for (final note in drawings.take(CommandMenu.perKind)) fit(note.name),
     ];
     final ownFit = shown.fold(-1, math.max);
+    // Part of one of an action's other names ranks after a title that has
+    // the words: only the whole of one leads it there.
     final actionsFirst =
         actions.isNotEmpty &&
         [
-              for (final action in offered)
-                for (final name in action.names) fit(name),
+              for (final action in offered) ...[
+                fit(action.line.title),
+                for (final name in action.names)
+                  if (ownFit < 1 || name == lowered) fit(name),
+              ],
             ].reduce(math.max) >
             ownFit;
     final settingsFirst =

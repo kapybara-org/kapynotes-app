@@ -455,6 +455,17 @@ void main() {
       );
     });
 
+    testWidgets("part of a command's other words ranks after a title that has "
+        'them', (tester) async {
+      await setUpNotes(tester);
+      notes.create(body: 'Things to hide\nBefore the party');
+      await pumpMenu(tester, focusMode: false);
+      await type(tester, 'hide');
+      expect(row('Focus mode'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect((chosen! as OpenNoteChoice).note.name, 'Things to hide');
+    });
+
     testWidgets('the start of a command still puts it first', (tester) async {
       await setUpNotes(tester);
       threeAboutRent();
