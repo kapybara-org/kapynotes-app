@@ -1,0 +1,10 @@
+Kapy Notes 1.41.0
+
+- Kapy AI answers with more than words: sums worked out from your notes, charts, diagrams, code in colour, and the pictures and files from your notes that it talks about.
+- When Kapy AI writes something to keep, like a list, a plan or a letter, it opens as a draft. Ask for changes or edit it yourself, go back to an earlier version, and save it as a note.
+- Make a post: Kapy AI turns any note into a post for LinkedIn, X, Instagram or Threads, in your note’s own words. Anything your note doesn’t say is marked “Not in your note”. Kapy Notes never posts for you: you paste or share it yourself.
+- One Share for every note: invite people to it by email, or make it a page that anyone with the link can open in a browser, with no app and no account. Update the page or switch it off whenever you like; Settings, under Sharing, lists the pages you share.
+- Calendar and Tasks have a new look. Today stands out in orange and what’s already over turns grey, and each task’s dot takes the colour of its note’s tag.
+- A task you add in Tasks waits in sight under Just added, where Do now starts it at once.
+- Write “Design 4 x €450”, “5 days at €450” or “3 hours × $80”: the amount is right, and the total counts it.
+- Share text and links from any other app to Kapy Notes: add them to a note as your own words, or ask Kapy about them. Kapy Notes never loads a link you share.
