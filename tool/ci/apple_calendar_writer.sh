@@ -104,6 +104,14 @@ macos)
   perl -e 'alarm shift; exec @ARGV' 300 \
     open -W -n --stdout "$PWD/$work/out.txt" --stderr "$PWD/$work/out.txt" "$app" || true
   cat "$work/out.txt"
+  if ! grep -q '^calendar writer: passed' "$work/out.txt"; then
+    echo "::group::TCC grants and decisions"
+    sqlite3 "$user_db" "SELECT 'user', service, client, auth_value, auth_reason FROM access WHERE service = 'kTCCServiceCalendar';"
+    sudo sqlite3 "$system_db" "SELECT 'system', service, client, auth_value, auth_reason FROM access WHERE service = 'kTCCServiceCalendar';"
+    log show --last 5m --style compact --predicate 'process == "tccd"' 2>/dev/null |
+      grep -E 'Calendar|calendar-writer-check' | tail -40
+    echo "::endgroup::"
+  fi
   ;;
 *)
   echo "usage: apple_calendar_writer.sh ios <udid> | macos" >&2
