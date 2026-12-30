@@ -118,6 +118,13 @@ class _CalendarSidebarState extends State<CalendarSidebar> {
     _washEnd = Timer(const Duration(seconds: 2), () {
       if (mounted) setState(() => _washId = null);
     });
+    _reveal();
+  }
+
+  /// Brings the row just added into view after the next frame, in whichever
+  /// scroll then holds it: the list's own, or the whole sidebar's once Add
+  /// a task… has grown the parts over the list.
+  void _reveal() {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       for (final policy in [
         ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
@@ -140,6 +147,7 @@ class _CalendarSidebarState extends State<CalendarSidebar> {
     final height = _top.currentContext?.size?.height;
     if (height != null && height != _topHeight) {
       setState(() => _topHeight = height);
+      if (_washId != null) _reveal();
     }
   }
 

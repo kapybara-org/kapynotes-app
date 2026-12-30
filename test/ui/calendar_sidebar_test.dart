@@ -237,11 +237,9 @@ void main() {
         ].join('\n'),
       );
       await tester.runAsync(tasks.reconcileNow);
-      // Tall enough that the list keeps scrolling on its own under the
-      // open Add a task….
       final memory = await pump(
         tester,
-        size: const Size(1000, 700),
+        size: const Size(1000, 625),
         live: true,
       );
       await add(tester, 'Buy milk');
@@ -250,7 +248,12 @@ void main() {
       await tester.pumpAndSettle();
       final row = find.text('Buy milk');
       expect(row, findsOneWidget);
-      final view = tester.getRect(key('calendar-groups-scroll'));
+      // The open Add a task… may leave the list too little room, so that
+      // the whole sidebar scrolls instead: the row is in view either way.
+      final whole = key('calendar-sidebar-scrolls');
+      final view = tester.getRect(
+        whole.evaluate().isEmpty ? key('calendar-groups-scroll') : whole,
+      );
       final at = tester.getRect(row);
       expect(at.top, greaterThanOrEqualTo(view.top));
       expect(at.bottom, lessThanOrEqualTo(view.bottom));
