@@ -348,6 +348,7 @@ class KapyTalk extends ChangeNotifier {
   void _onVoice(({int turn, Uint8List pcm}) frame) {
     _lastHeard = _now();
     final heard = _heard;
+    if (heard?.turn != frame.turn) _unduck();
     _heard = (
       turn: frame.turn,
       bytes: (heard?.turn == frame.turn ? heard!.bytes : 0) + frame.pcm.length,
@@ -462,7 +463,7 @@ class KapyTalk extends ChangeNotifier {
     }
     _listen.hear(pcm, send: _connection?.sendSound);
     _lastSent = _now();
-    _duckOrNot();
+    _checkOverlap();
   }
 
   /// The person's voice in what the microphone hears.
@@ -476,49 +477,33 @@ class KapyTalk extends ChangeNotifier {
 
   void _resetHearing() => setSensitivity(_listen.sensitivity);
 
-  /// Whether Kapy's voice is turned down for someone who may be cutting in,
-  /// and whether words came since.
-  bool _ducked = false;
-  @visibleForTesting
-  bool get turnedDown => _ducked;
-  bool _wordsSinceDucked = false;
-  DateTime? _wordsAt;
+  DateTime? _overlapAt;
+  Timer? _duckTimer;
+  static final _word = RegExp(r'[\p{L}\p{N}]', unicode: true);
 
-  /// Turns Kapy down the moment a voice is heard over it, so the person
-  /// is heard and knows it; words then stop it, through the server. When no
-  /// words come, as for a cough or a door, Kapy comes back up and the answer
-  /// goes on.
-  void _duckOrNot() {
-    if (!_ducked) {
-      if (_voice.playing && _listen.speech >= _duckAfter) {
-        _ducked = true;
-        _wordsSinceDucked = false;
-        _voice.duck(true);
-        notifyListeners();
-      }
-      return;
+  @visibleForTesting
+  bool get turnedDown => _duckTimer != null;
+
+  void _checkOverlap() {
+    if (!_voice.playing) return _unduck();
+    if (_listen.speech >= _overlapAfter) _overlapAt = _now();
+    if (_overlapAt != null &&
+        _duckTimer == null &&
+        _listen.quiet >= _waitForWords) {
+      _listen.harder();
+      _overlapAt = null;
     }
-    final words = _wordsAt;
-    final settled = _wordsSinceDucked
-        ? words != null && _now().difference(words) >= _wordsWait
-        : _listen.quiet >= _upAfter;
-    if (!settled) return;
-    if (!_wordsSinceDucked) _listen.harder();
-    _unduck();
   }
 
   void _unduck() {
-    if (!_ducked) return;
-    _ducked = false;
+    _overlapAt = null;
+    _duckTimer?.cancel();
+    _duckTimer = null;
     _voice.duck(false);
-    notifyListeners();
   }
 
-  /// How long a voice over Kapy is heard before Kapy is turned down.
-  static const Duration _duckAfter = Duration(milliseconds: 60);
-
-  /// How long Kapy stays down once the voice stops with no words.
-  static const Duration _upAfter = Duration(milliseconds: 700);
+  static const Duration _overlapAfter = Duration(milliseconds: 60);
+  static const Duration _waitForWords = Duration(milliseconds: 700);
 
   /// How long words that don't stop Kapy keep it down.
   static const Duration _wordsWait = Duration(milliseconds: 1500);
@@ -677,9 +662,14 @@ class KapyTalk extends ChangeNotifier {
         _waking = false;
       case TalkPartial(:final text):
         _hearing = text;
-        if (_ducked) {
-          _wordsSinceDucked = true;
-          _wordsAt = _now();
+        final overlap = _overlapAt;
+        if (overlap != null &&
+            _now().difference(overlap) < _waitForWords &&
+            _voice.playing &&
+            _word.hasMatch(text)) {
+          _voice.duck(true);
+          _duckTimer?.cancel();
+          _duckTimer = Timer(_wordsWait, _unduck);
         }
         _contextTimer?.cancel();
         _contextTimer = Timer(_contextWait, () => _sendContext(_hearing));
@@ -906,6 +896,7 @@ class KapyTalk extends ChangeNotifier {
     _deadCheck?.cancel();
     _hearingCheck?.cancel();
     _contextTimer?.cancel();
+    _unduck();
     for (final subscription in _subscriptions) {
       unawaited(subscription.cancel());
     }

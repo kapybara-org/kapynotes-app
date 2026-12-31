@@ -42,13 +42,10 @@ class TalkVoice {
   final List<(int, int)> _went = [];
   final Stretcher _stretcher = Stretcher();
 
-  /// How loud the voice goes out: turned down while someone may be cutting
-  /// in, eased to over a few milliseconds so it doesn't click.
+  /// How loud the voice goes out, eased over a few milliseconds.
   double _gain = 1;
   double _gainTo = 1;
 
-  /// The person may be speaking over Kapy: turns the voice down at once, so
-  /// they can be heard, or back up when it was nothing.
   void duck(bool down) {
     _gainTo = down ? ducked : 1;
   }
@@ -107,6 +104,7 @@ class TalkVoice {
       final (turn, samples) = _waiting.first;
       if (_turn != turn) {
         _flush(now);
+        _gain = 1;
         _turn = turn;
         _went.clear();
       }
