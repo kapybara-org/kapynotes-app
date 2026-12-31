@@ -55,6 +55,15 @@ int? mp4DurationMs(Uint8List bytes) {
   return (duration * 1000) ~/ timescale;
 }
 
+/// Whether [bytes] contain a `moov` box.
+///
+/// A recorder writes that box only when it closes the file. [mp4DurationMs]
+/// returns null both when the box is missing and when it is there but its
+/// timing cannot be read, and those are not the same file: a missing box is
+/// still open, and a box whose length cannot be read is already closed.
+bool mp4HasMoov(Uint8List bytes) =>
+    _findBox(bytes, 0, bytes.length, 'moov') != null;
+
 /// A box's payload range, `[start, end)`, where `start` is the first byte
 /// after the 8-byte size-and-type header.
 typedef _Box = ({int start, int end});
