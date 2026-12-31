@@ -833,7 +833,7 @@ void main() {
       (const Size(320, 568), 2.0, 0.0),
       (const Size(320, 693), 2.0, 253.0),
     ]) {
-      testWidgets('a message leaves Chats, View and the box in reach at '
+      testWidgets('a message leaves Chats, Call Kapy and the box in reach at '
           '${size.width} by ${size.height}, $scale× text and the keyboard at '
           '$keyboard', (tester) async {
         AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
@@ -841,14 +841,21 @@ void main() {
         final outcome = await _open(
           tester,
           ai: _ai(),
+          talks: true,
           size: size,
           textScale: scale,
           keyboard: keyboard,
         );
-        final view = find.byKey(const ValueKey('kapy-ask-view'));
-        final before = tester.getRect(view);
+        final chats = find.byKey(const ValueKey('kapy-ask-chats'));
+        final call = find.byKey(const ValueKey('kapy-talk'));
+        expect(find.byKey(const ValueKey('kapy-ask-view')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('kapy-ask-task-filter')),
+          findsNothing,
+        );
+        final before = tester.getRect(chats);
         void show() => Toast.show(
-          tester.element(view),
+          tester.element(chats),
           'Moved to Hidden Notes. Choose Hidden in the notes filter to find '
           'it.',
         );
@@ -859,7 +866,7 @@ void main() {
         );
         for (final key in [
           'kapy-ask-chats',
-          'kapy-ask-view',
+          'kapy-talk',
           'kapy-ask-composer',
         ]) {
           expect(
@@ -873,13 +880,13 @@ void main() {
 
         Toast.debugTimeUp();
         await tester.pumpAndSettle();
-        expect(tester.getRect(view), before, reason: 'the room is given back');
+        expect(tester.getRect(chats), before, reason: 'the room is given back');
 
         show();
         await tester.pumpAndSettle();
-        await tester.tap(view);
+        await tester.tap(call);
         await tester.pumpAndSettle();
-        expect(await outcome, isA<KapyAskView>());
+        expect(await outcome, isA<KapyAskTalk>());
       }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
     }
   });
