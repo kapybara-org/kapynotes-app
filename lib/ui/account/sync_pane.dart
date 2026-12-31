@@ -321,6 +321,11 @@ class SettingsField extends StatelessWidget {
     this.keyboardType,
     this.onSubmitted,
     this.maxLength,
+    this.maxLines = 1,
+    this.minLines,
+    this.autocorrect = false,
+    this.enableSuggestions = false,
+    this.textInputAction,
     this.inputFormatters,
     this.capitalization = TextCapitalization.none,
     this.autofill,
@@ -335,6 +340,14 @@ class SettingsField extends StatelessWidget {
   final TextInputType? keyboardType;
   final VoidCallback? onSubmitted;
   final int? maxLength;
+
+  /// More than one line for a letter. One, the default, keeps a field a
+  /// single line, as every field that was here already is.
+  final int? maxLines;
+  final int? minLines;
+  final bool autocorrect;
+  final bool enableSuggestions;
+  final TextInputAction? textInputAction;
   final List<TextInputFormatter>? inputFormatters;
   final TextCapitalization capitalization;
 
@@ -360,9 +373,15 @@ class SettingsField extends StatelessWidget {
       autofocus: autofocus,
       keyboardType: keyboardType,
       autofillHints: autofill,
-      autocorrect: false,
-      enableSuggestions: false,
+      autocorrect: autocorrect,
+      enableSuggestions: enableSuggestions,
       maxLength: maxLength,
+      maxLines: maxLines,
+      minLines: minLines,
+      textInputAction: textInputAction,
+      textAlignVertical: maxLines == null || maxLines! > 1
+          ? TextAlignVertical.top
+          : null,
       inputFormatters: inputFormatters,
       textCapitalization: capitalization,
       style: chromeStyle(
