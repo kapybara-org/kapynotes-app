@@ -18,7 +18,7 @@ hear_test() { # the rig hears a voice played and hears silence, or no Play can b
   local i q v; hear_start
   for i in 1 2 3; do
     rm -f /tmp/q.wav /tmp/v.wav; hand rec /tmp/q.wav 3; osa 'tell application "System Events" to tell process "UserNotificationCenter" to click button "Allow" of window 1' >/dev/null
-    ( say 'The rig listens to what this Mac plays, one two three four five.' ) & hand rec /tmp/v.wav 4; wait $!
+    ( say 'The rig listens to what this Mac plays, one two three four five.' ) & sp=$!; hand rec /tmp/v.wav 4; if type waitcap >/dev/null 2>&1; then waitcap "$sp" 30; else wait "$sp"; fi
     q=$(sounds /tmp/q.wav); v=$(sounds /tmp/v.wav); [ "${q:-9}" = 0 ] && [ "${v:-0}" -ge 2 ] && break
   done
   hear_end

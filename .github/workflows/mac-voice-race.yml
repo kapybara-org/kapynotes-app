@@ -1,7 +1,8 @@
-# One Mac, one job (KAPY-408): 20 voice notes on 1.42.0's public disk image,
-# then 20 on 1.43.0's from Desktop release run 52878131898. Started only by a
-# push to its own branch. It ships nothing and uses no secrets. Never name
-# the branch release/**.
+# One Mac, one job (KAPY-408): 20 voice notes on 1.43.0's disk image from
+# Desktop release run 52878131898, then 20 on the public 1.42.0. The script
+# also accepts TAG:PATH[:SHA] for a later image. Started only by a push to
+# its own branch. It ships nothing and uses no secrets. Never name the
+# branch release/**.
 name: Mac voice race
 
 on:
@@ -19,9 +20,11 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        timeout-minutes: 5
         with:
           sparse-checkout: ci/kapy408/mac
       - name: 1.43.0 disk image from the release run
+        timeout-minutes: 5
         uses: actions/download-artifact@v4
         with:
           name: macos
@@ -29,18 +32,20 @@ jobs:
           github-token: ${{ github.token }}
           path: dmg143
       - name: 1.42.0 public disk image
+        timeout-minutes: 5
         shell: bash
         run: |
           mkdir -p dmg142
-          curl -fL --retry 3 -o dmg142/KapyNotes-1.42.0.dmg https://dl.kapynotes.com/downloads/KapyNotes-1.42.0.dmg
+          curl -fL --retry 3 --retry-delay 2 --connect-timeout 20 --max-time 180 -o dmg142/KapyNotes-1.42.0.dmg https://dl.kapynotes.com/downloads/KapyNotes-1.42.0.dmg
           shasum -a 256 dmg142/KapyNotes-1.42.0.dmg
           ls -l dmg142 dmg143
       - name: Twenty voice notes on each
         shell: bash
-        timeout-minutes: 80
+        timeout-minutes: 60
         run: bash ci/kapy408/mac/race.sh
       - uses: actions/upload-artifact@v4
         if: always()
+        timeout-minutes: 10
         with:
           name: mac-voice-race
           path: out

@@ -123,7 +123,8 @@ while True:
         out.write("%.3f FLAG %.3f\n" % (now, flag_at))
     if flag_at is not None and now - flag_at >= after:
         break
-    if flag_at is None and now - t0 > 25:
+    # The click helper is itself capped at 60 s, so keep watching past that.
+    if flag_at is None and now - t0 > 90:
         out.write("%.3f no click flag, stopping\n" % now)
         break
     time.sleep(0.02)
@@ -137,6 +138,22 @@ def size_at(samples, when):
         else:
             break
     return last_size
+
+
+def last_change_ms(samples, click):
+    """Milliseconds from the click to the last size change. Negative means
+    the file had already stopped growing before Stop."""
+    prev = None
+    last_t = None
+    for t, size in samples:
+        if size < 0:
+            continue
+        if prev is None or size != prev:
+            last_t = t
+            prev = size
+    if last_t is None:
+        return "none"
+    return str(int((last_t - click) * 1000))
 
 
 click = flag_at if flag_at is not None else t0
@@ -165,6 +182,7 @@ elif after_appear:
     late_ms = str(int((after_appear[0][0] - click) * 1000))
 else:
     samples = []
+voice_samples = samples
 
 if chosen:
     sizes = [s for t, s in samples if s >= 0]
@@ -180,13 +198,18 @@ else:
     name, before_s, at_s, max_s, gone_ms = "none", "none", "none", "none", "never"
 
 new_images = []
-for path, samples in images.items():
-    later = [(t, s) for t, s in samples if s >= 0]
+img_done_ms = "none"
+for path, img_samples in images.items():
+    later = [(t, s) for t, s in img_samples if s >= 0]
     if later:
         new_images.append("%s:%s@%d" % (path, later[-1][1], int((later[0][0] - click) * 1000)))
+    ms = last_change_ms(img_samples, click)
+    if ms != "none" and (img_done_ms == "none" or int(ms) > int(img_done_ms)):
+        img_done_ms = ms
 img = ",".join(new_images) if new_images else "none"
-line = "TRACE voice=%s before=%s at_click=%s max=%s gone_ms=%s late_ms=%s images=%s" % (
-    name, before_s, at_s, max_s, gone_ms, late_ms, img)
+done_ms = last_change_ms(voice_samples, click) if chosen else "none"
+line = "TRACE voice=%s before=%s at_click=%s max=%s gone_ms=%s late_ms=%s done_ms=%s images=%s img_done_ms=%s" % (
+    name, before_s, at_s, max_s, gone_ms, late_ms, done_ms, img, img_done_ms)
 out.write(line + "\n")
 print(line)
 out.close()
