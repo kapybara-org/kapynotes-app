@@ -444,6 +444,16 @@ class KapyAiController extends KapyAi {
   bool get talkOffered => talkInBuild && _signedIn && _store.talkOffered;
 
   @override
+  String get talkVoice => _store.talkVoice;
+
+  @override
+  set talkVoice(String value) {
+    if (value == _store.talkVoice) return;
+    _store.talkVoice = value;
+    notifyListeners();
+  }
+
+  @override
   void checkTalk() {
     if (!talkInBuild) return;
     final asked = _store.talkAskedAt;
@@ -3859,6 +3869,7 @@ class KapyAiController extends KapyAi {
       host: host,
       speed: _store.talkSpeed,
       onSpeed: (speed) => _store.talkSpeed = speed,
+      voice: _store.talkVoice,
       // Wi-Fi to mobile data and back, on a phone: the talk rejoins over
       // the new network at once rather than waiting to notice the old one is
       // gone. A computer notices within seconds anyway.

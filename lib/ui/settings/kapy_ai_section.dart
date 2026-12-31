@@ -120,6 +120,7 @@ extension _KapyAiSection on _SettingsDialogState {
             ),
           ),
         ], note: 'Answers stay on $device.'),
+      if (talkInBuild && ai.talkOffered) _voiceGroup(ai),
       if (memories != null) _memoryGroup(memories),
       _Group(
         AppPlatform.isMobile
@@ -203,6 +204,40 @@ extension _KapyAiSection on _SettingsDialogState {
 
   String _where(KapyMemories memories) =>
       memories.syncing ? 'on all your devices' : 'on $kapyThisDevice';
+
+  /// The voice a call uses. Names only: nothing about where the voice comes from.
+  _Group _voiceGroup(KapyAi ai) => _Group(null, [
+    _Setting(
+      'kapy-ai-voice',
+      'Kapy AI voice',
+      keywords: talkVoices,
+      value: ai.talkVoice,
+      onTap: () => unawaited(_pickTalkVoice(ai)),
+      control: SettingsValue(
+        ai.talkVoice,
+        key: const ValueKey('kapy-ai-voice'),
+      ),
+    ),
+  ]);
+
+  Future<void> _pickTalkVoice(KapyAi ai) async {
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Kapy AI voice'),
+        children: [
+          for (final name in talkVoices)
+            SimpleDialogOption(
+              key: ValueKey('kapy-ai-voice-$name'),
+              onPressed: () => Navigator.of(context).pop(name),
+              child: Text(name),
+            ),
+        ],
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    ai.talkVoice = chosen;
+  }
 
   /// What Kapy AI remembers: the switch and the list.
   _Group _memoryGroup(KapyMemories memories) {

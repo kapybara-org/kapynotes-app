@@ -752,7 +752,7 @@ class _Where extends StatelessWidget {
     final palette = context.palette;
     final (Widget shape, String words) = switch (talk.phase) {
       _ when talk.reconnecting => (const _Dots(), 'Reconnecting'),
-      TalkPhase.opening => (const _Dots(), 'Starting'),
+      TalkPhase.opening => (const _Dots(), 'Ringing Kapy…'),
       TalkPhase.thinking => (const _Dots(), 'Thinking'),
       _ when talk.showsMuted => (
         KapyIcon(

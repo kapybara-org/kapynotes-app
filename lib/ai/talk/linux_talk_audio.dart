@@ -33,6 +33,11 @@ class LinuxTalkAudio implements TalkAudio {
   Process? _player;
   Future<Process>? _starting;
 
+  /// The connecting ring, its own process: [stop] kills the voice player,
+  /// and must not take the ring with it.
+  Process? _ring;
+  int _ringGeneration = 0;
+
   /// The turn playing, when it began to be heard, and when what is queued
   /// of it ends.
   int? _turn;
@@ -110,6 +115,53 @@ class LinuxTalkAudio implements TalkAudio {
       unawaited(process.stdin.done.catchError((Object _) {}));
     }
     return _player;
+  }
+
+  /// Loops [pcm] on its own player until the next call with null. [stop]
+  /// leaves it playing; [close] ends it.
+  @override
+  void ring(Uint8List? pcm) {
+    final generation = ++_ringGeneration;
+    final running = _ring;
+    _ring = null;
+    _silence(running);
+    if (pcm == null || pcm.isEmpty) return;
+    unawaited(_startRing(pcm, generation));
+  }
+
+  Future<void> _startRing(Uint8List pcm, int generation) async {
+    final process = await _start([
+      '-f',
+      's16le',
+      '-ar',
+      '$talkOutputRate',
+      '-ac',
+      '1',
+      '-i',
+      'pipe:0',
+      '-stream_loop',
+      '-1',
+      '-f',
+      'pulse',
+      '-name',
+      'Kapy Notes',
+      'Kapy',
+    ]);
+    if (generation != _ringGeneration) {
+      process.kill(ProcessSignal.sigkill);
+      return;
+    }
+    _ring = process;
+    unawaited(ffmpegErrors(process));
+    try {
+      process.stdin.add(pcm);
+      await process.stdin.close();
+    } on Object {
+      if (generation == _ringGeneration) {
+        _silence(process);
+        _ring = null;
+      }
+    }
   }
 
   @override
@@ -201,11 +253,14 @@ class LinuxTalkAudio implements TalkAudio {
       );
     }
     _generation++;
+    _ringGeneration++;
     _starting = null;
     _capture?.kill();
     _silence(_player);
+    _silence(_ring);
     _capture = null;
     _player = null;
+    _ring = null;
     _turn = null;
     _began = null;
     _ends = null;

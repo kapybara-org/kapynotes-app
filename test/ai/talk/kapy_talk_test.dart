@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/talk/kapy_talk.dart';
 import 'package:kapy_notes/ai/talk/talk_audio.dart';
 import 'package:kapy_notes/ai/talk/talk_protocol.dart';
+import 'package:kapy_notes/ai/talk/talk_ring.dart';
 import 'package:kapy_notes/ai/talk/talk_socket.dart';
 
 import 'talk_fakes.dart';
@@ -60,10 +61,11 @@ void main() {
   late FakeConnection connection;
   late FakeAudio audio;
   late FakeHost host;
-  KapyTalk talk({TalkConnector? connect}) => KapyTalk(
+  KapyTalk talk({TalkConnector? connect, String? voice}) => KapyTalk(
     connect: connect ?? () async => connection,
     audio: audio,
     host: host,
+    voice: voice,
   );
 
   setUp(() {
@@ -87,6 +89,29 @@ void main() {
       expect(it.usage!.secondsLeft, 1740);
       audio.mic.add(Uint8List(640));
       expect(connection.sound, hasLength(1));
+    },
+  );
+
+  test(
+    'rings while it connects, never sends the ring, and names a voice only when one is picked',
+    () async {
+      final it = talk();
+      await it.start();
+      expect(it.phase, TalkPhase.opening);
+      expect(audio.ringing, talkRingPcm());
+      audio.mic.add(Uint8List(640));
+      expect(connection.sound, [Uint8List(640)]);
+      connection.say({'t': 'ready', 'usage': usage});
+      expect(audio.ringing, isNull);
+      expect(it.phase, TalkPhase.listening);
+      expect(connection.sent.first.containsKey('voice'), isFalse);
+      await it.end();
+
+      connection.sent.clear();
+      final voiced = talk(voice: 'Clive');
+      await voiced.start();
+      expect(connection.sent.first['voice'], 'Clive');
+      await voiced.end();
     },
   );
 

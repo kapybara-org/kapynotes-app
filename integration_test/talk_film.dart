@@ -155,6 +155,9 @@ class _TimedAudio implements TalkAudio {
   }
 
   @override
+  void ring(Uint8List? pcm) => _audio.ring(pcm);
+
+  @override
   Future<Duration> stop(int turn) {
     _mark('app-stop', turn);
     return _audio.stop(turn);

@@ -32,6 +32,9 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
   private var resigns: NSObjectProtocol?
   private var engine: AVAudioEngine?
   private var player: AVAudioPlayerNode?
+  /// The connecting ring, on its own player so a cut-in of the voice leaves it.
+  private var ringer: AVAudioPlayerNode?
+  private var ringBuffer: AVAudioPCMBuffer?
   private var converter: AVAudioConverter?
   private var carry = Data()
 
@@ -80,6 +83,9 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
       result(nil)
     case "stop":
       result(stop(turn: arguments?["turn"] as? Int ?? -1))
+    case "ring":
+      ring(pcm: (arguments?["pcm"] as? FlutterStandardTypedData)?.data)
+      result(nil)
     case "playing":
       result(player?.isPlaying ?? false)
     case "close":
@@ -184,6 +190,7 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
     player.play()
     self.engine = engine
     self.player = player
+    resumeRing()
     configChanges = NotificationCenter.default.addObserver(
       forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
     ) { [weak self] _ in self?.restart() }
@@ -218,6 +225,7 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
     player.play()
     scheduled = 0
     turnStarts = [:]
+    resumeRing()
   }
 
   /// The engine running as the app leaves the front, or started again.
@@ -261,6 +269,7 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
     player.play()
     scheduled = 0
     turnStarts = [:]
+    resumeRing()
     return true
   }
 
@@ -295,9 +304,72 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
     // A player told to play while its engine is stopped, as during a phone
     // call, ends the app.
     guard turn != stoppedTurn, let player = player, engine?.isRunning == true else { return }
+    guard let buffer = voiceBuffer(pcm) else { return }
+    let frames = Int(buffer.frameLength)
+    if !player.isPlaying && scheduled > 0 {
+      // The player stops when its buffers run out, and the next sentence
+      // then starts late or not at all. A short silence, not counted as
+      // heard, starts it again before the voice.
+      let pad = AVAudioFrameCount(Self.outRate / 8)
+      if let silence = AVAudioPCMBuffer(pcmFormat: voiceFormat, frameCapacity: pad) {
+        silence.frameLength = pad
+        player.scheduleBuffer(silence, completionHandler: nil)
+      }
+    }
+    if turnStarts[turn] == nil { turnStarts[turn] = scheduled }
+    scheduled += AVAudioFramePosition(frames)
+    player.scheduleBuffer(buffer, completionHandler: nil)
+    if !player.isPlaying { player.play() }
+  }
+
+  /// Loops [pcm] on its own player until the next call with nil. A silenced
+  /// phone plays nothing; the words stay. Never the voice player, so a
+  /// cut-in leaves it, and it is never a turn.
+  private func ring(pcm: Data?) {
+    endRing()
+    ringBuffer = nil
+    guard let pcm, !pcm.isEmpty, !silenced(), let buffer = voiceBuffer(pcm) else { return }
+    ringBuffer = buffer
+    resumeRing()
+  }
+
+  private func resumeRing() {
+    guard let buffer = ringBuffer, let engine = engine, engine.isRunning else { return }
+    if let ringer = ringer {
+      if !ringer.isPlaying {
+        ringer.scheduleBuffer(buffer, at: nil, options: .loops, completionHandler: nil)
+        ringer.play()
+      }
+      return
+    }
+    let node = AVAudioPlayerNode()
+    engine.attach(node)
+    engine.connect(node, to: engine.mainMixerNode, format: voiceFormat)
+    node.scheduleBuffer(buffer, at: nil, options: .loops, completionHandler: nil)
+    node.play()
+    ringer = node
+  }
+
+  private func endRing() {
+    ringer?.stop()
+    if let ringer { engine?.detach(ringer) }
+    self.ringer = nil
+  }
+
+  /// The mute switch, as far as the system will say: secondary sound should
+  /// stay quiet. The words still show.
+  private func silenced() -> Bool {
+    #if os(iOS)
+      return AVAudioSession.sharedInstance().secondaryAudioShouldBeSilencedHint
+    #else
+      return false
+    #endif
+  }
+
+  private func voiceBuffer(_ pcm: Data) -> AVAudioPCMBuffer? {
     let frames = pcm.count / 2
     guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: voiceFormat, frameCapacity: AVAudioFrameCount(frames))
-    else { return }
+    else { return nil }
     buffer.frameLength = AVAudioFrameCount(frames)
     let out = buffer.floatChannelData![0]
     pcm.withUnsafeBytes { raw in
@@ -306,10 +378,7 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
         out[index] = Float(Int16(littleEndian: samples[index])) / 32768
       }
     }
-    if turnStarts[turn] == nil { turnStarts[turn] = scheduled }
-    scheduled += AVAudioFramePosition(frames)
-    player.scheduleBuffer(buffer, completionHandler: nil)
-    if !player.isPlaying { player.play() }
+    return buffer
   }
 
   /// Stops [turn] at once and returns the milliseconds of it heard.
@@ -339,6 +408,8 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
       player?.stop()
       engine.stop()
     }
+    endRing()
+    ringBuffer = nil
     engine = nil
     player = nil
     converter = nil

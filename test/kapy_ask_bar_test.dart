@@ -281,6 +281,51 @@ void main() {
       expect(words(tester), 'Search');
     });
 
+    testWidgets('Call Kapy sits beside the mic, and is absent without a call', (
+      tester,
+    ) async {
+      var called = 0;
+      await pump(
+        tester,
+        asks: true,
+        end: kapyAskBarEnd(
+          dictate: true,
+          call: true,
+          onDictate: () {},
+          onCall: () => called++,
+        ),
+      );
+      expect(find.byTooltip('Call Kapy'), findsOneWidget);
+      expect(find.text('Starting'), findsNothing);
+      final call = find.byKey(const ValueKey('kapy-ask-bar-call'));
+      final mic = find.byKey(const ValueKey('kapy-ask-bar-mic'));
+      expect(tester.getTopLeft(call).dx, lessThan(tester.getTopLeft(mic).dx));
+      await tester.tap(call);
+      expect(called, 1);
+
+      await pump(
+        tester,
+        asks: true,
+        end: kapyAskBarEnd(
+          dictate: true,
+          call: false,
+          onDictate: () {},
+          onCall: () {},
+        ),
+      );
+      expect(find.byKey(const ValueKey('kapy-ask-bar-call')), findsNothing);
+      expect(find.byKey(const ValueKey('kapy-ask-bar-mic')), findsOneWidget);
+      expect(
+        kapyAskBarEnd(
+          dictate: false,
+          call: true,
+          onDictate: () {},
+          onCall: () {},
+        ),
+        isNull,
+      );
+    });
+
     testWidgets('a tap opens the box; the mic is its own slot', (tester) async {
       var opened = 0;
       var spoke = 0;

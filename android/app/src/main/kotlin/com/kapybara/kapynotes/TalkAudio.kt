@@ -48,6 +48,8 @@ class TalkAudio private constructor(
     private var track: AudioTrack? = null
     private var writer: Thread? = null
     private val queue = LinkedBlockingQueue<Pair<Int, ByteArray>>()
+    /** The connecting ring, on its own track so a cut-in of the voice leaves it. */
+    private var ring: AudioTrack? = null
 
     /** Frames written since the track last started, and where each turn began. */
     @Volatile private var written = 0L
@@ -106,6 +108,10 @@ class TalkAudio private constructor(
                 result.success(null)
             }
             "stop" -> result.success(stop(call.argument<Int>("turn") ?: -1))
+            "ring" -> {
+                ring(call.argument<ByteArray>("pcm"))
+                result.success(null)
+            }
             "playing" -> result.success(playing())
             "close" -> {
                 close()
@@ -169,8 +175,8 @@ class TalkAudio private constructor(
         return true
     }
 
-    private fun trackOrNull(): AudioTrack? {
-        track?.let { return it }
+    /** A streaming track for Kapy's voice. Null when the phone will not open one. */
+    private fun buildTrack(): AudioTrack? {
         val minimum = AudioTrack.getMinBufferSize(OUT_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val made = try {
             AudioTrack.Builder()
@@ -194,27 +200,119 @@ class TalkAudio private constructor(
             return null
         }
         made.play()
+        return made
+    }
+
+    private fun trackOrNull(): AudioTrack? {
+        track?.let { return it }
+        val made = buildTrack() ?: return null
         track = made
         written = 0
         writer = Thread({
-            while (track === made) {
+            while (track != null) {
                 val (turn, pcm) = try {
                     queue.take()
                 } catch (_: InterruptedException) {
                     break
                 }
-                if (turn == stoppedTurn || track !== made) continue
+                if (turn == stoppedTurn || track == null) continue
                 synchronized(turnStarts) { turnStarts.putIfAbsent(turn, written) }
                 var at = 0
-                while (at < pcm.size && track === made && turn != stoppedTurn) {
-                    val wrote = made.write(pcm, at, pcm.size - at)
-                    if (wrote <= 0) break
-                    at += wrote
-                    written += wrote / 2
+                var rebuilt = false
+                while (at < pcm.size && track != null && turn != stoppedTurn) {
+                    val playing = track ?: break
+                    val wrote = try {
+                        playing.write(pcm, at, pcm.size - at)
+                    } catch (_: Exception) {
+                        -1
+                    }
+                    if (wrote > 0) {
+                        at += wrote
+                        written += wrote / 2
+                        continue
+                    }
+                    // A dead track drops the rest of the sentence and the voice
+                    // sticks. One new track, then the rest of this chunk. A
+                    // stop or a close still ends it.
+                    if (Thread.interrupted() || track == null || rebuilt) break
+                    rebuilt = true
+                    val again = buildTrack() ?: break
+                    if (track == null) {
+                        again.release()
+                        break
+                    }
+                    val dead = track
+                    track = again
+                    try {
+                        dead?.pause()
+                        dead?.flush()
+                        dead?.release()
+                    } catch (_: Exception) {
+                    }
                 }
             }
         }, "kapy-talk-play").apply { start() }
         return made
+    }
+
+    /** The mute switch, or vibrate: the ring stays quiet. The words still show. */
+    private fun silenced(): Boolean {
+        val mode = audio.ringerMode
+        return mode == AudioManager.RINGER_MODE_SILENT || mode == AudioManager.RINGER_MODE_VIBRATE
+    }
+
+    /**
+     * Loops [pcm] on its own track, on the call's route, until the next call
+     * with null. Never the voice track, so a cut-in leaves it. A silenced
+     * phone plays nothing.
+     */
+    private fun ring(pcm: ByteArray?) {
+        endRing()
+        if (pcm == null || pcm.isEmpty() || silenced()) return
+        val made = try {
+            AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build(),
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setSampleRate(OUT_RATE)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .build(),
+                )
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .setBufferSizeInBytes(pcm.size)
+                .build()
+        } catch (_: Exception) {
+            return
+        }
+        val wrote = try {
+            made.write(pcm, 0, pcm.size)
+        } catch (_: Exception) {
+            -1
+        }
+        if (wrote != pcm.size) {
+            made.release()
+            return
+        }
+        made.setLoopPoints(0, pcm.size / 2, -1)
+        made.play()
+        ring = made
+    }
+
+    private fun endRing() {
+        val old = ring ?: return
+        ring = null
+        try {
+            old.pause()
+            old.flush()
+            old.release()
+        } catch (_: Exception) {
+        }
     }
 
     private fun play(turn: Int, pcm: ByteArray) {
@@ -339,6 +437,7 @@ class TalkAudio private constructor(
         }
         wasHearing?.release()
         endTrack()
+        endRing()
         stoppedTurn = -1
         if (wasHearing != null) leaveCall()
     }

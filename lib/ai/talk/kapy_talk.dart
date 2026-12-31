@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 
 import 'talk_audio.dart';
 import 'talk_hearing.dart';
+import 'talk_ring.dart';
 import 'talk_voice.dart';
 import 'talk_protocol.dart';
 import 'talk_socket.dart';
@@ -105,6 +106,7 @@ class KapyTalk extends ChangeNotifier {
     ValueChanged<double>? onSpeed,
     Stream<void>? networkChanges,
     this.opening = TalkOpening.ask,
+    this.voice,
   }) : _connect = connect,
        _networkChanges = networkChanges,
        _audio = audio,
@@ -119,6 +121,13 @@ class KapyTalk extends ChangeNotifier {
 
   /// How the talk opens, told to the server as it starts.
   final TalkOpening opening;
+
+  /// The voice this call uses, when the person has picked one. Absent, the
+  /// server uses its own. Sent with the greeting too.
+  final String? voice;
+
+  /// Whether the connecting ring is playing. Its own player, never a turn.
+  bool _ringing = false;
   final TalkAudio _audio;
   final TalkVoice _voice;
   final TalkHost _host;
@@ -272,13 +281,18 @@ class KapyTalk extends ChangeNotifier {
     // front while the app was in front, so a phone locked before the server
     // is ready still hears.
     _showOutside();
+    _startRing();
     final TalkConnection connection;
     try {
       connection = await _connect();
     } on TalkRefused catch (refused) {
       return _finish(_stopOf(refused));
+    } on Object {
+      _stopRing();
+      rethrow;
     }
     if (_stopped != null) {
+      _stopRing();
       unawaited(connection.close());
       return;
     }
@@ -292,6 +306,7 @@ class KapyTalk extends ChangeNotifier {
         'lang': lang,
       'context': context,
       if (opening == TalkOpening.day) 'opening': 'day',
+      if (voice != null) 'voice': voice,
     });
     if (speed != 1) _send({'t': 'speed', 'speed': speed});
     if (silent) _send({'t': 'mute', 'muted': true});
@@ -525,6 +540,7 @@ class KapyTalk extends ChangeNotifier {
     if (_recording == recording || _stopped != null) return;
     final was = silent;
     _recording = recording;
+    if (recording) _stopRing();
     _voice.withheld = recording;
     _silenced(was);
   }
@@ -631,6 +647,7 @@ class KapyTalk extends ChangeNotifier {
         // Alive; an aside is only Kapy's voice, which comes on its own.
         return;
       case TalkReady(:final usage, :final talk):
+        _stopRing();
         _talkId = talk;
         _usage = usage;
         _began ??= _now();
@@ -716,6 +733,20 @@ class KapyTalk extends ChangeNotifier {
   /// The last state shown outside the app, so it is shown again only when
   /// it changes.
   TalkOutside? _shownOutside;
+
+  /// The connecting ring, after the words are up, and only while nothing is
+  /// recording. A silenced phone plays nothing; the words stay.
+  void _startRing() {
+    if (_recording || _stopped != null || _ringing) return;
+    _ringing = true;
+    _audio.ring(talkRingPcm());
+  }
+
+  void _stopRing() {
+    if (!_ringing) return;
+    _ringing = false;
+    _audio.ring(null);
+  }
 
   void _showOutside() {
     final began = _began ?? _soundStarted;
@@ -872,6 +903,7 @@ class KapyTalk extends ChangeNotifier {
     _subscriptions.clear();
     _dropConnection();
     if (_shownOutside != null) _audio.hideOutside();
+    _stopRing();
     _voice.close();
     unawaited(
       _audio.close(

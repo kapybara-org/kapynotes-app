@@ -22,6 +22,10 @@ const int talkOutputRate = 24000;
 /// `VOICE_SPEED_MAX` 2.
 const List<double> talkSpeeds = [0.75, 1, 1.25, 1.5, 2];
 
+/// Voices a call can use, the warmest first. The first is the one a call
+/// uses until the person picks another. Names only: nothing else is shown.
+const List<String> talkVoices = ['Ashley', 'Olivia', 'Clive'];
+
 /// Bytes ahead of the PCM in every audio frame the server sends: the turn.
 const int talkAudioHeaderBytes = 4;
 

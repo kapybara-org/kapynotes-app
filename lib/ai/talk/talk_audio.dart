@@ -18,6 +18,10 @@ abstract class TalkAudio {
   /// [turn] is already queued.
   void play(int turn, Uint8List pcm);
 
+  /// Loops [pcm] quietly on the call's route until the next call with null.
+  /// A silenced phone plays nothing. The samples stay on the device.
+  void ring(Uint8List? pcm);
+
   /// Stops [turn] at once, dropping what is queued, and says how much of it
   /// was heard.
   Future<Duration> stop(int turn);
