@@ -9,6 +9,7 @@
 //   hand voice PICTURE         where the voice note's play button is in that picture: "X Y"
 //   hand rec FILE SECONDS      what the default input hears (BlackHole: what the Mac plays)
 //   hand note                  click empty note space below the cards, never on a card
+//   hand cards [DIR]           how many voice-note cards are in the open note, scrolling
 //   hand read PICTURE          the words in that picture, one line each, top to bottom
 import AVFoundation
 import ApplicationServices
@@ -73,8 +74,8 @@ func picture(_ path: String) -> CGImage? {
 let screenWide = Double(CGDisplayBounds(CGMainDisplayID()).width)
 
 let args = Array(CommandLine.arguments.dropFirst())
-guard args.count >= 2 || args == ["play"] || args == ["note"] else {
-  stop("usage: hand click|play|at|tray|voice|rec|note|read …")
+guard args.count >= 2 || args == ["play"] || args == ["note"] || args.first == "cards" else {
+  stop("usage: hand click|play|at|tray|voice|rec|note|cards|read …")
 }
 
 if args[0] == "at", args.count == 3, let x = Double(args[1]), let y = Double(args[2]) {
@@ -359,5 +360,103 @@ case "note":
   click(landed)
   print("clicked the empty note at \(Int(landed.x)),\(Int(landed.y)) below \(cards) cards after \(scrolls) scrolls (\(say(field)))")
 
-default: stop("usage: hand click|play|at|tray|voice|rec|note|read …")
+case "cards":
+  // Count voice-note cards in the open note. Same band as the click: about 60pt
+  // tall and at least 220pt wide, so the toast is not a card. Scroll both ways
+  // and keep a fingerprint of each band so a card is not counted twice.
+  let areas = all(root) { ["AXTextField", "AXTextArea"].contains(role($0)) }.map(rect).filter { $0.width > 40 && $0.height > 16 }
+  guard let field = areas.filter({ $0.width > 200 && $0.height > 80 }).max(by: { $0.width * $0.height < $1.width * $1.height }) else {
+    stop("no note on screen")
+  }
+  let shot = "/tmp/race-cards.png"
+  let dir = args.count >= 2 ? args[1] : ""
+  var seen = Set<Int>()
+  var sign: Int32 = -640
+  var flips = 0
+  var prevMark = -1
+  var scrolls = 0
+  for _ in 0..<16 {
+    guard let img = grab(shot) else { stop("no picture of the note") }
+    let w = img.width, h = img.height
+    var px = [UInt8](repeating: 0, count: w * h * 4)
+    px.withUnsafeMutableBytes { raw in
+      let c = CGContext(
+        data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+      c?.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+    }
+    let scale = Double(w) / screenWide
+    func at(_ x: Int, _ y: Int) -> Int {
+      guard x >= 0, y >= 0, x < w, y < h else { return -1 }
+      let i = (y * w + x) * 4
+      return Int(px[i]) << 16 | Int(px[i + 1]) << 8 | Int(px[i + 2])
+    }
+    let top = max(0, Int(Double(field.minY) * scale))
+    let low = min(h - 1, Int(Double(field.maxY) * scale))
+    let left = max(0, Int(Double(field.minX) * scale))
+    let right = min(w - 1, Int(Double(field.maxX) * scale))
+    var tally: [Int: Int] = [:]
+    var lit = 0
+    var mark = 0
+    for y in stride(from: top, to: low, by: 4) {
+      for x in stride(from: left, to: right, by: 8) {
+        let c = at(x, y)
+        mark = mark &+ c
+        if c >= 0 && (c >> 16) >= 248 && ((c >> 8) & 255) >= 248 && (c & 255) >= 248 {
+          tally[c, default: 0] += 1
+          lit += 1
+        }
+      }
+    }
+    let page = lit >= 40 ? (tally.max(by: { $0.value < $1.value })?.key ?? -1) : -1
+    var runStart = -1
+    var runEnd = -1
+    func take(_ y0: Int, _ y1: Int) {
+      let tall = Double(y1 - y0) / scale
+      guard page >= 0, tall >= 40, tall <= 76 else { return }
+      var finger = y1 - y0
+      for y in [y0 + 4, (y0 + y1) / 2, y1 - 4] {
+        var x = left + 8
+        while x < right - 8 {
+          let c = at(x, y)
+          if c >= 0 && c != page { finger = finger &* 16777619 &+ c }
+          x += 6
+        }
+      }
+      seen.insert(finger)
+    }
+    for y in stride(from: top, to: low, by: 2) {
+      var best = 0, wide = 0, x = left
+      while x < right {
+        if page >= 0 && at(x, y) == page { wide = 0 } else { wide += 2 }
+        if wide > best { best = wide }
+        x += 2
+      }
+      if page >= 0 && Double(best) / scale >= 220 {
+        if runStart < 0 { runStart = y }
+        runEnd = y
+      } else if runStart >= 0 {
+        take(runStart, runEnd)
+        runStart = -1
+      }
+    }
+    if runStart >= 0 { take(runStart, runEnd) }
+    if !dir.isEmpty {
+      let dest = (dir as NSString).appendingPathComponent(String(format: "cards-%02d.png", scrolls))
+      try? FileManager.default.removeItem(atPath: dest)
+      try? FileManager.default.copyItem(atPath: shot, toPath: dest)
+    }
+    if prevMark >= 0, mark == prevMark {
+      if flips >= 1 { break }
+      sign = -sign
+      flips += 1
+    }
+    prevMark = mark
+    wheel(CGPoint(x: field.midX, y: min(field.midY, field.minY + 90)), sign)
+    scrolls += 1
+    usleep(450_000)
+  }
+  print("cards: \(seen.count) after \(scrolls) scrolls")
+
+default: stop("usage: hand click|play|at|tray|voice|rec|note|cards|read …")
 }

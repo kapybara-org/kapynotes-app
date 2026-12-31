@@ -387,18 +387,134 @@ one_note() { # $1 tag $2 number $3 speaking|quiet
   if [[ "$pressed" != clicked* ]]; then
     kept=RIG
   elif [[ -z "$trace" || "$trace" == *"images=none"* ]]; then
-    if [ -n "$late" ]; then kept=LATE; else kept=LOST; cp -f "$O/$name.png" "$O/$name-2s.png" "$O/lost/" 2>/dev/null; fi
+    if [ -n "$late" ]; then kept=FILE; else kept=NONE; cp -f "$O/$name.png" "$O/$name-2s.png" "$O/lost/" 2>/dev/null; fi
   else
-    kept=KEPT
+    kept=FILE
   fi
+  python3 -I - "$O/$name-trace.txt" "$late" > "/tmp/race-hash-$name" <<'PY'
+import os, re, sys
+trace_path, late = sys.argv[1], sys.argv[2]
+text = open(trace_path).read() if os.path.isfile(trace_path) else ""
+found = ""
+for part in re.split(r"[\s,]+", (late or "") + " " + text):
+    base = os.path.basename(part.split(":")[0])
+    h = base.split(".")[0]
+    if re.fullmatch(r"[0-9a-f]{64}", h):
+        found = h
+        break
+print(found)
+PY
+  echo "$name" >> /tmp/race-order
   line "$name $kept | click $pressed | picture ${gap} ms after the click returned | during: $during | $trace | images later: ${late:-none} | said: $said1 || $said2 | app: ${applog:-none}"
   echo "$kept" > "/tmp/race-result-$name"
   kill "${talker:-}" 2>/dev/null; talker=
 }
 
+reopen_note() { # $1 tag. The app is already quit. Do not wipe the container.
+  local tag=$1
+  : > "$O/open-$tag-reopen.txt"
+  open "$app" >> "$O/open-$tag-reopen.txt" 2>&1
+  winup 50 || { line "$tag app had no window after reopen"; shot "$tag-reopen-no-window"; return 1; }
+  sleep 2; front
+  ax exact Skip >/dev/null && { ax press Skip >/dev/null; sleep 2; front; }
+  se 'set position of window 1 to {0, 31}' >/dev/null
+  se 'set size of window 1 to {1100, 700}' >/dev/null
+  sleep 1; front; code 53; sleep 0.4
+  if ! ax find "Race $tag" >/dev/null 2>&1; then
+    ax click "Race $tag" >/dev/null 2>&1 || { line "$tag could not find the note after reopen"; shot "$tag-reopen-no-note"; return 1; }
+    sleep 1; front
+  fi
+  shot "$tag-reopened"
+  return 0
+}
+
+settle_kept() { # $1 tag $2 tried. Quit, open again, and count a note only if its card is still there.
+  local tag=$1 tried=$2 nf cards_out cards=0
+  sleep 3
+  nf=$(within 20 find "$C" -name kapy-notes.json -type f 2>/dev/null | head -1)
+  if [ -n "$nf" ]; then cp -f "$nf" "$O/$tag-notes-before.json" || echo "could not copy the notes file"; else line "$tag no notes file before quit"; fi
+  stop_app
+  reopen_note "$tag" || true
+  cards_out=$(hand cards "$O" 2>&1) || true
+  printf '%s\n' "$cards_out" | tee -a "$O/cards.txt"
+  cards=$(printf '%s\n' "$cards_out" | awk '/^cards: /{print $2; exit}')
+  [ -n "$cards" ] || cards=0
+  shot "$tag-after-reopen"
+  nf=$(within 20 find "$C" -name kapy-notes.json -type f 2>/dev/null | head -1)
+  [ -n "$nf" ] && cp -f "$nf" "$O/$tag-notes-after.json"
+  python3 -I - "$tag" "$tried" "$cards" "$O/$tag-notes-after.json" "$O/$tag-notes-before.json" "$O" > "$O/$tag-kept.txt" <<'PY'
+import json, os, sys
+tag, tried_s, cards_s, after_path, before_path, out_dir = sys.argv[1:]
+tried = int(tried_s)
+try:
+    cards = int(cards_s)
+except ValueError:
+    cards = 0
+
+def voices(path):
+    if not path or not os.path.isfile(path):
+        return None
+    try:
+        data = json.load(open(path))
+    except Exception:
+        return None
+    notes = (data.get("notes.v2") or {}).get("notes") or []
+    want = "Race %s" % tag
+    named = None
+    most = []
+    for note in notes:
+        if not isinstance(note, dict):
+            continue
+        title = str(note.get("title") or "")
+        body = str(note.get("body") or "")
+        hashes = [a.get("hash") for a in (note.get("attachments") or []) if isinstance(a, dict) and a.get("kind") == "voice" and a.get("hash")]
+        if want in title or body.startswith(want):
+            named = hashes
+        if len(hashes) > len(most):
+            most = hashes
+    if named is not None:
+        return named
+    return most
+
+saved = voices(after_path)
+if not saved:
+    saved = voices(before_path) or []
+saved_set = set(saved)
+order = []
+if os.path.isfile("/tmp/race-order"):
+    order = [ln.strip() for ln in open("/tmp/race-order") if ln.strip()]
+kept_names = []
+lost = []
+for name in order:
+    hp = "/tmp/race-hash-%s" % name
+    h = open(hp).read().strip() if os.path.isfile(hp) else ""
+    trace = ""
+    tp = os.path.join(out_dir, "%s-trace.txt" % name)
+    if os.path.isfile(tp):
+        for ln in open(tp):
+            if ln.startswith("TRACE "):
+                trace = ln.strip()
+    if h and h in saved_set:
+        kept_names.append((name, trace or "TRACE none"))
+    else:
+        lost.append((name, trace or "TRACE none"))
+# A card in the saved note counts only when that many cards are on screen.
+shown = min(len(kept_names), cards)
+print("%s kept %d of %s after quit and reopen (cards on screen %d, voice attachments in the saved note %d)" % (tag, shown, tried, cards, len(saved)))
+if cards < len(saved):
+    print("%s the saved note has %d voice attachments but only %d cards showed, so the extra saved attachments are not counted as kept" % (tag, len(saved), cards))
+for name, trace in lost:
+    print("%s LOST | file after Stop: %s" % (name, trace))
+if cards < len(kept_names):
+    print("%s could not name which %d saved cards did not draw" % (tag, len(kept_names) - cards))
+PY
+  while IFS= read -r row; do line "$row"; done < "$O/$tag-kept.txt"
+}
+
 run_version() { # $1 dmg $2 tag
   local dmg=$1 tag=$2 n kind k=0 s=0 q=0 r=0 name tried=0
   step "$tag"
+  rm -f /tmp/race-order
   open_app "$dmg" "$tag" || { bad=1; return; }
   for n in $(seq 1 20); do
     if [ "$n" -le 10 ]; then kind=speaking; else kind=quiet; fi
@@ -406,7 +522,7 @@ run_version() { # $1 dmg $2 tag
     tried=$n
     name=$(printf '%s-%02d-%s' "$tag" "$n" "$kind")
     case $(cat "/tmp/race-result-$name" 2>/dev/null) in
-      KEPT|LATE) k=$((k+1)); [ "$kind" = speaking ] && s=$((s+1)) || q=$((q+1));;
+      FILE) k=$((k+1)); [ "$kind" = speaking ] && s=$((s+1)) || q=$((q+1));;
       RIG) r=$((r+1));;
     esac
     if [ -f /tmp/race-halt ]; then
@@ -415,9 +531,15 @@ run_version() { # $1 dmg $2 tag
       break
     fi
   done
-  stop_app
-  line "$tag kept $k of $tried tried (speaking $s of 10, quiet $q of 10, rig misses $r)"
+  line "$tag files landed $k of $tried (speaking $s of 10, quiet $q of 10, rig misses $r). A note is kept only if its card is still there after reopen."
   line "$tag app lines: $(grep -h 'KapyNotes:' "$O/app-$tag-out.txt" "$O/app-$tag-err.txt" 2>/dev/null | sort | uniq -c | tr '\n' ' ' | cut -c1-500)"
+  if [ -f /tmp/race-halt ]; then
+    stop_app
+    line "$tag stopped before the reopen check"
+  else
+    settle_kept "$tag" "$tried"
+    stop_app
+  fi
   [ "$r" -gt 5 ] && bad=1
 }
 
@@ -451,11 +573,8 @@ run_listed() { # TAG:PATH[:SHA] ...
 if [ $# -gt 0 ]; then
   run_listed "$@"
 else
-  dmg143=$(find dmg143 -name '*.dmg' -type f 2>/dev/null | head -1)
-  dmg142=$(find dmg142 -name '*.dmg' -type f 2>/dev/null | head -1)
-  run_listed \
-    "143:${dmg143}:85be79c16225a70045bd4e857b2e6c158383af928d6686e5d54af796a1c0934e" \
-    "142:${dmg142}:03b98e562e523b1a3a621dc3ff3eeffc186381ae34cde64530d3fb4bf71a5c47"
+  line "this job needs TAG:PATH[:SHA]. A push does not run the old comparison."
+  bad=1
 fi
 stop_app
 line "done"
