@@ -579,7 +579,10 @@ void main() {
       await settledShot(tester, 'notice-hidden-under-menu', device: true);
 
       await tester.tap(menuItem('Remove from this note'));
-      await pumpUntil(tester, () => askOk.evaluate().isNotEmpty);
+      await pumpUntil(
+        tester,
+        () => askOk.evaluate().isNotEmpty && card.evaluate().isNotEmpty,
+      );
       expect(card, findsOneWidget, reason: 'back once the menu closed');
       expect(tester.getRect(askOk).overlaps(tester.getRect(card)), isFalse);
       expect(tester.takeException(), isNull);
