@@ -107,6 +107,9 @@ class _MadeUpAudio implements TalkAudio {
   void play(int turn, Uint8List pcm) => device?.play(turn, pcm);
 
   @override
+  void ring(Uint8List? pcm) => device?.ring(pcm);
+
+  @override
   Future<Duration> stop(int turn) async =>
       await device?.stop(turn) ?? Duration.zero;
 

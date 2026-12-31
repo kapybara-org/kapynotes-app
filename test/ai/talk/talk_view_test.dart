@@ -140,6 +140,16 @@ void main() {
     return controller;
   }
 
+  testWidgets('connecting says Ringing Kapy, not Starting', (tester) async {
+    asDesktop();
+    final talk = await started(ready: false);
+    final ai = FakeKapyAi(pro: true)..talkShown = talk;
+    await pump(tester, ai, panel());
+    expect(find.text('Ringing Kapy…'), findsOneWidget);
+    expect(find.textContaining('Starting'), findsNothing);
+    await talk.end();
+  });
+
   testWidgets('the words both ways as they are said, a cut-in trailing off, '
       'and where the talk is', (tester) async {
     asDesktop();

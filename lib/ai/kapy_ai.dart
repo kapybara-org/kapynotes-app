@@ -19,6 +19,7 @@ import 'period_scope.dart';
 import 'posts.dart';
 import 'talk/kapy_talk.dart';
 import 'talk/talk_audio.dart';
+import 'talk/talk_protocol.dart';
 import 'talk/talk_socket.dart';
 import 'task_note.dart';
 
@@ -1144,6 +1145,10 @@ abstract class KapyAi extends ChangeNotifier {
   /// Whether this account may talk with Kapy, as the server last said: the
   /// Talk button shows only then.
   bool get talkOffered => false;
+
+  /// The voice a call uses, one of [talkVoices]. Kept on the device.
+  String get talkVoice => talkVoices.first;
+  set talkVoice(String value) {}
 
   /// Asks the server again whether this account may talk, unless it said
   /// within the last few hours: at launch and each time the app comes back.

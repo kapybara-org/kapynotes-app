@@ -8,6 +8,8 @@ import 'package:kapy_notes/ai/talk/talk_protocol.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/audio/in_app_sound.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_call_strip.dart';
 import 'package:kapy_notes/core/share_inbox.dart';
 import 'package:kapy_notes/core/toast.dart';
 import 'package:kapy_notes/calendar/calendar_source.dart';
@@ -676,4 +678,29 @@ void main() {
     expect(tester.getRect(find.byType(Navigator).last), before);
     await finish(tester, talk);
   });
+
+  testWidgets(
+    'while the call is still connecting the strip says Ringing Kapy',
+    (tester) async {
+      final talk = KapyTalk(
+        connect: () async => connection,
+        audio: FakeAudio(),
+        host: _Host(),
+      );
+      await talk.start();
+      expect(talk.began, isNull);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.light(),
+          home: Scaffold(
+            body: KapyCallStrip(talk: talk, onShow: () {}, onEnd: () {}),
+          ),
+        ),
+      );
+      expect(find.text('Kapy · Ringing Kapy…'), findsOneWidget);
+      expect(find.textContaining('Starting'), findsNothing);
+      await talk.end();
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }

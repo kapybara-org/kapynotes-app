@@ -67,6 +67,12 @@ class FakeAudio implements TalkAudio {
   void play(int turn, Uint8List pcm) =>
       played[turn] = (played[turn] ?? 0) + pcm.length;
 
+  /// The connecting ring, or null once it has stopped.
+  Uint8List? ringing;
+
+  @override
+  void ring(Uint8List? pcm) => ringing = pcm;
+
   @override
   Future<Duration> stop(int turn) async {
     stopped.add(turn);

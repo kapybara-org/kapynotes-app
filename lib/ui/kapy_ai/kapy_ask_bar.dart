@@ -802,6 +802,61 @@ class KapyNotePill extends StatelessWidget {
   }
 }
 
+/// What ends the resting bar: the mic, and Call Kapy beside it when a call
+/// is offered. Nothing when there is no mic: the call sits beside it.
+Widget? kapyAskBarEnd({
+  required bool dictate,
+  required bool call,
+  required VoidCallback onDictate,
+  required VoidCallback onCall,
+}) {
+  if (!dictate) return null;
+  final mic = KapyAskMic(onPressed: onDictate);
+  if (!call) return mic;
+  return Row(
+    mainAxisSize: MainAxisSize.min,
+    spacing: 4,
+    children: [
+      KapyAskCall(onPressed: onCall),
+      mic,
+    ],
+  );
+}
+
+/// Call Kapy, beside the mic. One tap starts the call the opened bar starts.
+class KapyAskCall extends StatelessWidget {
+  const KapyAskCall({super.key, required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Tooltip(
+      message: 'Call Kapy',
+      child: Material(
+        color: palette.controlBackground,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: const ValueKey('kapy-ask-bar-call'),
+          onTap: onPressed,
+          child: SizedBox.square(
+            dimension: 36,
+            child: Center(
+              child: KapyIcon(
+                KapyIcons.callOutlined,
+                size: 18,
+                color: palette.textPrimary,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// The mic at the end of the bar: one tap opens the box listening.
 class KapyAskMic extends StatelessWidget {
   const KapyAskMic({super.key, required this.onPressed});

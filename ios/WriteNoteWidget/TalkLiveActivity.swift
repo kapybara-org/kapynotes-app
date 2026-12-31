@@ -64,6 +64,7 @@ extension TalkAttributes.ContentState {
   /// The talk's state in a word, as the app's own state line says it.
   var words: LocalizedStringKey {
     switch state {
+    case "starting": return "Ringing Kapy…"
     case "thinking": return "Thinking"
     case "speaking": return "Speaking"
     case "paused": return "Paused. Speak to carry on"

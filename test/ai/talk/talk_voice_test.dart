@@ -20,6 +20,9 @@ class _Speaker implements TalkAudio {
       (played[turn] ??= BytesBuilder()).add(pcm);
 
   @override
+  void ring(Uint8List? pcm) {}
+
+  @override
   Future<Duration> stop(int turn) async {
     stopped.add(turn);
     return heard;

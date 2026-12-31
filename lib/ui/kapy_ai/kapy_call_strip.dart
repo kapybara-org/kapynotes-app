@@ -52,7 +52,7 @@ class _KapyCallStripState extends State<KapyCallStrip> {
     final talk = widget.talk;
     final began = talk.began;
     if (talk.reconnecting) return 'Reconnecting';
-    if (began == null) return 'Starting';
+    if (began == null) return 'Ringing Kapy…';
     if (talk.phase == TalkPhase.paused) return 'Paused';
     final time = clock.now().difference(began);
     return controlTime(time.isNegative ? Duration.zero : time);

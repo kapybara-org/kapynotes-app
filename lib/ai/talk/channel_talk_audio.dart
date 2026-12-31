@@ -66,6 +66,13 @@ class ChannelTalkAudio implements TalkAudio {
     unawaited(_channel.invokeMethod<void>('play', {'turn': turn, 'pcm': pcm}));
   }
 
+  /// The connecting ring, on its own player. Never a voice turn, so [play]
+  /// and [stop] leave it alone, and it is never queued as one.
+  @override
+  void ring(Uint8List? pcm) {
+    unawaited(_channel.invokeMethod<void>('ring', {'pcm': pcm}));
+  }
+
   static Duration _lengthOf(Uint8List pcm) =>
       Duration(microseconds: pcm.length * 1000000 ~/ 48000);
 
@@ -93,13 +100,16 @@ class ChannelTalkAudio implements TalkAudio {
   ///
   /// Android shows a talk from the moment its sound starts
   /// ([TalkOutside.starting]), so its microphone service comes to the front
-  /// while the app is still in front. The iPhone keeps a locked talk going
-  /// by its sound alone, and its Live Activity starts once the server is
-  /// ready.
+  /// while the app is still in front. The iPhone shows the same wait on its
+  /// Live Activity, and keeps a locked talk going by its sound alone.
   @override
   void showOutside(TalkOutside state, {required DateTime began}) {
     if (!_outside) return;
-    if (state == TalkOutside.starting && !AppPlatform.isAndroid) return;
+    if (state == TalkOutside.starting &&
+        !AppPlatform.isAndroid &&
+        !AppPlatform.isIOS) {
+      return;
+    }
     unawaited(
       _outsideSaid(
         _channel.invokeMethod<void>('showOutside', {
