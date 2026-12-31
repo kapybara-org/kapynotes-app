@@ -7,7 +7,7 @@ Kapy Notes 1.43.0
 - Search no longer mixes settings in with your notes just because your word is hidden inside one of theirs, as “rent” is inside “current”.
 - A note that gets a transcript, or that you keep when a shared space ends, moves to the top straight away.
 - A tax, service charge or tip worked out on a subtotal or another amount above now counts in the total, and a discount comes off. The same tip or discount typed twice counts once.
-- A line without a colon can now be used by name: after “Rent 1200” and “Food 300”, “Rent + Food” makes 1,500.
+- A line without a colon can now be used by name. Type “Rent 1200”, “Food 300”, “Rent + Food”, then “Total”, and “Rent + Food” shows 1,500.
 - A “Total” or “Sum” line inside a list now adds up, and “+ ” typed under an amount stays a plus.
 - One press on Stop now ends a voice note that has heard nothing.
 - On iPad, while Day shows another day, the Calendar list shows that day’s tasks.
