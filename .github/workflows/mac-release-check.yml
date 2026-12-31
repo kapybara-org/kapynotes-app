@@ -523,11 +523,11 @@ jobs:
             echo "meeting: the note on screen: $(grep -E 'AXStaticText|AXTextArea|AXTextField' "$O/note-ax.txt" | grep -i -E 'call at|record|written|speech|words' | sed 's/^ *//' | head -8 | cut -c1-110 | tr '\n' ' ')" | tee -a "$GITHUB_STEP_SUMMARY"
             mf=$(lastmeeting); echo "meeting: the note on disk: $(python3 -I /tmp/notecheck.py "$cdir" "$mf")" | tee -a "$GITHUB_STEP_SUMMARY"
             check "Zoom meeting kept" "$(python3 -I /tmp/notecheck.py "$cdir" "$mf" | grep -q 'note in the notes file: yes' && echo yes || echo no)" "$(python3 -I /tmp/notecheck.py "$cdir" "$mf")"
-            play_meeting "Zoom meeting plays"; }
-          play_meeting() { # $1 name: the open note's recording, opened and played with the mouse
-            front; echo "   $(hand click 'Recording · ' starts)"; sleep 3
-            heard "$1" 3 hand click Play
-            echo "   $(hand click Pause); $(hand click Close || hand click 'Back to note')"; sleep 1; }
+            play_meeting "Zoom meeting plays" 12; }
+          play_meeting() { # $1 name, $2 how many 10 s stretches at most: the open note's recording, opened and played with the mouse
+            front; echo "   $(hand click 'Recording · ' starts)"; sleep 3; AX_MAX=5000 ax dump > "$O/$(echo "$1" | tr ' ' '-')-panel-ax.txt"
+            heard "$1" "${2:-3}" hand play
+            echo "   $(hand play); $(hand click Close || hand click 'Back to note')"; sleep 1; }
           forced() { # $1 call number, $2 pid, $3 finished|leave: kill -9 the moment the recording is written finished, or the moment Leave begins; start again; is the note there?
             local n=$1 p0=$2 mode=$3 mf="" lp le k0 i t1 st kp f
             kill "$wg" 2>/dev/null
@@ -660,11 +660,11 @@ jobs:
           has() { ax find "$1" 2>/dev/null | grep -v AXMenuItem | grep -q '^found'; }
           state() { # what the recording's own control says
             if has 'Nothing is recorded' || has 'Off the record, '; then echo off
-            elif has 'Recording, ' || [[ "$(ax exact 'Off the record' 2>/dev/null)" == exact* ]]; then echo recording
+            elif has 'Recording, ' || [[ "$(ax exact 'Off the record' AXButton 2>/dev/null)" == exact* ]]; then echo recording
             elif has 'kept in a note'; then echo kept
             else echo none; fi; }
           until_state() { local i s; for i in $(seq 1 "$2"); do allow >/dev/null 2>&1; s=$(state); [ "$s" = "$1" ] && break; sleep 1; done; echo "$s"; }
-          quick() { front; keys k "command down"; sleep 2; typed "$1"; sleep 2; fdump "quick-$(echo "$1" | tr ' ' '-')"; code 36; sleep 2; echo "   quick find: '$1', Enter"; }
+          quick() { front; keys k "command down"; sleep 2; typed "$1"; sleep 2; fdump "quick-$(echo "$1" | tr ' :' '--')"; code 36; sleep 2; echo "   quick find: '$1', Enter"; }
           others_say() { afplay "/tmp/o$1.aiff"; }
           me_say() { say -v Samantha -a 'BlackHole 2ch' "$1" 2>/dev/null || say -a 'BlackHole 2ch' "$1"; }
           tray() { front; hand tray "$1" "$F/tray-$(echo "$1" | tr ' ' '-').png"; sleep 2; }
@@ -740,6 +740,7 @@ jobs:
           echo "meeting: $VARIANT: endings $e, quits $k (calls not recorded: $u)" | tee -a "$O/endings.txt" "$GITHUB_STEP_SUMMARY"
           pkill -x "$exe"; rig zoom/quit >/dev/null; curl -s --max-time 30 http://127.0.0.1:47393/log > "$O/rig-log.txt"; pkill -f real_calls/driver.py
           grep -rlI 'pwd=' "$O" 2>/dev/null | while IFS= read -r f; do sed -i '' -E 's/pwd=[^&"[:space:]]*/pwd=REDACTED/g' "$f"; done
+          find "$O" -type f -name '*:*' | while IFS= read -r f; do mv "$f" "$(dirname "$f")/$(basename "$f" | tr ':' '-')"; done # an upload refuses a colon
           echo "Zoom passcodes left in the files: $(grep -rlI 'pwd=[^R]' "$O" 2>/dev/null | wc -l | tr -d ' ')"
           step "Crash reports and the app's log"
           mkdir -p "$O/crash"; sudo find ~/Library/Logs/DiagnosticReports ~/Library/Logs/DiagnosticReports/Retired /Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports/Retired -maxdepth 1 -type f \( -iname '*kapy*' -o -iname 'JetsamEvent*' \) -newermt "$start" 2>/dev/null | while IFS= read -r f; do sudo cp "$f" "$O/crash/"; done; sudo chown -R "$(id -u)" "$O/crash"

@@ -1,6 +1,8 @@
 // A person's hand on the Mac: every press here is a real mouse event at the item's
 // centre, never an accessibility press; accessibility only says where things are.
 //   hand click NAME [starts]   the button of Kapy Notes called NAME, clicked
+//   hand play                  the open meeting's Play or Pause: the button left of its
+//                              "0:00 of 1:14", which has a tip but no name on a Mac
 //   hand at X Y                a click there
 //   hand tray ITEM PICTURE     a right-click on the menu bar icon, a picture, a click on ITEM
 //                              (its place from accessibility, else read off the picture)
@@ -54,7 +56,7 @@ func picture(_ path: String) -> CGImage? {
 let screenWide = Double(CGDisplayBounds(CGMainDisplayID()).width)
 
 let args = Array(CommandLine.arguments.dropFirst())
-guard args.count >= 2 else { stop("usage: hand click|at|tray|voice|rec …") }
+guard args.count >= 2 || args == ["play"] else { stop("usage: hand click|play|at|tray|voice|rec …") }
 
 if args[0] == "at", args.count == 3, let x = Double(args[1]), let y = Double(args[2]) {
   click(CGPoint(x: x, y: y)); print("clicked at \(args[1]),\(args[2]) with the mouse"); exit(0)
@@ -85,9 +87,31 @@ case "click":
     role(e) == "AXButton" && names(e).contains { starts ? $0.lowercased().hasPrefix(want) : $0.lowercased() == want }
   }.filter { rect($0).width > 0 }
   guard let hit = hits.first else { stop("no button called '\(args[1])'") }
-  let r = rect(hit)
+  // Read before the click: a button that goes away with it has no name after it.
+  let r = rect(hit), name = names(hit).first ?? args[1]
   click(CGPoint(x: r.midX, y: r.midY))
-  print("clicked '\(names(hit)[0].prefix(60))' at \(Int(r.midX)),\(Int(r.midY)) with the mouse (\(say(r)), \(hits.count) of that name)")
+  print("clicked '\(name.prefix(60))' at \(Int(r.midX)),\(Int(r.midY)) with the mouse (\(say(r)), \(hits.count) of that name)")
+
+case "play":
+  let giveUp = Date(timeIntervalSinceNow: 8)
+  var clock = "", button = CGRect.zero
+  while button == .zero, Date() < giveUp {
+    usleep(500_000)
+    let isClock = { (s: String) in s.range(of: "^[0-9]+:[0-9]{2}(:[0-9]{2})? of [0-9]+:[0-9]{2}", options: .regularExpression) != nil }
+    guard let time = all(root, 0, { names($0).contains(where: isClock) }).first else { continue }
+    clock = names(time).first(where: isClock) ?? ""
+    let beside = rect(time)
+    let near = all(root) { role($0) == "AXButton" && names($0).isEmpty }.map(rect).filter { (r: CGRect) -> Bool in
+      if r.width < 24 || r.width > 60 { return false }
+      let gap: CGFloat = beside.minX - r.maxX
+      let off: CGFloat = abs(r.midY - beside.midY)
+      return gap >= -4 && gap < 40 && off < 40
+    }
+    button = near.first ?? .zero
+  }
+  guard button != .zero else { stop(clock.isEmpty ? "no player on screen" : "no button beside '\(clock)'") }
+  click(CGPoint(x: button.midX, y: button.midY))
+  print("clicked the button beside '\(clock)' at \(Int(button.midX)),\(Int(button.midY)) with the mouse (\(say(button)))")
 
 case "tray":
   guard args.count == 3 else { stop("usage: hand tray ITEM PICTURE") }
@@ -159,8 +183,9 @@ case "voice":
   func at(_ x: Int, _ y: Int) -> Int { let i = (y * w + x) * 4; return Int(px[i]) << 16 | Int(px[i + 1]) << 8 | Int(px[i + 2]) }
   let top = Int(Double(field.minY) * scale), low = min(h, Int(Double(field.maxY) * scale))
   let left = Int(Double(field.minX) * scale) + 2, right = min(w, Int(Double(field.maxX) * scale))
-  // The card is the block of one colour, not the page's, about 60 high and 20 or more wide; its
-  // left edge is the first such column, and the play button's middle is 30 in from it.
+  // The card is one block that isn't the page's colour, about 60 high and far wider than
+  // that, whatever is drawn on it while it plays; the play button's middle is 29 in from its
+  // left edge. A block that isn't wide is never pressed: the × that removes the note is there.
   var count: [Int: Int] = [:]
   for y in stride(from: top, to: low, by: 4) { for x in stride(from: left, to: right, by: 16) { count[at(x, y), default: 0] += 1 } }
   let page = count.max(by: { $0.value < $1.value })?.key ?? 0xFFFFFF
@@ -168,18 +193,19 @@ case "voice":
   for x in left..<right {
     var y = top, hit = 0
     while y < low {
+      if at(x, y) == page { y += 1; continue }
       var to = y + 1
-      while to < low, at(x, to) == at(x, y) { to += 1 }
+      while to < low, at(x, to) != page { to += 1 }
       let tall = Double(to - y) / scale
-      if at(x, y) != page, tall >= 48, tall <= 66 { hit = (y + to) / 2; break }
+      if tall >= 44, tall <= 66 { hit = (y + to) / 2; break }
       y = to
     }
-    if hit == 0 || (wideSoFar > 0 && abs(hit - middle) > 2) { wideSoFar = 0; continue }
+    if hit == 0 || (wideSoFar > 0 && Double(abs(hit - middle)) > 3 * scale) { wideSoFar = 0; continue }
     if wideSoFar == 0 { first = x; middle = hit }
     wideSoFar += 1
-    if Double(wideSoFar) >= 16 * scale { print("\(Int(Double(first) / scale) + 27) \(Int(Double(middle) / scale))"); exit(0) }
+    if Double(wideSoFar) >= 200 * scale { print("\(Int(Double(first) / scale) + 29) \(Int(Double(middle) / scale))"); exit(0) }
   }
   stop("no voice note card in the note at \(say(field))")
 
-default: stop("usage: hand click|at|tray|voice|rec …")
+default: stop("usage: hand click|play|at|tray|voice|rec …")
 }

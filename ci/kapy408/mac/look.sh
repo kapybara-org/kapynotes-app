@@ -127,7 +127,8 @@ said=none; [ -n "$f" ] && { cp "$f" "$O/voice-note.m4a"; said=$(loud "$O/voice-n
 kept=$(echo "$said" | sed -n 's/^[^:]*: \([0-9]*\)\..*/\1/p'); hears=$(echo "$said" | sed -n 's/.*, \([0-9]*\) of .*/\1/p')
 check "voice note kept" "$([ $there = yes ] && [ "${kept:-0}" -ge $((len - 8)) ] && [ "${hears:-0}" -ge 10 ] && echo yes || echo no)" "before any quit: its card in the note: $there ($card); ${len} s by the clock; the file: $said"
 press_voice() { local p; pic voice-place >/dev/null; p=$(hand voice "$O/voice-place.png") || { echo "$p"; return 1; }; hand at $p; }
-heard "voice note plays" 2 press_voice; press_voice; sleep 1
+heard "voice note plays" 2 press_voice; sleep 30 # played to its end: no second press
+pic voice-played; card=$(hand voice "$O/voice-played.png") && line "voice note: its card is still in the note before the quit ($card)" || line "voice note: NO CARD before the quit: $card"
 
 step "Quit, opened again: the voice note is still there and plays"
 front; keys q "command down"; for i in $(seq 1 30); do pgrep -x "$exe" >/dev/null || break; sleep 1; done
