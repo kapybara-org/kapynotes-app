@@ -59,11 +59,27 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
     _day = DateTime(start.year, start.month, start.day);
     _allDay = widget.event.allDay;
     _start = _allDay ? 9 * 60 : start.hour * 60 + start.minute;
-    _end = _allDay
-        ? 10 * 60
-        : sameDay(start, end)
-        ? end.hour * 60 + end.minute
-        : 24 * 60;
+    _end = _allDay ? 10 * 60 : _minutesOn(_day, end);
+  }
+
+  /// Minutes from [day]'s midnight to [at]'s clock, counting whole calendar
+  /// days so a later day keeps its hour across a daylight change.
+  int _minutesOn(DateTime day, DateTime at) {
+    final days = DateTime.utc(
+      at.year,
+      at.month,
+      at.day,
+    ).difference(DateTime.utc(day.year, day.month, day.day)).inDays;
+    return days * 24 * 60 + at.hour * 60 + at.minute;
+  }
+
+  /// The end chip's words: the clock, and the day when it isn't the start's,
+  /// named as a time chip already names one.
+  String _clockWords(CalendarRegion region, int minute) {
+    final at = DateTime(_day.year, _day.month, _day.day, 0, minute);
+    final clock = region.minute(at.hour * 60 + at.minute);
+    if (sameDay(at, _day)) return clock;
+    return '${relativeDay(at, widget.today)} · $clock';
   }
 
   @override
@@ -146,7 +162,7 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
         title: start ? 'Starts' : 'Ends',
         options: {...options, selected}.toList()..sort(),
         selected: selected,
-        label: (minute) => region.minute(minute % (24 * 60)),
+        label: (minute) => _clockWords(region, minute),
         keyFor: (minute) => 'calendar-edit-time-$minute',
       ),
     );
@@ -155,7 +171,7 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
       if (start) {
         final length = _end - _start;
         _start = picked;
-        _end = (picked + length).clamp(picked + 15, 24 * 60);
+        _end = picked + length;
       } else {
         _end = picked;
       }
@@ -170,6 +186,7 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
     final sheet = widget.sheet;
     final size = sheet ? AppTypeScale.body + 2 : AppTypeScale.body;
     final people = peopleWords(event);
+    final guests = event.guests(ownAddresses(widget.source));
     final copies = copiesLine(widget.source, event);
     final behind = behindLine(widget.source, event);
     TextStyle line([Color? color]) => chromeStyle(
@@ -279,7 +296,7 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
                     Text('to', style: line(palette.textTertiary)),
                     _Chip(
                       key: const ValueKey('calendar-edit-end'),
-                      label: region.minute(_end % (24 * 60)),
+                      label: _clockWords(region, _end),
                       large: sheet,
                       onPressed: () => _pickTime(start: false),
                     ),
@@ -330,16 +347,14 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
                 ),
               ),
             ),
-            if (people != null)
+            if (people != null && guests > 0)
               row(
                 CalendarIcons.people,
                 'Guests',
                 Flexible(
                   child: _Guests(
                     names: people,
-                    count: event.attendees
-                        .where((person) => !person.self && !person.room)
-                        .length,
+                    count: guests,
                     style: line(palette.textSecondary),
                   ),
                 ),

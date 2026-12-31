@@ -37,13 +37,14 @@ class TaskUndo {
     String message,
     VoidCallback undo, {
     Duration? lifetime,
-    VoidCallback? onGone,
+    FutureOr<void> Function()? onGone,
     String? note,
   }) {
     final generation = ++_generation;
     if (overlay == null || !overlay.mounted) {
       _last = null;
-      onGone?.call();
+      final gone = onGone?.call();
+      if (gone is Future<void>) unawaited(gone);
       return;
     }
     var used = false;
@@ -62,9 +63,9 @@ class TaskUndo {
       onAction: once,
       lifetime: lifetime,
       note: note,
-      onGone: () {
+      onGone: () async {
         if (_generation == generation) _last = null;
-        onGone?.call();
+        await onGone?.call();
       },
     );
   }

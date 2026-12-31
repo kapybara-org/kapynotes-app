@@ -1449,6 +1449,14 @@ class _DayColumn extends StatelessWidget {
         if (box == null) return;
         final minute = _minuteAt(box.globalToLocal(details.offset).dy, hour);
         switch ((details.data, args.source)) {
+          case (MeetingDrag(:final event, :final from?), final source?)
+              when event.allDay:
+            moveCalendarEvent(
+              context,
+              source,
+              event,
+              day.difference(DateTime(from.year, from.month, from.day)),
+            );
           case (MeetingDrag(:final event, :final from?), final source?):
             moveCalendarEvent(
               context,

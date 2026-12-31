@@ -26,8 +26,8 @@ class Toast {
   static int _generation = 0;
 
   /// What the toast showing does once it goes without its action: see
-  /// [show]'s onGone.
-  static VoidCallback? _whenGone;
+  /// [show]'s onGone. A [Future] is waited on only by [giveUpUndo].
+  static FutureOr<void> Function()? _whenGone;
 
   /// What a toast keeps clear of: above a phone's bar and its +, or the
   /// format bar over the keyboard, whichever reaches highest, and on a
@@ -129,10 +129,16 @@ class Toast {
   static int _holds = 0;
 
   /// Ends a toast whose [show] onGone is still to run, as its time running
-  /// out would: for the app leaving the foreground, where a phone stops
-  /// drawing, and the toast's time with it, and may close the app unseen.
-  static void giveUpUndo() {
-    if (_whenGone != null) _dismiss();
+  /// out would, and waits for that work: for the app leaving the foreground,
+  /// where a phone stops drawing, and the toast's time with it, and may
+  /// close the app unseen, and for a quit, which has only a moment to send
+  /// a delete the toast was still holding.
+  static Future<void> giveUpUndo() async {
+    final whenGone = _whenGone;
+    if (whenGone == null) return;
+    _whenGone = null;
+    _dismiss();
+    await whenGone();
   }
 
   /// Builds the toast on screen again once the frame has laid out what it
@@ -198,9 +204,10 @@ class Toast {
   /// after a desktop's note is archived.
   ///
   /// [onGone] runs once the toast goes without its action: its time up, its
-  /// × pressed, another toast in its place, or the app leaving the foreground (see
-  /// [giveUpUndo]). A toast still showing when the app is killed never goes
-  /// that way, so what [onGone] would have done stays undone.
+  /// × pressed, another toast in its place, or the app leaving, including a
+  /// quit that waits for it (see [giveUpUndo]). A toast still showing when
+  /// the process is killed outright never goes that way, so what [onGone]
+  /// would have done stays undone.
   ///
   /// [lifetime], when given, is how long the toast stays instead. [note]
   /// is a quieter line under the message, about what its action does.
@@ -218,7 +225,7 @@ class Toast {
     VoidCallback? onAction,
     String? secondAction,
     VoidCallback? onSecondAction,
-    VoidCallback? onGone,
+    FutureOr<void> Function()? onGone,
     bool long = false,
     Duration? lifetime,
     String? note,
@@ -254,7 +261,7 @@ class Toast {
     VoidCallback? onAction,
     String? secondAction,
     VoidCallback? onSecondAction,
-    VoidCallback? onGone,
+    FutureOr<void> Function()? onGone,
     bool long = false,
     Duration? lifetime,
     String? note,
@@ -356,7 +363,7 @@ class Toast {
     String? note,
     (String, VoidCallback)? action,
     (String, VoidCallback)? secondAction,
-    VoidCallback? onGone,
+    FutureOr<void> Function()? onGone,
   }) {
     _current?.remove();
     _hiddenByMenu = false;
@@ -467,7 +474,8 @@ class Toast {
   static void _gone() {
     final whenGone = _whenGone;
     _whenGone = null;
-    whenGone?.call();
+    final result = whenGone?.call();
+    if (result is Future<void>) unawaited(result);
   }
 
   /// Ends the toast showing as its time running out does, for a test that

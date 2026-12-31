@@ -637,7 +637,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     // request, so the flush that request would have triggered has to be
     // handed over explicitly. This state owns the store; nothing below it
     // does.
-    widget.desktopIntegration?.onBeforeQuit = _finishRecordingThenFlush;
+    widget.desktopIntegration?.onBeforeQuit = _beforeQuit;
     widget.updates?.onBeforeQuitForUpdate = widget.desktopIntegration?.quit;
     // Hiding to the tray must not leave the microphone open: an app with no
     // window on screen that is still recording is the worst thing this feature
@@ -1602,6 +1602,28 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     unawaited(integration.openInWindow((window) => window.openMeeting(id)));
   }
 
+  /// Sends a delete still held for Undo, then finishes a recording and
+  /// writes. Linux Quit, a signal and a logout's save all come through
+  /// [DesktopIntegration] to here, and none of them hide the window first,
+  /// so the delete would otherwise never be sent. A Mac's Quit comes through
+  /// [didRequestAppExit] instead, which waits the same way. The wait is
+  /// short: the system gives the quit about ten seconds.
+  Future<void> _beforeQuit() async {
+    await _sendHeldDelete();
+    await _finishRecordingThenFlush();
+  }
+
+  Future<void> _sendHeldDelete() async {
+    try {
+      await Toast.giveUpUndo().timeout(
+        const Duration(seconds: 2),
+        onTimeout: () {},
+      );
+    } catch (error) {
+      debugPrint('KapyNotes: could not send a held delete before quit: $error');
+    }
+  }
+
   Future<void> _finishRecordingThenFlush() async {
     await _meetingRecorder?.stop();
     await _meetingNotes?.flush();
@@ -1832,7 +1854,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       if (state == AppLifecycleState.hidden ||
           state == AppLifecycleState.paused ||
           state == AppLifecycleState.detached) {
-        Toast.giveUpUndo();
+        unawaited(Toast.giveUpUndo());
         _storeRating?.background();
         unawaited(
           widget.account?.sharing?.sendHeldRemovalsQuietly() ??
@@ -1869,6 +1891,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     // Where a Mac's Quit, the Dock's, logging out and an update's restart
     // arrive: a second copy opened from now on waits for this one to go.
     unawaited(OneCopy.quitting());
+    await _sendHeldDelete();
     await _finishRecordingThenFlush();
     return AppExitResponse.exit;
   }

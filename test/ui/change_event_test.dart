@@ -860,6 +860,104 @@ void main() {
     expect(find.text('Changed'), findsOneWidget);
   });
 
+  testWidgets('an overnight end shows its real day, Done writes nothing '
+      'unchanged, and moving the start keeps the length', (tester) async {
+    final night = CalendarEvent(
+      kind: standup.kind,
+      accountId: standup.accountId,
+      calendarId: standup.calendarId,
+      eventId: 'night',
+      version: 'v1',
+      title: 'Night train',
+      start: DateTime(2026, 12, 10, 22).toUtc(),
+      end: DateTime(2026, 12, 11, 9).toUtc(),
+    );
+    final source = await sourceOf(tester, more: [night]);
+    addTearDown(() => calendarChanging.value = null);
+    await pumpCalendarPage(tester, source: source);
+
+    Future<void> openEditor() async {
+      final meeting = key('calendar-meeting-${shown(source, 'night').key}');
+      await tester.ensureVisible(meeting.first);
+      await tester.pumpAndSettle();
+      await tester.tap(meeting.first);
+      await tester.pumpAndSettle();
+      await tester.tap(key('calendar-details-change'));
+      await tester.pumpAndSettle();
+    }
+
+    String endLabel() => tester
+        .widget<Text>(
+          find.descendant(
+            of: key('calendar-edit-end'),
+            matching: find.byType(Text),
+          ),
+        )
+        .data!;
+
+    await openEditor();
+    expect(endLabel(), 'Tomorrow · 9:00');
+    await tester.tap(key('calendar-edit-done'));
+    await tester.pumpAndSettle();
+    expect(writer.writes, isEmpty);
+
+    await openEditor();
+    await tester.enterText(key('calendar-edit-title'), 'Night train, quiet');
+    await tester.tap(key('calendar-edit-done'));
+    await tester.pumpAndSettle();
+    final titled = writer.writes.single.$2!;
+    expect(titled.title, 'Night train, quiet');
+    expect(titled.start, night.start);
+    expect(titled.end, night.end);
+    writer.writes.clear();
+
+    await openEditor();
+    await tester.tap(key('calendar-edit-start'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(key('calendar-edit-time-1260'));
+    await tester.tap(key('calendar-edit-time-1260'));
+    await tester.pumpAndSettle();
+    expect(endLabel(), 'Tomorrow · 8:00');
+    await tester.tap(key('calendar-edit-done'));
+    await tester.pumpAndSettle();
+    final moved = writer.writes.single.$2!;
+    expect(moved.start, DateTime(2026, 12, 10, 21).toUtc());
+    expect(moved.end, DateTime(2026, 12, 11, 8).toUtc());
+  });
+
+  testWidgets('the person\'s own other address is not a guest', (tester) async {
+    final mirror = CalendarEvent(
+      kind: standup.kind,
+      accountId: standup.accountId,
+      calendarId: standup.calendarId,
+      eventId: 'mirror',
+      version: 'v1',
+      title: 'Mirror',
+      start: DateTime(2026, 12, 10, 11).toUtc(),
+      end: DateTime(2026, 12, 10, 11, 30).toUtc(),
+      organizer: const CalendarPerson(name: 'Sam', self: true),
+      attendees: const [
+        CalendarPerson(name: 'Sam Rivera', email: 'sam@rivera.studio'),
+      ],
+    );
+    final source = await sourceOf(tester, more: [mirror]);
+    addTearDown(() => calendarChanging.value = null);
+    await pumpCalendarPage(tester, source: source);
+    final meeting = key('calendar-meeting-${shown(source, 'mirror').key}');
+    await tester.ensureVisible(meeting);
+    await tester.pumpAndSettle();
+    await tester.tap(meeting);
+    await tester.pumpAndSettle();
+    await tester.tap(key('calendar-details-change'));
+    await tester.pumpAndSettle();
+    expect(key('calendar-edit-guests'), findsNothing);
+    await tester.enterText(key('calendar-edit-title'), 'Mirror, renamed');
+    await tester.tap(key('calendar-edit-done'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Tell '), findsNothing);
+    expect(writer.writes.single.$2!.title, 'Mirror, renamed');
+  });
+
   group('dragging', () {
     Future<void> dragBy(WidgetTester tester, Finder from, Offset by) async {
       final start = tester.getCenter(from);
@@ -905,6 +1003,60 @@ void main() {
         bar,
         Offset(tester.getCenter(next).dx - tester.getCenter(bar).dx, 0),
       );
+      final moved = writer.writes.single.$2!;
+      expect(moved.allDay, isTrue);
+      expect(moved.start, DateTime.utc(2026, 12, 11));
+      expect(moved.end, DateTime.utc(2026, 12, 13));
+    }, variant: onMac);
+
+    testWidgets('an all-day event dropped on the hours moves by that '
+        'column\'s day only, and the same day writes nothing', (tester) async {
+      final source = await sourceOf(tester);
+      await pumpCalendarPage(tester, source: source, view: CalendarView.week);
+      final trip = shown(source, 'trip');
+      final bar = key('calendar-meeting-${trip.key}').first;
+
+      Future<void> dropOn(DateTime day, int minute) async {
+        final hours = key('calendar-hours-${day.toIso8601String()}');
+        final box = tester.renderObject<RenderBox>(hours);
+        final hour = box.size.height / 24;
+        final at = box.localToGlobal(
+          Offset(box.size.width / 2, minute / 60 * hour + 2),
+        );
+        final scrollables = find.ancestor(
+          of: hours,
+          matching: find.byType(Scrollable),
+        );
+        ScrollableState? vertical;
+        for (var i = 0; i < tester.widgetList(scrollables).length; i++) {
+          final state = tester.state<ScrollableState>(scrollables.at(i));
+          if (state.position.axis == Axis.vertical) {
+            vertical = state;
+            break;
+          }
+        }
+        final view = tester.getRect(scrollables.at(0));
+        if (vertical != null &&
+            (at.dy < view.top + 8 || at.dy > view.bottom - 8)) {
+          final delta = at.dy - (view.top + view.height / 2);
+          vertical.position.jumpTo(
+            (vertical.position.pixels + delta).clamp(
+              vertical.position.minScrollExtent,
+              vertical.position.maxScrollExtent,
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+        final landed = tester
+            .renderObject<RenderBox>(hours)
+            .localToGlobal(Offset(box.size.width / 2, minute / 60 * hour + 2));
+        await dragBy(tester, bar, landed - tester.getCenter(bar));
+      }
+
+      await dropOn(calendarToday, 14 * 60);
+      expect(writer.writes, isEmpty);
+
+      await dropOn(calendarToday.add(const Duration(days: 1)), 14 * 60);
       final moved = writer.writes.single.$2!;
       expect(moved.allDay, isTrue);
       expect(moved.start, DateTime.utc(2026, 12, 11));

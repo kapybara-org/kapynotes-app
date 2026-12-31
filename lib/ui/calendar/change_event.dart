@@ -20,6 +20,12 @@ import 'event_editor.dart' show calendarChanging;
 /// it goes to the calendar.
 const calendarUndoTime = Duration(seconds: 10);
 
+/// Addresses the person signed in with on accounts connected here. A
+/// meeting that only lists those has no guest to ask about, and no count.
+Iterable<String> ownAddresses(CalendarSource source) => [
+  for (final account in source.accounts) account.label,
+];
+
 /// Changes the event [shown] to [to], wherever a person changed it: a drag,
 /// a resize, or an edit in its details. The copy the person can change
 /// takes it ([copyToChange]); an account's first change asks first; a
@@ -68,7 +74,8 @@ Future<void> changeCalendarEvent(
     return;
   }
   final what = changedLine(region, target, to);
-  final told = tell && target.guests() > 0 && target.organizing;
+  final told =
+      tell && target.guests(ownAddresses(source)) > 0 && target.organizing;
   TaskUndo.offer(
     overlay,
     told ? '$what. Guests were told.' : what,
@@ -217,7 +224,7 @@ Future<({CalendarSpan span, bool tell})?> _deleteAsks(
     if (one == null || !context.mounted) return null;
     span = one ? CalendarSpan.one : CalendarSpan.all;
   }
-  final guests = target.guests();
+  final guests = target.guests(ownAddresses(source));
   if (guests == 0 || !target.organizing) return (span: span, tell: false);
   final cancel = await Toast.ask(
     context,
@@ -428,7 +435,7 @@ Future<bool?> _tellGuests(
   String aboutSaid,
   _Ask ask,
 ) async {
-  final guests = event.guests();
+  final guests = event.guests(ownAddresses(source));
   if (guests == 0 || !event.organizing) return true;
   final account = source.accountOf(event);
   final writer = account == null ? null : source.writerOf(account);
