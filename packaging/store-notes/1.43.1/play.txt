@@ -1,0 +1,9 @@
+A new app icon, with Kapy redrawn.
+
+- Selected words stay selected while you scroll.
+- Pinch a note to make its writing bigger or smaller.
+- A tax, tip or discount on a subtotal now counts in the total.
+- A total inside a list adds up, and “+ ” under an amount stays a plus.
+- “Add to a note” shows the note you changed last first.
+- One press stops a voice note that heard nothing.
+- Waiting for a code by email? The app now says to look in Junk or Spam.
