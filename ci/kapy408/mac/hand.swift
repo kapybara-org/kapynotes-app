@@ -101,7 +101,7 @@ case "play":
     guard let time = all(root, 0, { names($0).contains(where: isClock) }).first else { continue }
     clock = names(time).first(where: isClock) ?? ""
     let beside = rect(time)
-    let near = all(root) { role($0) == "AXButton" && names($0).isEmpty }.map(rect).filter { (r: CGRect) -> Bool in
+    let near = all(root) { role($0) == "AXButton" }.map(rect).filter { (r: CGRect) -> Bool in
       if r.width < 24 || r.width > 60 { return false }
       let gap: CGFloat = beside.minX - r.maxX
       let off: CGFloat = abs(r.midY - beside.midY)
