@@ -75,19 +75,20 @@ class MeetingNoteRecord extends StatelessWidget {
 }
 
 /// The recording under way, as the live control shows it: its time with Off
-/// the record or Resume, Stop, and Stop and delete. In a row, or where room
-/// may run short ([wraps]), onto as many lines as it needs.
+/// the record or Resume, Stop, and Stop and delete. In a row, onto as many
+/// lines as it needs where room runs short, each line [centered] or from
+/// the start.
 class MeetingLiveChips extends StatelessWidget {
   const MeetingLiveChips({
     super.key,
     required this.control,
     required this.phone,
-    this.wraps = false,
+    this.centered = false,
   });
 
   final MeetingControl control;
   final bool phone;
-  final bool wraps;
+  final bool centered;
 
   /// Off the record's amber, dark enough on a light chip and light enough
   /// on a dark one to read at 4.5:1.
@@ -152,14 +153,13 @@ class MeetingLiveChips extends StatelessWidget {
         onTap: () => unawaited(control.stopAndDelete()),
       ),
     ];
-    return wraps
-        ? Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            alignment: WrapAlignment.center,
-            children: chips,
-          )
-        : Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: chips);
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      alignment: centered ? WrapAlignment.center : WrapAlignment.start,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: chips,
+    );
   }
 }
 
@@ -209,7 +209,7 @@ class MeetingPageRow extends StatelessWidget {
             child: MeetingLiveChips(
               control: control!,
               phone: !AppPlatform.hasPointer,
-              wraps: true,
+              centered: true,
             ),
           ),
         );
@@ -254,22 +254,23 @@ class _Chip extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: Container(
-            height: phone ? 30 : 24,
+            constraints: BoxConstraints(minHeight: phone ? 30 : 24),
             padding: EdgeInsets.symmetric(horizontal: phone ? 10 : 8),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               spacing: phone ? 7 : 6,
               children: [
                 lead,
-                Text(
-                  label,
-                  maxLines: 1,
-                  style: chromeStyle(
-                    size: phone ? 13 : 12,
-                    line: 16,
-                    weight: AppWeight.medium,
-                    color: color ?? palette.textPrimary,
-                    tabular: tabular,
+                Flexible(
+                  child: Text(
+                    label,
+                    style: chromeStyle(
+                      size: phone ? 13 : 12,
+                      line: 16,
+                      weight: AppWeight.medium,
+                      color: color ?? palette.textPrimary,
+                      tabular: tabular,
+                    ),
                   ),
                 ),
               ],
