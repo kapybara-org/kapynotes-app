@@ -521,7 +521,7 @@ void main() {
     }
 
     Future<void> narrowTo(WidgetTester tester, Note note) async {
-      await openPageFilters(tester);
+      await openTaskFilters(tester);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(ValueKey('tasks-filter-menu-${note.id}')));
       await tester.pumpAndSettle();
