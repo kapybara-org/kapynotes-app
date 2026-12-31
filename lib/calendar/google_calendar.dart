@@ -357,10 +357,13 @@ class GoogleCalendarWriter implements CalendarWriter {
       final zone = _text(start['timeZone']);
       final from = _when(start);
       final begins = from?.at.add(shift);
-      if (from == null ||
-          begins == null ||
-          (!from.allDay && !sameDayIn(zone, from.at, begins))) {
-        return CalendarWriteResult.refused;
+      if (from == null || begins == null) return CalendarWriteResult.refused;
+      if (!from.allDay && !sameDayIn(zone, from.at, begins)) {
+        return CalendarWriteResult(
+          CalendarWriteOutcome.refused,
+          otherDay: true,
+          zone: zone,
+        );
       }
       body['start'] = {..._time(begins, from.allDay), 'timeZone': ?zone};
       body['end'] = {

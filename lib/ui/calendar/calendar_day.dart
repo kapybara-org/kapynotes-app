@@ -9,6 +9,7 @@ import '../../calendar/calendar_model.dart';
 import '../../calendar/calendar_region.dart';
 import '../../calendar/calendar_source.dart';
 import '../../core/permissions.dart';
+import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../sync/device_name.dart' show thisPhoneWord;
 import '../calendars_pane.dart' show calendarConnectWords, googleBoxesHint;
@@ -16,8 +17,9 @@ import '../compact_icon_button.dart';
 import '../notes_list.dart' show NoteGlance, listCardEdge;
 import 'calendar_memory.dart';
 import 'calendar_page.dart'
-    show CalendarDrag, CalendarDraggable, NoteDrag, TaskDrag;
+    show CalendarDrag, CalendarDraggable, MeetingDrag, NoteDrag, TaskDrag;
 import 'calendar_parts.dart';
+import 'change_event.dart' show showCalendarEventMenu;
 import 'meeting_line.dart' show meetingMention;
 import '../tasks/task_marks.dart';
 
@@ -183,7 +185,17 @@ class CalendarDay extends StatelessWidget {
     final palette = context.palette;
     final region = CalendarRegion.of(context);
     final today = sameDay(day, now);
-    final list = AgendaDay.of(agenda, day, events);
+    // Where an event whose change waits on an open question was shows too,
+    // outlined ([CalendarLook.was]).
+    final was =
+        source?.wasBetween(day, DateTime(day.year, day.month, day.day + 1)) ??
+        const <CalendarEvent>[];
+    final list = AgendaDay.of(agenda, day, [...events, ...was]);
+    final overlapping = was.isEmpty
+        ? list.overlapping
+        : overlappingEvents(events);
+    CalendarLook lookOf(CalendarEvent event) =>
+        source?.lookOf(event) ?? CalendarLook.asRead;
     final plan = this.plan;
     final anytime = style.forPage && !today
         ? const <AgendaTask>[]
@@ -270,6 +282,52 @@ class CalendarDay extends StatelessWidget {
     Widget pickUp(CalendarDrag drag, String label, Widget child) => plan == null
         ? child
         : CalendarDraggable(drag: drag, label: label, child: child);
+
+    /// A meeting, where the build changes events: its menu on a long
+    /// press or a right-click, and carried to another hour where the day is
+    /// planned in place (after a long press on a touch screen).
+    Widget meeting(CalendarEvent event, Widget child) {
+      final source = this.source;
+      if (source == null || !source.changesEvents) return child;
+      if (source.isChanging(event)) return child;
+      void menu(Offset at) => unawaited(
+        showCalendarEventMenu(
+          context,
+          source,
+          event,
+          at,
+          change: () => onPick(MeetingPick(event)),
+        ),
+      );
+      if (plan == null) {
+        return GestureDetector(
+          onLongPressStart: (press) => menu(press.globalPosition),
+          onSecondaryTapUp: (tap) => menu(tap.globalPosition),
+          child: child,
+        );
+      }
+      Offset? down;
+      return Listener(
+        onPointerDown: (pointer) => down = pointer.position,
+        child: GestureDetector(
+          onSecondaryTapUp: (tap) => menu(tap.globalPosition),
+          child: CalendarDraggable(
+            drag: MeetingDrag(event)..from = eventStart(event),
+            label: event.title,
+            onDragEnd: AppPlatform.isMobile
+                ? (end) {
+                    if (down case final at?
+                        when (end.offset - at).distance < 8) {
+                      menu(at);
+                    }
+                  }
+                : null,
+            child: child,
+          ),
+        ),
+      );
+    }
+
     Widget task(AgendaTask task) => pickUp(
       TaskDrag(task),
       task.words,
@@ -295,6 +353,23 @@ class CalendarDay extends StatelessWidget {
         ),
     ];
 
+    /// [child] for [event] as its change has it: faded where it waits, and
+    /// outlined where it was while a question about it is open.
+    Widget looked(CalendarEvent event, double radius, Widget child) =>
+        switch (lookOf(event)) {
+          CalendarLook.waiting => Opacity(
+            opacity: calendarWaitingFade,
+            child: child,
+          ),
+          CalendarLook.was => CalendarWasOutline(
+            key: ValueKey('calendar-meeting-was-${event.key}'),
+            color: eventColor(source, event),
+            radius: radius,
+            child: child,
+          ),
+          CalendarLook.asRead => child,
+        };
+
     String? lastLabel;
     Iterable<Widget> timedRow(AgendaTimed item) {
       final label = region.time(item.at);
@@ -305,15 +380,22 @@ class CalendarDay extends StatelessWidget {
           shown,
           item is TimedMeeting ? style.meetingPad + 1 : style.rowPad + 2,
           switch (item) {
-            TimedMeeting(:final event) => CalendarDayMeeting(
-              event: event,
-              color: eventColor(source, event),
-              region: region,
-              now: now,
-              style: style,
-              overlaps: list.overlapping.contains(event.key),
-              soon: identical(item, soon),
-              onTap: () => onPick(MeetingPick(event)),
+            TimedMeeting(:final event) => looked(
+              event,
+              AppRadii.group,
+              meeting(
+                event,
+                CalendarDayMeeting(
+                  event: event,
+                  color: eventColor(source, event),
+                  region: region,
+                  now: now,
+                  style: style,
+                  overlaps: overlapping.contains(event.key),
+                  soon: identical(item, soon) && !was.contains(event),
+                  onTap: () => onPick(MeetingPick(event)),
+                ),
+              ),
             ),
             TimedTask(task: final each) => task(each),
             TimedNote(:final note) => pickUp(
@@ -329,7 +411,8 @@ class CalendarDay extends StatelessWidget {
             ),
           },
         ),
-        if (item is TimedMeeting) ...notesOf(item.event),
+        if (item is TimedMeeting && !was.contains(item.event))
+          ...notesOf(item.event),
       ];
     }
 
@@ -405,16 +488,21 @@ class CalendarDay extends StatelessWidget {
                   runSpacing: 6,
                   children: [
                     for (final event in list.allDay)
-                      _AllDayChip(
-                        event: event,
-                        color: eventColor(source, event),
-                        style: style,
-                        onTap: () => onPick(MeetingPick(event)),
+                      looked(
+                        event,
+                        7,
+                        _AllDayChip(
+                          event: event,
+                          color: eventColor(source, event),
+                          style: style,
+                          onTap: () => onPick(MeetingPick(event)),
+                        ),
                       ),
                   ],
                 ),
               ),
-            for (final event in list.allDay) ...notesOf(event),
+            for (final event in list.allDay)
+              if (!was.contains(event)) ...notesOf(event),
             for (final (index, each) in list.allDayTasks.indexed)
               slot(
                 index == 0 && list.allDay.isEmpty ? 'All day' : null,
@@ -1500,6 +1588,9 @@ class CalendarIntro extends StatelessWidget {
           ? '$googleBoxesHint.'
           : problem != null
           ? calendarConnectWords(problem)
+          : source.changesEvents
+          ? 'Drag an event to move it. Kapy Notes changes your calendars '
+                'only when you do.'
           : 'Kapy Notes only reads your calendars.',
       key: const ValueKey('calendar-intro-note'),
       style: style.text(

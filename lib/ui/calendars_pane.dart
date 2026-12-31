@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../calendar/calendar_http.dart';
+import '../calendar/change_events_in_build.dart';
 import '../calendar/calendar_model.dart';
 import '../calendar/calendar_oauth.dart';
 import '../calendar/calendar_prefs.dart';
@@ -463,8 +464,11 @@ class _CalendarsPaneState extends State<CalendarsPane> {
                 key: const ValueKey('calendars-meeting-start-cant-remind'),
                 notice,
               ),
-        const SettingsNote(
-          'Kapy Notes only reads your calendars and never changes them.',
+        SettingsNote(
+          changeEventsInBuild
+              ? 'Kapy Notes changes an event only when you do, and asks the '
+                    'first time.'
+              : 'Kapy Notes only reads your calendars and never changes them.',
         ),
       ],
     );

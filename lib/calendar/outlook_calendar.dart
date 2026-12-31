@@ -395,7 +395,11 @@ class OutlookCalendarWriter implements CalendarWriter {
       }
       final begins = from.add(shift);
       if (calendarDayText(begins) != calendarDayText(from)) {
-        return CalendarWriteResult.refused;
+        return CalendarWriteResult(
+          CalendarWriteOutcome.refused,
+          otherDay: true,
+          zone: zone,
+        );
       }
       body['start'] = {'dateTime': _wallText(begins), 'timeZone': zone};
       body['end'] = {

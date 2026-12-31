@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../calendar/add_to_calendar.dart';
 import '../../calendar/calendar_agenda.dart';
+import '../../calendar/calendar_copies.dart';
 import '../../calendar/calendar_model.dart';
 import '../../calendar/calendar_region.dart';
 import '../../calendar/calendar_source.dart';
@@ -21,6 +22,7 @@ import 'add_to_calendar.dart';
 import 'calendar_parts.dart';
 import 'calendar_when.dart';
 import 'calendar_memory.dart';
+import 'event_editor.dart';
 
 /// Details (F07): one card for a meeting, a task, a note or a reminder, with
 /// one main action each, under a way back to the day. The same in the panel
@@ -165,6 +167,35 @@ class CalendarDetails extends StatelessWidget {
     CalendarEvent event,
     CalendarRegion region,
   ) {
+    final source = this.source;
+    final changes =
+        source != null &&
+        source.changesEvents &&
+        !source.isChanging(event) &&
+        copyToChange(event) != null;
+    if (changes) {
+      return ValueListenableBuilder(
+        valueListenable: calendarChanging,
+        builder: (context, changing, _) => changing == event.key
+            ? CalendarEventEditor(
+                key: ValueKey('calendar-edit-${event.key}'),
+                event: event,
+                source: source,
+                sheet: sheet,
+                today: now,
+              )
+            : _meetingCard(context, event, region, source),
+      );
+    }
+    return _meetingCard(context, event, region, null);
+  }
+
+  Widget _meetingCard(
+    BuildContext context,
+    CalendarEvent event,
+    CalendarRegion region,
+    CalendarSource? changes,
+  ) {
     final start = eventStart(event);
     final end = eventEnd(event);
     final when = event.allDay
@@ -185,8 +216,13 @@ class CalendarDetails extends StatelessWidget {
       final id? => agenda.note(id),
       null => null,
     };
+    final copies = changes == null ? null : copiesLine(changes, event);
+    final behind = changes == null ? null : behindLine(changes, event);
     return _Card(
       sheet: sheet,
+      foot: changes == null
+          ? null
+          : DeleteEventButton(event: event, source: changes),
       lead: Padding(
         padding: const EdgeInsets.only(top: 6),
         child: Container(
@@ -223,6 +259,8 @@ class CalendarDetails extends StatelessWidget {
               ].join(' · '),
             ),
           ),
+        for (final words in [?copies, ?behind])
+          _Row(icon: KapyIcons.calendarOutlined, text: words),
       ],
       buttons: [
         CalendarButton(
@@ -245,6 +283,14 @@ class CalendarDetails extends StatelessWidget {
           ),
         if (meetingPrefs != null && !event.allDay)
           _RecordChoice(event: event, prefs: meetingPrefs, large: sheet),
+        if (changes != null)
+          CalendarButton(
+            key: const ValueKey('calendar-details-change'),
+            label: 'Change',
+            icon: KapyIcons.editOutlined,
+            large: sheet,
+            onPressed: () => calendarChanging.value = event.key,
+          ),
       ],
     );
   }
@@ -354,7 +400,11 @@ class _Card extends StatelessWidget {
     this.subtitle,
     required this.rows,
     required this.buttons,
+    this.foot,
   });
+
+  /// Under the buttons: Delete event, where the event can be changed.
+  final Widget? foot;
 
   final Widget lead;
   final String title;
@@ -438,6 +488,7 @@ class _Card extends StatelessWidget {
           )
         else
           Wrap(spacing: 8, runSpacing: 8, children: buttons),
+        if (foot case final foot?) ...[const SizedBox(height: 8), foot],
       ],
     );
   }
