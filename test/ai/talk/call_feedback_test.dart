@@ -1,0 +1,235 @@
+import 'dart:convert';
+
+import 'package:clock/clock.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:kapy_notes/ai/talk/call_feedback.dart';
+import 'package:kapy_notes/ai/talk/talk_hearing.dart';
+import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/data/store_updates.dart';
+import 'package:kapy_notes/ui/kapy_ai/call_sheet.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+
+import '../ai_fakes.dart';
+import '../../support/store_updates.dart';
+
+void main() {
+  late MemoryStore store;
+  late CallFeedback feedback;
+  late List<Uri> visits;
+  CallReport? answer;
+
+  setUp(() {
+    store = MemoryStore();
+    feedback = CallFeedback(store, userId: () => 'owner', token: () => null);
+    visits = [];
+    answer = null;
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+  });
+  tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+
+  Future<BuildContext> page(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(theme: KapyTheme.light(), home: const Scaffold()),
+    );
+    return tester.element(find.byType(Scaffold));
+  }
+
+  Future<void> open(WidgetTester tester, int stars) async {
+    final context = await page(tester);
+    final updates = fakeStoreUpdates(
+      store,
+      launch: (url) async {
+        visits.add(url);
+        return true;
+      },
+    );
+    showCallFeedback(
+      context,
+      feedback: feedback,
+      openReview: updates.openReviewPage,
+    ).then((value) => answer = value);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey('call-star-$stars')));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('the picker marks the default and returns the chosen step', (
+    tester,
+  ) async {
+    final context = await page(tester);
+    final choice = pickCallSensitivity(context, TalkSensitivity.normal);
+    await tester.pumpAndSettle();
+    for (final value in TalkSensitivity.values) {
+      expect(find.text(value.label), findsOneWidget);
+    }
+    await tester.tap(find.text('Less'));
+    await tester.pumpAndSettle();
+    expect(await choice, TalkSensitivity.low);
+  });
+
+  testWidgets(
+    'under five: several problems, optional text and no store handoff',
+    (tester) async {
+      await open(tester, 4);
+      for (final problem in CallProblem.values) {
+        expect(find.text(problem.label), findsOneWidget);
+      }
+      await tester.tap(find.text('It was slow'));
+      await tester.tap(find.text('Background noise'));
+      await tester.pump();
+      await tester.enterText(
+        find.byType(TextField),
+        'The first word went missing.',
+      );
+      tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+      await tester.pumpAndSettle();
+      final send = find.text('Send feedback');
+      await tester.ensureVisible(send);
+      await tester.pumpAndSettle();
+      await tester.tap(send);
+      await tester.pumpAndSettle();
+      expect(answer?.stars, 4);
+      expect(answer?.comment, 'The first word went missing.');
+      expect(answer?.problems, {CallProblem.noise, CallProblem.slow});
+      expect(visits, isEmpty);
+    },
+  );
+
+  for (final ios in [true, false]) {
+    final name = ios ? 'the App Store' : 'Google Play';
+    testWidgets('a low score keeps the quiet $name link and the draft', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = ios
+          ? TargetPlatform.iOS
+          : TargetPlatform.android;
+      await open(tester, 2);
+      expect(find.byType(Dialog), findsNothing);
+      expect(find.text('Rate Kapy Notes'), findsNothing);
+      await tester.enterText(find.byType(TextField), 'First word missing');
+      final link = find.widgetWithText(TextButton, 'Rate Kapy Notes on $name');
+      await tester.tap(link);
+      await tester.pumpAndSettle();
+      expect(visits, [
+        ios ? StoreUpdates.appStoreReview : StoreUpdates.playApp,
+      ]);
+      expect(find.text('First word missing'), findsOneWidget);
+      expect(find.text('Send feedback'), findsOneWidget);
+      expect(answer, isNull);
+    });
+
+    testWidgets('five stars: only a tap opens $name, with no private report', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = ios
+          ? TargetPlatform.iOS
+          : TargetPlatform.android;
+      await open(tester, 5);
+      expect(find.text('How was your call?'), findsNothing);
+      expect(find.byType(Dialog), findsOneWidget);
+      expect(find.text('Would you rate us on $name?'), findsOneWidget);
+      expect(find.text('What went wrong?'), findsNothing);
+      expect(find.byType(TextField), findsNothing);
+      expect(visits, isEmpty);
+      final button = find.ancestor(
+        of: find.text('Rate Kapy Notes'),
+        matching: find.bySubtype<FilledButton>(),
+      );
+      final mark = tester.widget<KapyIcon>(
+        find.descendant(of: button, matching: find.byType(KapyIcon)),
+      );
+      expect(mark.icon, ios ? KapyIcons.appStore : KapyIcons.playStore);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsNothing);
+      expect(visits, [
+        ios ? StoreUpdates.appStoreReview : StoreUpdates.playApp,
+      ]);
+      expect(answer, isNull);
+      expect(find.text('How was your call?'), findsNothing);
+    });
+  }
+
+  testWidgets('Not now hides the link for seven days, not private feedback', (
+    tester,
+  ) async {
+    await open(tester, 5);
+    final start = clock.now();
+    await tester.tap(find.text('Not now'));
+    await tester.pumpAndSettle();
+    feedback = CallFeedback(store, userId: () => 'owner', token: () => null);
+    await open(tester, 2);
+    expect(find.textContaining('Rate Kapy Notes'), findsNothing);
+    expect(find.byType(TextField), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('call-star-5')));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+    expect(find.text('Rate Kapy Notes'), findsNothing);
+    expect(find.text('Done'), findsOneWidget);
+    expect(visits, isEmpty);
+    for (final days in [6, 7]) {
+      withClock(Clock.fixed(start.add(Duration(days: days))), () {
+        expect(feedback.offerReview, days == 7);
+      });
+    }
+  });
+
+  test(
+    'offline answers survive a restart and an undeployed route, scoped to the caller',
+    () async {
+      PackageInfo.setMockInitialValues(
+        appName: 'Kapy Notes',
+        packageName: 'test',
+        version: '1.43.0',
+        buildNumber: '121',
+        buildSignature: '',
+      );
+      final sent = <http.Request>[];
+      var owner = 'owner';
+      CallFeedback restart() => CallFeedback(
+        store,
+        userId: () => owner,
+        token: () => 'session',
+        client: MockClient((request) async {
+          sent.add(request);
+          if (sent.length == 1) throw http.ClientException('offline');
+          return http.Response('', sent.length == 2 ? 404 : 204);
+        }),
+      );
+      await restart().save(owner, (stars: 5, problems: {}, comment: ''));
+      expect(sent, isEmpty);
+      await restart().save(owner, (
+        stars: 3,
+        problems: {CallProblem.noise},
+        comment: ' A hum ',
+      ));
+      expect(sent, hasLength(1));
+      owner = 'someone else';
+      await restart().retry();
+      expect(sent, hasLength(1));
+      owner = 'owner';
+      await restart().retry();
+      await restart().retry();
+      await restart().retry();
+      expect(sent, hasLength(3));
+      expect(sent.map((r) => r.body).toSet(), hasLength(1));
+      expect(sent.first.url.path, '/voice/feedback');
+      final body = jsonDecode(sent.first.body) as Map;
+      expect(body.remove('id'), isA<String>());
+      expect(body, {
+        'stars': 3,
+        'problems': ['noise'],
+        'comment': 'A hum',
+        'version': '1.43.0+121',
+        'system': 'iOS',
+      });
+    },
+  );
+}

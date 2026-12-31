@@ -1,9 +1,25 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:kapy_notes/ai/talk/talk_audio.dart';
 import 'package:kapy_notes/ai/talk/talk_protocol.dart';
 import 'package:kapy_notes/ai/talk/talk_socket.dart';
+
+Uint8List sound(int ms, [double? db, bool varying = true]) {
+  final samples = Int16List(ms * 16);
+  final amplitude = db == null ? 0.0 : 32767 * math.pow(10, db / 20);
+  for (var i = 0; i < samples.length; i++) {
+    samples[i] =
+        (amplitude *
+                (varying ? 1 + .19 * math.sin(i / 230) : 1) *
+                math.sin(2 * math.pi * 200 * i / 16000))
+            .round() +
+        i % 3 -
+        1;
+  }
+  return Uint8List.sublistView(samples);
+}
 
 class FakeConnection implements TalkConnection {
   final server = StreamController<TalkMessage>.broadcast(sync: true);

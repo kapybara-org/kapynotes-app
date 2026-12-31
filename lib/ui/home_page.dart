@@ -129,6 +129,7 @@ import '../ai/kapy_actions.dart';
 import '../ai/kapy_ai.dart';
 import '../ai/kapy_attachment.dart' show kapyAttachmentMaxBytes;
 import '../ai/period_scope.dart';
+import '../ai/talk/call_feedback.dart';
 import '../ai/talk/kapy_talk.dart' show TalkOpening;
 import '../ai/talk/platform_talk_audio.dart';
 import '../ai/recording_translation.dart' show RecentLanguages;
@@ -201,6 +202,7 @@ import 'kapy_ai/kapy_ai_media.dart';
 import 'kapy_ai/kapy_ai_panel.dart';
 import 'kapy_ai/kapy_ai_post.dart' show MakePostChip;
 import 'kapy_ai/kapy_ai_talk.dart';
+import 'kapy_ai/call_sheet.dart';
 import 'kapy_ai/kapy_call_strip.dart';
 import 'kapy_ai/kapy_ask_bar.dart';
 import 'kapy_ai/kapy_ai_quick.dart';
@@ -983,6 +985,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _kapyAiWasOn = _kapyAiOn;
     _kapyAi?.addListener(_onKapyAi);
     _kapyAi?.checkTalk();
+    if (AppPlatform.isMobile) unawaited(_callFeedback.retry());
     if (_kapyAi != null) unawaited(_shares.tellKapyAi(on: _kapyAiOn));
     _kapyPanel.addListener(_onKapyPanel);
     _shares.arrivals.addListener(_onShareArrived);
@@ -1268,6 +1271,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     if (state == AppLifecycleState.resumed) {
       _kapyAi?.checkTalk();
+      if (AppPlatform.isMobile) unawaited(_callFeedback.retry());
       _kapyAi?.talk?.cameBack();
       if (AppPlatform.isDesktop) {
         _windowBack();
@@ -7279,9 +7283,36 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   bool _kapyAiWasOn = false;
 
+  late final _callFeedback = CallFeedback(
+    widget.store,
+    userId: () => mounted ? widget.account?.user?.id : null,
+    token: () => mounted ? widget.account?.token : null,
+  );
+
   /// The search fields' words follow the Settings switch, so they are drawn
   /// again when it changes.
   void _onKapyAi() {
+    final owner = AppPlatform.isMobile
+        ? _callFeedback.ended(_kapyAi?.talk)
+        : null;
+    if (owner != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted ||
+            _kapyAi?.inCall == true ||
+            widget.account?.user?.id != owner) {
+          return;
+        }
+        final report = await showCallFeedback(
+          context,
+          feedback: _callFeedback,
+          openReview: widget.storeUpdates?.openReviewPage,
+        );
+        if (mounted && report != null && widget.account?.user?.id == owner) {
+          await _callFeedback.save(owner, report);
+        }
+      });
+      WidgetsBinding.instance.ensureVisualUpdate();
+    }
     _onCallStopped();
     _coverPage();
     // Make a post asked from anywhere, My day's chip or the Share sheet's

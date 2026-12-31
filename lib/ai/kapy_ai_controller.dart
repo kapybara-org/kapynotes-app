@@ -71,6 +71,7 @@ import 'recording_translation.dart';
 import 'retrieval.dart';
 import 'talk/kapy_talk.dart';
 import 'talk/talk_audio.dart';
+import 'talk/talk_hearing.dart';
 import 'talk/talk_protocol.dart';
 import 'talk/talk_socket.dart';
 import 'task_note.dart';
@@ -445,6 +446,17 @@ class KapyAiController extends KapyAi {
 
   @override
   String get talkVoice => _store.talkVoice;
+
+  @override
+  TalkSensitivity get talkSensitivity => _store.talkSensitivity;
+
+  @override
+  set talkSensitivity(TalkSensitivity value) {
+    if (value == talkSensitivity) return;
+    _store.talkSensitivity = value;
+    _talk?.setSensitivity(value);
+    notifyListeners();
+  }
 
   @override
   set talkVoice(String value) {
@@ -3870,6 +3882,7 @@ class KapyAiController extends KapyAi {
       speed: _store.talkSpeed,
       onSpeed: (speed) => _store.talkSpeed = speed,
       voice: _store.talkVoice,
+      sensitivity: talkSensitivity,
       // Wi-Fi to mobile data and back, on a phone: the talk rejoins over
       // the new network at once rather than waiting to notice the old one is
       // gone. A computer notices within seconds anyway.
