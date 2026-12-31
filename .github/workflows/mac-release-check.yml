@@ -30,7 +30,10 @@ env:
   ARTIFACT: macos
   # Minutes of short calls after the first ending, and the endings they stop at.
   LOOP_MINUTES: '60'
-  LOOP_ENDINGS: '6'
+  LOOP_ENDINGS: '1'
+  # '1' also kills the app twice as a call ends. A full check has LOOP_ENDINGS '6' and FORCED '1';
+  # run 52884489614 did both for 1.43.0, so this one only presses with the mouse.
+  FORCED: ''
 
 jobs:
   look:
@@ -298,6 +301,9 @@ jobs:
           }
           SWIFT
           within 180 xcrun swiftc -O -o /tmp/ax /tmp/ax.swift && echo "ax built" || echo "AX HELPER DID NOT BUILD; clicks fall back to System Events"
+          rigdir="$GITHUB_WORKSPACE/check/ci/kapy408/mac"
+          within 180 xcrun swiftc -O -o /tmp/hand "$rigdir/hand.swift" || { echo "meeting: the mouse helper did not build: nothing checked" | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
+          source "$rigdir/hands.sh"
           ax() { within 30 /tmp/ax "$@" 2>&1; }
           se() { osa "tell application \"System Events\" to tell process \"Kapy Notes\" to $1"; }
           frame() { se 'get {position, size} of window 1'; }
@@ -317,7 +323,7 @@ jobs:
           req=$(mktemp); codesign -d -r- "$se_app" 2>/dev/null | sed -n 's/^designated => //p' | csreq -r- -b "$req"; seid=$(xxd -p "$req" | tr -d '\n')
           py=$(python3 -c 'import sys, os; print(os.path.realpath(sys.executable))')
           for client in /bin/bash /usr/bin/osascript /usr/sbin/screencapture /usr/bin/python3 "$py" /opt/hca/hosted-compute-agent /usr/local/opt/runner/provisioner/provisioner; do
-            for svc in kTCCServiceAccessibility kTCCServiceScreenCapture; do
+            for svc in kTCCServiceAccessibility kTCCServiceScreenCapture kTCCServiceMicrophone; do
               grants+="INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier_type, indirect_object_identifier, flags, last_modified) VALUES ('$svc', '$client', 1, 2, 3, 1, 0, 'UNUSED', 0, $now);"
             done
             grants+="INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier_type, indirect_object_identifier, indirect_object_code_identity, flags, last_modified) VALUES ('kTCCServiceAppleEvents', '$client', 1, 2, 3, 1, 0, 'com.apple.systemevents', X'$seid', 0, $now);"
@@ -341,6 +347,7 @@ jobs:
           sudo sqlite3 "$sys_db" "$zg"; [ -f "$user_db" ] && sqlite3 "$user_db" "$zg"
           for db in "$sys_db" "$user_db"; do [ -f "$db" ] && echo "Kapy Notes' rows in $(basename "$(dirname "$(dirname "$db")")"): '$(sudo sqlite3 "$db" "SELECT service || '=' || auth_value FROM access WHERE client = 'com.kapybara.kapynotes';" | tr '\n' ' ')' (none expected)"; done
           sudo killall tccd 2>/dev/null || true; launchctl kickstart -k "gui/$(id -u)/com.apple.tccd" 2>/dev/null || true; sleep 3
+          hear_test
           nohup python3 -I rig/tool/ci/real_calls/driver.py "$O/rig" 47393 > "$O/driver.log" 2>&1 &
           for i in $(seq 20); do curl -s -o /dev/null http://127.0.0.1:47393/ && break; sleep 0.5; done; echo "rig: $(curl -s http://127.0.0.1:47393/)"
           rig() { within 120 curl -s "http://127.0.0.1:47393/$1"; }
@@ -511,12 +518,16 @@ jobs:
           read_note() { # the first call's note: through the control's Open, on screen, and on disk
             local i mf
             for i in $(seq 1 10); do ax exact Open >/dev/null 2>&1 && break; sleep 1; done
-            echo "   open: $(ax xpress Open 2>&1 | cut -c1-80)"; sleep 4; front; pic m11-note
+            echo "   open: $(hand click Open)"; sleep 4; front; pic m11-note
             AX_MAX=5000 ax dump > "$O/note-ax.txt"
             echo "meeting: the note on screen: $(grep -E 'AXStaticText|AXTextArea|AXTextField' "$O/note-ax.txt" | grep -i -E 'call at|record|written|speech|words' | sed 's/^ *//' | head -8 | cut -c1-110 | tr '\n' ' ')" | tee -a "$GITHUB_STEP_SUMMARY"
             mf=$(lastmeeting); echo "meeting: the note on disk: $(python3 -I /tmp/notecheck.py "$cdir" "$mf")" | tee -a "$GITHUB_STEP_SUMMARY"
-            if ax xpress Play >/dev/null 2>&1 || ax press Play >/dev/null 2>&1; then sleep 3; pic m13-playing; echo "meeting: Play in the note: $(ax exact Pause >/dev/null 2>&1 && echo 'playing (Pause shown)' || echo 'NO Pause after Play')" | tee -a "$GITHUB_STEP_SUMMARY"; ax xpress Pause >/dev/null 2>&1
-            else echo "meeting: NO Play in the note" | tee -a "$GITHUB_STEP_SUMMARY"; fi; }
+            check "Zoom meeting kept" "$(python3 -I /tmp/notecheck.py "$cdir" "$mf" | grep -q 'note in the notes file: yes' && echo yes || echo no)" "$(python3 -I /tmp/notecheck.py "$cdir" "$mf")"
+            play_meeting "Zoom meeting plays"; }
+          play_meeting() { # $1 name: the open note's recording, opened and played with the mouse
+            front; echo "   $(hand click 'Recording · ' starts)"; sleep 3
+            heard "$1" 3 hand click Play
+            echo "   $(hand click Pause); $(hand click Close || hand click 'Back to note')"; sleep 1; }
           forced() { # $1 call number, $2 pid, $3 finished|leave: kill -9 the moment the recording is written finished, or the moment Leave begins; start again; is the note there?
             local n=$1 p0=$2 mode=$3 mf="" lp le k0 i t1 st kp f
             kill "$wg" 2>/dev/null
@@ -587,8 +598,7 @@ jobs:
           touch /tmp/call-mark; watch_gone "$kpid" "$O/gone-1.txt"
           ending 1 "$kpid"
           step "5b. Quit by force between the end of a call and its note, then started again"
-          echo 2 > /tmp/n_call; one_call 2 finished
-          echo 3 > /tmp/n_call; one_call 3 leave
+          [ -n "${FORCED:-}" ] && { echo 2 > /tmp/n_call; one_call 2 finished; echo 3 > /tmp/n_call; one_call 3 leave; }
           deadline=$(( $(date +%s) + ${LOOP_MINUTES:-80} * 60 ))
           echo "short calls until $(date -u -r "$deadline" '+%H:%M:%SZ')"
           { declare -f; declare -p O app exe start cdir deadline sys_db user_db mine others wg; } > /tmp/k116-state.sh
@@ -642,68 +652,69 @@ jobs:
           source /tmp/k116-state.sh
           exec > >(tee -a "$O/run.txt") 2>&1
           step "8. By hand: from quick find and from the menu bar"
-          F="$O/new"; mkdir -p "$F"
+          F="$O/new"; mkdir -p "$F"; rigdir="$GITHUB_WORKSPACE/check/ci/kapy408/mac"; source "$rigdir/hands.sh"
           fpic() { away; shot "new/$1"; }
           fdump() { AX_MAX=5000 ax dump > "$F/$1-ax.txt"; }
           line() { echo "new: $*" | tee -a "$GITHUB_STEP_SUMMARY" "$F/results.txt"; }
           now_e() { perl -MTime::HiRes=time -e 'printf "%.1f", time'; }
-          ctl() { for t in 'Off the record, ' 'Recording, ' 'kept in a note' 'Writing' 'written down'; do r=$(ax find "$t" 2>/dev/null | grep -v AXMenuItem | head -1) && { echo "$r" | cut -c1-110; return 0; }; done; echo none; }
-          waitctl() { local i r; for i in $(seq 1 ${2:-10}); do allow >/dev/null 2>&1; r=$(ax find "$1" 2>/dev/null | grep -v AXMenuItem | head -1) && { echo "$r" | cut -c1-110; return 0; }; sleep 1; done; return 1; }
+          has() { ax find "$1" 2>/dev/null | grep -v AXMenuItem | grep -q '^found'; }
+          state() { # what the recording's own control says
+            if has 'Nothing is recorded' || has 'Off the record, '; then echo off
+            elif has 'Recording, ' || [[ "$(ax exact 'Off the record' 2>/dev/null)" == exact* ]]; then echo recording
+            elif has 'kept in a note'; then echo kept
+            else echo none; fi; }
+          until_state() { local i s; for i in $(seq 1 "$2"); do allow >/dev/null 2>&1; s=$(state); [ "$s" = "$1" ] && break; sleep 1; done; echo "$s"; }
           quick() { front; keys k "command down"; sleep 2; typed "$1"; sleep 2; fdump "quick-$(echo "$1" | tr ' ' '-')"; code 36; sleep 2; echo "   quick find: '$1', Enter"; }
           others_say() { afplay "/tmp/o$1.aiff"; }
           me_say() { say -v Samantha -a 'BlackHole 2ch' "$1" 2>/dev/null || say -a 'BlackHole 2ch' "$1"; }
-          note_after() { # $1 tag, $2 seconds on the record by the clock
-            local mf st i
-            for i in $(seq 1 30); do ax find 'kept in a note' >/dev/null 2>&1 || ax find 'written down' >/dev/null 2>&1 && break; sleep 1; done
-            line "$1: the control after Stop: $(ctl)"
-            sleep 5; mf=$(lastmeeting)
-            st=$(python3 -I /tmp/notecheck.py "$cdir" "$mf")
-            line "$1: the note on disk: $st"
-            line "$1: titled Meeting at: $(echo "$st" | grep -q "title 'Meeting at " && echo yes || echo NO)"
-            tracks=$(for t in room call; do [ -f "$mf/$t.m4a" ] && echo "$t.m4a $(afinfo "$mf/$t.m4a" | awk '/estimated duration/{printf "%.1f", $3}') s"; done | tr '\n' ' ')
-            pieces=$(python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); pl=d.get('pieceList',{}); print(' '.join(f'{k}: {sum(p[1] for p in v)/1e6:.1f} s in {len(v)} pieces' for k,v in pl.items()))" "$mf/meeting.json" 2>/dev/null)
-            line "$1: on the record by the clock $2 s | the tracks: $tracks| meeting.json: $pieces"
-            mkdir -p "$F/$1"; cp "$mf/meeting.json" "$F/$1/" 2>/dev/null
-            ax xpress Open >/dev/null 2>&1; sleep 4; front; fpic "$1-note"; fdump "$1-note"
-            line "$1: the note on screen: $(grep -E 'AXStaticText|AXButton' "$F/$1-note-ax.txt" | grep -E 'Meeting at|[0-9]:[0-9][0-9]|min|Recording|written' | grep -v AXMenu | sed 's/^ *//' | cut -c1-90 | head -6 | tr '\n' ' ')"
-            code 53; sleep 1; }
-
-          tag() { echo "$1" | tr ' ' '-'; }
-          tray() { # the menu bar icon's menu: shown, then its item chosen by typing its name, as a keyboard user can
-            front; osa 'tell application "System Events" to tell process "Kapy Notes" to perform action "AXShowMenu" of menu bar item 1 of menu bar 2' >/dev/null; sleep 1.5
-            shot "new/tray-$(tag "$1")"; typed "$1"; sleep 0.8; code 36; sleep 2; echo "   menu bar icon's menu: typed '$1', Return"; }
+          tray() { front; hand tray "$1" "$F/tray-$(echo "$1" | tr ' ' '-').png"; sleep 2; }
+          yes_if() { if "$@"; then echo yes; else echo no; fi; }
+          kept_whole() { # $1 meeting folder, $2 seconds on the record by the clock: finished, in a note, two pieces a side, as long as it should be, with sound
+            python3 -I - "$1" "$2" "$(python3 -I /tmp/notecheck.py "$cdir" "$1")" "$(loud "$1/call.m4a")" "$(loud "$1/room.m4a")" <<'PY'
+          import json, re, sys
+          folder, clock, note, *tracks = sys.argv[1:]
+          d = json.load(open(folder + '/meeting.json')); clock = float(clock); wrong = []
+          if not d.get('finished'): wrong.append('not finished')
+          if 'note in the notes file: yes' not in note or "title 'Meeting at " not in note: wrong.append('no note')
+          for side in ('call', 'room'):
+              pieces = d.get('pieceList', {}).get(side, []); secs = sum(p[1] for p in pieces) / 1e6
+              if len(pieces) != 2 or abs(secs - clock) > 12: wrong.append(f'{side}: {secs:.0f} s in {len(pieces)} pieces')
+          for t in tracks:
+              m = re.search(r', (\d+) of \d+ seconds with sound', t)
+              if not m or int(m[1]) < 4: wrong.append('little sound: ' + t)
+          print('; '.join(wrong) or 'whole', '|', note, '|', f'{clock:.0f} s on the record by the clock', '|', *tracks)
+          sys.exit(1 if wrong else 0)
+          PY
+          }
+          byhand() { # $1 name, $2 quick|tray, then its Record, Off the record, Resume and Stop: one meeting by hand
+            local n=$1 press=$2 before mf how st r0 t_off t_on t_stop i got title tag; tag=$(echo "$1" | tr ' ' '-')
+            before=$(lastmeeting)
+            how=$($press "$3"); r0=$(now_e); st=$(until_state recording 20); fpic "$tag-1-recording"; mf=$(lastmeeting)
+            check "$n Record" "$(yes_if [ "$st" = recording -a "$mf" != "$before" ])" "$how | the control: $st | a new recording: $(yes_if [ "$mf" != "$before" ])"
+            others_say 0; me_say "${mine[0]}"; others_say 1; me_say "${mine[1]}"
+            how=$($press "$4"); t_off=$(now_e); st=$(until_state off 8); fpic "$tag-2-off"
+            check "$n Off the record" "$(yes_if [ "$st" = off ])" "$how | the control: $st"
+            me_say "This secret part about the warehouse budget must stay out."; sleep 8
+            how=$($press "$5"); t_on=$(now_e); st=$(until_state recording 8); fpic "$tag-3-resumed"
+            check "$n Resume" "$(yes_if [ "$st" = recording ])" "$how | the control: $st"
+            others_say 2; me_say "${mine[2]}"; others_say 3; me_say "${mine[3]}"
+            how=$($press "$6"); t_stop=$(now_e)
+            for i in $(seq 1 30); do grep -q '"finished":true' "$mf/meeting.json" 2>/dev/null && break; sleep 1; done
+            st=$(until_state kept 10); shot "new/$tag-4-stopped"; echo "   open: $(hand click Open)"; sleep 4
+            got=$(kept_whole "$mf" "$(perl -e "printf '%.0f', ($t_stop - $r0) - ($t_on - $t_off)")"); i=$?
+            check "$n Stop keeps it" "$(yes_if [ $i = 0 -a "$mf" != "$before" ])" "$how | the control: $st | $got"
+            mkdir -p "$F/$tag"; cp "$mf/meeting.json" "$F/$tag/" 2>/dev/null
+            title=$(echo "$got" | sed -n "s/.*title '\([^']*\)'.*/\1/p"); front; fdump "$tag-note"
+            grep -E 'AXTextField|AXTextArea' "$F/$tag-note-ax.txt" | grep -qF "${title:-none}" || { echo "   the note isn't the one on screen; opening '$title' from quick find"; quick "$title"; sleep 3; }
+            fpic "$tag-5-note"; play_meeting "$n plays"; code 53; sleep 1; }
           rig zoom/quit >/dev/null 2>&1; sleep 3
           pgrep -x "$exe" >/dev/null || { open -a "$app" >/dev/null 2>&1 & sleep 12; }
           front; code 53; sleep 1; ax xpress Notes >/dev/null 2>&1; sleep 2
           se 'set position of window 1 to {0, 31}' >/dev/null; se 'set size of window 1 to {1100, 760}' >/dev/null; sleep 2
           /tmp/ax at 500 300 >/dev/null; sleep 1
 
-          echo "-- A meeting recorded by hand from quick find (⌘K), no call running"
-          quick 'Record meeting'; r0=$(now_e)
-          rec=$(waitctl 'Recording, ' 10); fpic h1-recording
-          line "by hand, quick find: Record meeting: ${rec:-NO recording}"
-          others_say 0; me_say "${mine[0]}"; others_say 1; me_say "${mine[1]}"
-          quick 'Off the record'; off=$(waitctl 'Off the record' 8); t_off=$(now_e); fpic h2-off
-          line "by hand, quick find: Off the record: ${off:-NOT off}"
-          me_say "This secret part about the warehouse budget must stay out."; sleep 6
-          quick 'Resume recording'; back=$(waitctl 'Recording, ' 8); t_on=$(now_e)
-          line "by hand, quick find: Resume recording: ${back:-NOT back}"
-          others_say 2; me_say "${mine[2]}"
-          quick 'Stop recording'; t_stop=$(now_e)
-          on=$(perl -e "printf '%.0f', ($t_stop - $r0) - ($t_on - $t_off)")
-          line "by hand, quick find: $(perl -e "printf '%.0f', $t_stop - $r0") s from Record to Stop, $(perl -e "printf '%.0f', $t_on - $t_off") s off the record"
-          note_after byhand-quickfind "$on"
-
-          echo "-- A meeting recorded by hand from the menu bar icon's menu"
-          tray 'Record Meeting'; r0=$(now_e); rec=$(waitctl 'Recording, ' 20); fpic b1-recording
-          line "by hand, menu bar: Record Meeting: ${rec:-NO recording}"
-          others_say 3; me_say "${mine[3]}"; sleep 3
-          tray 'Off the Record'; off=$(waitctl 'Off the record' 8); t_off=$(now_e); line "by hand, menu bar: Off the Record: ${off:-NOT off}"
-          sleep 8
-          tray 'Resume Recording'; back=$(waitctl 'Recording, ' 8); t_on=$(now_e); line "by hand, menu bar: Resume Recording: ${back:-NOT back}"
-          others_say 4; me_say "${mine[4]}"; sleep 3
-          tray 'Stop Recording'; t_stop=$(now_e)
-          note_after byhand-menubar "$(perl -e "printf '%.0f', ($t_stop - $r0) - ($t_on - $t_off)")"
+          byhand 'menu bar' tray 'Record Meeting' 'Off the Record' 'Resume Recording' 'Stop Recording'
+          byhand 'quick find' quick 'Record meeting' 'Off the record' 'Resume recording' 'Stop recording'
           { declare -f; declare -p O app exe start cdir deadline sys_db user_db mine others wg; } > /tmp/k116-state.sh
 
       - name: At the end, files, the count, reports and the app's log
@@ -741,3 +752,12 @@ jobs:
           name: mac-meeting-loop-${{ matrix.variant }}
           path: out
           retention-days: 5
+
+      - name: Every check passed
+        if: always()
+        shell: bash
+        run: |
+          O="$GITHUB_WORKSPACE/out"; rigdir="$GITHUB_WORKSPACE/check/ci/kapy408/mac"; source "$rigdir/hands.sh"
+          required "the rig hears" "Zoom meeting kept" "Zoom meeting plays" \
+            "menu bar Record" "menu bar Off the record" "menu bar Resume" "menu bar Stop keeps it" "menu bar plays" \
+            "quick find Record" "quick find Off the record" "quick find Resume" "quick find Stop keeps it" "quick find plays"

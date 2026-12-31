@@ -15,7 +15,9 @@ shot() { sleep 1; within 15 screencapture -x "$O/$1.png" && echo "picture: $1.pn
 osa() { within 8 osascript -e "$1" 2>&1; }
 crop() { local x y w h; IFS=', ' read -r x y w h <<< "$2"; if [[ "$x$y$w$h" =~ ^-?[0-9-]+$ ]]; then within 15 screencapture -x -R "$((x - ${3:-0})),$((y - ${3:-0})),$((w + 2 * ${3:-0})),$((h + 2 * ${3:-0}))" "$O/$1.png" && echo "picture: $1.png ($2)"; else echo "no place for $1: $2"; shot "$1"; fi; }
 start=$(date '+%Y-%m-%d %H:%M:%S')
-for t in wins ax icon; do within 180 xcrun swiftc -O -o /tmp/$t "$here/$t.swift" && echo "$t built" || echo "$t DID NOT BUILD"; done
+for t in wins ax icon hand; do within 180 xcrun swiftc -O -o /tmp/$t "$here/$t.swift" && echo "$t built" || echo "$t DID NOT BUILD"; done
+[ -x /tmp/hand ] || { echo "look: the mouse helper did not build: nothing checked" | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
+rigdir=$here; source "$here/hands.sh"
 ax() { within 30 /tmp/ax "$@" 2>&1; }
 se() { osa "tell application \"System Events\" to tell process \"Kapy Notes\" to $1"; }
 keys() { osa "tell application \"System Events\" to keystroke \"$1\" using {$2}"; }
@@ -36,7 +38,7 @@ now=$(date +%s); grants=""
 sea='/System/Library/CoreServices/System Events.app'
 req=$(mktemp); codesign -d -r- "$sea" 2>/dev/null | sed -n 's/^designated => //p' | csreq -r- -b "$req"; seid=$(xxd -p "$req" | tr -d '\n')
 for client in /bin/bash /usr/bin/osascript /usr/sbin/screencapture /opt/hca/hosted-compute-agent /usr/local/opt/runner/provisioner/provisioner; do
-  for svc in kTCCServiceAccessibility kTCCServiceScreenCapture; do
+  for svc in kTCCServiceAccessibility kTCCServiceScreenCapture kTCCServiceMicrophone; do
     grants+="INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier_type, indirect_object_identifier, flags, last_modified) VALUES ('$svc', '$client', 1, 2, 3, 1, 0, 'UNUSED', 0, $now);"
   done
   grants+="INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier_type, indirect_object_identifier, indirect_object_code_identity, flags, last_modified) VALUES ('kTCCServiceAppleEvents', '$client', 1, 2, 3, 1, 0, 'com.apple.systemevents', X'$seid', 0, $now);"
@@ -100,11 +102,12 @@ within 600 brew install --cask blackhole-2ch >/tmp/bh.log 2>&1 && within 300 bre
 sudo launchctl kickstart -k system/com.apple.audio.coreaudiod
 for i in $(seq 30); do SwitchAudioSource -a -t input 2>/dev/null | grep -q 'BlackHole 2ch' && break; sleep 1; done
 SwitchAudioSource -t input -s 'BlackHole 2ch'; SwitchAudioSource -t output -s 'BlackHole 2ch'; echo "input: $(SwitchAudioSource -c -t input)"
+hear_test
 
 step "A voice note, macOS asking for the microphone with the real signature"
 front; code 53; sleep 1; keys n "command down"; sleep 2; typed "Voice note check"; sleep 2; code 36; sleep 1
 ( for i in $(seq 1 30); do say -a 'BlackHole 2ch' 'This voice note is recorded on the release build, to hear that it is kept.'; done ) & talker=$!
-mark=$(date +%s); keys r "command down, shift down"; asked=""
+touch /tmp/voice-mark; keys r "command down, shift down"; asked=""
 for i in $(seq 1 12); do
   w=$(osa 'tell application "System Events" to tell process "UserNotificationCenter" to get value of every static text of window 1' | tr '\n' ' ')
   if [ -n "$w" ] && [[ "$w" != *rror* ]]; then asked=$w; shot voice-mic-question; osa 'tell application "System Events" to tell process "UserNotificationCenter" to click button "Allow" of window 1' >/dev/null; break; fi
@@ -115,26 +118,26 @@ rec=""; for i in $(seq 1 15); do rec=$(ax find 'Stop and keep recording' | grep 
 [ -z "$rec" ] && { echo "not recording after Allow; pressing again"; front; keys r "command down, shift down"; for i in $(seq 1 15); do rec=$(ax find 'Stop and keep recording' | grep '^found') && break; sleep 1; done; r0=$(date +%s); }
 sleep 25; pic voice-recording; ax dump > "$O/voice-recording-ax.txt"
 line "voice note: recording: ${rec:-NO} | $(ax find 'Recording' | head -1 | cut -c1-90)"
-echo "stop: $(ax xpress 'Stop and keep recording')"; len=$(( $(date +%s) - r0 )); kill "$talker" 2>/dev/null; pkill -x say; sleep 6
-pic voice-kept; ax dump > "$O/voice-kept-ax.txt"
-line "voice note: ${len} s by the clock; in the note: $(ax find 'voice note, ' | head -1 | cut -c1-120) $(grep -m1 -iE 'AXButton.*[0-9]:[0-9]{2}' "$O/voice-kept-ax.txt" | sed 's/^ *//' | cut -c1-100)"
-f=$(find "$HOME/Library/Containers/com.kapybara.kapynotes" -newermt "@$mark" -type f \( -name '*.m4a' -o -name '*.aac' -o -name '*.caf' -o -name '*.wav' \) ! -path '*meetings*' -print0 2>/dev/null | xargs -0 ls -S 2>/dev/null | head -1)
-if [ -n "$f" ]; then cp "$f" "$O/voice-note.${f##*.}"; line "voice note: the file: $(python3 -I "$here/loud.py" "$f")"; else line "voice note: NO sound file kept"; fi
+front; p0=$(pgrep -x "$exe" | head -1); pressed=$(hand click 'Stop and keep recording'); len=$(( $(date +%s) - r0 )); kill "$talker" 2>/dev/null; pkill -x say
+gone=no; for i in $(seq 1 15); do ax find 'Stop and keep recording' | grep -q '^found' || { gone=yes; break; }; sleep 1; done; sleep 4
+pic voice-kept; ax dump > "$O/voice-kept-ax.txt"; card=$(hand voice "$O/voice-kept.png") && there=yes || there=no
+check "voice note Stop" "$([[ "$pressed" == clicked* ]] && [ $gone = yes ] && [ "$(pgrep -x "$exe" | head -1)" = "$p0" ] && echo yes || echo no)" "$pressed; the recording bar gone: $gone (${i} s); the app never quit"
+f=$(find "$HOME/Library/Containers/com.kapybara.kapynotes" -newer /tmp/voice-mark -type f -path '*/images/*' ! -name '*.tmp' -print0 2>/dev/null | xargs -0 ls -S 2>/dev/null | head -1)
+said=none; [ -n "$f" ] && { cp "$f" "$O/voice-note.m4a"; said=$(loud "$O/voice-note.m4a"); }
+kept=$(echo "$said" | sed -n 's/^[^:]*: \([0-9]*\)\..*/\1/p'); hears=$(echo "$said" | sed -n 's/.*, \([0-9]*\) of .*/\1/p')
+check "voice note kept" "$([ $there = yes ] && [ "${kept:-0}" -ge $((len - 8)) ] && [ "${hears:-0}" -ge 10 ] && echo yes || echo no)" "before any quit: its card in the note: $there ($card); ${len} s by the clock; the file: $said"
+press_voice() { local p; pic voice-place >/dev/null; p=$(hand voice "$O/voice-place.png") || { echo "$p"; return 1; }; hand at $p; }
+heard "voice note plays" 2 press_voice; press_voice; sleep 1
 
-play() { local how r; if ax xpress Play > /tmp/play.txt; then how="Play pressed by its name"
-  else r=$(ax find 'voice note, ' | head -1 | sed -n 's/.* at \([0-9-]*\),\([0-9-]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p')
-    if [ -n "$r" ]; then set -- $r "$1"; /tmp/ax at $(( $1 + 30 )) $(( $2 + $4 / 2 )); how="clicked the play button's place at $(( $1 + 30 )),$(( $2 + $4 / 2 ))"; else how="NOTHING TO PRESS"; fi; fi
-  sleep 1; pic "$tag-1"; sleep 3; pic "$tag-2"; line "voice note: $tag: $how; then $(ax exact Pause >/dev/null && echo 'Pause shown: playing' || echo 'NO Pause by name, see pictures')"; ax xpress Pause >/dev/null; }
-tag=voice-playing; play x
 step "Quit, opened again: the voice note is still there and plays"
 front; keys q "command down"; for i in $(seq 1 30); do pgrep -x "$exe" >/dev/null || break; sleep 1; done
 echo "quit: $(pgrep -x "$exe" >/dev/null && echo 'STILL RUNNING' || echo gone after ${i} s)"
-open "$app"; winup 40; sleep 5; front; ax find 'Voice note check' >/dev/null || echo "the note isn't open; see voice-after-restart"
-pic voice-after-restart; line "after a restart: the note $(ax find 'Voice note check' >/dev/null && echo there || echo MISSING), its voice note: $(ax find 'voice note, ' | head -1 | cut -c1-120)"
-tag=voice-playing-after-restart; play x
+open "$app"; winup 40; sleep 5; front; pic voice-after-restart
+heard "voice note plays after a restart" 2 press_voice
 
 step "Crash reports and the app's log"
 mkdir -p "$O/crash"; sudo find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -maxdepth 2 -type f -iname '*kapy*' -newermt "$start" -exec cp {} "$O/crash/" \; 2>/dev/null; sudo chown -R "$(id -u)" "$O/crash"
 line "crash reports: $(ls "$O/crash" | tr '\n' ' ' | grep . || echo none); running at the end: $(kill -0 "$pid" 2>/dev/null && echo yes || echo NO)"
 within 120 log show --start "$start" --style compact --predicate 'process == "Kapy Notes"' > "$O/app-log.txt" 2>&1
-pkill -x "$exe"; exit 0
+pkill -x "$exe"
+required "the rig hears" "voice note Stop" "voice note kept" "voice note plays" "voice note plays after a restart"; exit $?
