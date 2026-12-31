@@ -107,9 +107,41 @@ MAC_SIZES = (16, 32, 64, 128, 256, 512, 1024)
 # Each ICNS element and the pixel size it holds: 16, 32, 128, 256 and 512 pt
 # at 1x, then at 2x.
 ICNS_TYPES = (
-    (b"icp4", 16), (b"icp5", 32), (b"ic07", 128), (b"ic08", 256), (b"ic09", 512),
+    (b"ic04", 16), (b"ic05", 32), (b"ic07", 128), (b"ic08", 256), (b"ic09", 512),
     (b"ic11", 32), (b"ic12", 64), (b"ic13", 256), (b"ic14", 512), (b"ic10", 1024),
 )
+# The two that hold packed channels; macOS shows a PNG at these sizes as static.
+ICNS_ARGB = (b"ic04", b"ic05")
+
+
+def icns_pack(channel: bytes) -> bytes:
+    """ICNS's run-length packing: a byte n under 128 is followed by n + 1
+    bytes to copy, and one from 128 up repeats the next byte n - 125 times."""
+    out = bytearray()
+    at = 0
+    while at < len(channel):
+        run = 1
+        while run < 130 and channel[at + run : at + run + 1] == channel[at : at + 1]:
+            run += 1
+        if run >= 3:
+            out += bytes((run + 125, channel[at]))
+            at += run
+            continue
+        start = at
+        while at < len(channel) and at - start < 128 and channel[at : at + 3] != channel[at : at + 1] * 3:
+            at += 1
+        out += bytes((at - start - 1,)) + channel[start:at]
+    return bytes(out)
+
+
+def icns_element(kind: bytes, frame: Image.Image) -> bytes:
+    if kind in ICNS_ARGB:
+        data = b"ARGB" + b"".join(icns_pack(frame.getchannel(c).tobytes()) for c in "ARGB")
+    else:
+        png = io.BytesIO()
+        frame.save(png, "PNG", optimize=True)
+        data = png.getvalue()
+    return kind + struct.pack(">I", 8 + len(data)) + data
 
 
 def mac() -> None:
@@ -119,11 +151,7 @@ def mac() -> None:
         save(frame, f"{icons}/app_icon_{px}.png")
     # The disk image's own icon, for the mounted volume in Finder. Written by
     # hand because Pillow leaves out the 16 and 32 px frames at 1x.
-    chunks = b""
-    for kind, px in ICNS_TYPES:
-        data = io.BytesIO()
-        frames[px].save(data, "PNG", optimize=True)
-        chunks += kind + struct.pack(">I", 8 + len(data.getvalue())) + data.getvalue()
+    chunks = b"".join(icns_element(kind, frames[px]) for kind, px in ICNS_TYPES)
     (ROOT / "packaging/dmg/VolumeIcon.icns").write_bytes(b"icns" + struct.pack(">I", 8 + len(chunks)) + chunks)
     # The menu bar's template: black on clear, 18 pt, and macOS colours it.
     save(render("menu-bar", 36), "assets/branding/kapynotes_tray_macos.png")
