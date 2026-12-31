@@ -107,7 +107,9 @@ class KapyTalk extends ChangeNotifier {
     Stream<void>? networkChanges,
     this.opening = TalkOpening.ask,
     this.voice,
+    TalkSensitivity sensitivity = TalkSensitivity.normal,
   }) : _connect = connect,
+       _listen = TalkHearing(sensitivity),
        _networkChanges = networkChanges,
        _audio = audio,
        _voice = TalkVoice(audio, speed: speed),
@@ -358,6 +360,7 @@ class KapyTalk extends ChangeNotifier {
   void _lose() {
     if (_reconnecting || _stopped != null) return;
     _reconnecting = true;
+    _resetHearing();
     _lostAt = _now();
     _dropConnection();
     _hearing = '';
@@ -447,24 +450,31 @@ class KapyTalk extends ChangeNotifier {
       // Paused after a quiet spell: the phone listens on its own and sends
       // nothing, until the person speaks. Then the talk carries on, with
       // the sound that began their words, all from after the pause began.
-      final wake = _wake ??= TalkWake();
+      final wake = _wake ??= TalkWake(sensitivity: _listen.sensitivity);
       if (!wake.hear(pcm)) return;
       _waking = true;
       _wake = null;
       _send({'t': 'resume'});
       for (final kept in wake.takeKept()) {
-        _connection?.sendSound(kept);
+        _listen.hear(kept, send: _connection?.sendSound);
       }
       return;
     }
-    _connection?.sendSound(pcm);
+    _listen.hear(pcm, send: _connection?.sendSound);
     _lastSent = _now();
-    _listen.hear(pcm);
     _duckOrNot();
   }
 
   /// The person's voice in what the microphone hears.
-  final TalkHearing _listen = TalkHearing();
+  TalkHearing _listen;
+
+  void setSensitivity(TalkSensitivity value) {
+    _listen = TalkHearing(value);
+    _wake = null;
+    _unduck();
+  }
+
+  void _resetHearing() => setSensitivity(_listen.sensitivity);
 
   /// Whether Kapy's voice is turned down for someone who may be cutting in,
   /// and whether words came since.
@@ -548,8 +558,7 @@ class KapyTalk extends ChangeNotifier {
   void _silenced(bool was) {
     if (silent != was) {
       // Nothing heard while muted is ever kept for carrying on.
-      _wake = null;
-      if (silent) _unduck();
+      _resetHearing();
       _send({'t': 'mute', 'muted': silent});
       _showOutside();
     }
@@ -575,9 +584,8 @@ class KapyTalk extends ChangeNotifier {
   void pauseForCall() {
     if (_stopped != null || _pausedForCall) return;
     _pausedForCall = true;
-    _wake = null;
+    _resetHearing();
     _voice.hushed = true;
-    _unduck();
     _phase = TalkPhase.paused;
     _send({'t': 'pause'});
     _showOutside();
@@ -664,6 +672,7 @@ class KapyTalk extends ChangeNotifier {
         };
         // A quiet spell begins, or the talk went on: listening for the
         // person starts afresh either way.
+        if (_phase == TalkPhase.paused) _resetHearing();
         _wake = null;
         _waking = false;
       case TalkPartial(:final text):

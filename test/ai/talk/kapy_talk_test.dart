@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/talk/kapy_talk.dart';
+import 'package:kapy_notes/ai/talk/call_feedback.dart';
+import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/ai/talk/talk_audio.dart';
 import 'package:kapy_notes/ai/talk/talk_protocol.dart';
 import 'package:kapy_notes/ai/talk/talk_ring.dart';
@@ -72,6 +74,41 @@ void main() {
     connection = FakeConnection();
     audio = FakeAudio();
     host = FakeHost();
+  });
+
+  test('only a connected call asks once, on hang-up or a remote end', () async {
+    final feedback = CallFeedback(
+      LocalStore(fileName: 'call-test.json'),
+      userId: () => 'owner',
+      token: () => null,
+    );
+    final it = talk();
+    await it.start();
+    expect(feedback.ended(it), isNull);
+    expect(feedback.ended(null), isNull);
+    connection.say({'t': 'ready', 'usage': usage});
+    expect(feedback.ended(it), isNull);
+    expect(feedback.ended(null), 'owner');
+    expect(feedback.ended(it), isNull);
+    await it.end();
+    expect(feedback.ended(it), 'owner');
+    expect(feedback.ended(null), isNull);
+  });
+
+  test('a mute drops the buffered voice before it can go out', () async {
+    final it = talk();
+    await it.start();
+    connection.say({'t': 'ready', 'usage': usage});
+    audio.mic.add(sound(80, -20));
+    it.mute(true);
+    audio.mic.add(sound(500, -20));
+    it.mute(false);
+    audio.mic.add(sound(500));
+    expect(
+      connection.sound.expand((bytes) => bytes).every((v) => v == 0),
+      isTrue,
+    );
+    await it.end();
   });
 
   test(
@@ -333,7 +370,12 @@ void main() {
     Uint8List mic(int ms, {bool voice = false}) {
       final samples = Int16List(ms * 16);
       for (var i = 0; i < samples.length; i++) {
-        samples[i] = voice ? (i.isEven ? 3000 : -3000) : 0;
+        samples[i] = voice
+            ? (3000 *
+                      (1 + 0.35 * math.sin(i / 160)) *
+                      math.sin(i * math.pi / 40))
+                  .round()
+            : 0;
       }
       return Uint8List.sublistView(samples);
     }
@@ -941,7 +983,7 @@ void main() {
         for (var k = 1; k <= 6; k++) {
           v += math.sin(2 * math.pi * 140 * k * i / 16000) / k;
         }
-        samples[i] = (v * 5000).round();
+        samples[i] = (v * 5000 * (1 + 0.3 * math.sin(i / 230))).round();
       }
       return samples.buffer.asUint8List();
     }

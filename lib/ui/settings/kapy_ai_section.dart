@@ -218,6 +218,17 @@ extension _KapyAiSection on _SettingsDialogState {
         key: const ValueKey('kapy-ai-voice'),
       ),
     ),
+    _Setting(
+      'kapy-ai-sensitivity',
+      'Mic sensitivity',
+      keywords: const ['microphone', 'noise', 'calls', 'hearing'],
+      value: ai.talkSensitivity.label,
+      onTap: () async {
+        final choice = await pickCallSensitivity(context, ai.talkSensitivity);
+        if (mounted && choice != null) ai.talkSensitivity = choice;
+      },
+      control: SettingsValue(ai.talkSensitivity.label),
+    ),
   ]);
 
   Future<void> _pickTalkVoice(KapyAi ai) async {

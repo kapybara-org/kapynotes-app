@@ -4,6 +4,7 @@ import 'package:http/testing.dart';
 import 'package:kapy_notes/ai/kapy_ai_controller.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/talk/kapy_talk.dart';
+import 'package:kapy_notes/ai/talk/talk_hearing.dart';
 import 'package:kapy_notes/audio/in_app_sound.dart';
 import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/calc/engine.dart';
@@ -66,6 +67,34 @@ void main() {
     await pumpEventQueue();
     return talk;
   }
+
+  test(
+    'sensitivity changes the running call and sticks for the next one',
+    () async {
+      final ai = await build();
+      expect(ai.talkSensitivity, TalkSensitivity.normal);
+      await started(ai);
+      bool heard() {
+        connection.sound.clear();
+        audio.mic.add(sound(500));
+        audio.mic.add(sound(300, -52));
+        return connection.sound.any((chunk) => chunk.any((byte) => byte != 0));
+      }
+
+      expect(heard(), isFalse);
+      ai.talkSensitivity = TalkSensitivity.high;
+      expect(heard(), isTrue);
+      ai.hangUp();
+      await pumpEventQueue();
+      connection = FakeConnection();
+      audio = FakeAudio();
+      final next = await build();
+      expect(next.talkSensitivity, TalkSensitivity.high);
+      await started(next);
+      expect(heard(), isTrue);
+      next.hangUp();
+    },
+  );
 
   test(
     'a talk in a note reads that note first, with what Kapy can do and the day',

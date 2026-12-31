@@ -1,19 +1,23 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'talk_hearing.dart';
+
 /// Whether the person has begun to speak while a talk is paused after a
 /// quiet spell: the phone listens on its own, sends nothing, and carries the
 /// talk on when they do.
 ///
 /// A voice is told from a cough, a door or a clap by being loud above the
 /// room and voiced, its sound repeating at a speaking pitch (80 to 400 Hz),
-/// for half of 0.7 s with at least 0.16 s of it unbroken. Measured on 31
-/// recordings of speech and 480 of everyday sounds (ESC-50, 5 s each): every
-/// speech woke it, after 0.66 s at the median; 7 of 40 recordings of coughs
-/// did, 20 of 40 of knocks on a door. The last [keep] of what was heard is
+/// for half of 0.7 s with at least 0.16 s of it unbroken. The last [keep] is
 /// held, so the words that carried the talk on go first.
 class TalkWake {
-  TalkWake({this.keep = const Duration(milliseconds: 1500)});
+  TalkWake({
+    this.keep = const Duration(milliseconds: 1500),
+    this.sensitivity = TalkSensitivity.normal,
+  });
+
+  final TalkSensitivity sensitivity;
 
   /// How much of the sound before the voice is held.
   final Duration keep;
@@ -29,17 +33,9 @@ class TalkWake {
 
   /// The room's noise is the quietest moment of the last eight seconds.
   static const int _floorBlocks = 400;
-  static const double _aboveFloorDb = 15;
-  static const double _speechMinDb = -50;
-
-  /// How alike a moment is to itself one pitch period on: a voice repeats,
-  /// a noise doesn't.
-  static const double _voicedMin = 0.7;
-  static const int _lagLow = 40;
-  static const int _lagHigh = 200;
 
   final List<double> _levels = [];
-  final List<bool> _recent = [];
+  final List<double?> _recent = [];
   final Int16List _partial = Int16List(_block);
   int _partialLength = 0;
   bool _woke = false;
@@ -94,37 +90,19 @@ class TalkWake {
     final floor = _levels.reduce(math.min);
     final loud =
         _levels.length > 5 &&
-        level > math.max(floor + _aboveFloorDb, _speechMinDb);
-    _recent.add(loud && _voiced());
+        level >
+            math.max(floor + sensitivity.marginDb + 3, sensitivity.minimumDb);
+    _recent.add(loud && TalkHearing.voiced(_partial) ? level : null);
     if (_recent.length > _window) _recent.removeAt(0);
-    if (_recent.where((voiced) => voiced).length < _voicedNeeded) return false;
+    final levels = _recent.whereType<double>();
+    if (levels.length < _voicedNeeded) return false;
+    if (levels.reduce(math.max) - levels.reduce(math.min) < 1) return false;
     var run = 0;
-    for (final voiced in _recent) {
-      run = voiced ? run + 1 : 0;
+    for (final level in _recent) {
+      run = level != null ? run + 1 : 0;
       if (run >= _runNeeded) return true;
     }
     return false;
-  }
-
-  /// Whether this moment repeats at a speaking pitch.
-  bool _voiced() {
-    var best = 0.0;
-    for (var lag = _lagLow; lag <= _lagHigh; lag++) {
-      var cross = 0.0;
-      var a = 0.0;
-      var b = 0.0;
-      for (var i = 0; i + lag < _block; i++) {
-        final x = _partial[i].toDouble();
-        final y = _partial[i + lag].toDouble();
-        cross += x * y;
-        a += x * x;
-        b += y * y;
-      }
-      if (a <= 0 || b <= 0) continue;
-      final r = cross / math.sqrt(a * b);
-      if (r > best) best = r;
-    }
-    return best >= _voicedMin;
   }
 }
 

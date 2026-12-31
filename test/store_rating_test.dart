@@ -134,6 +134,21 @@ void _momentAround(Future<void> Function() question, {required bool asks}) {
 }
 
 void main() {
+  test('Not now after a call also holds back the native prompt for a week', () {
+    _onPhone((async, phone) {
+      phone.settled(async);
+      StoreRating.notNow(phone.store);
+      async.elapse(const Duration(days: 6));
+      phone.rating.recapOpened();
+      _waitOut(async);
+      expect(phone.requests, isEmpty);
+      async.elapse(const Duration(days: 1));
+      phone.rating.recapOpened();
+      _waitOut(async);
+      expect(phone.requests, hasLength(1));
+    });
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(SystemQuestions.debugReset);
   tearDown(SystemQuestions.debugReset);
