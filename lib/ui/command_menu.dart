@@ -199,8 +199,9 @@ class AskKapyAiChoice extends CommandChoice {
 /// only while [hiddenUnlocked], and [tasks] is null where there is no task
 /// list to search or add to. [folders] are found by name where a folder can
 /// open, and are null elsewhere. [canMakeNotebook] says whether a typed
-/// name can become a notebook, the same check Move uses: when no note
-/// matches, the menu offers to make one. Null offers nothing. With [tags], # lists the tags to filter by, and
+/// name can become a notebook, the same check Move uses: when nothing
+/// matches, the menu offers to make one. A setting that matches is a
+/// match. Null offers nothing. With [tags], # lists the tags to filter by, and
 /// [tagNote], the open note, can be tagged from the menu, and [timeNote]'s
 /// time set or changed as its menu does. A result shows the
 /// dot of the first of [marksOf]'s tags for its note: the dialog is a route
@@ -1051,12 +1052,12 @@ class _CommandMenuState extends State<CommandMenu> {
         : 0;
   }
 
-  /// A notebook named [text], when no note matched, the scope is notes or
-  /// everything, and [CommandMenu.canMakeNotebook] says the name can be
-  /// made. Null offers nothing, including where that check is absent.
-  String? _newNotebookName(String text, bool noNotes) {
+  /// A notebook named [text], when nothing matched and the words can be a
+  /// notebook name. A setting that matches counts, even in Notes. Null
+  /// offers nothing, including where that check is absent.
+  String? _newNotebookName(String text, {required bool nothingMatches}) {
     final offer = widget.canMakeNotebook;
-    if (offer == null || !noNotes) return null;
+    if (offer == null || !nothingMatches) return null;
     if (_scope != _Scope.all && _scope != _Scope.notes) return null;
     final name = text.trim();
     if (name.isEmpty || !offer(name)) return null;
@@ -1342,7 +1343,11 @@ class _CommandMenuState extends State<CommandMenu> {
           keycap: _newNoteKey,
           choice: NewNoteChoice(text),
         ),
-      if (_newNotebookName(text, written.isEmpty) case final name?)
+      if (_newNotebookName(
+            text,
+            nothingMatches: !anything && settings.isEmpty,
+          )
+          case final name?)
         _Line.row(
           icon: KapyIcons.folderAddOutlined,
           title: widget.phone ? 'New notebook “$name”' : 'New notebook: $name',

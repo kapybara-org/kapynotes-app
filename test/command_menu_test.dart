@@ -662,7 +662,7 @@ void main() {
     expect(none, findsNothing);
   });
 
-  group('a notebook when no note matches (KAP-1115)', () {
+  group('a notebook when nothing matches (KAP-1115)', () {
     const typed = 'zebracrossing';
 
     testWidgets('offers to make one, and choosing it says so', (tester) async {
@@ -693,6 +693,23 @@ void main() {
       await setUpNotes(tester);
       await pumpMenu(tester, canMakeNotebook: (_) => true);
       await type(tester, 'sintra');
+      expect(find.textContaining('New notebook'), findsNothing);
+    });
+
+    testWidgets('offers nothing when a setting matches', (tester) async {
+      await setUpNotes(tester);
+      await pumpMenu(
+        tester,
+        withSettings: true,
+        canMakeNotebook: (_) => true,
+      );
+      await type(tester, 'text size');
+      expect(find.text('Settings'), findsOneWidget);
+      expect(row('New note: text size'), findsOneWidget);
+      expect(find.textContaining('New notebook'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('command-scope-notes')));
+      await tester.pumpAndSettle();
       expect(find.textContaining('New notebook'), findsNothing);
     });
 
