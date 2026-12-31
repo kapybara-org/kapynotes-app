@@ -8,7 +8,6 @@ import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/popup_keyboard.dart';
 import 'package:kapy_notes/core/theme.dart';
-import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note.dart';
