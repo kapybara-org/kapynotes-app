@@ -1054,34 +1054,49 @@ class SettingsValue extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (label.isNotEmpty)
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 240),
-            child: Text(
-              label,
-              maxLines: textEnlarged(context) ? null : 1,
-              overflow: textEnlarged(context) ? null : TextOverflow.ellipsis,
-              style: chromeStyle(
-                size: SettingsMetrics.titleSize,
-                line: SettingsMetrics.titleLine,
-                weight: AppWeight.regular,
-                color: palette.textTertiary,
-                tabular: true,
-              ),
-            ),
-          ),
-        if (chevron) ...[
-          if (label.isNotEmpty) const SizedBox(width: 10),
-          KapyIcon(
-            KapyIcons.chevronRightRounded,
-            size: SettingsMetrics.chevronSize,
-            color: palette.textTertiary,
-          ),
-        ],
-      ],
+    final enlarged = textEnlarged(context);
+    final words = Text(
+      label,
+      textAlign: TextAlign.end,
+      maxLines: enlarged ? null : 1,
+      overflow: enlarged ? null : TextOverflow.ellipsis,
+      style: chromeStyle(
+        size: SettingsMetrics.titleSize,
+        line: SettingsMetrics.titleLine,
+        weight: AppWeight.regular,
+        color: palette.textTertiary,
+        tabular: true,
+      ),
+    );
+    final mark = KapyIcon(
+      KapyIcons.chevronRightRounded,
+      size: SettingsMetrics.chevronSize,
+      color: palette.textTertiary,
+    );
+    // A row measures this with no width. Under the words, at the largest
+    // text, it has the row's width: a 240-wide value plus the chevron is
+    // wider than an old iPhone, so the words give way instead.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final bounded = constraints.maxWidth.isFinite;
+        return Row(
+          mainAxisSize: bounded ? MainAxisSize.max : MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            if (label.isNotEmpty)
+              bounded
+                  ? Flexible(child: words)
+                  : ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 240),
+                      child: words,
+                    ),
+            if (chevron) ...[
+              if (label.isNotEmpty) const SizedBox(width: 10),
+              mark,
+            ],
+          ],
+        );
+      },
     );
   }
 }
