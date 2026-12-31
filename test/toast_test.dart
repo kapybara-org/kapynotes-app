@@ -987,6 +987,36 @@ void main() {
       );
     });
 
+    for (final width in [320.0, 393.0]) {
+      for (final scale in [1.0, 2.0]) {
+        testWidgets('the longest line about a change that wasn\'t made reads '
+            'whole at $width pt and ${scale * 100}% text', (tester) async {
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          final context = await phone(tester, size: Size(width, 852));
+          const line =
+              "This changed in Google Calendar, so your change wasn't made.";
+          Toast.show(
+            context,
+            line,
+            whole: true,
+            action: 'Try again',
+            onAction: () {},
+          );
+          await tester.pumpAndSettle();
+
+          final words = tester.renderObject<RenderParagraph>(find.text(line));
+          expect(words.didExceedMaxLines, isFalse);
+          final card = tester.getRect(surface);
+          final box = tester.getRect(find.text(line));
+          expect(card.contains(box.topLeft), isTrue);
+          expect(card.contains(box.bottomRight), isTrue);
+          expect(card.contains(tester.getRect(action).bottomRight), isTrue);
+          expect(box.overlaps(tester.getRect(action)), isFalse);
+        });
+      }
+    }
+
     testWidgets('stays above the keyboard at the same width', (tester) async {
       tester.view.viewInsets = const FakeViewPadding(bottom: 300);
       final context = await phone(tester);
