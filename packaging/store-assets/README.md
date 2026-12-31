@@ -10,7 +10,7 @@ at its exact upload size, and each folder is in upload order.
 | `play-store/phone/01–08.png` | 1080 × 1920 | Phone screenshots |
 | `play-store/tablet-10/01–05.png`, `play-store/tablet-7/01–04.png` | 1920 × 1080 (16:9) | 10-inch and 7-inch tablets |
 | `play-store/feature-graphic.png` | 1024 × 500, no alpha | Feature graphic |
-| `play-store/icon-512.png` | 512 × 512, with alpha | Store icon, `assets/branding/kapynotes_app_icon.png` downscaled |
+| `play-store/icon-512.png` | 512 × 512, no alpha | Store icon, `assets/branding/iphone-light.svg` drawn by `tool/generate_brand_icons.py` |
 
 The Store listing workflow uploads these with the copy:
 `packaging/upload_play.py listing` pushes `play-store/` with

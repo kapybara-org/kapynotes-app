@@ -1043,9 +1043,11 @@ class _CommandMenuState extends State<CommandMenu> {
     final tags = widget.tags;
     if (tags != null && text.startsWith('#')) return _tagLines(tags, text);
     final notes = widget.notes;
+    final wordStart = WordStartCheck();
     final found = [
-      ...notes.search(text),
-      if (widget.hiddenUnlocked) ...notes.searchHidden(text),
+      ...notes.search(text, wordStart: wordStart),
+      if (widget.hiddenUnlocked)
+        ...notes.searchHidden(text, wordStart: wordStart),
     ];
     final terms = noteSearchTerms(text);
     final lowered = text.trim().toLowerCase();
@@ -1106,10 +1108,14 @@ class _CommandMenuState extends State<CommandMenu> {
           folder,
     ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     final archived = notes.searchArchived(text).length;
+    // Where something of the person's has the words at the start of a word,
+    // a setting that only has them inside one is left out. Tasks are in notes
+    // and drawings are notes, so [found] answers for all three.
     final settings = [
       for (final entry in searchSettings<SettingsSection>(
         _settings?.call() ?? const [],
         text,
+        midWord: !wordStart.found,
       ))
         if (entry.elsewhere == null) entry,
     ].take(CommandMenu.perKind);
@@ -1196,11 +1202,16 @@ class _CommandMenuState extends State<CommandMenu> {
         for (final note in drawings.take(CommandMenu.perKind)) fit(note.name),
     ];
     final ownFit = shown.fold(-1, math.max);
+    // Part of one of an action's other names ranks after a title that has
+    // the words: only the whole of one leads it there.
     final actionsFirst =
         actions.isNotEmpty &&
         [
-              for (final action in offered)
-                for (final name in action.names) fit(name),
+              for (final action in offered) ...[
+                fit(action.line.title),
+                for (final name in action.names)
+                  if (ownFit < 1 || name == lowered) fit(name),
+              ],
             ].reduce(math.max) >
             ownFit;
     final settingsFirst =

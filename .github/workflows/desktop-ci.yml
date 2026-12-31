@@ -140,6 +140,11 @@ jobs:
       - run: flutter test integration_test/edit_today_test.dart -d windows
         timeout-minutes: 10
 
+      # The Recording bar stays away while Kapy Notes is in front, and is back
+      # once another app is (KAP-1103).
+      - run: flutter test integration_test/meeting_control_windows_test.dart -d windows
+        timeout-minutes: 10
+
       # The release build opens a visible window on a monitor from every saved
       # state that once left only a taskbar button, on a 150% primary beside a
       # 100% monitor (KAPY-176). A driver that cannot be downloaded leaves the
@@ -191,7 +196,9 @@ jobs:
       - name: Menu bar panel engine check
         run: flutter test test/core/menu_bar_engine_test.dart
 
-      - name: Menu bar panel native check
+      # With it, the level of a meeting whose sound is only on the second
+      # channel: read as silence, its recording would be deleted.
+      - name: Menu bar panel and meeting level native checks
         working-directory: macos
         run: >-
           xcodebuild test -quiet
@@ -199,6 +206,7 @@ jobs:
           -destination 'platform=macOS'
           -only-testing:RunnerTests/RunnerTests/testMenuBarPanelNeedsTheEnginesMultiViewSwitch
           -only-testing:RunnerTests/RunnerTests/testMenuBarPanelRefusesASwitchThatIsNotABool
+          -only-testing:RunnerTests/RunnerTests/testMeetingLevelHearsTheSecondChannel
           CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=
 
       - uses: actions/upload-artifact@v4

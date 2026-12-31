@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/meeting_control_panel.dart';
@@ -22,6 +24,7 @@ import 'package:kapy_notes/meetings/meeting_recorder.dart';
 import 'package:kapy_notes/meetings/platform_meeting_audio.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/hidden_notes_gate.dart';
+import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/home_page.dart';
 import 'package:kapy_notes/ui/note_tabs.dart';
@@ -31,6 +34,7 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
 import '../calendar/calendar_fakes.dart';
+import '../fake_kapy_ai.dart';
 import '../test_fonts.dart';
 import 'fake_meeting_audio.dart';
 
@@ -160,6 +164,7 @@ void main() {
     bool tasks = false,
     bool dark = false,
     HiddenNotesGate? hiddenNotesGate,
+    KapyAi? kapyAi,
   }) async {
     AppPlatform.debugTargetPlatformOverride = platform;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -194,6 +199,7 @@ void main() {
         tasks: library,
         meetingAudio: audio,
         hiddenNotesGate: hiddenNotesGate,
+        kapyAi: kapyAi,
       ),
     );
     await until(tester, () => audio.watching);
@@ -252,8 +258,8 @@ void main() {
   Finder besideLine(String key) => find.byKey(ValueKey(key));
 
   /// A note made from a meeting on now, whose line offers Record.
-  String meetingNote(String title) {
-    final id = notes.create(body: '$title\n').id;
+  String meetingNote(String title, {String body = ''}) {
+    final id = notes.create(body: '$title\n$body').id;
     final now = DateTime.now();
     days.setMeeting(
       id,
@@ -578,4 +584,191 @@ void main() {
     await until(tester, () => audio.calledLog.contains('stop'));
     await quit(tester);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets("a meeting's note scrolled past its line has the recording at "
+      'the top, and back up, under its line again', (tester) async {
+    await notes.load();
+    meetingNote(
+      'Design sync',
+      body: [for (var i = 0; i < 120; i++) 'Point $i'].join('\n'),
+    );
+    final audio = await launch(tester, platform: TargetPlatform.linux);
+    final page = tester
+        .stateList<ScrollableState>(
+          find.descendant(
+            of: find.byType(NoteEditor),
+            matching: find.byType(Scrollable),
+          ),
+        )
+        .reduce(
+          (a, b) =>
+              a.position.maxScrollExtent >= b.position.maxScrollExtent ? a : b,
+        );
+    page.position.jumpTo(0);
+    await settle(tester);
+    await tester.tap(besideLine('note-meeting-record'));
+    await until(
+      tester,
+      () => besideLine('note-meeting-stop').evaluate().isNotEmpty,
+    );
+    await settle(tester);
+    expect(top, findsNothing, reason: 'its own note shows it');
+
+    page.position.jumpTo(page.position.maxScrollExtent);
+    await settle(tester);
+    expect(top, findsOneWidget, reason: 'its line is out of sight');
+    expect(inTop('Stop').hitTestable(), findsOneWidget);
+
+    page.position.jumpTo(0);
+    await settle(tester);
+    expect(top, findsNothing);
+    expect(besideLine('note-meeting-stop').hitTestable(), findsOneWidget);
+    audio.play(const Duration(seconds: 2));
+    await tester.tap(besideLine('note-meeting-stop'));
+    await until(tester, () => audio.calledLog.contains('stop'));
+    await quit(tester);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  testWidgets("a meeting's note closed while scrolled past its line, and "
+      'opened again there, has the recording at the top', (tester) async {
+    await notes.load();
+    meetingNote(
+      'Design sync',
+      body: [for (var i = 0; i < 120; i++) 'Point $i'].join('\n'),
+    );
+    notes.create(body: 'Other note\n');
+    final audio = await launch(tester, platform: TargetPlatform.linux);
+    ScrollPosition page() => tester
+        .stateList<ScrollableState>(
+          find.descendant(
+            of: find.byType(NoteEditor),
+            matching: find.byType(Scrollable),
+          ),
+        )
+        .map((scrollable) => scrollable.position)
+        .reduce((a, b) => a.maxScrollExtent >= b.maxScrollExtent ? a : b);
+    await tapTab(tester, 'Design sync');
+    page().jumpTo(0);
+    await settle(tester);
+    await tester.tap(besideLine('note-meeting-record'));
+    await until(
+      tester,
+      () => besideLine('note-meeting-stop').evaluate().isNotEmpty,
+    );
+    page().jumpTo(page().maxScrollExtent);
+    await settle(tester);
+    expect(top, findsOneWidget);
+
+    await press(tester, ShortcutAction.closeTab);
+    expect(line, findsNothing);
+    expect(top, findsOneWidget, reason: 'another note in front');
+    await press(tester, ShortcutAction.reopenTab);
+    expect(page().pixels, greaterThan(500), reason: 'opens at its caret');
+    expect(inTop('Stop').hitTestable(), findsOneWidget);
+
+    audio.play(const Duration(seconds: 2));
+    await tester.tap(inTop('Stop'));
+    await until(tester, () => audio.calledLog.contains('stop'));
+    await quit(tester);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  testWidgets("a meeting's note closed while scrolled past its line, and "
+      'opened again at its top, shows the recording once', (tester) async {
+    await notes.load();
+    meetingNote(
+      'Design sync',
+      body: [for (var i = 0; i < 120; i++) 'Point $i'].join('\n'),
+    );
+    notes.create(body: 'Other note\n');
+    final audio = await launch(tester, platform: TargetPlatform.linux);
+    ScrollPosition page() => tester
+        .stateList<ScrollableState>(
+          find.descendant(
+            of: find.byType(NoteEditor),
+            matching: find.byType(Scrollable),
+          ),
+        )
+        .map((scrollable) => scrollable.position)
+        .reduce((a, b) => a.maxScrollExtent >= b.maxScrollExtent ? a : b);
+    await tapTab(tester, 'Design sync');
+    page().jumpTo(0);
+    await settle(tester);
+    await tester.tapAt(
+      tester.getTopLeft(find.byType(NoteField).first) + const Offset(24, 12),
+    );
+    await settle(tester);
+    await tester.tap(besideLine('note-meeting-record'));
+    await until(
+      tester,
+      () => besideLine('note-meeting-stop').evaluate().isNotEmpty,
+    );
+    page().jumpTo(page().maxScrollExtent);
+    await settle(tester);
+    expect(top, findsOneWidget);
+
+    await press(tester, ShortcutAction.closeTab);
+    expect(line, findsNothing);
+    await press(tester, ShortcutAction.reopenTab);
+    expect(page().pixels, lessThan(1), reason: 'opens at its caret, the top');
+    expect(top, findsNothing);
+    expect(besideLine('note-meeting-stop').hitTestable(), findsOneWidget);
+
+    audio.play(const Duration(seconds: 2));
+    await tester.tap(besideLine('note-meeting-stop'));
+    await until(tester, () => audio.calledLog.contains('stop'));
+    await quit(tester);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  testWidgets('Settings, and Kapy AI made large where its sheet is drawn, '
+      'cover the page for the live control; a menu does not', (tester) async {
+    final wasAvailable = kapyAiAvailable;
+    kapyAiAvailable = true;
+    addTearDown(() => kapyAiAvailable = wasAvailable);
+    await notes.load();
+    notes.create(body: 'Agenda\nThings to say');
+    final audio = await launch(
+      tester,
+      platform: TargetPlatform.linux,
+      kapyAi: FakeKapyAi(),
+    );
+    final control = tester
+        .widget<HomePage>(find.byType(HomePage))
+        .meetingControl!;
+    await callStarts(tester, audio);
+    expect(control.pageCovered.value, isFalse);
+
+    await press(tester, ShortcutAction.openSettings);
+    expect(control.pageCovered.value, isTrue, reason: 'Settings');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(control.pageCovered.value, isFalse);
+
+    await press(tester, ShortcutAction.kapyAiLargeView);
+    expect(find.byKey(const ValueKey('kapy-ai-large')), findsOneWidget);
+    expect(control.pageCovered.value, isTrue, reason: 'Kapy AI large');
+    tester.view.physicalSize = const Size(600, 760);
+    await settle(tester);
+    expect(find.byKey(const ValueKey('kapy-ai-large')), findsNothing);
+    expect(control.pageCovered.value, isFalse, reason: 'only the panel fits');
+    tester.view.physicalSize = const Size(1100, 760);
+    await settle(tester);
+    expect(control.pageCovered.value, isTrue);
+    await press(tester, ShortcutAction.kapyAiLargeView);
+    expect(control.pageCovered.value, isFalse, reason: 'back to the panel');
+    await press(tester, ShortcutAction.toggleKapyAi);
+
+    await tester.tapAt(
+      tester.getCenter(find.byType(NoteField).first),
+      buttons: kSecondaryButton,
+    );
+    await settle(tester);
+    expect(find.text('Select all'), findsOneWidget);
+    expect(control.pageCovered.value, isFalse, reason: 'a menu');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+
+    await tester.tap(inTop('Stop'));
+    await until(tester, () => audio.calledLog.contains('stop'));
+    await quit(tester);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 }

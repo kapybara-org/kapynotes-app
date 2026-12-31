@@ -1,3 +1,4 @@
+import AVFoundation
 import Cocoa
 import FlutterMacOS
 import XCTest
@@ -80,4 +81,18 @@ class RunnerTests: XCTestCase {
     batch.withUnsafeBytes { XCTAssertNil(MenuBarPanel.viewId(of: $0.baseAddress!)) }
   }
 
+  /// A meeting whose sound is only on a second channel isn't silent: the
+  /// recorder throws away a recording none of whose levels is over -80 dBFS.
+  func testMeetingLevelHearsTheSecondChannel() throws {
+    let format = AVAudioFormat(
+      commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 2, interleaved: false)!
+    let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 480))
+    buffer.frameLength = 480
+    for i in 0..<480 {
+      buffer.floatChannelData![0][i] = 0
+      buffer.floatChannelData![1][i] = 0.1 * sinf(Float(i) * 0.3)
+    }
+    XCTAssertTrue(buffer.hasSound)
+    XCTAssertGreaterThan(buffer.rms, 1e-4)
+  }
 }

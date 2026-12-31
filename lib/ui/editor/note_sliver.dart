@@ -585,6 +585,19 @@ class NoteLayout {
     _sliver?._edited(edit);
   }
 
+  /// Follows on from [before], the same lines at another size: each code
+  /// block stays as far sideways as it was, and a line not laid out yet is
+  /// guessed from the height it had.
+  void resize(NoteLayout before) {
+    _sideScroll.addAll(before._sideScroll);
+    final heights = before._heights;
+    if (heights == null) return;
+    final scale = _row / before._row;
+    _heights = LineHeights([
+      for (var line = 0; line < length; line++) heights.heightOf(line) * scale,
+    ]);
+  }
+
   /// Lays the lines out again, as they stand.
   void relayout() => _sliver?.markNeedsLayout();
 

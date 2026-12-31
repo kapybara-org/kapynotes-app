@@ -317,6 +317,12 @@ class NoteFieldState extends State<NoteField>
   final _endHandleShows = ValueNotifier(false);
   final _toolbarShows = ValueNotifier(false);
 
+  /// The selection the toolbar was over when a scroll put it away, until it
+  /// comes back over it, and the wait for the note to be still.
+  TextSelection? _toolbarLiftedFrom;
+  Timer? _toolbarSettleTimer;
+  static const _toolbarSettle = Duration(milliseconds: 150);
+
   /// Whether the clipboard holds anything to paste, for the toolbar.
   final clipboardStatus = ClipboardStatusNotifier();
 
@@ -400,6 +406,7 @@ class NoteFieldState extends State<NoteField>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _keyboardStillTimer?.cancel();
+    _toolbarSettleTimer?.cancel();
     _controller.removeListener(_didChangeValue);
     widget.focusNode.removeListener(_didChangeFocus);
     widget.scrollController.removeListener(_reportScroll);
@@ -445,6 +452,124 @@ class NoteFieldState extends State<NoteField>
           ..coveredBelow = _coveredIn
           ..onEndKept = _tellScrolled
           ..onSideScrolled = _scheduleAfterFrame;
+    if (_held != null) {
+      if (current != null) _layout!.resize(current);
+      _layout!.revealOnLayout = _placeHeld;
+    }
+  }
+
+  /// The words two fingers hold: the row at [offset], how far down it they
+  /// are as a part of its height, how far past it in pixels when they are
+  /// over no words, and where in the field they are now (KAP-1107).
+  ({int offset, double down, double past, double at})? _held;
+
+  /// How far over its top the note was pulled when it was taken hold of.
+  double _heldOver = 0;
+  bool _lettingGo = false;
+
+  /// Takes hold of the words under [global], a point on the screen. Until
+  /// [letWordsGo] they stay under the point [carryWords] gives, whatever
+  /// size they become.
+  void holdWords(Offset global) {
+    _lettingGo = false;
+    _held = null;
+    _putToolbarAway();
+    final scroll = widget.scrollController;
+    if (layout.heights == null || !scroll.hasClients) return;
+    final at = _heightIn(global);
+    final offset = positionAt(global).offset;
+    final row = _heldRow(offset);
+    final into = at + scroll.offset - row.top;
+    final down = row.height <= 0 ? 0.0 : clampDouble(into / row.height, 0, 1);
+    _heldOver = math.min(0, scroll.offset);
+    _held = (
+      offset: offset,
+      down: down,
+      past: into - down * row.height,
+      at: at,
+    );
+  }
+
+  void carryWords(Offset global) {
+    final held = _held;
+    final scroll = widget.scrollController;
+    if (held == null || scroll is! FieldScrollController) return;
+    _held = (
+      offset: held.offset,
+      down: held.down,
+      past: held.past,
+      at: _heightIn(global),
+    );
+    if (layout.heights == null || !scroll.hasClients) return;
+    scroll.carryTo(_heldScroll(scroll.position.viewportDimension));
+  }
+
+  /// Lets them go once the last size has been laid out, which can still be to
+  /// come when a finger lifts in the frame it last moved in.
+  void letWordsGo() {
+    _lettingGo = true;
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (_lettingGo) _held = null;
+      })
+      ..ensureVisualUpdate();
+    _toolbarBackOnceStill();
+  }
+
+  double _heightIn(Offset global) =>
+      (context.findRenderObject()! as RenderBox).globalToLocal(global).dy;
+
+  /// The row of writing at [offset], in the note's own height. A line of one
+  /// row is held by its whole height, which a picture or a table's row gives
+  /// it rather than its writing.
+  ({double top, double height}) _heldRow(int offset) {
+    final line = _lines.lineAt(offset);
+    final height = layout.measure(line);
+    final top = layout.heights!.topOf(line);
+    final paragraph = layout.paragraphOf(line);
+    if (paragraph.computeLineMetrics().length < 2) {
+      return (top: top, height: height);
+    }
+    final position = TextPosition(offset: offset - _lines.startOf(line));
+    return (
+      top: top + paragraph.getOffsetForCaret(position, Rect.zero).dy,
+      height: paragraph.getFullHeightForCaret(position, Rect.zero),
+    );
+  }
+
+  /// How far the note is scrolled with the held words where the fingers are,
+  /// or as near as its ends let it.
+  double _heldScroll(double viewport) {
+    final held = _held!;
+    final row = _heldRow(math.min(held.offset, _text.length));
+    final end = layout.heights!.total + _roomBelow(viewport) - viewport;
+    return clampDouble(
+      row.top + held.down * row.height + held.past - held.at,
+      _heldOver,
+      math.max(0, end),
+    );
+  }
+
+  /// Places the held words in the first frame at their new size. The lines
+  /// from the top of the view down to them are measured first, as their
+  /// tops are guesses until then.
+  double? _placeHeld(SliverConstraints constraints) {
+    final held = _held;
+    final scroll = widget.scrollController;
+    if (held == null || !scroll.hasClients) return null;
+    // The title too, which the row under it measures once this is laid out.
+    layout.measure(0);
+    var above = held.at;
+    for (
+      var line = _lines.lineAt(math.min(held.offset, _text.length)) - 1;
+      line >= 0 && above > 0;
+      line--
+    ) {
+      above -= layout.measure(line);
+    }
+    final to = _heldScroll(constraints.viewportMainAxisExtent);
+    _tellScrolled();
+    return constraints.scrollOffset + to - scroll.position.pixels;
   }
 
   /// A wheel turned with Shift, or a sideways swipe's scroll, over a code
@@ -1050,6 +1175,7 @@ class NoteFieldState extends State<NoteField>
     if (!focused) {
       _overlay?.dispose();
       _overlay = null;
+      _toolbarLiftedFrom = null;
     }
     _startOrStopBlink();
     setState(() {});
@@ -1851,28 +1977,67 @@ class NoteFieldState extends State<NoteField>
       ..lineHeightAtStart = _rowHeightAt(selection.start, start: true)
       ..lineHeightAtEnd = _rowHeightAt(selection.end, start: false)
       ..selectionEndpoints = _endpoints(selection);
-    final view = (Offset.zero & box.size).inflate(0.5);
-    bool inView(int offset) {
-      final line = _lines.lineAt(offset);
-      final top = lineTop(line);
-      if (top == null) return false;
-      final caret = layout
-          .paragraphOf(line)
-          .getOffsetForCaret(
-            _local(
-              TextPosition(offset: offset, affinity: selection.affinity),
-              line,
-            ),
-            Rect.zero,
-          );
-      return view.contains(caret.translate(0, top));
-    }
-
-    final start = inView(selection.start);
-    final end = inView(selection.end);
+    final start = _endInView(box, selection.start);
+    final end = _endInView(box, selection.end);
     _startHandleShows.value = _handlesWanted && start;
     _endHandleShows.value = _handlesWanted && end;
     _toolbarShows.value = start || end;
+  }
+
+  /// Whether the end of the selection at [offset] is in view.
+  bool _endInView(RenderBox box, int offset) {
+    final line = _lines.lineAt(offset);
+    final top = lineTop(line);
+    if (top == null) return false;
+    final caret = layout
+        .paragraphOf(line)
+        .getOffsetForCaret(
+          _local(
+            TextPosition(offset: offset, affinity: _value.selection.affinity),
+            line,
+          ),
+          Rect.zero,
+        );
+    return (Offset.zero & box.size)
+        .inflate(0.5)
+        .contains(caret.translate(0, top));
+  }
+
+  /// On phones the toolbar goes while the note scrolls under it, and comes
+  /// back once the note is still with the selection in view, as
+  /// [EditableText]'s does.
+  bool _liftToolbar(ScrollNotification notification) {
+    if (_desktop || notification.depth != 0) return false;
+    if (notification is ScrollStartNotification) {
+      _putToolbarAway();
+    } else if (notification is ScrollEndNotification) {
+      _toolbarBackOnceStill();
+    }
+    return false;
+  }
+
+  void _putToolbarAway() {
+    _toolbarSettleTimer?.cancel();
+    if (_overlay?.toolbarIsVisible ?? false) {
+      hideToolbar(false);
+      _toolbarLiftedFrom = _value.selection;
+    }
+  }
+
+  void _toolbarBackOnceStill() {
+    if (_toolbarLiftedFrom == null) return;
+    _toolbarSettleTimer?.cancel();
+    _toolbarSettleTimer = Timer(_toolbarSettle, _settleToolbar);
+  }
+
+  void _settleToolbar() {
+    final selection = _value.selection;
+    if (!mounted || _toolbarLiftedFrom != selection) return;
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return;
+    if (_endInView(box, selection.start) || _endInView(box, selection.end)) {
+      showToolbar();
+    }
   }
 
   void _startHandleDrag(DragStartDetails details, {required bool start}) {
@@ -1996,6 +2161,7 @@ class NoteFieldState extends State<NoteField>
   bool showToolbar() {
     final overlay = _ensureOverlay();
     if (overlay.toolbarIsVisible) return false;
+    _toolbarLiftedFrom = null;
     clipboardStatus.update();
     overlay.showToolbar(
       context: context,
@@ -2010,6 +2176,7 @@ class NoteFieldState extends State<NoteField>
 
   /// Hides the toolbar, and with [hideHandles] the handles and the magnifier.
   void hideToolbar([bool hideHandles = true]) {
+    _toolbarLiftedFrom = null;
     final overlay = _overlay;
     if (overlay == null) return;
     if (hideHandles) {
@@ -3161,42 +3328,50 @@ class NoteFieldState extends State<NoteField>
                     gestures: _sidewaysGestures,
                     child: Listener(
                       onPointerSignal: _sidewaysSignal,
-                      child: _gestures.build(
-                        child: CustomPaint(
-                          foregroundPainter: _FloatingCaretPainter(
-                            rect: _floatingRect,
-                            color: _cursorColor.withValues(
-                              alpha: _cursorColor.a * 0.75,
-                            ),
-                          ),
-                          child: ClipRect(
-                            clipper: _RowsClip(widget.bleed),
-                            child: CustomScrollView(
-                              clipBehavior: Clip.none,
-                              scrollCacheExtent: ScrollCacheExtent.pixels(
-                                RenderAbstractViewport.defaultCacheExtent +
-                                    math.max(
-                                      widget.bleed.top,
-                                      widget.bleed.bottom,
-                                    ),
+                      child: _scrollBar(
+                        _gestures.build(
+                          child: CustomPaint(
+                            foregroundPainter: _FloatingCaretPainter(
+                              rect: _floatingRect,
+                              color: _cursorColor.withValues(
+                                alpha: _cursorColor.a * 0.75,
                               ),
-                              controller: widget.scrollController,
-                              scrollBehavior: ScrollConfiguration.of(
-                                context,
-                              ).copyWith(overscroll: false),
-                              slivers: [
-                                NoteSliver(layout: layout),
-                                SliverLayoutBuilder(
-                                  builder: (context, constraints) =>
-                                      SliverToBoxAdapter(
-                                        child: SizedBox(
-                                          height: _roomBelow(
-                                            constraints.viewportMainAxisExtent,
-                                          ),
+                            ),
+                            child: ClipRect(
+                              clipper: _RowsClip(widget.bleed),
+                              child: NotificationListener<ScrollNotification>(
+                                onNotification: _liftToolbar,
+                                child: CustomScrollView(
+                                  clipBehavior: Clip.none,
+                                  scrollCacheExtent: ScrollCacheExtent.pixels(
+                                    RenderAbstractViewport.defaultCacheExtent +
+                                        math.max(
+                                          widget.bleed.top,
+                                          widget.bleed.bottom,
                                         ),
+                                  ),
+                                  controller: widget.scrollController,
+                                  scrollBehavior:
+                                      ScrollConfiguration.of(context).copyWith(
+                                        overscroll: false,
+                                        scrollbars: false,
                                       ),
+                                  slivers: [
+                                    NoteSliver(layout: layout),
+                                    SliverLayoutBuilder(
+                                      builder: (context, constraints) =>
+                                          SliverToBoxAdapter(
+                                            child: SizedBox(
+                                              height: _roomBelow(
+                                                constraints
+                                                    .viewportMainAxisExtent,
+                                              ),
+                                            ),
+                                          ),
+                                    ),
+                                  ],
                                 ),
-                              ],
+                              ),
                             ),
                           ),
                         ),
@@ -3211,6 +3386,16 @@ class NoteFieldState extends State<NoteField>
       ),
     );
   }
+
+  /// The scroll bar a computer shows, over the field's gestures and not
+  /// under them, so a press held on it doesn't move the caret and let go of
+  /// the words selected.
+  Widget _scrollBar(Widget child) =>
+      ScrollConfiguration.of(context).buildScrollbar(
+        context,
+        child,
+        ScrollableDetails.vertical(controller: widget.scrollController),
+      );
 
   /// A finger's or a trackpad's sideways drag over a code block that runs
   /// past the column scrolls it, and so does a mouse dragging its

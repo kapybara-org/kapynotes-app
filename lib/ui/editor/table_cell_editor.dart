@@ -74,6 +74,8 @@ class TableCellEditor extends ChangeNotifier {
   ValueChanged<String>? _onChanged;
   VoidCallback? _onDone;
   ValueChanged<Offset>? _onTapOutside;
+  PointerDownEventListener? _onPointerDown;
+  bool Function(int pointer)? _waitsFor;
 
   /// Presses the field lets through to what is under it: the table's grips,
   /// its "+" and its column borders, which reach over the cell's edge.
@@ -315,6 +317,7 @@ class TableCellEditor extends ChangeNotifier {
   /// selects the word or the whole cell once the field has had its say, which
   /// is what it would have done itself had it seen the first click.
   void _fieldPressed(PointerDownEvent event) {
+    _onPointerDown?.call(event);
     final last = _lastPress;
     final clicks =
         last != null &&
@@ -372,6 +375,8 @@ class TableCellEditor extends ChangeNotifier {
     required ValueChanged<String> onChanged,
     required VoidCallback onDone,
     required ValueChanged<Offset> onTapOutside,
+    required PointerDownEventListener onPointerDown,
+    required bool Function(int pointer) waitsFor,
     required ValueChanged<bool> onTab,
     required ValueChanged<AxisDirection> onArrow,
     required ValueChanged<TableCommand> onCommand,
@@ -400,6 +405,8 @@ class TableCellEditor extends ChangeNotifier {
     _onChanged = onChanged;
     _onDone = onDone;
     _onTapOutside = onTapOutside;
+    _onPointerDown = onPointerDown;
+    _waitsFor = waitsFor;
     _onTab = onTab;
     _onArrow = onArrow;
     _onCommand = onCommand;
@@ -449,10 +456,16 @@ class TableCellEditor extends ChangeNotifier {
     Rect anchor, {
     required double top,
     ({double left, double right})? view,
+    required TextStyle style,
   }) {
-    if (_entry == null || (anchor == _anchor && top == _top && view == _view)) {
+    if (_entry == null ||
+        (anchor == _anchor &&
+            top == _top &&
+            view == _view &&
+            style == _style)) {
       return;
     }
+    _style = style;
     _anchor = anchor;
     _top = top;
     _view = view;
@@ -466,6 +479,8 @@ class TableCellEditor extends ChangeNotifier {
     _onChanged = null;
     _onDone = null;
     _onTapOutside = null;
+    _onPointerDown = null;
+    _waitsFor = null;
     _onTab = null;
     _onArrow = null;
     _lastPress = null;
@@ -590,7 +605,7 @@ class _TableCellEditorBody extends StatelessWidget {
                     child: Listener(
                       onPointerDown: editor._fieldPressed,
                       onPointerUp: editor._fieldReleased,
-                      child: _field(),
+                      child: _field(context),
                     ),
                   ),
                 ),
@@ -609,7 +624,7 @@ class _TableCellEditorBody extends StatelessWidget {
     );
   }
 
-  Widget _field() => TextField(
+  Widget _field(BuildContext context) => TextField(
     key: const ValueKey('table-cell-editor'),
     groupId: editor,
     controller: editor.field,
@@ -627,6 +642,18 @@ class _TableCellEditorBody extends StatelessWidget {
     textInputAction: TextInputAction.newline,
     enableIMEPersonalizedLearning: editor.keyboardLearns,
     onChanged: (value) => editor._onChanged?.call(value),
+    // The note decides what a finger it waits for does to the cell, and so to
+    // its keyboard.
+    onTapOutside: (event) {
+      if (editor._waitsFor?.call(event.pointer) ?? false) return;
+      Actions.maybeInvoke(
+        context,
+        EditableTextTapOutsideIntent(
+          focusNode: editor.focus,
+          pointerDownEvent: event,
+        ),
+      );
+    },
     // With a pointer, a right-click in the cell gets the table's own menu,
     // which leads with this field's Cut, Copy and Paste. A phone keeps its
     // familiar toolbar around the selection handles.

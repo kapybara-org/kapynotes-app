@@ -18,6 +18,7 @@ class MeetingLineScope extends InheritedWidget {
     required this.open,
     required this.colorOf,
     this.recording,
+    this.sight,
     required super.child,
   });
 
@@ -31,6 +32,9 @@ class MeetingLineScope extends InheritedWidget {
   /// the line, and the recording while it goes on.
   final MeetingControl? recording;
 
+  /// Told whether the note's line has scrolled out of sight.
+  final MeetingLineSight? sight;
+
   static MeetingLineScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<MeetingLineScope>();
 
@@ -38,7 +42,41 @@ class MeetingLineScope extends InheritedWidget {
   bool updateShouldNotify(MeetingLineScope oldWidget) =>
       open != oldWidget.open ||
       colorOf != oldWidget.colorOf ||
-      recording != oldWidget.recording;
+      recording != oldWidget.recording ||
+      sight != oldWidget.sight;
+}
+
+/// Whether the note in front has scrolled its meeting line, and the
+/// recording under it, out of sight: the top of the page then shows the
+/// recording instead (MeetingPageRow).
+class MeetingLineSight extends ChangeNotifier {
+  Object? _offBy;
+  bool _disposed = false;
+
+  /// Whether a note's meeting line is out of sight.
+  bool get off => _offBy != null;
+
+  /// [note]'s line has gone out of sight, or come back. Only the note that
+  /// put it out brings it back, so a note opening as another closes can't
+  /// undo what the new one says.
+  void report(Object note, {required bool off}) {
+    if (_disposed) return;
+    if (off) {
+      if (_offBy == note) return;
+      final was = this.off;
+      _offBy = note;
+      if (!was) notifyListeners();
+    } else if (_offBy == note) {
+      _offBy = null;
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
 }
 
 /// The words of a note's meeting line: the meeting's title where the note

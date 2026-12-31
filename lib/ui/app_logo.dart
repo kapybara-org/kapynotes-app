@@ -1,17 +1,85 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:path_parsing/path_parsing.dart';
 
 import '../core/theme.dart';
 
-/// The single in-app rendering of the Kapy Notes brand mark.
+/// The approved marks the app draws itself (KAP-1099), each one of the icon
+/// masters in `assets/branding/`: a vector read once, kept, and drawn at
+/// whatever size it is placed.
+enum BrandMark {
+  /// The tile: the first screens, About, and anything from 48 points up.
+  tile('assets/branding/app-tile.svg'),
+
+  /// The tile's own small crop, with a larger head, a lower waterline and no
+  /// ripples: the notebooks' lockup and every placement under 48 points.
+  tile32('assets/branding/app-tile-32.svg'),
+
+  /// Kapy without a tile, on a light surface.
+  rail('assets/branding/app-rail.svg'),
+
+  /// Kapy without a tile and with a pale edge, on a dark surface.
+  onBlack('assets/branding/app-on-black.svg');
+
+  const BrandMark(this.asset);
+
+  final String asset;
+
+  static final Map<BrandMark, PictureInfo> _pictures = {};
+  static Future<void>? _reading;
+
+  PictureInfo? get _picture => _pictures[this];
+
+  /// Back to before anything was read.
+  @visibleForTesting
+  static void debugForget() {
+    for (final picture in _pictures.values) {
+      picture.picture.dispose();
+    }
+    _pictures.clear();
+    _reading = null;
+  }
+
+  /// Reads every mark, once. The app waits for it before its first frame, so
+  /// a mark draws on the frame it first appears in. A read that fails is
+  /// reported, and the next mark that needs it tries again.
+  static Future<void> ready() => _reading ??= _read();
+
+  // Read as text rather than through the SVG loader's own asset cache,
+  // which keeps a failed read and would hand it back to every retry.
+  static Future<void> _read() async {
+    try {
+      await Future.wait([
+        for (final mark in values)
+          if (mark._picture == null)
+            rootBundle
+                .loadString(mark.asset, cache: false)
+                .then((svg) => vg.loadPicture(SvgStringLoader(svg), null))
+                .then((picture) => _pictures[mark] = picture),
+      ]);
+    } catch (error, stack) {
+      _reading = null;
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          library: 'kapy notes',
+          context: ErrorDescription('reading the Kapy Notes mark'),
+        ),
+      );
+    }
+  }
+}
+
+/// The Kapy Notes tile, the mark wherever it stands for the app.
 class AppLogo extends StatelessWidget {
   const AppLogo({
     super.key,
     required this.size,
     this.excludeFromSemantics = false,
   });
-
-  static const assetPath = 'assets/branding/kapy_notes_logo.png';
 
   final double size;
   final bool excludeFromSemantics;
@@ -20,43 +88,16 @@ class AppLogo extends StatelessWidget {
   static const sidebarSize = 30.0;
   static const aboutSize = 56.0;
 
-  /// Reads the mark at those sizes, so each draws it on its first frame
-  /// rather than a moment after. Each is a cache entry of its own.
-  static Future<void> ready(BuildContext context) {
-    final scale = MediaQuery.devicePixelRatioOf(context);
-    return Future.wait([
-      for (final size in const [sidebarSize, aboutSize])
-        precacheImage(
-          ResizeImage(
-            const AssetImage(assetPath),
-            width: (size * scale).ceil(),
-            height: (size * scale).ceil(),
-          ),
-          context,
-        ),
-    ]);
-  }
+  /// Chosen by the size it is placed at, before the display's scale: the
+  /// small crop is drawn for small places rather than the tile shrunk.
+  BrandMark get mark => size < 48 ? BrandMark.tile32 : BrandMark.tile;
 
   @override
-  Widget build(BuildContext context) {
-    // Decoded at the size it is drawn. The asset is 512 px square and this
-    // mark is at most a few dozen points, so a full decode would keep a
-    // megabyte of pixels resident for the life of the header to paint a few
-    // hundred of them. Rounded up so the sampler never upscales.
-    final pixels = (size * MediaQuery.devicePixelRatioOf(context)).ceil();
-    return Image.asset(
-      assetPath,
-      width: size,
-      height: size,
-      cacheWidth: pixels,
-      cacheHeight: pixels,
-      fit: BoxFit.contain,
-      filterQuality: FilterQuality.medium,
-      isAntiAlias: true,
-      excludeFromSemantics: excludeFromSemantics,
-      semanticLabel: excludeFromSemantics ? null : 'Kapy Notes',
-    );
-  }
+  Widget build(BuildContext context) => _Mark(
+    mark: mark,
+    size: size,
+    label: excludeFromSemantics ? null : AppWordmark.name,
+  );
 }
 
 /// Horizontal brand lockup used when there is room for the full product name.
@@ -116,80 +157,98 @@ class AppWordmark extends StatelessWidget {
   }
 }
 
-/// The mark alone, without its tile: the capybara head with its eyes and
-/// folded corner cut out, in one colour. The spaces rail carries it on top
-/// in the theme's accent (KAP-1008, A · Quiet rail). Decoration only: a
-/// screen reader skips it.
+/// Kapy without a tile, in full colour as on Home: the spaces rail's top and
+/// the recording control. [onDark] gives the head a pale edge for a dark
+/// surface.
 class KapyMark extends StatelessWidget {
-  const KapyMark({super.key, required this.width, required this.color});
+  const KapyMark({
+    super.key,
+    required this.size,
+    required this.onDark,
+    this.excludeFromSemantics = false,
+  });
 
-  /// Across; the height follows the head's own proportion.
-  final double width;
-  final Color color;
+  final double size;
+  final bool onDark;
+  final bool excludeFromSemantics;
 
-  static const double _aspect = 57.5 / 76;
-
-  static final Path _path = () {
-    final proxy = _MarkPath();
-    writeSvgPathDataToPath(
-      'M12 48A20 20 0 0 1 21.5 30.978A6.5 6.5 0 0 1 33.766 28L66.234 28'
-      'A6.5 6.5 0 0 1 78.5 30.978A20 20 0 0 1 88 48L88 60.2L71 60.2'
-      'A4.8 4.8 0 0 0 66.2 65L66.2 82L32 82A20 20 0 0 1 12 62Z'
-      'M71 63.8L86.2 63.8L69.8 80.2L69.8 65A1.2 1.2 0 0 1 71 63.8Z'
-      'M33.8 52A4.2 5.8 0 0 0 38 57.8A4.2 5.8 0 1 0 33.8 52Z'
-      'M57.8 52A4.2 5.8 0 0 0 62 57.8A4.2 5.8 0 1 0 57.8 52Z',
-      proxy,
-    );
-    return proxy.path..fillType = PathFillType.evenOdd;
-  }();
+  BrandMark get mark => onDark ? BrandMark.onBlack : BrandMark.rail;
 
   @override
-  Widget build(BuildContext context) => ExcludeSemantics(
-    child: CustomPaint(
-      size: Size(width, (width * _aspect).roundToDouble()),
-      painter: _MarkPainter(color),
-    ),
+  Widget build(BuildContext context) => _Mark(
+    mark: mark,
+    size: size,
+    label: excludeFromSemantics ? null : AppWordmark.name,
   );
 }
 
-class _MarkPainter extends CustomPainter {
-  const _MarkPainter(this.color);
+class _Mark extends StatefulWidget {
+  const _Mark({required this.mark, required this.size, required this.label});
 
-  final Color color;
+  final BrandMark mark;
+  final double size;
+  final String? label;
+
+  @override
+  State<_Mark> createState() => _MarkState();
+}
+
+class _MarkState extends State<_Mark> {
+  @override
+  void initState() {
+    super.initState();
+    _awaitPicture();
+  }
+
+  @override
+  void didUpdateWidget(_Mark oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.mark != widget.mark) _awaitPicture();
+  }
+
+  /// Only when the app drew before the marks were read, or reading failed.
+  void _awaitPicture() {
+    if (widget.mark._picture != null) return;
+    unawaited(
+      BrandMark.ready().then((_) {
+        if (mounted) setState(() {});
+      }),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final picture = widget.mark._picture;
+    final mark = SizedBox.square(
+      dimension: widget.size,
+      child: picture == null
+          ? null
+          : CustomPaint(painter: _MarkPainter(picture)),
+    );
+    return switch (widget.label) {
+      final label? => Semantics(label: label, image: true, child: mark),
+      null => ExcludeSemantics(child: mark),
+    };
+  }
+}
+
+class _MarkPainter extends CustomPainter {
+  const _MarkPainter(this.picture);
+
+  final PictureInfo picture;
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas
       ..save()
-      ..scale(size.width / 76, size.height / 57.5)
-      ..translate(-12, -24.5)
-      ..drawPath(KapyMark._path, Paint()..color = color)
+      ..scale(
+        size.width / picture.size.width,
+        size.height / picture.size.height,
+      )
+      ..drawPicture(picture.picture)
       ..restore();
   }
 
   @override
-  bool shouldRepaint(_MarkPainter old) => old.color != color;
-}
-
-class _MarkPath extends PathProxy {
-  final Path path = Path();
-
-  @override
-  void moveTo(double x, double y) => path.moveTo(x, y);
-
-  @override
-  void lineTo(double x, double y) => path.lineTo(x, y);
-
-  @override
-  void cubicTo(
-    double x1,
-    double y1,
-    double x2,
-    double y2,
-    double x3,
-    double y3,
-  ) => path.cubicTo(x1, y1, x2, y2, x3, y3);
-
-  @override
-  void close() => path.close();
+  bool shouldRepaint(_MarkPainter old) => old.picture != picture;
 }

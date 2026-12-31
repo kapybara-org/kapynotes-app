@@ -76,6 +76,21 @@ Future<void> _shot(String name) async {
   }
 }
 
+/// Another app's window in front of Kapy Notes', as a person switching to
+/// their call would have: a clock, given the keyboard's focus.
+Future<Process> _otherAppInFront() async {
+  final clock = await Process.start('xclock', const []);
+  final found = await Process.run('xdotool', [
+    'search',
+    '--sync',
+    '--pid',
+    '${clock.pid}',
+  ]);
+  final window = '${found.stdout}'.trim().split('\n').last;
+  await Process.run('xdotool', ['windowfocus', '--sync', window]);
+  return clock;
+}
+
 Future<void> _settle(WidgetTester tester) async {
   for (var i = 0; i < 20; i++) {
     await tester.pump(const Duration(milliseconds: 100));
@@ -298,6 +313,17 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('meeting-record')));
     await _settle(tester);
     expect(recorder.value, isA<Recording>());
+    if (!_wayland) {
+      // Kapy Notes in front shows the recording on its own page, with Stop:
+      // the control steps aside rather than cover the window's title and
+      // tabs, and is back once another app is in front.
+      expect(panel.isShown, isFalse);
+      expect(await _controlWindow(asking), isNull, reason: 'steps aside');
+      await _shot('2-recording-kapy-in-front');
+      final other = await _otherAppInFront();
+      addTearDown(other.kill);
+      await _settle(tester);
+    }
     expect(panel.isShown, isTrue);
     await _shot('2-recording');
 

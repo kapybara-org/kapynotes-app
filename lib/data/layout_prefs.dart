@@ -444,7 +444,6 @@ class LayoutPrefs extends ChangeNotifier {
   static const double minEditorTextScale = 0.8;
   static const double maxEditorTextScale = 1.8;
   static const double defaultEditorTextScale = 1;
-  static const double editorTextScaleStep = 0.1;
 
   /// Light, dark, or whatever the machine is set to.
   ///
@@ -702,7 +701,7 @@ class LayoutPrefs extends ChangeNotifier {
     _numberSystem = _readNumberSystem();
     _currency = _currencyCode(_store.read<String>(_currencyKey));
     _writingFont = _readWritingFont();
-    _editorTextScale = _normalizeEditorTextScale(
+    _editorTextScale = nearestEditorTextScale(
       _readDouble(_editorTextScaleKey) ?? defaultEditorTextScale,
     );
     unawaited(_loadRegion());
@@ -960,18 +959,20 @@ class LayoutPrefs extends ChangeNotifier {
   }
 
   set editorTextScale(double value) {
-    final normalized = _normalizeEditorTextScale(value);
+    final normalized = nearestEditorTextScale(value);
     if (normalized == _editorTextScale) return;
     _editorTextScale = normalized;
     _store.putNow(_editorTextScaleKey, normalized);
     notifyListeners();
   }
 
+  /// On to the next whole step, which is less than one away from a size a
+  /// pinch left between two.
   void increaseEditorTextSize() =>
-      editorTextScale = _editorTextScale + editorTextScaleStep;
+      editorTextScale = ((_editorTextScale * 100).round() ~/ 10 + 1) / 10;
 
   void decreaseEditorTextSize() =>
-      editorTextScale = _editorTextScale - editorTextScaleStep;
+      editorTextScale = (((_editorTextScale * 100).round() - 1) ~/ 10) / 10;
 
   void resetEditorTextSize() => editorTextScale = defaultEditorTextScale;
 
@@ -1525,12 +1526,14 @@ class LayoutPrefs extends ChangeNotifier {
         )
       : 1;
 
-  static double _normalizeEditorTextScale(double value) {
+  /// [value] as a size the setting takes: a whole percent within its ends.
+  static double nearestEditorTextScale(double value) {
     if (!value.isFinite) return defaultEditorTextScale;
     final clamped = value.clamp(minEditorTextScale, maxEditorTextScale);
-    // Divide the integral number of tenths rather than multiplying it by 0.1.
-    // That keeps repeated shortcut presses stable for equality and persistence.
-    return (clamped * 10).round() / 10;
+    // Divide the integral number of hundredths rather than multiplying it by
+    // 0.01. That keeps repeated shortcut presses stable for equality and
+    // persistence.
+    return (clamped * 100).round() / 100;
   }
 
   Offset? _readWindowPosition() {

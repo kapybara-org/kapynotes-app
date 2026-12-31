@@ -20,6 +20,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_test.dart' show MemoryStore;
 import 'test_fonts.dart';
+import 'support/offered_name.dart';
 
 final _now = DateTime(2025, 11, 19, 9, 41);
 
@@ -741,6 +742,15 @@ void main() {
         find.descendant(of: offer, matching: find.text('New notebook “Zebra”')),
         findsOneWidget,
       );
+      await tester.enterText(field, 'Sample notebook for the year');
+      await tester.pumpAndSettle();
+      expect(offeredName(tester, offer), (lines: 2, cut: false));
+      await tester.enterText(field, 'Sample ' * 9);
+      await tester.pumpAndSettle();
+      expect(offeredName(tester, offer), (lines: 2, cut: true));
+      await tester.enterText(field, 'Zebra');
+      await tester.pumpAndSettle();
+
       await _tap(tester, offer);
       final zebra = folders.tree.top.singleWhere((f) => f.name == 'Zebra');
       expect(_page(zebra), findsOneWidget);

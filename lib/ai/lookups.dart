@@ -223,7 +223,10 @@ class KapyLookups {
     List<Note> ranked;
     if (words.isEmpty) {
       ranked = pool
-        ..sort((a, b) => library.dayOf(b).compareTo(library.dayOf(a)));
+        ..sort((a, b) {
+          final day = library.dayOf(b).compareTo(library.dayOf(a));
+          return day != 0 ? day : b.updatedAt.compareTo(a.updatedAt);
+        });
     } else {
       final allowed = {for (final note in pool) note.id: note};
       final found = retrieve(

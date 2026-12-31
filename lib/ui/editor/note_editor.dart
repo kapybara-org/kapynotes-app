@@ -14,16 +14,19 @@ import 'package:flutter/gestures.dart'
         PointerPanZoomStartEvent,
         PointerScrollEvent,
         PointerSignalEvent,
+        TapGestureRecognizer,
         VerticalDragGestureRecognizer,
         computeHitSlop,
         kDoubleTapSlop,
         kDoubleTapTimeout,
         kLongPressTimeout,
         kPrimaryButton,
+        kScaleSlop,
         kSecondaryButton,
         kTouchSlop;
 import 'package:flutter/rendering.dart'
     show RenderAbstractViewport, RenderProxyBox;
+import 'package:flutter/scheduler.dart' show SchedulerPhase;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -44,6 +47,7 @@ import '../../core/toast.dart';
 import '../../core/type_ahead.dart';
 import '../../data/daily_separator.dart';
 import '../../data/kapy_peek_day.dart';
+import '../../data/layout_prefs.dart' show LayoutPrefs;
 import '../../data/attachment_limits.dart';
 import '../../data/note.dart';
 import '../../data/task_details.dart';
@@ -130,6 +134,7 @@ import 'paste_feedback.dart';
 import 'remote_carets.dart';
 import 'note_field.dart';
 import 'note_gestures.dart';
+import 'note_pinch.dart';
 import 'note_sliver.dart'
     show LineSpan, LineTrailing, NoteFound, NoteWash, lineTrailingGap;
 import 'task_details_chrome.dart';
@@ -267,6 +272,7 @@ class NoteEditor extends StatefulWidget {
     required this.onSettingsPressed,
     required this.writingFont,
     this.editorTextScale = 1,
+    this.onEditorTextScaleChanged,
     required this.shortcuts,
     this.spellCheckEnabled = true,
     this.markdownEnabled = false,
@@ -516,6 +522,10 @@ class NoteEditor extends StatefulWidget {
   /// An editor-only multiplier. App-wide and device text scaling still arrive
   /// through MediaQuery, independently of this preference.
   final double editorTextScale;
+
+  /// Hears the size a pinch left the writing at, once, as a finger lifts.
+  /// Null leaves two fingers to scroll, as one does.
+  final ValueChanged<double>? onEditorTextScaleChanged;
   final ShortcutPrefs shortcuts;
   final bool spellCheckEnabled;
 
@@ -647,7 +657,7 @@ class NoteEditorState extends State<NoteEditor>
   final ValueNotifier<int> _correctionsArrived = ValueNotifier<int>(0);
   late HighlightingController _controller;
   final _fieldKey = GlobalKey<NoteFieldState>();
-  final ScrollController _scrollController = FieldScrollController();
+  final FieldScrollController _scrollController = FieldScrollController();
 
   /// The empty line under the pointer, which shows its "+".
   final _hoverLine = ValueNotifier<int?>(null);
@@ -761,6 +771,10 @@ class NoteEditorState extends State<NoteEditor>
 
   Map<int, LineResult> _results = const {};
 
+  /// The lines the calculator answers, whether or not it shows the answer yet:
+  /// an amount standing alone shows one only once something counts it.
+  Set<int> _answered = const {};
+
   /// The times [NoteEditor.taskTimes] gives this note, by the digest of each
   /// task's words.
   Map<String, TaskDue> _taskTimes = const {};
@@ -800,6 +814,12 @@ class NoteEditorState extends State<NoteEditor>
   /// held: its drag selects in the cell, and its release is not a tap on the
   /// note. See [_handlePointerDown].
   int? _cellPress;
+
+  /// The finger that landed outside an open cell, until it proves to be a
+  /// scroll, a tap or a press-and-hold.
+  int? _keptCellPress;
+  Offset _keptCellFrom = Offset.zero;
+  Timer? _keptCellTimer;
 
   /// The end of the table whose room under its grid the press that is held
   /// went down in: the caret it puts there goes to the line of words below,
@@ -1107,6 +1127,8 @@ class NoteEditorState extends State<NoteEditor>
 
   @override
   void dispose() {
+    final sight = _lineSight;
+    if (sight != null) scheduleMicrotask(() => sight.report(this, off: false));
     _focusMove.dispose();
     _releaseCardDrag();
     ChangeWash.latest.removeListener(_onChangeWash);
@@ -1126,6 +1148,7 @@ class NoteEditorState extends State<NoteEditor>
     KeywordTooltip.hide();
     _slashCommandMenu.dispose();
     _selectionBubble.dispose();
+    _pinch.dispose();
     _controller.removeListener(_onControllerChanged);
     _focusNode.removeListener(_handleFocusChanged);
     _scrollController.removeListener(_handleEditorScroll);
@@ -1137,6 +1160,7 @@ class NoteEditorState extends State<NoteEditor>
     _keyboardGoneTimer?.cancel();
     _keyboardSettleTimer?.cancel();
     _selectionToolbarTimer?.cancel();
+    _keptCellTimer?.cancel();
     _caretMenuTimer?.cancel();
     _keywordHoverTimer?.cancel();
     _kapyPeekIdleTimer?.cancel();
@@ -1197,6 +1221,85 @@ class NoteEditorState extends State<NoteEditor>
     if (mounted) setState(() {});
   }
 
+  /// Whether a finger is scrolling the note.
+  bool _fingerScrolls = false;
+
+  /// Whether the move that may start that scroll has just closed a table
+  /// cell. The note is then about to take the focus, which the scroll must
+  /// still take away.
+  bool _cellScrolledAway = false;
+
+  late final NotePinchRecognizer _pinch = NotePinchRecognizer(
+    debugOwner: this,
+    mayTakeOver: () => _fingerScrolls,
+    onStart: _startPinch,
+    onUpdate: _movePinch,
+    onEnd: _endPinch,
+  );
+
+  /// The size the writing is at while two fingers change it, and what it is
+  /// worked out from: the size and how far apart the fingers were when they
+  /// began to spread or close (KAP-1107).
+  double? _pinchedScale;
+  double _pinchFrom = 1;
+  double _pinchApart = 0;
+
+  double get _textScale => _pinchedScale ?? widget.editorTextScale;
+
+  void _listenForPinch(PointerDownEvent event) {
+    if (AppPlatform.hasPointer || widget.onEditorTextScaleChanged == null) {
+      return;
+    }
+    _pinch.addPointer(event);
+  }
+
+  void _startPinch(Offset between, double apart) {
+    // Neither finger is a tap, a press-and-hold or a scroll any more.
+    _pointerDownDetails.clear();
+    _forgetKeptCell();
+    _stillPress = null;
+    _pressUnder = null;
+    _lastTouchTap = null;
+    _doubleTapOnTable = false;
+    _pinchApart = apart;
+    _scrollController.hold();
+    _field?.holdWords(between);
+  }
+
+  void _movePinch(Offset between, double apart) {
+    if (_pinchedScale == null) {
+      // Two fingers moving together only scroll.
+      if ((apart - _pinchApart).abs() > kScaleSlop) {
+        _pinchFrom = widget.editorTextScale;
+        _pinchApart = apart;
+        _pinchedScale = _pinchFrom;
+      }
+    } else {
+      final wanted = _pinchFrom * apart / math.max(_pinchApart, 1);
+      final scale = LayoutPrefs.nearestEditorTextScale(wanted);
+      if (wanted < LayoutPrefs.minEditorTextScale ||
+          wanted > LayoutPrefs.maxEditorTextScale) {
+        // At its end the size waits for the fingers to turn back, and then
+        // follows them from there.
+        _pinchFrom = scale;
+        _pinchApart = apart;
+      }
+      if (scale != _pinchedScale) setState(() => _pinchedScale = scale);
+    }
+    _field?.carryWords(between);
+  }
+
+  void _endPinch(Velocity velocity) {
+    final scale = _pinchedScale;
+    _field?.letWordsGo();
+    _scrollController.letGo(scale == null ? -velocity.pixelsPerSecond.dy : 0);
+    if (scale == null) return;
+    if (scale != widget.editorTextScale) {
+      widget.onEditorTextScaleChanged?.call(scale);
+    }
+    setState(() => _pinchedScale = null);
+  }
+
   void _handleEditorScroll() {
     LinkPopover.hide();
     _slashCommandMenu.hide();
@@ -1213,23 +1316,44 @@ class NoteEditorState extends State<NoteEditor>
     _clearKeywordTooltip();
     _recordKapyPeekActivity();
     _syncTableCellEditorPosition();
+    _scheduleLineSight();
     // Reading counts as being here, even with the caret parked.
     _reportActivity(edited: false);
   }
 
+  /// Whether any words are selected where the writing goes on: in the open
+  /// table cell, or else in the note.
+  bool get _wordsSelected {
+    final selection = _editingCell == null
+        ? _controller.selection
+        : _cellEditor.field.selection;
+    return selection.isValid && !selection.isCollapsed;
+  }
+
   bool _handleEditorScrollNotification(ScrollNotification notification) {
+    if (notification.metrics.axis == Axis.vertical) {
+      if (notification is ScrollStartNotification) {
+        _fingerScrolls = notification.dragDetails != null;
+      } else if (notification is ScrollEndNotification) {
+        // A second finger holds the note still as it lands, before the pinch
+        // hears of it.
+        scheduleMicrotask(() => _fingerScrolls = false);
+      }
+    }
     if (!AppPlatform.isMobile ||
         notification.metrics.axis != Axis.vertical ||
-        !_editingNote) {
+        !(_editingNote || _cellScrolledAway)) {
       return false;
     }
     // A drag-backed start is a real reader gesture. Programmatic scrolling
     // (including keeping the caret visible) reports no drag details and keeps
     // the keyboard up. Dismissing at the start also works when the note is
     // already at an edge and the gesture produces overscroll rather than an
-    // update.
+    // update. Words that are selected stay selected: they are drawn only
+    // while their field has the focus (KAP-1106).
     if (notification is ScrollStartNotification &&
-        notification.dragDetails != null) {
+        notification.dragDetails != null &&
+        !_wordsSelected) {
       _keyboardRetryTimer?.cancel();
       FocusManager.instance.primaryFocus?.unfocus();
     }
@@ -5724,6 +5848,7 @@ class NoteEditorState extends State<NoteEditor>
   }
 
   void _handlePointerDown(PointerDownEvent event) {
+    if (_pinch.active) return;
     if (!_tableControls.claims(event.position)) _tableControls.selected = null;
     _clearKeywordTooltip();
     _recordKapyPeekActivity();
@@ -5809,6 +5934,50 @@ class NoteEditorState extends State<NoteEditor>
     if (_cellPress == event.pointer && _stillPress != event.pointer) {
       _cellEditor.extendTo(event.position);
     }
+  }
+
+  /// The cell closes once a finger outside it turns out to be a tap or a
+  /// press-and-hold. Words selected in it stay so while the finger scrolls
+  /// the note (KAP-1106), and a second finger leaves it open (KAP-1107).
+  void _keepCell(PointerDownEvent event) {
+    _forgetKeptCell();
+    if (event.kind != PointerDeviceKind.touch ||
+        AppPlatform.hasPointer ||
+        _editingCell == null) {
+      return;
+    }
+    _keptCellPress = event.pointer;
+    _keptCellFrom = event.position;
+    _keptCellTimer = Timer(
+      kLongPressTimeout - const Duration(milliseconds: 20),
+      () => _closeKeptCell(event.pointer, event.position),
+    );
+  }
+
+  void _moveOffKeptCell(PointerMoveEvent event) {
+    if (_keptCellPress != event.pointer ||
+        (event.position - _keptCellFrom).distance <=
+            computeHitSlop(event.kind, null)) {
+      return;
+    }
+    if (_wordsSelected) {
+      _forgetKeptCell();
+    } else {
+      _cellScrolledAway = true;
+      _closeKeptCell(event.pointer, _keptCellFrom);
+      scheduleMicrotask(() => _cellScrolledAway = false);
+    }
+  }
+
+  void _forgetKeptCell() {
+    _keptCellTimer?.cancel();
+    _keptCellPress = null;
+  }
+
+  void _closeKeptCell(int pointer, Offset position) {
+    if (_keptCellPress != pointer) return;
+    _forgetKeptCell();
+    if (mounted && _editingCell != null) _cellTappedOutside(position);
   }
 
   void _releaseStillPress(int pointer) {
@@ -6011,6 +6180,7 @@ class NoteEditorState extends State<NoteEditor>
     // After the field's own tap, which lands later in this same event.
     scheduleMicrotask(() => _pressUnder = null);
     final down = _pointerDownDetails.remove(event.pointer);
+    _closeKeptCell(event.pointer, event.position);
     _releaseStillPress(event.pointer);
     _lastTouchTap = down != null && down.wasTouch
         ? (at: down.position, up: event.timeStamp)
@@ -8052,6 +8222,7 @@ class NoteEditorState extends State<NoteEditor>
           in evaluation.results.entries)
         if (result.shows) line: result,
     };
+    _answered = evaluation.results.keys.toSet();
     _colourCalculations();
     final calculates = _results.isNotEmpty || evaluation.totalText != null;
     if (_calculationsSaid != (widget.noteId, calculates)) {
@@ -8273,10 +8444,15 @@ class NoteEditorState extends State<NoteEditor>
     );
   }
 
+  bool get _answersVisible =>
+      widget.resultsVisible && !widget.calculationsHidden;
+
+  /// Whether the note answers [line], for what `+ ` typed under it means.
+  bool _answersLine(int line) => _answersVisible && _answered.contains(line);
+
   /// Draws the lines whose results show in the calculator's colours, and
   /// none while the results are hidden.
-  void _colourCalculations() => _controller.calculating =
-      widget.resultsVisible && !widget.calculationsHidden
+  void _colourCalculations() => _controller.calculating = _answersVisible
       ? _results.keys.toSet()
       : const {};
 
@@ -8467,6 +8643,15 @@ class NoteEditorState extends State<NoteEditor>
     final physics = behavior.getScrollPhysics(context);
     return Listener(
       behavior: HitTestBehavior.translucent,
+      onPointerDown: (event) {
+        _listenForPinch(event);
+        if (!_pinch.active) _keepCell(event);
+      },
+      onPointerMove: _moveOffKeptCell,
+      onPointerUp: (event) => _closeKeptCell(event.pointer, event.position),
+      onPointerCancel: (event) {
+        if (_keptCellPress == event.pointer) _forgetKeptCell();
+      },
       onPointerSignal: _scrollPageBy,
       child: RawGestureDetector(
         behavior: HitTestBehavior.translucent,
@@ -8484,6 +8669,12 @@ class NoteEditorState extends State<NoteEditor>
                   ..minFlingVelocity = physics.minFlingVelocity
                   ..maxFlingVelocity = physics.maxFlingVelocity
                   ..gestureSettings = MediaQuery.maybeGestureSettingsOf(context)
+                  ..onDown = (_) {
+                    if (!_scrollController.hasClients) return;
+                    final position = _scrollController.position;
+                    _pageStopped = position.isScrollingNotifier.value;
+                    _pageHold = position.hold(() => _pageHold = null);
+                  }
                   ..onStart = (details) {
                     if (!_scrollController.hasClients) return;
                     _pageDrag = _scrollController.position.drag(
@@ -8498,9 +8689,18 @@ class NoteEditorState extends State<NoteEditor>
                     _pageDrag?.end(details);
                   }
                   ..onCancel = () {
+                    _pageHold?.cancel();
                     _pageDrag?.cancel();
                   },
               ),
+          if (AppPlatform.isMobile)
+            _PageTapRecognizer:
+                GestureRecognizerFactoryWithHandlers<_PageTapRecognizer>(
+                  () => _PageTapRecognizer(
+                    allowed: (position) => !_scrollViewAt(position, view),
+                  ),
+                  (recognizer) => recognizer.onTap = _pageTapped,
+                ),
         },
         child: note,
       ),
@@ -8510,6 +8710,19 @@ class NoteEditorState extends State<NoteEditor>
   /// The note's scroll, while a finger or a trackpad drags it from outside
   /// the field.
   Drag? _pageDrag;
+
+  /// The note held still under a finger there, until it drags or lifts, and
+  /// whether the note was moving as the finger came down.
+  ScrollHoldController? _pageHold;
+  bool _pageStopped = false;
+
+  /// A tap on the page outside the field puts the keyboard away and lets go
+  /// of the words selected, unless all it did was stop the note moving.
+  void _pageTapped() {
+    if (_pageStopped || !_editingNote) return;
+    _keyboardRetryTimer?.cancel();
+    FocusManager.instance.primaryFocus?.unfocus();
+  }
 
   /// An upright wheel turn no scroll view under the pointer has taken. Like
   /// the field's own scroll view, it asks for the turn only when the note can
@@ -9424,6 +9637,7 @@ class NoteEditorState extends State<NoteEditor>
       rect,
       top: _cellWordsTop(active.table, active.row, active.column, rect),
       view: _tableView(field, active.table),
+      style: _cellFieldStyle(header: active.table.rows[active.row].header),
     );
   }
 
@@ -9596,6 +9810,21 @@ class NoteEditorState extends State<NoteEditor>
         : '';
   }
 
+  TextStyle _cellFieldStyle({required bool header}) {
+    final base = _cellStyle(
+      EditorMetrics.textStyle(
+        context.palette.textPrimary,
+        widget.writingFont,
+        editorScale: _textScale,
+      ),
+    );
+    return header
+        ? _controller.markdownRunStyle(base, const {
+            MarkdownStyle.tableHeader,
+          }, Theme.of(context).colorScheme.primary)
+        : base;
+  }
+
   void _showCellEditor(
     MarkdownTable table,
     int row,
@@ -9611,13 +9840,6 @@ class NoteEditorState extends State<NoteEditor>
     final accent = Theme.of(context).colorScheme.primary;
     final alignment = _tableColumnAlignment(table, column);
     final header = table.rows[row].header;
-    final base = _cellStyle(
-      EditorMetrics.textStyle(
-        palette.textPrimary,
-        widget.writingFont,
-        editorScale: widget.editorTextScale,
-      ),
-    );
     _cellEditor.show(
       context,
       anchor: rect,
@@ -9628,11 +9850,7 @@ class NoteEditorState extends State<NoteEditor>
       text: source,
       caretAtStart: caretAtStart,
       reset: moved,
-      style: header
-          ? _controller.markdownRunStyle(base, const {
-              MarkdownStyle.tableHeader,
-            }, accent)
-          : base,
+      style: _cellFieldStyle(header: header),
       hint: header && !widget.readOnly ? TableGeometry.hintFor(column) : null,
       hintColor: palette.textTertiary,
       textAlign: switch (alignment) {
@@ -9648,6 +9866,8 @@ class NoteEditorState extends State<NoteEditor>
       onChanged: _commitCellText,
       onDone: () => _closeCellEditor(inPlace: true),
       onTapOutside: _cellTappedOutside,
+      onPointerDown: _listenForPinch,
+      waitsFor: (pointer) => _keptCellPress == pointer || _pinch.active,
       passThrough: _tableControls.claims,
       onTab: (backwards) => _moveToCell(backwards: backwards),
       onArrow: _moveByArrow,
@@ -9762,7 +9982,11 @@ class NoteEditorState extends State<NoteEditor>
   /// note the keyboard only for the next cell to take it back, and on a phone
   /// the keyboard went down in that exchange and stayed down.
   void _cellTappedOutside(Offset position) {
-    if (_tableControls.claims(position)) return;
+    if (_keptCellPress != null ||
+        _pinch.active ||
+        _tableControls.claims(position)) {
+      return;
+    }
     final active = _activeTableCell();
     final field = _field;
     final box = field?.box;
@@ -10179,7 +10403,12 @@ class NoteEditorState extends State<NoteEditor>
     final now = (widget.now ?? DateTime.now)();
     final displayTime = widget.displayTime ?? (time) => time.toLocal();
     final shelved = TagShelf.maybeOf(context) != null;
+    _lineSight = context
+        .getInheritedWidgetOfExactType<MeetingLineScope>()
+        ?.sight;
+    _scheduleLineSight();
     return ClipRect(
+      key: _metaClip,
       child: ListenableBuilder(
         listenable: _scrollController,
         builder: (context, meta) {
@@ -10297,11 +10526,59 @@ class NoteEditorState extends State<NoteEditor>
         meta,
         SizedBox(height: EditorMetrics.meetingGap),
         ConstrainedBox(
+          key: _meetingLineBox,
           constraints: BoxConstraints(maxWidth: column),
           child: line,
         ),
       ],
     );
+  }
+
+  final _metaClip = GlobalKey(debugLabel: 'meta-clip');
+  final _meetingLineBox = GlobalKey(debugLabel: 'meeting-line');
+
+  /// Told whether the meeting line has scrolled out of sight.
+  MeetingLineSight? _lineSight;
+
+  /// How far down the page the note can first be seen: below the window's
+  /// row, where the words slide under it.
+  double _sightTop = 0;
+  bool _lineSightScheduled = false;
+
+  void _scheduleLineSight() {
+    if (_lineSight == null) return;
+    // Told after a frame, the line moves in the next one, so a check still to
+    // come after this frame would find it where it was.
+    final afterFrame =
+        WidgetsBinding.instance.schedulerPhase ==
+        SchedulerPhase.postFrameCallbacks;
+    if (_lineSightScheduled && !afterFrame) return;
+    _lineSightScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _lineSightScheduled = false;
+      if (mounted) _reportLineSight();
+    });
+  }
+
+  /// Tells the page whether the meeting line, and the recording under it,
+  /// has scrolled up out of sight, once the page has been laid out where it
+  /// scrolled to: see [MeetingLineSight].
+  void _reportLineSight() {
+    final sight = _lineSight;
+    if (sight == null) return;
+    final line = _meetingLineBox.currentContext?.findRenderObject();
+    final clip = _metaClip.currentContext?.findRenderObject();
+    if (line is! RenderBox ||
+        clip is! RenderBox ||
+        !line.attached ||
+        !clip.attached ||
+        !line.hasSize) {
+      sight.report(this, off: false);
+      return;
+    }
+    final top =
+        line.localToGlobal(Offset.zero).dy - clip.localToGlobal(Offset.zero).dy;
+    sight.report(this, off: top < _sightTop - 0.5);
   }
 
   /// Whether the note shows a meeting line under its meta row, which takes
@@ -10328,7 +10605,7 @@ class NoteEditorState extends State<NoteEditor>
   /// its Total moves to when the row has no room left for it (KAP-897); on a
   /// tablet its column of details and tags, as tall as it grows (KAP-900).
   double _titleRoom(TextScaler textScaler) {
-    final scale = widget.editorTextScale;
+    final scale = _textScale;
     if (!widget.phone) {
       final meeting =
           (_hasMeetingLine ? EditorMetrics.meetingRoom : 0.0) +
@@ -10885,6 +11162,7 @@ class NoteEditorState extends State<NoteEditor>
     // top as they scroll.
     final underRow = widget.phone ? 0.0 : RowInset.of(context);
     final underTheRow = underRow > 0 && !_findOpen;
+    _sightTop = underTheRow ? underRow : 0.0;
     final focus = !widget.phone && RowInset.focusOf(context);
     final focusTop = focus && !_findOpen && !widget.cramped;
     final headRoom = EditorMetrics.headRoom(MediaQuery.sizeOf(context));
@@ -10915,11 +11193,11 @@ class NoteEditorState extends State<NoteEditor>
     final textStyle = EditorMetrics.textStyle(
       palette.textPrimary,
       widget.writingFont,
-      editorScale: widget.editorTextScale,
+      editorScale: _textScale,
     );
     final strut = EditorMetrics.strut(
       widget.writingFont,
-      editorScale: widget.editorTextScale,
+      editorScale: _textScale,
     );
     final textScaler = MediaQuery.textScalerOf(context);
     // A note that opens with a table, a code block, a quote or a rule has no
@@ -10929,10 +11207,8 @@ class NoteEditorState extends State<NoteEditor>
     final tableName = _opensWithTable ? Note.tableName(_controller.text) : null;
     final tableNameRow = tableName == null
         ? 0.0
-        : textScaler.scale(EditorMetrics.titleRow * widget.editorTextScale);
-    final metaGap = textScaler.scale(
-      EditorMetrics.metaGap * widget.editorTextScale,
-    );
+        : textScaler.scale(EditorMetrics.titleRow * _textScale);
+    final metaGap = textScaler.scale(EditorMetrics.metaGap * _textScale);
     final metaAbove = _opensWithBlock
         ? tableNameRow +
               _titleRoom(textScaler) -
@@ -11043,7 +11319,7 @@ class NoteEditorState extends State<NoteEditor>
                 // reason images are sized here: it is the first point at which
                 // the width is known.
                 final rowHeight = textScaler.scale(
-                  EditorMetrics.lineHeight * widget.editorTextScale,
+                  EditorMetrics.lineHeight * _textScale,
                 );
                 final cellStyle = _cellStyle(textStyle);
                 _tableGrids = {
@@ -11060,7 +11336,7 @@ class NoteEditorState extends State<NoteEditor>
                       ),
                       fill: true,
                       minRowHeight: textScaler.scale(
-                        EditorMetrics.tableRow * widget.editorTextScale,
+                        EditorMetrics.tableRow * _textScale,
                       ),
                       hintColor: widget.readOnly ? null : palette.textTertiary,
                       style: (
@@ -11133,8 +11409,7 @@ class NoteEditorState extends State<NoteEditor>
                     for (final row in table.rows)
                       if (_tableGrids[table] case final grid?)
                         row.start:
-                            grid.rowHeight(row) /
-                                textScaler.scale(widget.editorTextScale) +
+                            grid.rowHeight(row) / textScaler.scale(_textScale) +
                             (row == table.rows.last &&
                                     markdownTableMeetsText(markdown.text, table)
                                 ? EditorMetrics.lineHeight
@@ -11991,7 +12266,7 @@ class NoteEditorState extends State<NoteEditor>
                 cursorWidth: EditorMetrics.cursorWidth,
                 cursorHeight: EditorMetrics.cursorHeight(
                   widget.writingFont,
-                  editorScale: widget.editorTextScale,
+                  editorScale: _textScale,
                   textScaler: MediaQuery.textScalerOf(context),
                 ),
                 cursorRadius: const Radius.circular(1),
@@ -12004,6 +12279,7 @@ class NoteEditorState extends State<NoteEditor>
                     _MarkdownShortcutFormatter(
                       _controller.markdownFor,
                       _markdownShortcut,
+                      answered: _answersLine,
                     ),
                     _MarkdownTypingFormatter(
                       _controller.markdownFor,
@@ -12428,16 +12704,29 @@ class _MarkdownTypingFormatter extends TextInputFormatter {
 /// Markdown shortcuts as they are typed, and Backspace straight after one
 /// giving back what was typed. See [markdownShortcutEdit].
 class _MarkdownShortcutFormatter extends TextInputFormatter {
-  const _MarkdownShortcutFormatter(this.markdown, this.shortcut);
+  const _MarkdownShortcutFormatter(
+    this.markdown,
+    this.shortcut, {
+    required this.answered,
+  });
 
   final MarkdownAnalysis Function(String text) markdown;
   final MarkdownShortcut shortcut;
+  final bool Function(int line) answered;
 
   @override
   TextEditingValue formatEditUpdate(
     TextEditingValue oldValue,
     TextEditingValue newValue,
-  ) => markdownShortcutEdit(oldValue, newValue, markdown, shortcut) ?? newValue;
+  ) =>
+      markdownShortcutEdit(
+        oldValue,
+        newValue,
+        markdown,
+        shortcut,
+        answered: answered,
+      ) ??
+      newValue;
 }
 
 /// Undo or Redo, unless [first] takes it: a markdown shortcut that was the
@@ -12952,4 +13241,22 @@ class _PageDragRecognizer extends VerticalDragGestureRecognizer {
   @override
   bool isPointerPanZoomAllowed(PointerPanZoomStartEvent event) =>
       super.isPointerPanZoomAllowed(event) && allowed(event.position);
+}
+
+/// A finger's tap where [_PageDragRecognizer] would take its drag.
+class _PageTapRecognizer extends TapGestureRecognizer {
+  _PageTapRecognizer({required this.allowed})
+    : super(
+        supportedDevices: const {
+          PointerDeviceKind.touch,
+          PointerDeviceKind.stylus,
+          PointerDeviceKind.invertedStylus,
+        },
+      );
+
+  final bool Function(Offset position) allowed;
+
+  @override
+  bool isPointerAllowed(PointerDownEvent event) =>
+      super.isPointerAllowed(event) && allowed(event.position);
 }

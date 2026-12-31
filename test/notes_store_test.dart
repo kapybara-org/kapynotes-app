@@ -508,6 +508,92 @@ void main() {
     expect(restored.notes.single.formats, formats);
   });
 
+  group('a shared space that ends', () {
+    late DateTime now;
+    late NotesStore notes;
+
+    /// Three notes written on one day and two on earlier days, out of order,
+    /// with two of them since moved into a shared space.
+    Future<List<String>> seeded() async {
+      notes = NotesStore(_MemoryStore(), now: () => now);
+      await notes.load();
+      final ids = <String, String>{};
+      for (final (name, day, hour) in [
+        ('noon', 9, 12),
+        ('last week', 2, 8),
+        ('morning', 9, 9),
+        ('yesterday', 8, 20),
+        ('evening', 9, 18),
+      ]) {
+        now = DateTime.utc(2026, 9, day, hour);
+        ids[name] = notes.create(body: name).id;
+      }
+      final shared = [ids['last week']!, ids['morning']!];
+      for (final (index, id) in shared.indexed) {
+        now = DateTime.utc(2026, 9, 9, 19, index);
+        notes.moveToSpace(id, spaceId: 'space-1', contentKey: Uint8List(32));
+      }
+      now = DateTime.utc(2026, 9, 9, 20);
+      notes.create(body: 'later');
+      now = DateTime.utc(2026, 9, 9, 21);
+      return shared;
+    }
+
+    List<String> shown() => [for (final note in notes.notes) note.body];
+
+    test('puts the notes it keeps first, as their new time says', () async {
+      await seeded();
+
+      notes.forgetSpace('space-1');
+
+      expect(shown(), [
+        'morning',
+        'last week',
+        'later',
+        'evening',
+        'noon',
+        'yesterday',
+      ]);
+    });
+
+    test(
+      'puts the notes it brings home first, as their new time says',
+      () async {
+        final shared = await seeded();
+
+        notes.bringHome(shared, at: now);
+
+        expect(shown(), [
+          'morning',
+          'last week',
+          'later',
+          'evening',
+          'noon',
+          'yesterday',
+        ]);
+      },
+    );
+
+    test(
+      'puts a note marked to go up again first, as its new time says',
+      () async {
+        await seeded();
+        final noon = notes.notes.singleWhere((note) => note.body == 'noon');
+
+        notes.touch(noon.id);
+
+        expect(shown(), [
+          'noon',
+          'later',
+          'morning',
+          'last week',
+          'evening',
+          'yesterday',
+        ]);
+      },
+    );
+  });
+
   group('updateAttachment', () {
     const anchor = NoteAttachmentRef.placeholder;
 
@@ -532,20 +618,23 @@ void main() {
 
     test('learning a server id is not an edit', () async {
       final store = await seeded();
-      final before = store.notes.single.updatedAt;
+      final first = store.notes.single.id;
+      final second = store.create().id;
+      final before = store.byId(first)!.updatedAt;
 
       final ok = store.updateAttachment(
-        store.notes.single.id,
+        first,
         'pic',
         (ref) => ref.copyWith(attachmentId: 'server-1'),
       );
 
       expect(ok, isTrue);
-      expect(store.notes.single.attachments.single.attachmentId, 'server-1');
-      expect(store.notes.single.updatedAt, before);
+      expect(store.byId(first)!.attachments.single.attachmentId, 'server-1');
+      expect(store.byId(first)!.updatedAt, before);
+      expect([for (final note in store.notes) note.id], [second, first]);
     });
 
-    test('a transcript is an edit, and does not reorder the list', () async {
+    test('a transcript is an edit, and moves its note to the top', () async {
       final store = await seeded();
       final first = store.notes.single.id;
       final second = store.create().id;
@@ -560,9 +649,7 @@ void main() {
 
       expect(ok, isTrue);
       expect(store.byId(first)!.updatedAt.isAfter(before), isTrue);
-      // Bumped, but still where it was: a transcript arriving must not shuffle
-      // the sidebar under someone who is reading it.
-      expect(store.notes.first.id, second);
+      expect([for (final note in store.notes) note.id], [first, second]);
     });
 
     test('a write racing an edit keeps both', () async {

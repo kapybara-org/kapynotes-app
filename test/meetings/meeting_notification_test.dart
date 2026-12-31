@@ -249,6 +249,51 @@ void main() {
     });
   });
 
+  group('hearing nothing', () {
+    test('a recording hearing nothing yet says so; one that heard nothing '
+        'says why it isn’t kept, true to what it recorded', () {
+      fakeAsync((time) {
+        make(time);
+        const live = ControlLive(
+          offTheRecord: false,
+          time: Duration(seconds: 12),
+          open: true,
+          menu: false,
+          lineCopied: false,
+          meeting: null,
+          roomOnly: false,
+          callSilent: true,
+          nothingHeard: true,
+        );
+        expect(notification.noticeFor(live)!.body, 'Not hearing anything yet');
+        final both = notification.noticeFor(
+          const ControlDeleted(nothingHeard: true),
+        )!;
+        expect(both.title, 'Nothing was heard');
+        expect(
+          both.body,
+          'Your microphone and this computer’s sound were silent the whole '
+          'time, so the recording isn’t kept.',
+        );
+        expect(both.transient, isTrue);
+        expect(
+          notification
+              .noticeFor(
+                const ControlDeleted(nothingHeard: true, onlyMicrophone: true),
+              )!
+              .body,
+          'Your microphone was silent the whole time, so the recording isn’t '
+          'kept.',
+        );
+        expect(
+          notification.noticeFor(const ControlDeleted())!.title,
+          'Deleted',
+        );
+        dispose(time);
+      });
+    });
+  });
+
   group('the question', () {
     test(
       'where this computer can\u2019t write down the meeting\u2019s language, '
