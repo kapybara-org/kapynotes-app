@@ -2759,11 +2759,22 @@ void main() {
     });
 
     test('a list marker is not arithmetic, at any depth', () {
-      // Pre-existing: the engine never strips these, so a bullet line has
-      // never produced a result. Nesting must not change that either way.
+      // A bullet line is not a sum. Nesting must not change that either way.
+      // A plus under the bullet is the exception: it continues the line above.
       expect(line('• 2 + 2'), isNull);
       expect(line('  • 2 + 2'), isNull);
       expect(line('☐ 2 + 2'), isNull);
+    });
+
+    test('a plus inside a list item continues the line above', () {
+      expect(doc('100\n+ 50\n• Coffee: 20\n• + 50\nTotal'), {
+        0: '100',
+        1: '150',
+        2: '20',
+        3: '70',
+        4: '220',
+      });
+      expect(doc('Coffee: 20\n+ 50\nTotal'), doc('• Coffee: 20\n• + 50\nTotal'));
     });
 
     // KAP-885: a list item that gives a name its value gives it to every
