@@ -25,7 +25,8 @@
 # - gemma_summary and parakeet_transcribe, which skip themselves without
 #   their models, 2.6 GB and 670 MB;
 # - meeting_control_linux, which drives the Linux runner's own window under
-#   X11 and asks xwininfo where it is.
+#   X11 and asks xwininfo where it is, and meeting_control_windows, which
+#   does the same with the Windows runner's.
 #
 # one_copy_mac runs last: it opens a second copy of the app, which quits by
 # itself, and no other file's app should meet it.
@@ -52,7 +53,7 @@ else
       meeting_calls_test.dart) ;;
       apple_import_test.dart) ;;
       gemma_summary_test.dart | parakeet_transcribe_test.dart) ;;
-      meeting_control_linux_test.dart) ;;
+      meeting_control_linux_test.dart | meeting_control_windows_test.dart) ;;
       one_copy_mac_test.dart) ;;
       *) tests+=("$test") ;;
     esac

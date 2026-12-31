@@ -157,7 +157,7 @@ class CalendarHttp {
       final busy =
           status == 429 ||
           status >= 500 ||
-          (status == 403 && _rateLimited(response.body));
+          (status == 403 && rateLimited(response.body));
       if (busy && attempt < _tries) {
         await pause(_waitFor(response, attempt));
         continue;
@@ -170,7 +170,55 @@ class CalendarHttp {
     }
   }
 
-  static bool _rateLimited(String body) =>
+  /// Sends one request that may write: [method] to [uri], with [body] as
+  /// JSON, and gives back the answer whatever it is, for the writer to read.
+  /// Nothing is tried again but a 401, once with a fresh token, since that
+  /// wrote nothing; no connection is [CalendarReadProblem.offline].
+  Future<http.Response> send(
+    String method,
+    Uri uri, {
+    Object? body,
+    Map<String, String> headers = const {},
+  }) async {
+    var refreshed = false;
+    while (true) {
+      final token = await _accessToken();
+      final request = http.Request(method, uri)
+        ..headers.addAll({
+          'Authorization': 'Bearer $token',
+          'Accept': 'application/json',
+          ...headers,
+        });
+      if (body != null) {
+        request.headers['Content-Type'] = 'application/json';
+        request.body = jsonEncode(body);
+      }
+      final http.Response response;
+      try {
+        response = await _client
+            .send(request)
+            .then(http.Response.fromStream)
+            .timeout(const Duration(seconds: 30));
+      } on TimeoutException {
+        throw const CalendarReadException(CalendarReadProblem.offline);
+      } on SocketException {
+        throw const CalendarReadException(CalendarReadProblem.offline);
+      } on http.ClientException {
+        throw const CalendarReadException(CalendarReadProblem.offline);
+      }
+      if (response.statusCode != 401) return response;
+      if (refreshed) {
+        await tokens.markNeedsReconnecting(accountKey);
+        throw const CalendarReadException(
+          CalendarReadProblem.needsReconnecting,
+        );
+      }
+      refreshed = true;
+      await _accessToken(force: true);
+    }
+  }
+
+  static bool rateLimited(String body) =>
       body.contains('rateLimitExceeded') ||
       body.contains('userRateLimitExceeded') ||
       body.contains('quotaExceeded');

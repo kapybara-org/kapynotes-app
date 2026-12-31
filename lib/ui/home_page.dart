@@ -172,7 +172,6 @@ import 'editor/note_header.dart' show DateLineSaved, NoteFolders;
 import 'editor/image_insertion.dart';
 import 'editor/slash_commands.dart';
 import 'editor_panes.dart';
-import 'app_logo.dart';
 import 'back_entry.dart';
 import 'back_forward.dart';
 import 'billing/note_limit_dialog.dart';
@@ -1138,7 +1137,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // Keep timers and mascot work behind the first editable frame.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      unawaited(AppLogo.ready(context));
       unawaited(NotebookCover.ready(context));
       final selected = _selectedId;
       if (selected != null) widget.prefs.lastOpenedNoteId = selected;
@@ -1177,6 +1175,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     unawaited(_wentOff?.cancel());
     _unwireMeetings(widget);
     _meetingTranscript.dispose();
+    _meetingLineSight.dispose();
     _voicePanel.dispose();
     if (_visitEscapes) EscapeKey.releaseLast(_escapeVisit);
     widget.deepLinks?.removeListener(_onLinkedPlace);
@@ -1232,6 +1231,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (_kapyAi?.meetings == _meetingBrief) _kapyAi?.meetings = null;
     if (_kapyAi?.host == _kapyHost) _kapyAi?.host = null;
     _kapyPanel.removeListener(_onKapyPanel);
+    widget.meetingControl?.pageCovered.value = false;
     _shares.arrivals.removeListener(_onShareArrived);
     _shares.openings.removeListener(_onShareOpening);
     _shareWait?.cancel();
@@ -1290,6 +1290,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   @override
   void didChangeMetrics() {
     _syncStatusBar();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _coverPage();
+    });
     _releaseHeldLayout();
     final layout = _windowLayout;
     if (mounted && layout != _layoutWas) {
@@ -7280,6 +7283,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// again when it changes.
   void _onKapyAi() {
     _onCallStopped();
+    _coverPage();
     // Make a post asked from anywhere, My day's chip or the Share sheet's
     // More, shows its chat, where the draft opens once written.
     if (_kapyAi?.takePostAsked() != null) {
@@ -7695,8 +7699,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       !note.isArchived &&
       !note.isDrawing;
 
-  /// What Add to a note offers: today's notes, earliest first, then every
-  /// other note it may add to, latest first, and a search over them all.
+  /// What Add to a note offers: today's notes, then every other note it may
+  /// add to, both latest changed first, and a search over them all.
   KapyNoteSource _kapyNoteSource() {
     final today = _todayShown;
     final notes = [
@@ -7705,9 +7709,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     return (
       today: [
-        for (final note in notes.reversed)
+        for (final note in notes)
           if (_dayOfNote(note) == today) note,
-      ]..sort((a, b) => a.createdAt.compareTo(b.createdAt)),
+      ],
       latest: notes,
       search: (query) => [
         for (final note in widget.notes.search(query))
@@ -8161,6 +8165,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// its strip ([KapyCallRow]) when Kapy AI is put away; one that stopped by
   /// itself goes with it.
   void _onKapyPanel() {
+    _coverPage();
     if (_kapyPanel.isOpen) {
       _calendarMemory.setPanelOpen(false);
       _dropVisit();
@@ -8555,6 +8560,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             open: _openNoteMeeting,
             colorOf: _meetingColor,
             recording: widget.meetingControl,
+            sight: _meetingLineSight,
             child: _withKapyLinks(child),
           ),
   );
@@ -9133,6 +9139,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     var replayIntro = false;
     final quiet = _onTopQuiet;
     _onTopQuiet = true;
+    final covered = _settingsCover;
+    _settingsCover = true;
+    _coverPage();
     try {
       await showSettings(
         context,
@@ -9171,12 +9180,29 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       );
     } finally {
       _onTopQuiet = quiet;
+      _settingsCover = covered;
+      if (mounted) _coverPage();
       if (!nested && mounted && _settingsOpen) {
         setState(() => _settingsOpen = false);
       }
     }
     if (replayIntro && mounted) _replayIntro();
   }
+
+  /// Settings is open over the page, on any computer or phone.
+  bool _settingsCover = false;
+
+  /// Tells the live control whether something as large as the page covers
+  /// it, and the recording there with it: Settings, or Kapy AI's large
+  /// sheet on a computer, drawn only while the window is wide enough for
+  /// it. See [MeetingControl.pageCovered].
+  void _coverPage() => widget.meetingControl?.pageCovered.value =
+      _settingsCover ||
+      (!AppPlatform.isMobile &&
+          _kapyAiOn &&
+          _kapyPanel.isOpen &&
+          _kapyPanel.isLarge &&
+          kapyAiLargeFits(context));
 
   void _focusSelectedEditorAtEnd() {
     // Not into a welcome note nobody has typed into — including on the way
@@ -11194,6 +11220,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                               kapyAi: _kapyAi,
                                               kapyPanel: _kapyPanel,
                                               callRow: _callRow(),
+                                              lineSight: _meetingLineSight,
                                               toolbar: cramped || _rowHides
                                                   ? null
                                                   : toolbarLayout,
@@ -12523,10 +12550,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Widget _meetingPageRow() => MeetingPageRow(
     control: widget.meetingControl,
     ownInFront: _meetingOwnInFront,
+    lineSight: _meetingLineSight,
   );
 
+  /// Whether the note in front has scrolled its meeting line out of sight.
+  final _meetingLineSight = MeetingLineSight();
+
   /// Whether the note in front is the meeting's being recorded, which shows
-  /// the recording under its meeting line.
+  /// the recording under its meeting line while that line is in sight.
   bool _meetingOwnInFront() {
     final control = widget.meetingControl;
     if (control == null ||
@@ -12538,7 +12569,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     final note = _shownNote(_selectedId);
     final meeting = note == null ? null : widget.days?.meetingOf(note.id);
-    return meeting != null && recordsMeeting(control, meeting);
+    return meeting != null &&
+        recordsMeeting(control, meeting) &&
+        !_meetingLineSight.off;
   }
 
   /// The open tabs, under the toolbar whenever one is open.
@@ -15116,6 +15149,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           displayTime: widget.prefs.displayTime,
           writingFont: widget.prefs.writingFont,
           editorTextScale: widget.prefs.editorTextScale,
+          onEditorTextScaleChanged: (scale) =>
+              widget.prefs.editorTextScale = scale,
           lastSlashCommand: SlashCommandType.values
               .asNameMap()[widget.prefs.lastSlashCommand],
           onSlashCommandChosen: (command) =>
@@ -15241,6 +15276,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           displayTime: widget.prefs.displayTime,
           writingFont: widget.prefs.writingFont,
           editorTextScale: widget.prefs.editorTextScale,
+          onEditorTextScaleChanged: (scale) =>
+              widget.prefs.editorTextScale = scale,
           lastSlashCommand: SlashCommandType.values
               .asNameMap()[widget.prefs.lastSlashCommand],
           onSlashCommandChosen: (command) =>
@@ -16003,6 +16040,7 @@ class _MeetingRowAbove extends StatefulWidget {
     required this.kapyAi,
     required this.kapyPanel,
     required this.callRow,
+    required this.lineSight,
     required this.toolbar,
     required this.child,
   });
@@ -16012,6 +16050,7 @@ class _MeetingRowAbove extends StatefulWidget {
   final KapyAi? kapyAi;
   final KapyAiPanelController kapyPanel;
   final Widget callRow;
+  final Listenable lineSight;
 
   /// The row over the page, or null where none is over it.
   final ToolbarLayout? toolbar;
@@ -16035,6 +16074,7 @@ class _MeetingRowAboveState extends State<_MeetingRowAbove> {
     widget.control?.addListener(_onControl);
     widget.kapyAi?.addListener(_onControl);
     widget.kapyPanel.addListener(_onControl);
+    widget.lineSight.addListener(_onControl);
   }
 
   @override
@@ -16048,6 +16088,10 @@ class _MeetingRowAboveState extends State<_MeetingRowAbove> {
       oldWidget.kapyAi?.removeListener(_onControl);
       widget.kapyAi?.addListener(_onControl);
     }
+    if (oldWidget.lineSight != widget.lineSight) {
+      oldWidget.lineSight.removeListener(_onControl);
+      widget.lineSight.addListener(_onControl);
+    }
   }
 
   @override
@@ -16055,6 +16099,7 @@ class _MeetingRowAboveState extends State<_MeetingRowAbove> {
     widget.control?.removeListener(_onControl);
     widget.kapyAi?.removeListener(_onControl);
     widget.kapyPanel.removeListener(_onControl);
+    widget.lineSight.removeListener(_onControl);
     super.dispose();
   }
 
@@ -16099,6 +16144,7 @@ class _MeetingRowAboveState extends State<_MeetingRowAbove> {
                   MeetingPageRow(
                     control: widget.control,
                     ownInFront: widget.ownInFront,
+                    lineSight: widget.lineSight,
                   ),
                 ],
               ),

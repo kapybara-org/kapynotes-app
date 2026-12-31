@@ -9,16 +9,15 @@ import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/tags.dart';
-import 'package:kapy_notes/ui/app_logo.dart';
 import 'package:kapy_notes/ui/notebook_cover.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_test.dart' show MemoryStore;
 import 'test_fonts.dart';
 
-/// The app's mark and Kapy's drawings are read when the home page is up, so
-/// the Notebooks sidebar, About, the covers and the empty pages draw them on
-/// their first frame, not a moment after (KAP-1018).
+/// Kapy's drawings are read when the home page is up, so the covers and the
+/// empty pages draw them on their first frame, not a moment after (KAP-1018).
+/// The app's own mark is read before the first frame (app_logo_test.dart).
 void main() {
   setUpAll(loadTestFonts);
   tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -72,27 +71,6 @@ void main() {
     );
     return PaintingBinding.instance.imageCache.containsKey(key!);
   }
-
-  testWidgets('the home page has the mark ready at the sidebar and About '
-      'sizes before either opens', (tester) async {
-    final context = await pumpHome(tester);
-    for (final size in [AppLogo.sidebarSize, AppLogo.aboutSize]) {
-      final pixels = (size * 3).ceil();
-      expect(
-        await cached(
-          tester,
-          context,
-          ResizeImage(
-            const AssetImage(AppLogo.assetPath),
-            width: pixels,
-            height: pixels,
-          ),
-        ),
-        isTrue,
-        reason: '$size pt, $pixels px',
-      );
-    }
-  });
 
   testWidgets("the home page has Kapy's drawings ready before the sidebar's "
       'foot, a cover, an empty chat or a recap draws one', (tester) async {

@@ -604,6 +604,7 @@ class NotebookTreeState extends State<NotebookTree> {
             key: const ValueKey('notebooks-find-new'),
             icon: KapyIcons.addRounded,
             label: 'New notebook “$query”',
+            lines: 2,
             hoverId: 'find-new',
             onTap: () {
               _find.clear();
@@ -1404,6 +1405,7 @@ class NotebookTreeState extends State<NotebookTree> {
     bool focused = false,
     bool dropping = false,
     GlobalKey? boxKey,
+    int lines = 1,
   }) {
     final palette = context.palette;
     final desk = palette.desk;
@@ -1429,8 +1431,12 @@ class NotebookTreeState extends State<NotebookTree> {
           onTap: onTap,
           child: Container(
             key: boxKey,
-            height: _rowHeight(context),
-            padding: EdgeInsets.symmetric(horizontal: NoteListRowFace.padding),
+            height: lines == 1 ? _rowHeight(context) : null,
+            constraints: BoxConstraints(minHeight: _rowHeight(context)),
+            padding: EdgeInsets.symmetric(
+              horizontal: NoteListRowFace.padding,
+              vertical: lines == 1 ? 0 : AppSpace.s4,
+            ),
             decoration: BoxDecoration(
               color: dropping
                   ? Theme.of(context).colorScheme.primaryContainer
@@ -1462,7 +1468,7 @@ class NotebookTreeState extends State<NotebookTree> {
                 Expanded(
                   child: Text(
                     label,
-                    maxLines: 1,
+                    maxLines: lines,
                     overflow: TextOverflow.ellipsis,
                     style: NoteListRowFace.nameStyle(
                       palette.textPrimary,

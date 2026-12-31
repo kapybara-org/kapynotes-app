@@ -155,6 +155,37 @@ void main() {
     expect(find.text('No notes match'), findsOneWidget);
   });
 
+  testWidgets('the picker shows the latest changed first in Today and in '
+      'Latest', (tester) async {
+    var at = DateTime(2026, 12, 25, 16, 40);
+    notes = NotesStore(store, now: () => at);
+    String written(String title, int day, int hour, int minute) {
+      at = DateTime(2026, 12, day, hour, minute);
+      return notes.create(body: '$title\nwords').id;
+    }
+
+    final walk = written('Walk', 25, 11, 8);
+    final older = written('Paint colours', 20, 9, 0);
+    final early = written('Shopping', 25, 9, 0);
+    final dentist = written('Dentist', 25, 18, 5);
+    final yesterday = written('Recipe', 24, 21, 30);
+    final call = written('Call back', 25, 11, 7);
+    final train = written('Train times', 25, 11, 9);
+    at = DateTime(2026, 12, 25, 15, 43);
+    notes.updateBody(early, 'Shopping\nmore words');
+    at = DateTime(2026, 12, 25, 18, 30);
+
+    await _pump(tester);
+    await _attach(tester, [_photo]);
+    await tester.tap(find.text('Add to a note'));
+    await tester.pumpAndSettle();
+
+    final expected = [dentist, early, train, walk, call, yesterday, older];
+    double top(String id) => tester.getTopLeft(_row(id)).dy;
+    final shown = [...expected]..sort((a, b) => top(a).compareTo(top(b)));
+    expect(shown, expected);
+  });
+
   testWidgets('a picked note gets the files at its end, as if attached '
       'there, and Undo takes them out again', (tester) async {
     final groceries = notes.create(body: 'Groceries\nmilk');

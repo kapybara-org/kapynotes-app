@@ -151,10 +151,12 @@ class _VoiceRecordingBarState extends State<VoiceRecordingBar> {
               return _SilentHold(
                 status: _status,
                 elapsed: elapsed,
-                compact: compact,
+                // Its choices and Stop need more room than the live bar's.
+                compact: constraints.maxWidth < 540,
                 onKeep: widget.onKeep,
                 onChooseMicrophone: widget.onChooseMicrophone,
                 onDiscard: widget.onCancel,
+                onStop: widget.onStop,
               );
             }
             return Row(
@@ -225,7 +227,8 @@ class _VoiceRecordingBarState extends State<VoiceRecordingBar> {
 /// A microphone that has given no sound at all: the clock stops where it was
 /// and the bar asks what to do, rather than counting up over nothing. Never
 /// decided for the person, because the recording carries on underneath and
-/// sound arriving takes the bar back to recording by itself.
+/// sound arriving takes the bar back to recording by itself. Stop stays
+/// where it always is, so one press there still ends the recording.
 class _SilentHold extends StatelessWidget {
   const _SilentHold({
     required this.status,
@@ -234,6 +237,7 @@ class _SilentHold extends StatelessWidget {
     this.onKeep,
     this.onChooseMicrophone,
     this.onDiscard,
+    this.onStop,
   });
 
   final String status;
@@ -245,17 +249,19 @@ class _SilentHold extends StatelessWidget {
   final VoidCallback? onKeep;
   final VoidCallback? onChooseMicrophone;
   final VoidCallback? onDiscard;
+  final VoidCallback? onStop;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final stop = _StopButton(onPressed: onStop);
     final style = TextStyle(
       fontSize: AppTypeScale.control,
       fontWeight: AppWeight.font(AppWeight.regular),
       fontVariations: AppWeight.wght(AppWeight.regular),
       color: palette.textPrimary,
     );
-    final words = Row(
+    Widget words({required bool withStop}) => Row(
       children: [
         const _RecordingDot(level: 0, active: false),
         const SizedBox(width: 8),
@@ -277,6 +283,7 @@ class _SilentHold extends StatelessWidget {
             color: palette.textSecondary,
           ),
         ),
+        if (withStop) ...[const SizedBox(width: 8), stop],
       ],
     );
     final discard = TonalButton(
@@ -309,8 +316,6 @@ class _SilentHold extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          words,
-          const SizedBox(height: 6),
           Row(
             children: [
               discard,
@@ -323,16 +328,20 @@ class _SilentHold extends StatelessWidget {
               ),
             ],
           ),
+          const SizedBox(height: 6),
+          words(withStop: true),
         ],
       );
     }
     return Row(
       children: [
-        Expanded(child: words),
+        Expanded(child: words(withStop: false)),
         const SizedBox(width: 12),
         discard,
         const SizedBox(width: 6),
         onward,
+        SizedBox(width: AppControlMetrics.footerButtonGap),
+        stop,
       ],
     );
   }

@@ -67,21 +67,18 @@ the in-app version track the release.
 The image opens onto Kapy's own artwork: the app on the left, Applications on
 the right, and a dashed arrow between them. `packaging/dmg/` holds the pieces —
 `background.tiff` (1x and 2x in one file) and `VolumeIcon.icns`. Both are
-committed, so a release build only copies them in. Redraw them after a brand
-change with:
+committed, so a release build only copies them in. After a brand change, the
+volume icon is redrawn with the app icons by `tool/generate_brand_icons.py`
+(see `assets/branding/README.md`) and the background with:
 
-    swift tool/generate_dmg_background.swift
+    python3 tool/generate_dmg_background.py
 
-`release.sh` positions the icons by scripting Finder, which macOS gates behind
-Automation permission. **Run it from Terminal the first time** and approve the
-prompt for "Terminal wants to control Finder"; permission cannot be granted
-from a background process, and until it is the layout step is skipped with a
-warning. The image it produces is still complete and installable — it just
-opens as a plain Finder window, so check the window before publishing.
-
-The window geometry lives in `release.sh` (`WINDOW_W`, `ICON_Y`, and friends)
-and is duplicated in the drawing tool. They have to agree, or the icons land
-off their cards.
+The master is `packaging/dmg/background.svg`. Keep the area below each icon
+clear: Finder draws the names there in black or white. The layout in
+`packaging/dmg/DS_Store` sets the window size and icon positions. If those
+change, update the drawing and `release.sh` together, then run
+`packaging/release.sh dmg-template` from Terminal on a Mac and allow it to
+control Finder. Changes to the picture alone don't need a new layout.
 
 ---
 

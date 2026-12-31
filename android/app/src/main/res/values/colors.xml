@@ -1,8 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Full-bleed adaptive-icon field: the Fold mark's orange, so a circular
-         or squircle OEM mask never exposes a different colour. -->
-    <color name="ic_launcher_background">#E8772E</color>
     <color name="launch_background">#FAF9F7</color>
     <!-- The widgets wear Mobile · new system, so a tap looks like the app it
          opens unfolding: the app's own light tokens here, near-black in the

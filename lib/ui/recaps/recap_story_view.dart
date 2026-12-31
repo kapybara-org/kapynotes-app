@@ -9,7 +9,6 @@ import '../../ai/kapy_ai.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../recaps/recap_story.dart';
-import '../app_logo.dart';
 import '../clear_of_window_buttons.dart';
 import '../focus_ring.dart';
 import '../regular_width.dart';
@@ -173,15 +172,6 @@ class _RecapStoryViewState extends State<RecapStoryView>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _run();
-    final pixels = (RecapMark.height * _shotRatio).ceil();
-    precacheImage(
-      ResizeImage(
-        const AssetImage(AppLogo.assetPath),
-        width: pixels,
-        height: pixels,
-      ),
-      context,
-    );
   }
 
   /// Share draws at least at twice the size it shows.

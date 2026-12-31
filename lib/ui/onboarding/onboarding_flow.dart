@@ -1516,6 +1516,9 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                 child: panel,
               ),
             ),
+            // This page has no scaffold, so it keeps clear of the keyboard
+            // itself: the code field can then be scrolled to.
+            SizedBox(height: MediaQuery.viewInsetsOf(context).bottom),
           ],
         ),
       ),

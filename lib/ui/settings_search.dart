@@ -88,18 +88,20 @@ class SettingsSearchEntry<S> {
 /// second word narrows rather than widens. A word that begins a word in the
 /// title counts most, one in the explanation least, and a match from the
 /// middle of a word only counts from three letters on, where it stops being
-/// noise. "Folder", what notebooks used to be called, finds them too.
+/// noise; without [midWord] it never counts. "Folder", what notebooks used to
+/// be called, finds them too.
 List<SettingsSearchEntry<S>> searchSettings<S>(
   List<SettingsSearchEntry<S>> entries,
   String query, {
   int limit = 40,
+  bool midWord = true,
 }) {
   final phrase = _normalize(query);
   if (phrase.isEmpty) return const [];
   final terms = phrase.split(' ');
   final scored = <(int, int)>[];
   for (var index = 0; index < entries.length; index++) {
-    final score = _score(entries[index], terms, phrase);
+    final score = _score(entries[index], terms, phrase, midWord);
     if (score != null) scored.add((score, index));
   }
   // A setting beats the category it is in on a tie, since it is the nearer
@@ -124,6 +126,7 @@ int? _score<S>(
   SettingsSearchEntry<S> entry,
   List<String> terms,
   String phrase,
+  bool midWord,
 ) {
   final title = _normalize(entry.title);
   final keywords = [for (final keyword in entry.keywords) _normalize(keyword)];
@@ -146,7 +149,7 @@ int? _score<S>(
             ? weight * 3
             : words.any((word) => word.startsWith(term))
             ? weight * 2
-            : term.length >= 3 && text.contains(term)
+            : midWord && term.length >= 3 && text.contains(term)
             ? weight
             : 0;
         if (found > best) best = found;

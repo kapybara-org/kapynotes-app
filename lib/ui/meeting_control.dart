@@ -17,6 +17,7 @@ import '../meetings/meeting_audio.dart';
 import '../meetings/meeting_control.dart';
 import '../meetings/meeting_language.dart';
 import '../meetings/meeting_prefs.dart';
+import '../meetings/meeting_timeline.dart' show meetingSpan;
 import 'app_logo.dart';
 import 'kapy_ai/kapy_ai_parts.dart';
 
@@ -91,10 +92,26 @@ String writingTitle(ControlWriting writing) =>
 String writingLeft(Duration left) =>
     'about ${math.max(1, (left.inSeconds / 60).ceil())} min';
 
+/// What the control says once a recording was thrown away for having
+/// heard nothing from start to end.
+({String title, String sub}) nothingHeardWords({
+  required bool onlyMicrophone,
+}) => (
+  title: 'Nothing was heard',
+  sub: onlyMicrophone
+      ? 'Your microphone was silent the whole time, so the recording '
+            'isn’t kept.'
+      : 'Your microphone and $kapyThisDevice’s sound were silent the whole '
+            'time, so the recording isn’t kept.',
+);
+
+/// What a recording says while it hears nothing: see
+/// [ControlLive.nothingHeard].
+const String nothingHeardYet = 'Not hearing anything yet';
+
 /// What Notes are ready says, for [notes]: what the note holds, then the
 /// meeting, its length and, when there are some, its to-dos.
 ({String title, String sub}) readyWords(NotesReady notes) {
-  final minutes = math.max(1, (notes.length.inSeconds / 60).round());
   final todos = notes.todos;
   return (
     title: switch (notes.holds) {
@@ -104,7 +121,7 @@ String writingLeft(Duration left) =>
     },
     sub: [
       notes.title,
-      '$minutes min',
+      meetingSpan(notes.length.inMilliseconds),
       if (notes.holds == NotesHold.notes && todos > 0)
         todos == 1 ? '1 to-do' : '$todos to-dos',
     ].join(' · '),
@@ -295,29 +312,27 @@ class MeetingControlView extends StatelessWidget {
           ),
           home: Material(
             type: MaterialType.transparency,
-            child: _LogoReady(
-              child: Align(
-                alignment: panel.place == MeetingPlace.corner
-                    ? Alignment.topRight
-                    : Alignment.topCenter,
-                child: _Measured(
-                  child: _FaceFit(
-                    onFit: panel.fit,
-                    child: ListenableBuilder(
-                      listenable: control,
-                      builder: (context, _) => MeetingControlFace(
-                        face: control.face,
-                        control: control,
-                        level: level,
-                        screen: panel.screen,
-                        aroundNotch: panel.aroundNotch,
-                        onEditLine: onEditLine,
-                        onOpenNotes: onOpenNotes,
-                        onMicrophoneSettings: onMicrophoneSettings,
-                        onLanguageSettings: onLanguageSettings,
-                        onOpenNote: onOpenNote,
-                        onShareNote: onShareNote,
-                      ),
+            child: Align(
+              alignment: panel.place == MeetingPlace.corner
+                  ? Alignment.topRight
+                  : Alignment.topCenter,
+              child: _Measured(
+                child: _FaceFit(
+                  onFit: panel.fit,
+                  child: ListenableBuilder(
+                    listenable: control,
+                    builder: (context, _) => MeetingControlFace(
+                      face: control.face,
+                      control: control,
+                      level: level,
+                      screen: panel.screen,
+                      aroundNotch: panel.aroundNotch,
+                      onEditLine: onEditLine,
+                      onOpenNotes: onOpenNotes,
+                      onMicrophoneSettings: onMicrophoneSettings,
+                      onLanguageSettings: onLanguageSettings,
+                      onOpenNote: onOpenNote,
+                      onShareNote: onShareNote,
                     ),
                   ),
                 ),
@@ -343,38 +358,6 @@ class _FaceFit extends InheritedWidget {
 
   @override
   bool updateShouldNotify(_FaceFit oldWidget) => oldWidget.onFit != onFit;
-}
-
-/// Decodes the question's logo as soon as the view is there, so the
-/// question never shows with an empty square where it goes.
-class _LogoReady extends StatefulWidget {
-  const _LogoReady({required this.child});
-
-  final Widget child;
-
-  @override
-  State<_LogoReady> createState() => _LogoReadyState();
-}
-
-class _LogoReadyState extends State<_LogoReady> {
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final pixels = (_logoSize * MediaQuery.devicePixelRatioOf(context)).ceil();
-    unawaited(
-      precacheImage(
-        ResizeImage(
-          const AssetImage(AppLogo.assetPath),
-          width: pixels,
-          height: pixels,
-        ),
-        context,
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.child;
 }
 
 /// Lays [child] out at its own size, whatever the window's is: the face
@@ -578,7 +561,7 @@ class MeetingControlFace extends StatelessWidget {
     ControlLive(menu: true) => _menu(),
     final ControlLive live => _open(live),
     final ControlStillThere still => _stillThere(still),
-    ControlDeleted() => _deleted(),
+    final ControlDeleted deleted => _deleted(deleted),
     ControlFailed(:final error, :final splitKept) => _failed(error, splitKept),
     final ControlWriting writing => _writing(writing),
     ControlReady(:final notes) => _ready(notes),
@@ -655,7 +638,7 @@ class MeetingControlFace extends StatelessWidget {
     final words = readyWords(notes);
     return Row(
       children: [
-        const AppLogo(size: _logoSize),
+        const KapyMark(size: _logoSize, onDark: true),
         const SizedBox(width: 12),
         Expanded(
           child: Semantics(
@@ -707,7 +690,7 @@ class MeetingControlFace extends StatelessWidget {
     final title = askingTitle(app, meeting);
     return Row(
       children: [
-        const AppLogo(size: _logoSize),
+        const KapyMark(size: _logoSize, onDark: true),
         const SizedBox(width: 12),
         Expanded(
           child: _FittedWords(title: title, subs: subs),
@@ -756,7 +739,7 @@ class MeetingControlFace extends StatelessWidget {
 
   Widget _stillThere(ControlStillThere still) => Row(
     children: [
-      const AppLogo(size: _logoSize),
+      const KapyMark(size: _logoSize, onDark: true),
       const SizedBox(width: 12),
       Expanded(
         child: Semantics(
@@ -859,7 +842,9 @@ class MeetingControlFace extends StatelessWidget {
   Widget _open(ControlLive live) {
     final off = live.offTheRecord;
     final meeting = live.meeting;
-    final note = live.roomOnly
+    final note = live.nothingHeard
+        ? nothingHeardYet
+        : live.roomOnly
         ? 'Only your microphone is recorded'
         : live.callSilent
         ? 'Not hearing the call yet'
@@ -1088,7 +1073,7 @@ class MeetingControlFace extends StatelessWidget {
     );
   }
 
-  Widget _deleted() => Row(
+  Widget _deleted(ControlDeleted deleted) => Row(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Container(
@@ -1099,19 +1084,37 @@ class MeetingControlFace extends StatelessWidget {
           shape: BoxShape.circle,
         ),
         alignment: Alignment.center,
-        child: const KapyIcon(
-          KapyIcons.deleteOutlined,
-          size: 18,
-          color: _Ink.danger,
-        ),
+        child: deleted.nothingHeard
+            ? const KapyIcon(
+                KapyIcons.micOffRounded,
+                size: 18,
+                color: _Ink.amber,
+              )
+            : const KapyIcon(
+                KapyIcons.deleteOutlined,
+                size: 18,
+                color: _Ink.danger,
+              ),
       ),
       const SizedBox(width: 12),
-      const Expanded(
-        child: _Words(
-          title: 'Deleted',
-          sub: 'Nothing from this call is kept: no sound, no words, no notes.',
-          wraps: true,
-        ),
+      Expanded(
+        child: deleted.nothingHeard
+            ? _Words(
+                title: nothingHeardWords(
+                  onlyMicrophone: deleted.onlyMicrophone,
+                ).title,
+                sub: nothingHeardWords(
+                  onlyMicrophone: deleted.onlyMicrophone,
+                ).sub,
+                wraps: true,
+              )
+            : const _Words(
+                title: 'Deleted',
+                sub:
+                    'Nothing from this call is kept: no sound, no words, no '
+                    'notes.',
+                wraps: true,
+              ),
       ),
     ],
   );

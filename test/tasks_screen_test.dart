@@ -21,6 +21,7 @@ import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/checklist_pie.dart';
 import 'package:kapy_notes/ui/keycap.dart';
 import 'package:kapy_notes/ui/note_day_scope.dart';
+import 'package:kapy_notes/ui/reminders/when_picker.dart' show WhenPicker;
 import 'package:kapy_notes/ui/sidebar.dart' show SidebarSearchField;
 import 'package:kapy_notes/ui/tasks/task_choice.dart';
 import 'package:kapy_notes/ui/tasks/task_choice_cards.dart';
@@ -2467,6 +2468,74 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('←'), findsOneWidget);
     await settle(tester);
+  });
+
+  group('When from a task\'s menu (KAP-1098)', () {
+    for (final size in const [Size(900, 1000), Size(900, 520)]) {
+      testWidgets('opens where the menu was asked, inside a window '
+          '${size.height.toInt()} high', (tester) async {
+        await setUpTasks(tester, errands);
+        await pumpScreen(tester, size: size);
+
+        Future<void> expectBeside(Finder target, String line) async {
+          await tester.ensureVisible(target);
+          await tester.pumpAndSettle();
+          final at = tester.getCenter(target);
+          await tester.tapAt(
+            at,
+            buttons: kSecondaryMouseButton,
+            kind: PointerDeviceKind.mouse,
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(ValueKey('task-menu-$line')));
+          await tester.pumpAndSettle();
+          final panel = tester.getRect(find.byType(WhenPicker));
+          final asked = '$line at $at opened $panel';
+          expect(panel.inflate(5).contains(at), isTrue, reason: asked);
+          expect((Offset.zero & size).contains(panel.topLeft), isTrue);
+          expect(panel.right, lessThanOrEqualTo(size.width), reason: asked);
+          expect(panel.bottom, lessThanOrEqualTo(size.height), reason: asked);
+          // Repeat… has its own menu open over the panel.
+          for (var i = 0; i < (line == 'Repeat…' ? 2 : 1); i++) {
+            await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+            await tester.pumpAndSettle();
+          }
+          expect(find.byType(WhenPicker), findsNothing);
+        }
+
+        Future<void> expectAll(Finder target, {required bool timed}) async {
+          await expectBeside(target, timed ? 'Change time…' : 'Add a time…');
+          await expectBeside(target, 'Repeat…');
+        }
+
+        void giveTime(String words) => tasks.setWhen(
+          item(words),
+          TaskTime(DateTime(2026, 11, 17), 17 * 60, alert: false),
+          repeat: null,
+        );
+
+        final row = find.text('Call the garage');
+        final side = find.byKey(const ValueKey('tasks-pair-right'));
+        await expectAll(row, timed: false);
+        await expectAll(side, timed: false);
+        giveTime('Call the garage');
+        giveTime('Book flights');
+        await settle(tester);
+        await expectBeside(row, 'Change time…');
+        await expectBeside(inPair('right', 'Book flights'), 'Change time…');
+
+        tasks.makeDoNow(item('Send the report'));
+        await settle(tester);
+        final card = find.descendant(
+          of: find.byKey(const ValueKey('tasks-do-now')),
+          matching: find.text('Send the report'),
+        );
+        await expectAll(card, timed: false);
+        giveTime('Send the report');
+        await settle(tester);
+        await expectBeside(card, 'Change time…');
+      }, variant: TargetPlatformVariant.desktop());
+    }
   });
 
   group('picking a note in the add row (KAP-912)', () {

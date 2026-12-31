@@ -33,6 +33,7 @@ import 'package:kapy_notes/ui/window_pane.dart';
 import 'package:kapy_notes/ui/page_pane.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/split_view.dart' show PageStart;
+import 'support/offered_name.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_test.dart' show MemoryStore, openNoteBody, pressShortcut;
@@ -1182,6 +1183,42 @@ void main() {
       expect(goldenFolders.tree.folderOf(note.id), home.id);
       expect(find.text('Moved to “Home”'), findsOneWidget);
       expect(goldenFolders.recent.first, home.id);
+    });
+
+    testWidgets('the picker offers a new notebook by the whole name typed, on '
+        'up to two lines (KAP-1104)', (tester) async {
+      await pumpWindow(tester);
+      for (var i = 0; i < 14; i++) {
+        goldenFolders.create('Sample notebook $i');
+      }
+      final note = goldenNotes.create(body: 'Pricing ideas');
+      await tester.pumpAndSettle();
+      await rightClick(tester, rowOf(note.id));
+      await tapKey(tester, 'folder-note-${note.id}');
+      final field = find.byKey(const ValueKey('folder-picker-field'));
+      final offer = find.byKey(const ValueKey('folder-pick-new'));
+
+      await tester.enterText(field, 'Pricing notebook');
+      await tester.pumpAndSettle();
+      expect(offeredName(tester, offer), (lines: 2, cut: false));
+
+      await tester.enterText(field, 'Ideas ' * 10);
+      await tester.pumpAndSettle();
+      expect(offeredName(tester, offer), (lines: 2, cut: true));
+
+      // Up from the first row wraps to the offer, under more notebooks than
+      // the list shows at once, and it is all there.
+      await tester.enterText(field, 'Sample notebook');
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      final list = tester.getRect(
+        find.descendant(
+          of: find.byKey(const ValueKey('folder-picker')),
+          matching: find.byType(ListView),
+        ),
+      );
+      expect(tester.getRect(offer).bottom, lessThanOrEqualTo(list.bottom));
     });
 
     testWidgets('Move to folder… files a note, in a new folder named in its '

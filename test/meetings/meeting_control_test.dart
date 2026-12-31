@@ -669,6 +669,49 @@ void main() {
       });
     });
 
+    test('a recording that heard nothing says so, then goes', () {
+      fakeAsync((time) {
+        make();
+        recorder.value = _recording();
+        recorder.value = const Ended(EndReason.silent, null);
+        final face = control.face as ControlDeleted;
+        expect(face.nothingHeard, isTrue);
+        expect(face.onlyMicrophone, isFalse);
+        time.elapse(MeetingControl.deletedFor);
+        expect(control.face, isA<ControlDeleted>(), reason: 'time to read');
+        time.elapse(
+          MeetingControl.nothingHeardShownFor - MeetingControl.deletedFor,
+        );
+        expect(control.face, isA<ControlHidden>());
+      });
+    });
+
+    test('one that heard only the microphone says only that', () {
+      fakeAsync((time) {
+        make();
+        recorder.value = Recording(
+          call: null,
+          startedAt: clock.now(),
+          hearing: MeetingHearing.roomOnly,
+        );
+        recorder.value = const Ended(EndReason.silent, null);
+        expect((control.face as ControlDeleted).onlyMicrophone, isTrue);
+      });
+    });
+
+    test('hearing nothing yet opens the control to say so', () {
+      fakeAsync((time) {
+        make();
+        recorder.value = _recording();
+        time.elapse(MeetingControl.startedFor);
+        expect((control.face as ControlLive).open, isFalse);
+        recorder.value = _recording().copyWith(nothingHeard: true);
+        final live = control.face as ControlLive;
+        expect(live.nothingHeard, isTrue);
+        expect(live.open, isTrue);
+      });
+    });
+
     test('a call that asks during Deleted is asked about at once', () {
       fakeAsync((time) {
         make();

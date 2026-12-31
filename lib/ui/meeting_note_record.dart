@@ -174,12 +174,18 @@ class MeetingPageRow extends StatelessWidget {
     super.key,
     required this.control,
     required this.ownInFront,
+    this.lineSight,
   });
 
   final MeetingControl? control;
 
-  /// Whether the note in front is the recorded meeting's own.
+  /// Whether the note in front is the recorded meeting's own, with its
+  /// meeting line in sight.
   final bool Function() ownInFront;
+
+  /// Tells when the note in front scrolls its meeting line out of sight or
+  /// back, which [ownInFront] then says otherwise.
+  final Listenable? lineSight;
 
   /// Whether the row stands at the top of the page now.
   static bool shows(MeetingControl? control, {required bool ownInFront}) =>
@@ -192,7 +198,7 @@ class MeetingPageRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final control = this.control;
     return ListenableBuilder(
-      listenable: Listenable.merge([?control]),
+      listenable: Listenable.merge([?control, ?lineSight]),
       builder: (context, _) {
         if (!shows(control, ownInFront: ownInFront())) {
           return const SizedBox.shrink();

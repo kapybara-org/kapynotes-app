@@ -236,6 +236,18 @@ static void keep_drawing(MeetingControlPanel* self) {
   }
 }
 
+// Kapy Notes' own window in front or not, by the keyboard's focus rather
+// than the window's state, which some window managers never set: while it
+// is, a recording steps aside for the window's own.
+static void main_active_cb(GObject* window, GParamSpec* spec,
+                           gpointer user_data) {
+  MeetingControlPanel* self = static_cast<MeetingControlPanel*>(user_data);
+  g_autoptr(FlValue) value =
+      fl_value_new_bool(gtk_window_is_active(GTK_WINDOW(window)));
+  fl_method_channel_invoke_method(self->channel, "front", value, nullptr,
+                                  nullptr, nullptr);
+}
+
 static gboolean main_state_cb(GtkWidget* widget, GdkEventWindowState* event,
                               gpointer user_data) {
   MeetingControlPanel* self = static_cast<MeetingControlPanel*>(user_data);
@@ -352,6 +364,9 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
     fl_method_call_respond_success(method_call, answer, nullptr);
   } else if (g_strcmp0(method, "screen") == 0) {
     g_autoptr(FlValue) answer = fl_value_new_map();
+    fl_value_set_string_take(
+        answer, "front",
+        fl_value_new_bool(gtk_window_is_active(self->main_window)));
     fl_method_call_respond_success(method_call, answer, nullptr);
   } else if (g_strcmp0(method, "show") == 0) {
     if (!ensure(self)) return respond_null(method_call);
@@ -410,6 +425,8 @@ MeetingControlPanel* meeting_control_panel_new(FlBinaryMessenger* messenger,
   self->main_window = window;
   g_signal_connect_after(window, "window-state-event",
                          G_CALLBACK(main_state_cb), self);
+  g_signal_connect(window, "notify::is-active", G_CALLBACK(main_active_cb),
+                   self);
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
   self->channel = fl_method_channel_new(messenger, "kapynotes/meeting_control",
                                         FL_METHOD_CODEC(codec));

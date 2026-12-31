@@ -19,6 +19,19 @@ class FieldScrollController extends ScrollController {
     }
   }
 
+  _FieldScrollPosition? get _only =>
+      hasClients ? position as _FieldScrollPosition : null;
+
+  /// Stops whatever is scrolling the note, a finger's drag included, for two
+  /// fingers to carry it with [carryTo] until [letGo].
+  void hold() => _only?.hold(() {});
+
+  /// Moves the note while it is held, telling the listeners at once.
+  void carryTo(double offset) => _only?.carryTo(offset);
+
+  /// Ends a [hold], with the note flung on at [velocity] pixels a second.
+  void letGo(double velocity) => _only?.goBallistic(velocity);
+
   @override
   ScrollPosition createScrollPosition(
     ScrollPhysics physics,
@@ -46,6 +59,10 @@ class _FieldScrollPosition extends ScrollPositionWithSingleContext {
 
   bool _telling = false;
   bool _disposed = false;
+
+  void carryTo(double offset) {
+    if (offset != pixels) forcePixels(offset);
+  }
 
   @override
   void correctPixels(double value) {

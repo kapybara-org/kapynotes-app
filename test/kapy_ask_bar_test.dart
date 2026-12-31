@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:math' show max;
 
 import 'package:file_selector/file_selector.dart' show XFile;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/page_suggestions.dart';
 import 'package:kapy_notes/audio/dictation.dart';
+import 'package:kapy_notes/core/phone_keyboard.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/recaps/recap_period.dart';
@@ -85,6 +87,7 @@ Future<Future<KapyAskOutcome?>> _open(
     MaterialApp(
       theme: KapyTheme.light(),
       debugShowCheckedModeBanner: false,
+      actions: {...WidgetsApp.defaultActions, ...touchUnfocusActions},
       home: MediaQuery(
         data: MediaQueryData(
           size: size,
@@ -135,6 +138,34 @@ Finder get _field => find.byKey(const ValueKey('kapy-ask-field'));
 
 void main() {
   setUpAll(loadTestFonts);
+
+  testWidgets('a tap on the box beside its field keeps the keyboard, with '
+      'words selected or not (KAP-1106)', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    await _open(tester, ai: _ai());
+    await tester.enterText(_field, 'What is due Friday');
+    final field = tester.widget<TextField>(_field);
+    for (final selection in const [
+      TextSelection.collapsed(offset: 4),
+      TextSelection(baseOffset: 0, extentOffset: 4),
+    ]) {
+      field.controller!.selection = selection;
+      await tester.pumpAndSettle();
+      final box = tester.getRect(
+        find.byKey(const ValueKey('kapy-ask-composer')),
+      );
+      for (final spot in [
+        box.topCenter + const Offset(0, 4),
+        box.bottomCenter - const Offset(0, 14),
+      ]) {
+        await tester.tapAt(spot);
+        await tester.pumpAndSettle();
+        expect(field.focusNode!.hasFocus, isTrue, reason: '$selection $spot');
+        expect(tester.testTextInput.isVisible, isTrue);
+      }
+    }
+  }, variant: TargetPlatformVariant.mobile());
 
   testWidgets('hands back unsent words as it goes, and none once sent '
       '(KAP-1049)', (tester) async {

@@ -172,7 +172,7 @@ class Contribution {
             stands: [expression.name],
           );
         case BinaryNode(op: '+' || '-'):
-          return _additive(expression, value, owner, claim);
+          return _additive(expression, value, owner, valueOf, claim);
         case BinaryNode(op: '*' || '/'):
           return claim(
             amount: value,
@@ -201,6 +201,7 @@ class Contribution {
     BinaryNode expression,
     CalcValue value,
     List<CountedAmount> Function(String name) owner,
+    CalcValue? Function(String name) valueOf,
     Contribution Function({
       CalcValue? amount,
       String? skipped,
@@ -231,12 +232,21 @@ class Contribution {
             ? const <CountedAmount>[]
             : owner(reference);
         if (counted.isEmpty) continue;
-        for (final entry in counted) {
-          rest = sign > 0
-              ? Arith.subtract(rest, entry.amount)
-              : Arith.add(rest, entry.amount);
+        var held = counted.first.amount;
+        for (final entry in counted.skip(1)) {
+          held = Arith.add(held, entry.amount);
         }
-        names.add(reference!);
+        // A discount is counted as what it takes off, so taking it away, as
+        // `Subtotal - Discount` does, is what the total holds of it.
+        final own = valueOf(reference!);
+        final takesOff =
+            own != null &&
+            !_isNothing(own, own) &&
+            _isNothing(Arith.add(held, own), own);
+        rest = (sign > 0) != takesOff
+            ? Arith.subtract(rest, held)
+            : Arith.add(rest, held);
+        names.add(reference);
       }
     } on CalcError {
       return claim(amount: value);
@@ -310,6 +320,8 @@ class Contribution {
   }
 
   /// The names [node] reads.
+  static List<String> namesIn(Node node) => _names(node);
+
   static List<String> _names(Node node) => switch (node) {
     NumberNode() => const [],
     IdentifierNode() => [node.name],

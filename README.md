@@ -219,8 +219,12 @@ the leading dot, which `.gitignore` would swallow. `build_disk_image` copies it
 in and refuses to build if it is missing, rather than quietly shipping Finder's
 default window.
 
-Regenerate it after changing the window geometry constants in `release.sh` or
-the artwork, then commit the result:
+For artwork changes, edit `packaging/dmg/background.svg` and run
+`python3 tool/generate_dmg_background.py` (Pillow and resvg-py). Commit the
+PNG preview and the two-resolution TIFF. The layout can stay as it is.
+
+Regenerate the layout after changing the window geometry constants in
+`release.sh`, then commit the result:
 
 ```bash
 packaging/release.sh dmg-template
@@ -230,14 +234,13 @@ packaging/release.sh dmg-template
 
 The Windows wizard would otherwise wear Inno Setup's own pictures. Two replace
 them, both committed under `packaging/windows/`: `wizard-small.png` is the mark
-in the top right of every page, and `wizard-image.png` the tall panel down the
+in the top right of every page, drawn with the app icons by
+`tool/generate_brand_icons.py`, and `wizard-image.png` the tall panel down the
 left of the Setup Completed page. The `.exe`'s icon is separate again, and
 already the app's — that is `SetupIconFile`.
 
-They are drawn by AppKit, from the same palette and the same waving Kapy as the
-disk image, so the two downloads read as one product. Which also means they
-cannot be drawn on the Windows runner that builds the installer, so the output
-is committed and `iscc` only ever reads it:
+The tall panel is drawn by AppKit, which cannot run on the Windows runner
+that builds the installer. The output is committed and `iscc` only reads it:
 
 ```bash
 swift tool/generate_windows_installer_art.swift

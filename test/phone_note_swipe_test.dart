@@ -23,10 +23,12 @@ import 'package:kapy_notes/ui/command_menu.dart' show CommandMenu;
 import 'package:kapy_notes/ui/note_row_swipe.dart';
 import 'package:kapy_notes/ui/notes_list.dart' show NotesShow;
 import 'package:kapy_notes/ui/sidebar.dart' show NoteRow, archiveIcon;
+import 'package:kapy_notes/ui/tag_ui.dart' show TagPopover;
 import 'package:kapy_notes/ui/tasks/tasks_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_test.dart' show MemoryStore;
+import 'support/offered_name.dart';
 import 'fake_kapy_ai.dart';
 import 'kapy_icon_finder.dart';
 import 'test_fonts.dart';
@@ -292,6 +294,31 @@ void main() {
       expect(folders.tree.folderOf('groceries'), work.id);
     });
 
+    testWidgets('and the picker offers a new one by the whole name typed, on '
+        'up to two lines (KAP-1104)', (tester) async {
+      folders.create('Work');
+      await pump(tester);
+      await tester.longPress(_row('Groceries'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('folder-note-groceries')));
+      await tester.pumpAndSettle();
+      final field = find.byKey(const ValueKey('folder-picker-field'));
+      final offer = find.byKey(const ValueKey('folder-pick-new'));
+
+      await tester.enterText(field, 'Sample notebook');
+      await tester.pumpAndSettle();
+      expect(offeredName(tester, offer), (lines: 2, cut: false));
+      // The list keeps its width and stays on the screen.
+      final list = tester.getRect(find.byKey(const ValueKey('folder-picker')));
+      expect(list.width, TagPopover.defaultWidth);
+      expect(list.left, greaterThanOrEqualTo(0));
+      expect(list.right, lessThanOrEqualTo(390));
+
+      await tester.enterText(field, 'Ideas ' * 10);
+      await tester.pumpAndSettle();
+      expect(offeredName(tester, offer), (lines: 2, cut: true));
+    });
+
     testWidgets('closes when its list scrolls', (tester) async {
       await pump(tester);
       await _open(tester, 'Groceries');
@@ -346,7 +373,9 @@ void main() {
         expect(notes.byId('budget')!.isTrashed, isTrue, reason: '$size');
         expect(find.text('Moved to Recently deleted'), findsOneWidget);
 
-        final card = tester.getRect(find.byKey(const ValueKey('toast-surface')));
+        final card = tester.getRect(
+          find.byKey(const ValueKey('toast-surface')),
+        );
         final clear = find.byType(ToastClearance);
         expect(clear, findsWidgets, reason: '$size');
         // What it keeps above: the bar, Ask Kapy and the +. A tablet's list,
@@ -379,7 +408,11 @@ void main() {
       await pump(tester, kapyAi: ai);
       unawaited(
         ai.host!.take(
-          const KapyStep(KapyStepKind.deleteNote, 'Delete “Budget”', id: 'budget'),
+          const KapyStep(
+            KapyStepKind.deleteNote,
+            'Delete “Budget”',
+            id: 'budget',
+          ),
         ),
       );
       await tester.pumpAndSettle();

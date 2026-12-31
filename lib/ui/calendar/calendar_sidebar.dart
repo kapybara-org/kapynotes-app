@@ -55,7 +55,8 @@ class CalendarSidebarTasks {
 /// The Calendar page's sidebar (KAP-1067): the small month, Connect a
 /// calendar under it while none is connected, then Today, To plan and
 /// Done, Add a task…, and the chosen list's tasks grouped under their
-/// notes, scrolling on their own. Which calendars show is chosen in
+/// notes, scrolling on their own. While Day shows another day, the first
+/// list is that day's and takes its name (KAP-1104). Which calendars show is chosen in
 /// Settings, Calendars.
 class CalendarSidebar extends StatefulWidget {
   const CalendarSidebar({
@@ -176,6 +177,7 @@ class _CalendarSidebarState extends State<CalendarSidebar> {
           listenable: widget.memory,
           builder: (context, _) => _Tabs(
             memory: widget.memory,
+            otherDay: _otherDay(widget.memory, today),
             counts: {
               for (final list in CalendarTaskList.values)
                 list: _items(list, today).length,
@@ -219,6 +221,7 @@ class _CalendarSidebarState extends State<CalendarSidebar> {
                         'calendar-groups-${widget.memory.taskList.name}',
                       ),
                       list: widget.memory.taskList,
+                      otherDay: _otherDay(widget.memory, today),
                       tasks: _items(widget.memory.taskList, today),
                       board: widget.tasks?.controller.read(),
                       sidebar: widget,
@@ -260,14 +263,23 @@ class _CalendarSidebarState extends State<CalendarSidebar> {
   }
 
   /// The tasks [list] holds, as the calendar knows them: Today is Tasks'
-  /// own, To plan the agenda's, Done Tasks' own.
+  /// own, or another day's open tasks as Day lists them, To plan the
+  /// agenda's, Done Tasks' own.
   List<AgendaTask> _items(CalendarTaskList list, DateTime today) {
     final agenda = widget.agenda;
     final tasks = widget.tasks;
     AgendaTask of(TaskItem item) =>
         agenda.task(item.id) ??
         AgendaTask(item, time: null, done: item.line.done);
+    final day = _otherDay(widget.memory, today);
     return switch (list) {
+      CalendarTaskList.today when day != null => [
+        for (final task in [
+          ...agenda.allDayOn(day),
+          ...agenda.timedTasksOn(day),
+        ])
+          if (!task.done) task,
+      ],
       CalendarTaskList.today => [
         for (final item in tasks?.today ?? const <TaskItem>[]) of(item),
       ],
@@ -337,12 +349,26 @@ abstract final class _Grid {
       MediaQuery.textScalerOf(context).scale(row);
 }
 
+/// The day the first list is for, while it isn't today: the one Day shows.
+/// Week and Month show no one day, so the list stays Today.
+DateTime? _otherDay(CalendarMemory memory, DateTime today) =>
+    memory.view == CalendarView.day && !sameDay(memory.day, today)
+    ? memory.day
+    : null;
+
 /// Today, To plan and Done, one group of tabs, each with its count. While
 /// one has the keyboard, ← and → move between them, not the days.
 class _Tabs extends StatelessWidget {
-  const _Tabs({required this.memory, required this.counts});
+  const _Tabs({
+    required this.memory,
+    required this.otherDay,
+    required this.counts,
+  });
 
   final CalendarMemory memory;
+
+  /// Names the first tab, "Fri 1", while it isn't today.
+  final DateTime? otherDay;
   final Map<CalendarTaskList, int> counts;
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
@@ -382,13 +408,17 @@ class _Tabs extends StatelessWidget {
               builder: (context) {
                 final selected = memory.taskList == list;
                 final count = counts[list] ?? 0;
+                final label = switch (otherDay) {
+                  final day? when list == CalendarTaskList.today =>
+                    '${shortWeekday(day)} ${day.day}',
+                  _ => list.label,
+                };
                 return Semantics(
                   selected: selected,
                   inMutuallyExclusiveGroup: true,
                   child: CalendarTap(
                     key: ValueKey('calendar-list-${list.name}'),
-                    label:
-                        '${list.label}, $count ${count == 1 ? 'task' : 'tasks'}',
+                    label: '$label, $count ${count == 1 ? 'task' : 'tasks'}',
                     radius: AppRadii.pill,
                     hoverColor: palette.desk.hover,
                     onTap: () => memory.showTaskList(list),
@@ -411,7 +441,7 @@ class _Tabs extends StatelessWidget {
                           spacing: 6,
                           children: [
                             Text(
-                              list.label,
+                              label,
                               style: TextRole.control.inColor(
                                 selected
                                     ? palette.textPrimary
@@ -485,6 +515,7 @@ class _Groups extends StatefulWidget {
   const _Groups({
     super.key,
     required this.list,
+    required this.otherDay,
     required this.tasks,
     required this.board,
     required this.sidebar,
@@ -499,6 +530,9 @@ class _Groups extends StatefulWidget {
   final GlobalKey? washKey;
 
   final CalendarTaskList list;
+
+  /// The day the first list is for, while it isn't today.
+  final DateTime? otherDay;
   final List<AgendaTask> tasks;
   final TaskBoard? board;
   final CalendarSidebar sidebar;
@@ -563,7 +597,10 @@ class _GroupsState extends State<_Groups> {
               padding: EdgeInsets.symmetric(horizontal: side),
               child: Text(
                 switch (widget.list) {
-                  CalendarTaskList.today => 'No tasks for today',
+                  CalendarTaskList.today => switch (widget.otherDay) {
+                    final day? => 'No tasks for ${longDate(day)}',
+                    null => 'No tasks for today',
+                  },
                   CalendarTaskList.toPlan => 'Nothing to plan',
                   CalendarTaskList.done => 'No finished tasks',
                 },
@@ -603,6 +640,9 @@ class _GroupsState extends State<_Groups> {
               sidebar: widget.sidebar,
               today: widget.today,
               toPlan: widget.list == CalendarTaskList.toPlan,
+              dayNamed:
+                  widget.list == CalendarTaskList.today &&
+                  widget.otherDay != null,
             ),
       ],
     ];
@@ -769,6 +809,7 @@ class _TaskRow extends StatefulWidget {
     required this.sidebar,
     required this.today,
     required this.toPlan,
+    required this.dayNamed,
     this.wash = false,
   });
 
@@ -778,6 +819,9 @@ class _TaskRow extends StatefulWidget {
   final CalendarSidebar sidebar;
   final DateTime today;
   final bool toPlan;
+
+  /// The tab names the day the row is on, so the row leaves it out.
+  final bool dayNamed;
 
   @override
   State<_TaskRow> createState() => _TaskRowState();
@@ -810,13 +854,14 @@ class _TaskRowState extends State<_TaskRow> {
       final days = day.difference(today).inHours ~/ 24;
       final hour = region.minute(time.minute);
       final words = switch (days) {
+        _ when widget.dayNamed => hour,
         0 => hour,
         > 0 && < 7 => '${shortWeekday(day)} $hour',
         _ => '${dayAndMonth(day)} $hour',
       };
       return (words, calendarTimeStart(time).isBefore(now));
     }
-    if (task.day case final day?) {
+    if (task.day case final day? when !widget.dayNamed) {
       return (relativeDay(day, today), dateOf(day).isBefore(today));
     }
     return null;
@@ -1061,6 +1106,14 @@ class _AddTaskState extends State<_AddTask> {
     final description = _description.text;
     final time = _time;
     final repeat = _repeat;
+    final shown = _otherDay(widget.memory, widget.today);
+    final coming =
+        time == null &&
+            widget.memory.taskList == CalendarTaskList.today &&
+            shown != null &&
+            shown.isAfter(widget.today)
+        ? shown
+        : null;
     _words.clear();
     _description.clear();
     setState(() {
@@ -1072,19 +1125,25 @@ class _AddTaskState extends State<_AddTask> {
       words,
       noteId: _target,
       time: time,
+      day: coming,
       repeat: repeat,
       description: description,
     );
     if (id == null || !mounted) return;
     final inToday = _controller.openIn(null).any((item) => item.id == id);
-    if (inToday && widget.memory.taskList == CalendarTaskList.today) {
+    final on = time?.day ?? coming;
+    final listed = switch (_otherDay(widget.memory, widget.today)) {
+      final shown? => on != null && sameDay(on, shown),
+      null => inToday,
+    };
+    if (listed && widget.memory.taskList == CalendarTaskList.today) {
       widget.onAdded(id);
       return;
     }
-    Toast.show(context, switch (time) {
+    Toast.show(context, switch (on) {
       _ when inToday => 'Added to Today',
-      final time? =>
-        'Added for ${switch (relativeDay(time.day, widget.today)) {
+      final on? =>
+        'Added for ${switch (relativeDay(on, widget.today)) {
           final day && ('Today' || 'Tomorrow' || 'Yesterday') => day.toLowerCase(),
           final day => day,
         }}',

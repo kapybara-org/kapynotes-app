@@ -37,6 +37,7 @@ Widget harness(
   VoidCallback? onCancel,
   VoidCallback? onKeep,
   VoidCallback? onChooseMicrophone,
+  VoidCallback? onStop,
 }) => MaterialApp(
   theme: brightness == Brightness.dark ? KapyTheme.dark() : KapyTheme.light(),
   home: Scaffold(
@@ -47,7 +48,7 @@ Widget harness(
         onPause: () {},
         onResume: () {},
         onCancel: onCancel ?? () {},
-        onStop: () {},
+        onStop: onStop ?? () {},
         onKeep: onKeep ?? () {},
         onChooseMicrophone: onChooseMicrophone ?? () {},
       ),
@@ -181,7 +182,6 @@ void main() {
         // recording underneath has got to.
         expect(find.text('0:05'), findsOneWidget);
         expect(find.text('0:40'), findsNothing);
-        expect(find.byKey(const ValueKey('recording-stop')), findsNothing);
         expect(find.byKey(const ValueKey('recording-waveform')), findsNothing);
         expect(tester.takeException(), isNull);
         expect(
@@ -240,6 +240,84 @@ void main() {
       });
     }
 
+    for (final platform in [TargetPlatform.macOS, TargetPlatform.windows]) {
+      testWidgets('says why whole in a narrow pane on ${platform.name}', (
+        tester,
+      ) async {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        for (final width in [464.0, 480.0, 500.0, 520.0, 540.0, 564.0]) {
+          tester.view.physicalSize = Size(width, 200);
+          await tester.pumpWidget(
+            harness(session(silent: true, heldAt: const Duration(seconds: 5))),
+          );
+          await tester.pump(const Duration(milliseconds: 200));
+          expect(tester.takeException(), isNull, reason: '$width px');
+          expect(
+            tester
+                .renderObject<RenderParagraph>(find.text('No sound coming in'))
+                .didExceedMaxLines,
+            isFalse,
+            reason: 'cut short at $width px',
+          );
+        }
+      });
+    }
+
+    for (final width in [390.0, 320.0]) {
+      testWidgets('on a ${width.toInt()} px phone, the time keeps the live '
+          "bar's room before Stop", (tester) async {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+        tester.view.physicalSize = Size(width, 200);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(
+          harness(session(silent: true, heldAt: const Duration(seconds: 5))),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+
+        final time = tester.getRect(
+          find.byKey(const ValueKey('recording-elapsed')),
+        );
+        final stop = tester.getRect(
+          find.byKey(const ValueKey('recording-stop')),
+        );
+        expect(stop.left - time.right, closeTo(8, 0.01));
+      });
+    }
+
+    for (final width in [600.0, 320.0]) {
+      testWidgets('one press where Stop was stops it, held or not, at '
+          '${width.toInt()} px', (tester) async {
+        tester.view.physicalSize = Size(width, 200);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final chosen = <String>[];
+        Widget bar(Duration? heldAt) => harness(
+          session(
+            elapsed: const Duration(seconds: 5),
+            silent: true,
+            heldAt: heldAt,
+          ),
+          onStop: () => chosen.add('stop'),
+          onKeep: () => chosen.add('keep'),
+        );
+
+        await tester.pumpWidget(bar(null));
+        final stop = tester.getCenter(
+          find.byKey(const ValueKey('recording-stop')),
+        );
+        await tester.pumpWidget(bar(const Duration(seconds: 5)));
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(tester.takeException(), isNull);
+
+        await tester.tapAt(stop);
+        expect(chosen, ['stop']);
+      });
+    }
+
     testWidgets('says the same while held, however long the silence', (
       tester,
     ) async {
@@ -285,8 +363,8 @@ void main() {
       final discard = tester.getCenter(find.text('Discard'));
       final settings = tester.getCenter(find.text('Open Settings'));
       final keep = tester.getCenter(find.text('Keep recording'));
-      expect(settings.dy, discard.dy);
-      expect(keep.dy, discard.dy);
+      expect(settings.dy, closeTo(discard.dy, 0.01));
+      expect(keep.dy, closeTo(discard.dy, 0.01));
       expect(discard.dx, lessThan(settings.dx));
       expect(settings.dx, lessThan(keep.dx));
     });
