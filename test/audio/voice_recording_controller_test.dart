@@ -91,8 +91,8 @@ class FakeVoiceRecorder implements VoiceRecorderBackend {
   Future<void> start(String path) async {
     startedAt = path;
     toldAtStart = inAppSound.recording.value;
-    if (writesFile) await File(path).writeAsBytes(bytes ?? _fixture());
     await startGate?.future;
+    if (writesFile) await File(path).writeAsBytes(bytes ?? _fixture());
   }
 
   static List<int> _fixture() =>
