@@ -6,6 +6,7 @@ import '../../ai/talk/talk_hearing.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
+import '../editor/editor_context_menu.dart';
 import '../floating_glass.dart';
 import '../store_rating_scope.dart';
 import '../touch_sheet.dart';
@@ -374,6 +375,7 @@ class _RatingState extends State<_Rating> {
             controller: _comment,
             minLines: 2,
             maxLines: 4,
+            contextMenuBuilder: kapyTextFieldMenu,
             inputFormatters: [
               TextInputFormatter.withFunction(
                 (old, value) => value.text.length <= 1000 ? value : old,
