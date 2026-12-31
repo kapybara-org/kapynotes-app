@@ -1,38 +1,38 @@
-# One-off (KAPY-116): the Windows half of 1.41.0's release check, on the
+# One-off (KAPY-408, from KAPY-116): the Windows half of a release check, on the
 # release's own setup.exe. Started only by a push to its own branch; it ships
 # nothing and uses no secrets. Delete with the branch.
 #
-#  update:  1.39.2 installed and recording a voice note; the update to the
-#           new version while it records. REAL_UPDATE=1 (release day, after
-#           publishing) clicks 1.39.2's own "Update to … and restart";
-#           empty starts the new setup.exe the way that click does.
-#  features: 1.42.0's new parts, once each (features.ps1); meeting also records
-#           a meeting by hand from quick find and the tray (byhand.ps1).
-#  meeting: the new version installed fresh; the speech model through
-#           Settings › Voice; a stand-in call noticed, asked, recorded,
-#           stopped by itself, written with both sides' words, played.
-# NEW comes from RUN_ID's ARTIFACT (windows for a release run,
-# windows-installer-unsigned for Desktop CI). KAPY-299's sound devices and
-# call tools come from TOOLS_REF (the release tag on the day).
-name: Windows release check 1.40
+#  update:   the last public version installed and recording a voice note; the
+#            update while it records. REAL_UPDATE '1' (after publishing) clicks its
+#            own "Update to ... and restart"; '' starts the new setup.exe the
+#            way that click does. The icon's pictures before and after.
+#  meeting:  the new version fresh: the speech model, a stand-in call noticed,
+#            recorded and written; by hand from quick find (byhand.ps1); a
+#            meeting that hears nothing (silent.ps1).
+#  features: the version's new parts, once each (features.ps1).
+#
+# For the next version change only env, the matrix and features.ps1. ARTIFACT
+# is windows for a release run, windows-installer-unsigned for Desktop CI.
+# TOOLS_REF is the release tag's commit.
+name: Windows release check
 
 on:
   push:
     branches:
-      - kapy116/win-check-142
+      - kapy408/win-check
 
 permissions:
   actions: read
   contents: read
 
 env:
-  OLD_URL: https://dl.kapynotes.com/downloads/KapyNotes-1.41.0-setup.exe
-  RUN_ID: '52721501794'
+  OLD_URL: https://dl.kapynotes.com/downloads/KapyNotes-1.42.0-setup.exe
+  RUN_ID: '52878131898'
   ARTIFACT: windows
-  TOOLS_REF: 1244652753f0974945cf33a4a44fd67b2d15b638
-  NEW_VERSION: 1.42.0.120
-  OLD_VERSION: 1.41.0.119
-  REAL_UPDATE: '1'
+  TOOLS_REF: 1f9327faade40487e306db75c803b8498a354141
+  NEW_VERSION: 1.43.0.122
+  OLD_VERSION: 1.42.0.120
+  REAL_UPDATE: ''
 
 jobs:
   check:
@@ -41,6 +41,8 @@ jobs:
       matrix:
         include:
           - { part: update, app: new }
+          - { part: meeting, app: new }
+          - { part: features, app: new }
     runs-on: windows-latest
     timeout-minutes: 75
     steps:
@@ -85,7 +87,7 @@ jobs:
         timeout-minutes: 25
         run: |
           $real = @{}; if ($env:REAL_UPDATE) { $real.Real = $true }
-          .\ci\kapy116\win\update.ps1 -Old "$env:RUNNER_TEMP\old-setup.exe" -New $env:NEW_SETUP -Audio "$env:RUNNER_TEMP\mcheck\Release\kapyaudio.exe" -Out "$env:GITHUB_WORKSPACE\out" -NewVersion $env:NEW_VERSION @real
+          .\ci\kapy408\win\update.ps1 -Old "$env:RUNNER_TEMP\old-setup.exe" -New $env:NEW_SETUP -Audio "$env:RUNNER_TEMP\mcheck\Release\kapyaudio.exe" -Out "$env:GITHUB_WORKSPACE\out" -NewVersion $env:NEW_VERSION @real
       - name: Install the new version
         if: matrix.part == 'meeting' || matrix.part == 'features' || matrix.part == 'meeting-old' || matrix.part == 'vanish'
         shell: pwsh
@@ -101,7 +103,7 @@ jobs:
           $old = '${{ matrix.part }}' -eq 'meeting-old' -or '${{ matrix.app }}' -eq 'old'
           $setup = if ($old) { "$env:RUNNER_TEMP\old-setup.exe" } else { $env:NEW_SETUP }
           $want = if ($old) { $env:OLD_VERSION } else { $env:NEW_VERSION }
-          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$env:GITHUB_WORKSPACE\out\install.log" -PassThru
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=desktopicon', "/LOG=$env:GITHUB_WORKSPACE\out\install.log" -PassThru
           $p.WaitForExit(300000) | Out-Null
           "installer exit $($p.ExitCode)"
           Start-Sleep 15
@@ -118,12 +120,12 @@ jobs:
         env:
           KAPY_OLD: ${{ (matrix.part == 'meeting-old' || matrix.app == 'old') && '1' || '' }}
           KAPY_VANISH: ${{ matrix.part == 'vanish' && '1' || '' }}
-        run: .\ci\kapy116\win\meeting.ps1 -Bin "$env:RUNNER_TEMP\mcheck\Release" -Out "$env:GITHUB_WORKSPACE\out"
-      - name: 1.42.0's new parts
+        run: .\ci\kapy408\win\meeting.ps1 -Bin "$env:RUNNER_TEMP\mcheck\Release" -Out "$env:GITHUB_WORKSPACE\out"
+      - name: The version's new parts
         if: matrix.part == 'features'
         shell: powershell
         timeout-minutes: 20
-        run: .\ci\kapy116\win\features.ps1 -Out "$env:GITHUB_WORKSPACE\out"
+        run: .\ci\kapy408\win\features.ps1 -Out "$env:GITHUB_WORKSPACE\out"
       - name: Crash evidence
         if: always() && matrix.part != 'features'
         shell: pwsh
@@ -152,6 +154,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: win-142-${{ matrix.part }}-${{ matrix.app }}${{ matrix.n }}
+          name: win-143-${{ matrix.part }}-${{ matrix.app }}${{ matrix.n }}
           path: out
           retention-days: 5

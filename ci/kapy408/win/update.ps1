@@ -1,4 +1,4 @@
-# KAPY-116 one-off: a voice note recording in the old version while it
+﻿# KAPY-116 one-off: a voice note recording in the old version while it
 # updates to the new one, on a GitHub Windows runner. Windows PowerShell 5.1.
 #
 #   update.ps1 -Old <old setup.exe> -New <new setup.exe> -Audio <kapyaudio.exe> -Out <dir> [-Real]
@@ -23,6 +23,7 @@ param(
 )
 $ErrorActionPreference = 'Continue'
 . (Join-Path $PSScriptRoot 'ui.ps1')
+. (Join-Path $PSScriptRoot 'icons.ps1')
 Add-Type -AssemblyName System.Speech
 
 Note "old: $Old $((Get-Item $Old).VersionInfo.ProductVersion)"
@@ -38,7 +39,7 @@ $speech.Speak(('This voice note is recorded while Kapy Notes updates itself. It 
 $speech.SetOutputToNull(); $speech.Dispose()
 
 Note '==> the old version, installed (its installer starts it)'
-Install $Old old | Out-Null
+Install $Old old @('/TASKS=desktopicon') | Out-Null
 $h = Wait-Window 90
 if ($h -eq [IntPtr]::Zero) { Note 'not started by the installer; starting it'; Start-Process $AppExe; $h = Wait-Window 90 }
 Result ($h -ne [IntPtr]::Zero) "old version up with its window: $([KScreen]::Describe($h)), version $(Version-Of $AppExe)"
@@ -54,6 +55,7 @@ Keys 'Kept over the update'
 Start-Sleep 1
 Keys '{ENTER}'
 Shot '1-old-note'
+Icon-Shots 'old'
 
 Note '==> a voice note, with a voice on the microphone'
 $voice = Start-Process $Audio -ArgumentList 'wav', "`"$wav`"", $env:KAPY_ROOM_OUT -PassThru -WindowStyle Hidden
@@ -144,6 +146,7 @@ if ($play) {
   if ($heard) { Result ($heard.While -gt -50 -and $heard.While -gt $heard.Before + 10) "Play on the voice note plays it: peak $($heard.While) dB, $($heard.Before) dB before" }
   else { Info 'no cable to listen on: Play pressed, not measured'; Shot '5-playing' }
 } else { Dump 'no play'; Result $false 'no Play on the voice note after the update' }
+Icon-Shots 'updated'
 Get-Process kapy_notes -ErrorAction SilentlyContinue | Stop-Process -Force
 $failed = @(Get-Content $script:Results | Where-Object { $_ -like 'FAIL*' }).Count
 Note "== $failed failed"

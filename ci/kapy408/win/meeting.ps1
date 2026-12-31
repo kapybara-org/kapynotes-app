@@ -1,4 +1,4 @@
-# KAPY-116 one-off: one meeting recorded by the installed app, as a person
+﻿# KAPY-116 one-off: one meeting recorded by the installed app, as a person
 # meets it, on a GitHub Windows runner. Windows PowerShell 5.1. Needs
 # KAPY-299's sound devices (sound.ps1) and check tools (Call.exe), and ffmpeg.
 #
@@ -22,6 +22,7 @@ param(
 )
 $ErrorActionPreference = 'Continue'
 . (Join-Path $PSScriptRoot 'ui.ps1')
+. (Join-Path $PSScriptRoot 'icons.ps1')
 Add-Type -AssemblyName System.Speech
 
 function Control { [KScreen]::Find($ControlClass, [uint32]$script:AppPid) }
@@ -154,9 +155,9 @@ $first = Find-Name @('Copy the line and record', 'Record') 2 $ControlClass
 if ($first) { Note "a second step after Record: '$($first.Name)'"; Click-Name @($first.Name) 2 $ControlClass | Out-Null }
 [KScreen]::SetCursorPos(200, 500) | Out-Null
 Start-Sleep 6
-$saysRecording = Control-Says
+$saysRecording = Live-Says
 Shot '6-recording'
-Result ($saysRecording -match 'Recording|\d:\d\d') "recording: the control says $saysRecording"
+Result ($saysRecording -match 'Recording|\d:\d\d') "recording: the app says $saysRecording"
 
 # The call ends by itself.
 $call.WaitForExit(); $othersP.WaitForExit(); $roomP.WaitForExit()
@@ -171,7 +172,7 @@ while (((Get-Date) - $ended).TotalSeconds -lt 30) {
 }
 Shot '7-stopped'
 Result ($null -ne $stopped) $(if ($stopped) { 'stopped by itself {0:0.0} s after the call ended: {1}' -f ($stopped - $ended).TotalSeconds, $last } else { "still recording 30 s after the call ended: $last" })
-if (-not $stopped) { Click-Name @('Stop') 3 $ControlClass | Out-Null; Start-Sleep 3 }
+if (-not $stopped) { if (-not (Click-Name @('Stop') 3 $ControlClass)) { Click-Name @('Stop recording') 3 | Out-Null }; Start-Sleep 3 }
 
 # Written: "Writing", then "ready" with Open. A recording that couldn't be
 # written down says "kept in a note" with Open instead: opened at once.
@@ -279,8 +280,9 @@ if ($env:KAPY_VANISH) {
 function Alive([string] $why) {
   $p = Get-Process -Id $script:AppPid -ErrorAction SilentlyContinue
   $all = @(Get-Process kapy_notes -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
-  $up = [bool]($p -and -not $p.HasExited)
-  Info ("process {0} {1}: {2} (kapy_notes pids now: {3})" -f $script:AppPid, $why, $(if ($up) { 'alive' } else { 'GONE' }), $(if ($all) { $all -join ', ' } else { 'none' }))
+  $seen = (Win) -ne [IntPtr]::Zero
+  $up = [bool]($p -and -not $p.HasExited) -and $seen
+  Info ("process {0} {1}: {2} (kapy_notes pids now: {3})" -f $script:AppPid, $why, $(if ($up) { 'alive, window visible' } elseif ($seen) { 'GONE' } else { 'NO WINDOW' }), $(if ($all) { $all -join ', ' } else { 'none' }))
   return $up
 }
 Note '==> the app after Play, ESC while it plays, and Ctrl+K'
@@ -309,7 +311,7 @@ if ($step) {
   Start-Sleep 8; Skip-Welcome; Place-Window; Start-Sleep 2
 }
 
-if ($env:KAPY_OLD) { Info 'by-hand recording: not in 1.41.0; left out' } else { . (Join-Path $PSScriptRoot 'byhand.ps1') }
+if ($env:KAPY_OLD) { Info 'by-hand recording: not in 1.41.0; left out' } else { . (Join-Path $PSScriptRoot 'byhand.ps1'); . (Join-Path $PSScriptRoot 'silent.ps1') }
 
 Get-Process kapy_notes -ErrorAction SilentlyContinue | Stop-Process -Force
 $failed = @(Get-Content $script:Results | Where-Object { $_ -like 'FAIL*' }).Count

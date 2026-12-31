@@ -1,4 +1,4 @@
-# KAPY-116 one-off: window, screen and screen-reader helpers for the Windows
+﻿# KAPY-116 one-off: window, screen and screen-reader helpers for the Windows
 # release check. Windows PowerShell 5.1 (UI Automation and MSAA need .NET
 # Framework). Dot-source it; set $Out first.
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
@@ -212,9 +212,9 @@ function Copies { @(Get-Process kapy_notes -ErrorAction SilentlyContinue) }
 function Version-Of([string] $exe) { $v = (Get-Item $exe -ErrorAction SilentlyContinue).VersionInfo; if ($v) { '{0}.{1}.{2}.{3}' -f $v.FileMajorPart, $v.FileMinorPart, $v.FileBuildPart, $v.FilePrivatePart } }
 $AppExe = Join-Path $env:LOCALAPPDATA 'Programs\Kapy Notes\kapy_notes.exe'
 $Support = Join-Path $env:APPDATA 'com.kapybara\Kapy Notes'
-function Install([string] $exe, [string] $log) {
+function Install([string] $exe, [string] $log, [string[]] $more = @()) {
   $t = Get-Date
-  $p = Start-Process $exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$(Join-Path $Out "$log.log")" -PassThru
+  $p = Start-Process $exe -ArgumentList (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$(Join-Path $Out "$log.log")") + $more) -PassThru
   if (-not $p.WaitForExit(300000)) { Note "installer still running after 300 s" }
   Note "installer $(Split-Path $exe -Leaf) exit $($p.ExitCode) after $([int]((Get-Date) - $t).TotalSeconds) s"
   return $p.ExitCode
@@ -262,3 +262,9 @@ function Play-And-Listen($node, [string] $name) {
   Receive-Job $job -Wait | Out-Null
   [pscustomobject]@{ Before = (Peak $before); While = (Peak $while) }
 }
+
+# The recording under way as the page shows it: its time chip, "Recording,
+# 0:12. Off the record" or "Off the record, 0:12. Resume". Since 1.43.0 the
+# control steps aside for it while Kapy Notes is in front.
+function Page-Says { @(Says | Where-Object { $_ -match '^(Recording|Off the record), \d+:\d\d' }) -join ' | ' }
+function Live-Says { @((Control-Says), (Page-Says) | Where-Object { $_ }) -join ' | ' }

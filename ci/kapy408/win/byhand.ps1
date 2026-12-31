@@ -1,4 +1,4 @@
-# KAPY-116 one-off, dot-sourced by meeting.ps1 after the call (the speech
+﻿# KAPY-116 one-off, dot-sourced by meeting.ps1 after the call (the speech
 # model is down, the app is up): 1.42.0's Record meeting by hand, no call
 # running. Once from quick find (Ctrl+K): Record meeting, Off the record,
 # Resume recording, Stop recording, with a sentence said while off the record
@@ -24,7 +24,8 @@ function Quick([string] $command) {
   else { Dump ("quick find " + $command); Keys '{ENTER}'; Note "quick find: no row named '$command'; Enter" }
   Start-Sleep 2
 }
-function Ctl { Control-Says }
+# Asked of the page first, then of the control: see Live-Says.
+function Ctl { Live-Says }
 function Wait-Says([string] $pattern, [double] $seconds = 8) {
   $t = Get-Date
   while (((Get-Date) - $t).TotalSeconds -lt $seconds) { $s = Ctl; if ($s -match $pattern) { return $s }; Start-Sleep -Milliseconds 300 }
@@ -71,7 +72,7 @@ function Latest-Meeting { Get-ChildItem (Join-Path $Support 'meetings') -Directo
 function Read-Note([string] $tag, [double] $sound, [string[]] $said, [string] $unsaid) {
   $open = $null; $last = ''; $t = Get-Date
   while (((Get-Date) - $t).TotalMinutes -lt 6) {
-    $now = Ctl; if ($now -ne $last) { Note "control: $now"; $last = $now }
+    $now = Control-Says; if ($now -ne $last) { Note "control: $now"; $last = $now }
     if ($now -match 'ready|written|kept') { $open = Find-Name @('Open') 1 $ControlClass; if ($open) { break } }
     Start-Sleep -Milliseconds 400
   }
@@ -124,11 +125,11 @@ while ((Get-Date) -lt $t0.AddSeconds(19)) { Start-Sleep -Milliseconds 200 }
 Quick 'Off the record'
 $off = Wait-Says 'Off the record' 8; $offAt = Get-Date
 Shot 'h2-off'
-Result ([bool]$off) "quick find > Off the record: the control says $off"
+Result ([bool]$off) "quick find > Off the record: the app says $off"
 while ((Get-Date) -lt $t0.AddSeconds(33)) { Start-Sleep -Milliseconds 200 }
 Quick 'Resume recording'
 $back = Wait-Says 'Recording, ' 8; $onAt = Get-Date
-Result ([bool]$back) "quick find > Resume recording: the control says $back"
+Result ([bool]$back) "quick find > Resume recording: the app says $back"
 $sp.WaitForExit(); $rp.WaitForExit()
 Quick 'Stop recording'
 $stopAt = Get-Date
@@ -138,7 +139,7 @@ Info ("by hand: {0:0} s from Record to Stop, {1:0} s of them off the record" -f 
 Read-Note 'byhand-quickfind' $on $hand $secret
 
 Note '==> 4. Record a meeting by hand, from the tray icon''s menu'
-[KScreen]::Front((Win)) | Out-Null; Keys '{ESC}'; Start-Sleep 1
+[KScreen]::Front((Win)) | Out-Null; Keys '{ESC}'; Start-Sleep 1; Promote-Tray
 if (Tray 'Record meeting') {
   $r0 = Get-Date; $rec = Wait-Says 'Recording|\d:\d\d' 10
   Result ([bool]$rec) "tray > Record meeting starts a recording: $rec"
@@ -147,10 +148,10 @@ if (Tray 'Record meeting') {
   $rp = Start-Process (Join-Path $Bin 'Call.exe') -ArgumentList '16', $ts, 'room', ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + 500) -PassThru -WindowStyle Hidden
   $sp.WaitForExit(); $rp.WaitForExit()
   $o = Tray 'Off the record'; $off = Wait-Says 'Off the record' 8; $offAt = Get-Date
-  Result ($o -and [bool]$off) "tray > Off the record: the control says $off"
+  Result ($o -and [bool]$off) "tray > Off the record: the app says $off"
   Start-Sleep 10
   $b = Tray 'Resume recording'; $back = Wait-Says 'Recording, ' 8; $onAt = Get-Date
-  Result ($b -and [bool]$back) "tray > Resume recording: the control says $back"
+  Result ($b -and [bool]$back) "tray > Resume recording: the app says $back"
   Start-Sleep 10
   $s = Tray 'Stop recording'; $stopAt = Get-Date
   Result $s 'tray > Stop recording pressed'
