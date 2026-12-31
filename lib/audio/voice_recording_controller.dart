@@ -200,11 +200,14 @@ class VoiceRecordingController extends ChangeNotifier {
   bool _disposed = false;
   Future<bool>? _finishing;
 
-  /// The last stop left a recording that had sound and ran long enough to
-  /// keep, because its file was not ready. The file and its marker stay, so
-  /// the next launch can try again. Whoever pressed Stop must not be told
-  /// the note was saved.
+  /// The last stop left a recording worth keeping, because its file was not
+  /// closed. The file and its marker stay, so the next launch can try again.
+  /// Whoever pressed Stop must not be told the note was saved.
   bool get leftUnread => _leftUnread;
+
+  /// What Stop is told when the note could not be read yet.
+  static const leftUnreadSentence =
+      'This recording isn’t saved yet. Kapy Notes will try again the next time you open it.';
   bool _leftUnread = false;
 
   /// A [start] still under way, which the next one waits for: one discarded
@@ -641,9 +644,10 @@ class VoiceRecordingController extends ChangeNotifier {
   /// keeping: a mis-tap, or, with [discardSilent], a microphone that never
   /// gave a sound. Does not deliver it anywhere; see [finishRecordingAndFlush].
   ///
-  /// A recording that had sound and ran longer than a second is never deleted
-  /// because its file was not ready. [leftUnread] is set, and the file and
-  /// its marker stay so the next launch can try again.
+  /// A recording worth keeping is never deleted because its file was not
+  /// closed. [leftUnread] is set, and the file and its marker stay so the
+  /// next launch can try again. A quiet recording is worth keeping unless
+  /// [discardSilent] is set; a mis-tap is not.
   Future<VoiceRecordingResult?> stop({bool discardSilent = false}) async {
     final session = _session;
     if (session == null) return null;
@@ -651,8 +655,10 @@ class VoiceRecordingController extends ChangeNotifier {
 
     // Captured before teardown stops the clock. A level stream that never
     // arrived is not silence: the recording is kept, as it always has been.
+    // A quiet one is thrown away only when the person pressed Stop.
     final elapsed = _clock.elapsed;
-    final worthKeeping = elapsed >= minimumKept && !_neverHeard;
+    final worthKeeping =
+        elapsed >= minimumKept && !(discardSilent && _neverHeard);
 
     await _teardown();
     final path = _path;
@@ -717,12 +723,16 @@ class VoiceRecordingController extends ChangeNotifier {
     );
   }
 
-  /// The file's bytes once it exists, is not empty, and its duration can be
-  /// read, or null when [fileReadyLimit] runs out first.
+  /// The file's bytes once it has been closed, or null when [fileReadyLimit]
+  /// runs out with no `moov` box.
+  ///
+  /// A `moov` box is written only when the file is closed. Its length may
+  /// still be unreadable; that is a finished file, and waiting will not grow
+  /// a header that is already there, so it is returned at once. No `moov`
+  /// means the file is still being written.
   ///
   /// Read again only when the length changes, so a file still being written
-  /// is not copied into memory on every poll. A file that is already closed
-  /// returns on the first read.
+  /// is not copied into memory on every poll.
   Future<Uint8List?> _bytesWhenReady(File file) async {
     final deadline = clock.now().add(fileReadyLimit);
     var seen = -1;
@@ -733,7 +743,7 @@ class VoiceRecordingController extends ChangeNotifier {
           if (length > 0 && length != seen) {
             seen = length;
             final bytes = await file.readAsBytes();
-            if (bytes.isNotEmpty && mp4DurationMs(bytes) != null) return bytes;
+            if (bytes.isNotEmpty && mp4HasMoov(bytes)) return bytes;
           }
         }
       } catch (_) {

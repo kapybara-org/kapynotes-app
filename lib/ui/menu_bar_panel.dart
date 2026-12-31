@@ -128,6 +128,10 @@ final class _SilentMicrophone extends _Notice {
   const _SilentMicrophone();
 }
 
+final class _LeftUnread extends _Notice {
+  const _LeftUnread();
+}
+
 final class _NoSoundSettings extends _Notice {
   const _NoSoundSettings();
 }
@@ -481,8 +485,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
     if (silent) {
       _say(const _SilentMicrophone());
     } else if (widget.recording?.leftUnread ?? false) {
-      // Nothing was kept, so this must not say the note was saved.
-      _say(null);
+      _say(const _LeftUnread());
     } else {
       _say(_Saved(id));
     }
@@ -1050,6 +1053,10 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
         children: [
           Text('Nothing saved: the microphone was silent', style: style),
         ],
+      ),
+      _LeftUnread() => Text(
+        VoiceRecordingController.leftUnreadSentence,
+        style: style,
       ),
       _NoSoundSettings() => _Hint(
         children: [

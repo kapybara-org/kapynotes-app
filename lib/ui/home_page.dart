@@ -2434,8 +2434,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         } else if (silent) {
           progress.error('Nothing saved: the microphone was silent');
         } else if (recording.leftUnread) {
-          // Nothing was kept. "Recording stopped" would say that it was.
-          progress.dismiss();
+          progress.error(VoiceRecordingController.leftUnreadSentence);
         } else {
           progress.success('Recording stopped');
         }
