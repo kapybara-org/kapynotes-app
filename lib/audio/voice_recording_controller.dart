@@ -143,7 +143,7 @@ class VoiceRecordingController extends ChangeNotifier {
   /// The Mac recorder can return a path whose file is still being closed.
   /// Judging or deleting it in that gap is how a voice note with sound is
   /// lost. A file that is already closed is read at once; this is only the
-  /// limit.
+  /// limit. A silence the person discarded, and a mis-tap, do not wait.
   final Duration fileReadyLimit;
 
   final VoiceRecorderBackend _recorder;
@@ -648,6 +648,11 @@ class VoiceRecordingController extends ChangeNotifier {
   /// closed. [leftUnread] is set, and the file and its marker stay so the
   /// next launch can try again. A quiet recording is worth keeping unless
   /// [discardSilent] is set; a mis-tap is not.
+  ///
+  /// A silence the person discarded is deleted as soon as the recorder's
+  /// stop returns: there is nothing to wait for, and waiting would only hold
+  /// the bar. A mis-tap looks at the file once, in case it is already closed
+  /// with a length worth keeping, and does not wait out [fileReadyLimit].
   Future<VoiceRecordingResult?> stop({bool discardSilent = false}) async {
     final session = _session;
     if (session == null) return null;
@@ -657,8 +662,9 @@ class VoiceRecordingController extends ChangeNotifier {
     // arrived is not silence: the recording is kept, as it always has been.
     // A quiet one is thrown away only when the person pressed Stop.
     final elapsed = _clock.elapsed;
-    final worthKeeping =
-        elapsed >= minimumKept && !(discardSilent && _neverHeard);
+    final silentDiscard = discardSilent && _neverHeard;
+    final misTap = elapsed < minimumKept;
+    final worthKeeping = !misTap && !silentDiscard;
 
     await _teardown();
     final path = _path;
@@ -681,7 +687,12 @@ class VoiceRecordingController extends ChangeNotifier {
     }
 
     final file = File(written ?? path);
-    final ready = await _bytesWhenReady(file);
+    if (silentDiscard) {
+      await _delete(file);
+      await _delete(_markerFor(path));
+      return null;
+    }
+    final ready = misTap ? await _bytesOnce(file) : await _bytesWhenReady(file);
     if (ready == null) {
       if (worthKeeping) {
         _leftUnread = true;
@@ -693,10 +704,6 @@ class VoiceRecordingController extends ChangeNotifier {
     }
 
     await _delete(_markerFor(path));
-    if (discardSilent && _neverHeard) {
-      await _delete(file);
-      return null;
-    }
     if (ready.isEmpty) {
       await _delete(file);
       return null;
@@ -718,6 +725,20 @@ class VoiceRecordingController extends ChangeNotifier {
       duration: duration,
       peaks: bucketPeaks(_samples),
     );
+  }
+
+  /// One read, for a mis-tap. A `moov` box means the file is already closed;
+  /// without one it is still being written, and a mis-tap does not wait.
+  Future<Uint8List?> _bytesOnce(File file) async {
+    try {
+      if (!await file.exists()) return null;
+      if (await file.length() == 0) return null;
+      final bytes = await file.readAsBytes();
+      if (bytes.isNotEmpty && mp4HasMoov(bytes)) return bytes;
+    } catch (_) {
+      // Gone, or still being written. A mis-tap does not try again.
+    }
+    return null;
   }
 
   /// The file's bytes once it has been closed, or null when [fileReadyLimit]

@@ -260,6 +260,9 @@ void main() {
 
     test('a file that appears after Stop is kept', () async {
       await controller.start(noteId: 'n1');
+      // Past a second, so this is a recording worth keeping. A mis-tap does
+      // not wait for a file that is still being closed.
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
       final path = recorder.startedAt!;
       await File(path).delete();
       finishLate(path, tone);
@@ -274,6 +277,7 @@ void main() {
 
     test('a file that is empty at first is kept once it has bytes', () async {
       await controller.start(noteId: 'n1');
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
       final path = recorder.startedAt!;
       await File(path).writeAsBytes([]);
       finishLate(path, tone);
@@ -287,6 +291,7 @@ void main() {
 
     test('a length that cannot be read at first is read once it can', () async {
       await controller.start(noteId: 'n1');
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
       final path = recorder.startedAt!;
       await File(path).writeAsBytes([1, 2, 3, 4, 5]);
       finishLate(path, tone);
@@ -294,7 +299,7 @@ void main() {
       final result = await controller.stop();
 
       expect(result, isNotNull);
-      // The timer never reached a second. Only the finished file says five.
+      // The timer ran just over a second. Only the finished file says five.
       expect(result!.duration.inMilliseconds, closeTo(5000, 200));
     });
 
@@ -556,6 +561,40 @@ void main() {
       expect(delivered, 0);
       expect(await File(path).exists(), isFalse);
       expect(controller.session, isNull);
+    });
+
+    test('a silent Stop answers without a file, inside a second', () async {
+      // The menu bar's recorder fake writes no file. A person who pressed
+      // Stop on a silent microphone must not wait out the file limit.
+      final own = FakeVoiceRecorder(writesFile: false);
+      final slow = VoiceRecordingController(
+        recorder: own,
+        tempDirectory: temp,
+        fileReadyLimit: const Duration(seconds: 5),
+      );
+      try {
+        await slow.start(noteId: 'n1');
+        own.amplitudes.add(silence);
+        await pumpEventQueue();
+        await Future<void>.delayed(const Duration(milliseconds: 1100));
+        final path = own.startedAt!;
+        final marker = File(path.replaceFirst(RegExp(r'\.m4a$'), '.json'));
+        expect(marker.existsSync(), isTrue);
+        expect(File(path).existsSync(), isFalse);
+
+        final started = DateTime.now();
+        final answered = await slow.finishRecordingAndFlush(
+          discardSilent: true,
+        );
+        final waited = DateTime.now().difference(started);
+
+        expect(answered, isTrue);
+        expect(slow.leftUnread, isFalse);
+        expect(marker.existsSync(), isFalse);
+        expect(waited, lessThan(const Duration(seconds: 1)));
+      } finally {
+        slow.dispose();
+      }
     });
 
     test('nor is one whose only noise is a step or two of dither', () async {
