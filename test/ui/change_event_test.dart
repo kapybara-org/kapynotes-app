@@ -853,7 +853,7 @@ void main() {
     }, variant: onMac);
 
     testWidgets('a resize waits at its new length, faded, and while it is '
-        'under way neither its edge nor Change starts', (tester) async {
+        'under way neither its edge, Change nor Delete starts', (tester) async {
       final source = await sourceOf(tester);
       writer.slow = Completer();
       await pumpCalendarPage(tester, source: source);
@@ -864,6 +864,7 @@ void main() {
       await tester.tap(meeting);
       await tester.pumpAndSettle();
       expect(key('calendar-details-change'), findsOneWidget);
+      expect(key('calendar-details-delete'), findsOneWidget);
       await dragBy(tester, edge, const Offset(0, 46));
 
       expect(writer.writes, hasLength(1));
@@ -874,6 +875,15 @@ void main() {
       expect(tester.getSize(meeting).height, greaterThan(height + 15));
       expect(edge, findsNothing);
       expect(key('calendar-details-change'), findsNothing);
+      expect(key('calendar-details-delete'), findsNothing);
+      await deleteCalendarEvent(
+        tester.element(meeting),
+        source,
+        shown(source, 'standup'),
+      );
+      await tester.pump();
+      expect(writer.writes, hasLength(1));
+      expect(meeting, findsOneWidget);
 
       writer.slow!.complete(
         const CalendarWriteResult(CalendarWriteOutcome.done, version: 'v2'),
@@ -881,6 +891,32 @@ void main() {
       await tester.pumpAndSettle();
       expect(faded(meeting), findsNothing);
       expect(key('calendar-details-change'), findsOneWidget);
+      expect(key('calendar-details-delete'), findsOneWidget);
+    }, variant: onMac);
+
+    testWidgets('a resize of one of a series asks which, waits at its new '
+        'length meanwhile, and the answer goes through', (tester) async {
+      final source = await sourceOf(tester);
+      await pumpCalendarPage(tester, source: source);
+      final weekly = shown(source, 'weekly');
+      final meeting = key('calendar-meeting-${weekly.key}');
+      final height = tester.getSize(meeting).height;
+      await dragBy(
+        tester,
+        key('calendar-meeting-edge-${weekly.key}'),
+        const Offset(0, 46),
+      );
+      expect(find.text('Change this one, or all of them?'), findsOneWidget);
+      expect(faded(meeting), findsOneWidget);
+      expect(tester.getSize(meeting).height, greaterThan(height + 15));
+      expect(key('calendar-meeting-was-${weekly.key}'), findsOneWidget);
+      expect(writer.writes, isEmpty);
+
+      await tester.tap(key('toast-action'));
+      await tester.pumpAndSettle();
+      expect(writer.writes, hasLength(1));
+      expect(writer.writes.single.$2!.start, weekly.start);
+      expect(writer.writes.single.$2!.end.isAfter(weekly.end), isTrue);
     }, variant: onMac);
 
     testWidgets('a write that fails puts the meeting back where its calendar '
@@ -1068,6 +1104,10 @@ void main() {
 
     final done = key('calendar-edit-done');
     final drawn = find.descendant(of: done, matching: find.byType(TextButton));
+    expect(
+      tester.getRect(guests).right,
+      moreOrLessEquals(tester.getRect(drawn).right, epsilon: 1),
+    );
     expect(tester.getSize(done).height, 44);
     expect(tester.getSize(drawn).height, 34);
     final shape = tester.widget<TextButton>(drawn).style!.shape!.resolve({});
@@ -1083,5 +1123,9 @@ void main() {
     await tester.pumpAndSettle();
     await edit('pair');
     expect(tester.widget<Text>(guests).data, 'Al and Bo');
+    expect(
+      tester.getRect(guests).right,
+      moreOrLessEquals(tester.getRect(drawn).right, epsilon: 1),
+    );
   });
 }

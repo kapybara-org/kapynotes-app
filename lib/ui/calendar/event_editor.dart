@@ -512,12 +512,15 @@ class _Guests extends StatelessWidget {
       )..layout(maxWidth: box.maxWidth);
       final fits = !painter.didExceedMaxLines;
       painter.dispose();
-      return Text(
-        fits || count < 2 ? names : '$count guests',
-        key: const ValueKey('calendar-edit-guests'),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: style,
+      return Align(
+        alignment: AlignmentDirectional.centerEnd,
+        child: Text(
+          fits || count < 2 ? names : '$count guests',
+          key: const ValueKey('calendar-edit-guests'),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: style,
+        ),
       );
     },
   );
