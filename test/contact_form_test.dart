@@ -195,14 +195,38 @@ void main() {
       expect(sent.toJson().containsKey('email'), isFalse);
       expect(sent.toJson()['message'], 'line\nbreak\ntoo');
       expect(
+        await sendContact(
+          write,
+          client: MockClient((_) async => http.Response('no', 401)),
+        ),
+        ContactOutcome.signedOut,
+      );
+      expect(
+        await sendContact(
+          write,
+          client: MockClient((_) async => http.Response('no', 400)),
+        ),
+        ContactOutcome.rejected,
+      );
+      expect(
         contactFromLine(_ada),
-        "From Ada. We'll reply to ada@example.com.",
+        "From Ada. We’ll reply to ada@example.com.",
       );
       expect(
         contactFromLine(
           const ContactPerson(email: 'ada@example.com', token: 't'),
         ),
-        "We'll reply to ada@example.com.",
+        "We’ll reply to ada@example.com.",
+      );
+      expect(
+        contactFromLine(
+          const ContactPerson(
+            email: 'a1b2c3d4e5@privaterelay.appleid.com',
+            name: 'Ada',
+            token: 't',
+          ),
+        ),
+        "From Ada. We’ll reply to a1b2c3d4e5@privaterelay.appleid.com.",
       );
     },
   );
@@ -218,20 +242,20 @@ void main() {
       expect(find.text('Bug report'), findsOneWidget);
       expect(
         find.text(
-          "Your app version and this device's system go along. Nothing else.",
+          "We’ll also get your app version and what kind of device you use.",
         ),
         findsOneWidget,
       );
 
       await tester.tap(find.byKey(const ValueKey('contact-send')));
       await tester.pump();
-      expect(_status(tester), "That email doesn't look right.");
+      expect(_status(tester), "That email doesn’t look right.");
       expect(held.calls, 0);
 
       await _type(tester, 'contact-email', 'not-an-email');
       await tester.tap(find.byKey(const ValueKey('contact-send')));
       await tester.pump();
-      expect(_status(tester), "That email doesn't look right.");
+      expect(_status(tester), "That email doesn’t look right.");
 
       await _type(tester, 'contact-email', 'ada@example.com');
       await tester.tap(find.byKey(const ValueKey('contact-send')));
@@ -248,7 +272,7 @@ void main() {
       await tester.pump();
       expect(
         _status(tester),
-        "That doesn't look right. Your message is still here.",
+        "That doesn’t look right. Your message is still here.",
       );
       expect(held.calls, 0);
       expect(find.text('The list\u0001jumps.'), findsOneWidget);
@@ -266,7 +290,7 @@ void main() {
     await _type(tester, 'contact-message', 'The list jumps.');
     await tester.tap(find.byKey(const ValueKey('contact-send')));
     await tester.pump();
-    expect(_status(tester), "You're offline. Your message is still here.");
+    expect(_status(tester), "You’re offline. Your message is still here.");
     expect(find.text('The list jumps.'), findsOneWidget);
     expect(held.write!.version, '1.2.3');
     expect(held.write!.email, 'ada@example.com');
@@ -283,13 +307,13 @@ void main() {
     await tester.pump();
     expect(
       _status(tester),
-      "That's a lot of messages. Try again in a while. Your message is still here.",
+      "That’s a lot of messages. Try again in a while. Your message is still here.",
     );
 
     held.outcome = ContactOutcome.sent;
     await tester.tap(find.byKey(const ValueKey('contact-send')));
     await tester.pump();
-    expect(_status(tester), "Sent. We'll write back.");
+    expect(_status(tester), "Sent. We’ll write back.");
     expect(find.text('The list jumps.'), findsNothing);
     expect(drafts.current, isNull);
   });
@@ -309,7 +333,7 @@ void main() {
       expect(find.byKey(const ValueKey('contact-name')), findsNothing);
       expect(find.byKey(const ValueKey('contact-from')), findsOneWidget);
       expect(
-        find.text("From Ada. We'll reply to ada@example.com."),
+        find.text("From Ada. We’ll reply to ada@example.com."),
         findsOneWidget,
       );
 
@@ -323,6 +347,91 @@ void main() {
       expect(held.write!.toJson().containsKey('name'), isFalse);
     },
   );
+
+  testWidgets(
+    'an ended sign-in asks for a name and email and keeps the message',
+    (tester) async {
+      final held = _Held()..outcome = ContactOutcome.signedOut;
+      await _pump(tester, held: held, person: _ada);
+      await _type(tester, 'contact-message', 'The list jumps.');
+      await tester.tap(find.byKey(const ValueKey('contact-send')));
+      await tester.pump();
+
+      expect(find.byKey(const ValueKey('contact-email')), findsOneWidget);
+      expect(find.byKey(const ValueKey('contact-name')), findsOneWidget);
+      expect(find.text('The list jumps.'), findsOneWidget);
+      expect(
+        _status(tester),
+        'Your sign-in has ended. Add your name and email. Your message is still here.',
+      );
+      expect(_status(tester), isNot(contains('doesn’t look right')));
+      expect(held.write!.token, 'session-token');
+      expect(held.write!.name, isNull);
+
+      await _type(tester, 'contact-email', 'ada@example.com');
+      await _type(tester, 'contact-name', 'Ada');
+      held.outcome = ContactOutcome.sent;
+      await tester.tap(find.byKey(const ValueKey('contact-send')));
+      await tester.pump();
+      expect(held.write!.token, isNull);
+      expect(held.write!.email, 'ada@example.com');
+      expect(held.write!.name, 'Ada');
+      expect(held.write!.message, 'The list jumps.');
+    },
+  );
+
+  testWidgets('a hidden Apple address is the address we reply to', (
+    tester,
+  ) async {
+    const apple = ContactPerson(
+      email: 'a1b2c3d4e5@privaterelay.appleid.com',
+      name: 'Ada',
+      token: 'apple-token',
+    );
+    await _pump(tester, held: _Held(), person: apple);
+    expect(
+      find.text(
+        'From Ada. We’ll reply to a1b2c3d4e5@privaterelay.appleid.com.',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('the topic, email, name and message share one inset', (
+    tester,
+  ) async {
+    Future<void> expectInset({
+      required TargetPlatform platform,
+      required Size size,
+    }) async {
+      await _pump(tester, held: _Held(), platform: platform, size: size);
+      await _type(tester, 'contact-email', 'ada@example.com');
+      await _type(tester, 'contact-name', 'Ada');
+      await _type(tester, 'contact-message', 'The list jumps.');
+      await tester.pump();
+
+      Offset insetOf(String text, Key box) {
+        return tester.getTopLeft(find.text(text)) -
+            tester.getTopLeft(find.byKey(box));
+      }
+
+      final topic = insetOf('Bug report', const ValueKey('contact-topic'));
+      for (final field in [
+        insetOf('ada@example.com', const ValueKey('contact-email')),
+        insetOf('Ada', const ValueKey('contact-name')),
+        insetOf('The list jumps.', const ValueKey('contact-message')),
+      ]) {
+        expect(field.dx, closeTo(topic.dx, 1));
+        expect(field.dy, closeTo(topic.dy, 1));
+      }
+    }
+
+    await expectInset(
+      platform: TargetPlatform.linux,
+      size: const Size(800, 720),
+    );
+    await expectInset(platform: TargetPlatform.iOS, size: const Size(390, 844));
+  });
 
   testWidgets(
     'closing keeps what was typed, and an early close keeps the saved letter',

@@ -46,6 +46,10 @@ Future<void> showContactForm(
 Future<String> _packageVersion() async =>
     (await PackageInfo.fromPlatform()).version;
 
+/// The same inset for the topic, email, name and message. A text field's
+/// outline adds its own gap, so the fields pass this and turn that gap off.
+const _letterInset = EdgeInsets.fromLTRB(12, 10, 12, 10);
+
 /// The letter. One action, Send. Closing keeps what was typed, unless it
 /// was sent, in which case the draft is already gone.
 class ContactForm extends StatefulWidget {
@@ -76,6 +80,11 @@ class _ContactFormState extends State<ContactForm> {
   final _email = TextEditingController();
   final _message = TextEditingController();
 
+  /// Who the letter is from. Starts as the signed-in person, and becomes
+  /// null when that sign-in has ended, so the form can ask for a name and
+  /// email without losing the message.
+  ContactPerson? _person;
+
   ContactTopic _topic = ContactTopic.bug;
   String _status = '';
   bool _statusIsFailure = false;
@@ -95,6 +104,7 @@ class _ContactFormState extends State<ContactForm> {
   @override
   void initState() {
     super.initState();
+    _person = widget.person;
     _name.addListener(_changed);
     _email.addListener(_changed);
     _message.addListener(_changed);
@@ -155,7 +165,7 @@ class _ContactFormState extends State<ContactForm> {
 
   Future<void> _pickTopic() async {
     final menu = (
-      heading: "What's this about?",
+      heading: "What’s this about?",
       groups: [
         [
           for (final topic in ContactTopic.values)
@@ -184,7 +194,7 @@ class _ContactFormState extends State<ContactForm> {
         : await showKapyMenuSheet(
             context,
             menu,
-            title: "What's this about?",
+            title: "What’s this about?",
             key: (value) => 'contact-topic-$value',
             useRootNavigator: true,
           );
@@ -194,19 +204,19 @@ class _ContactFormState extends State<ContactForm> {
   }
 
   String? _problem() {
-    final signedIn = widget.person != null;
+    final signedIn = _person != null;
     if (!signedIn) {
       if (!contactEmailOk(_email.text)) {
-        return "That email doesn't look right.";
+        return "That email doesn’t look right.";
       }
       if (_name.text.trim().isEmpty) return 'Add your name.';
       if (!contactNameOk(_name.text)) {
-        return "That doesn't look right. Your message is still here.";
+        return "That doesn’t look right. Your message is still here.";
       }
     }
     if (_message.text.trim().isEmpty) return 'Write your message.';
     if (!contactMessageOk(_message.text)) {
-      return "That doesn't look right. Your message is still here.";
+      return "That doesn’t look right. Your message is still here.";
     }
     return null;
   }
@@ -225,7 +235,7 @@ class _ContactFormState extends State<ContactForm> {
       _status = 'Sending…';
       _statusIsFailure = false;
     });
-    final person = widget.person;
+    final person = _person;
     final write = ContactWrite(
       topic: _topic.wire,
       message: _message.text,
@@ -246,6 +256,7 @@ class _ContactFormState extends State<ContactForm> {
     if (!mounted) return;
     setState(() {
       _sending = false;
+      if (outcome == ContactOutcome.signedOut) _person = null;
       _status = _said(outcome);
       _statusIsFailure = outcome != ContactOutcome.sent;
     });
@@ -262,15 +273,18 @@ class _ContactFormState extends State<ContactForm> {
   }
 
   String _said(ContactOutcome outcome) => switch (outcome) {
-    ContactOutcome.sent => "Sent. We'll write back.",
-    ContactOutcome.offline => "You're offline. Your message is still here.",
+    ContactOutcome.sent => "Sent. We’ll write back.",
+    ContactOutcome.offline => "You’re offline. Your message is still here.",
     ContactOutcome.missing =>
-      "Couldn't send that. Write to $contactAddress. Your message is still here.",
-    ContactOutcome.slow => "That's a lot of messages. Try again in a while. Your message is still here.",
+      "Couldn’t send that. Write to $contactAddress. Your message is still here.",
+    ContactOutcome.slow =>
+      "That’s a lot of messages. Try again in a while. Your message is still here.",
     ContactOutcome.rejected =>
-      "That doesn't look right. Your message is still here.",
+      "That doesn’t look right. Your message is still here.",
     ContactOutcome.unavailable =>
-      "Couldn't send that. Try again in a while. Your message is still here.",
+      "Couldn’t send that. Try again in a while. Your message is still here.",
+    ContactOutcome.signedOut =>
+      "Your sign-in has ended. Add your name and email. Your message is still here.",
   };
 
   @override
@@ -307,9 +321,9 @@ class _ContactFormState extends State<ContactForm> {
   }
 
   Widget _letter(CalcPalette palette, bool phone) {
-    final person = widget.person;
+    final person = _person;
     final fields = <Widget>[
-      _label(palette, "What's this about?"),
+      _label(palette, "What’s this about?"),
       const SizedBox(height: 6),
       _topicButton(palette, phone),
       if (person != null) ...[
@@ -335,6 +349,7 @@ class _ContactFormState extends State<ContactForm> {
           keyboardType: TextInputType.emailAddress,
           autofill: const [AutofillHints.email],
           textInputAction: TextInputAction.next,
+          inset: _letterInset,
         ),
         const SizedBox(height: 14),
         _label(palette, 'Name'),
@@ -346,6 +361,7 @@ class _ContactFormState extends State<ContactForm> {
           capitalization: TextCapitalization.words,
           autofill: const [AutofillHints.name],
           textInputAction: TextInputAction.next,
+          inset: _letterInset,
         ),
       ],
       const SizedBox(height: 14),
@@ -363,10 +379,11 @@ class _ContactFormState extends State<ContactForm> {
         keyboardType: TextInputType.multiline,
         textInputAction: TextInputAction.newline,
         capitalization: TextCapitalization.sentences,
+        inset: _letterInset,
       ),
       const SizedBox(height: 10),
       Text(
-        "Your app version and this device's system go along. Nothing else.",
+        "We’ll also get your app version and what kind of device you use.",
         style: chromeStyle(
           size: SettingsMetrics.noteSize,
           line: SettingsMetrics.noteLine,
@@ -443,7 +460,7 @@ class _ContactFormState extends State<ContactForm> {
   Widget _topicButton(CalcPalette palette, bool phone) {
     return Semantics(
       button: true,
-      label: "What's this about?",
+      label: "What’s this about?",
       value: _topic.label,
       child: Material(
         key: _topicKey,
@@ -455,27 +472,30 @@ class _ContactFormState extends State<ContactForm> {
           borderRadius: BorderRadius.circular(phone ? 10 : 6),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 44),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      _topic.label,
-                      style: chromeStyle(
-                        size: SettingsMetrics.titleSize,
-                        line: SettingsMetrics.titleLine,
-                        weight: AppWeight.regular,
-                        color: palette.textPrimary,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: Padding(
+                padding: _letterInset,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _topic.label,
+                        style: chromeStyle(
+                          size: SettingsMetrics.titleSize,
+                          line: SettingsMetrics.titleLine,
+                          weight: AppWeight.regular,
+                          color: palette.textPrimary,
+                        ),
                       ),
                     ),
-                  ),
-                  KapyIcon(
-                    KapyIcons.chevronDownRounded,
-                    size: 16,
-                    color: palette.textTertiary,
-                  ),
-                ],
+                    KapyIcon(
+                      KapyIcons.chevronDownRounded,
+                      size: 16,
+                      color: palette.textTertiary,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

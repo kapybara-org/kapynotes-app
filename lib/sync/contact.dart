@@ -101,11 +101,12 @@ ContactPerson? contactPersonOf(Account? account) {
   return ContactPerson(email: user.email, name: shown, token: token);
 }
 
-/// "From Ada. We'll reply to ada@example.com." or, with no name, the reply line.
+/// "From Ada. We’ll reply to ada@example.com." or, with no name, the reply line.
+/// The address is the account's, including Apple's hidden address.
 String contactFromLine(ContactPerson person) {
   final name = person.name;
-  if (name == null || name.isEmpty) return "We'll reply to ${person.email}.";
-  return "From $name. We'll reply to ${person.email}.";
+  if (name == null || name.isEmpty) return "We’ll reply to ${person.email}.";
+  return "From $name. We’ll reply to ${person.email}.";
 }
 
 /// The system kind the server knows. A tablet is an iPad only on iOS; Android
@@ -149,7 +150,18 @@ class ContactWrite {
   };
 }
 
-enum ContactOutcome { sent, offline, missing, slow, rejected, unavailable }
+enum ContactOutcome {
+  sent,
+  offline,
+  missing,
+  slow,
+  rejected,
+  unavailable,
+
+  /// The bearer was not a live sign-in. The letter was not sent. The form
+  /// asks for a name and email and keeps what was typed.
+  signedOut,
+}
 
 typedef ContactWriter = Future<ContactOutcome> Function(ContactWrite write);
 
@@ -178,6 +190,7 @@ Future<ContactOutcome> sendContact(
       404 => ContactOutcome.missing,
       429 => ContactOutcome.slow,
       400 || 413 || 415 => ContactOutcome.rejected,
+      401 => ContactOutcome.signedOut,
       _ => ContactOutcome.unavailable,
     };
   } on TimeoutException {

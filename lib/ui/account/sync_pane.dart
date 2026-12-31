@@ -330,6 +330,7 @@ class SettingsField extends StatelessWidget {
     this.capitalization = TextCapitalization.none,
     this.autofill,
     this.focusNode,
+    this.inset,
   });
 
   final TextEditingController controller;
@@ -355,12 +356,21 @@ class SettingsField extends StatelessWidget {
   /// Keychain, Google Password Manager and the rest.
   final List<String>? autofill;
 
+  /// Where the text starts, when this field should line up with a control
+  /// that is not a text field. The outline's extra gap is left off, and the
+  /// desktop's tighter density is not applied, so the text starts at this
+  /// inset. Other fields keep the padding they already had.
+  final EdgeInsetsGeometry? inset;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final touch = !AppPlatform.hasPointer;
+    final pad =
+        inset ?? EdgeInsets.symmetric(horizontal: 12, vertical: touch ? 13 : 8);
     OutlineInputBorder ring(Color? color) => OutlineInputBorder(
       borderRadius: BorderRadius.circular(touch ? 10 : 6),
+      gapPadding: inset == null ? 4 : 0,
       borderSide: color == null
           ? BorderSide.none
           : BorderSide(color: color, width: 1.5),
@@ -379,7 +389,7 @@ class SettingsField extends StatelessWidget {
       maxLines: maxLines,
       minLines: minLines,
       textInputAction: textInputAction,
-      textAlignVertical: maxLines == null || maxLines! > 1
+      textAlignVertical: inset != null || maxLines == null || maxLines! > 1
           ? TextAlignVertical.top
           : null,
       inputFormatters: inputFormatters,
@@ -401,10 +411,8 @@ class SettingsField extends StatelessWidget {
         ),
         isDense: true,
         counterText: '',
-        contentPadding: EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: touch ? 13 : 8,
-        ),
+        visualDensity: inset == null ? null : VisualDensity.standard,
+        contentPadding: pad,
         filled: true,
         fillColor: palette.controlBackground,
         border: ring(null),
