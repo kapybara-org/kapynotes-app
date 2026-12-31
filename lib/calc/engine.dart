@@ -471,8 +471,11 @@ class CalcEngine {
       // report the total without becoming another entry in it.
       if (!evaluated.isAggregateReadout) {
         // A line that builds on the ones above it counts in the total, in
-        // the place of what it builds on.
-        final builds = _continuation(pass.lines[i].trim());
+        // the place of what it builds on. A list's bullet is not part of
+        // that sum: `• + 50` carries on the line above, as `+ 50` does.
+        final builds = _continuation(
+          pass.lines[i].trim().replaceFirst(_listMarks, ''),
+        );
         final carries = builds != _Builds.none && scope.prev != null;
         if (carries && builds != _Builds.onTop) {
           carried.addAll(scope.carryOn(i, all: builds == _Builds.onTotal));
@@ -913,7 +916,8 @@ class CalcEngine {
         _explicitLabel(source, index, evaluator, scope) ??
         _countTimesPrice(source, index, evaluator, scope) ??
         _labelledArithmetic(source, index, evaluator, scope) ??
-        _labelledAmount(source, index, evaluator, scope, cover: cover);
+        _labelledAmount(source, index, evaluator, scope, cover: cover) ??
+        _namedExpression(source, index, evaluator, scope);
     if (labelled == null) return _unreadAmount(prepared, index);
     // `Team sync: next friday` says when; only a line that is a date and
     // nothing else asks for one.
@@ -984,6 +988,73 @@ class CalcEngine {
     }
     return cover;
   }
+
+  /// `Subtotal Rent + Food`, a name and an expression with no colon: the same
+  /// reading as `Subtotal: Rent + Food`. The name is one word of the note's
+  /// own, not one already given with `=`, and the rest is a sum of names the
+  /// note has defined. A sentence stays a sentence: any other word, or a line
+  /// that is itself a sum (`Subtotal + Rent`), is left unread.
+  _EvaluatedLine? _namedExpression(
+    String source,
+    int index,
+    Evaluator evaluator,
+    CalcScope scope,
+  ) {
+    if (source.contains(':') || source.contains('=')) return null;
+    final tokens = Lexer(source)
+        .tokenize()
+        .where((t) => t.isSignificant && t.type != TokenType.eof)
+        .toList();
+    if (tokens.length < 3 || tokens.first.type != TokenType.identifier) {
+      return null;
+    }
+    final name = tokens.first;
+    if (name.text.contains(RegExp(r'[0-9]')) ||
+        !_isOwnWord(name.text) ||
+        !isAssignableName(name.text, ':') ||
+        (scope.defines(name.text) && !scope.labels(name.text))) {
+      return null;
+    }
+    final rest = source.substring(name.end).trimLeft();
+    if (rest.isEmpty || _continues.hasMatch(rest)) return null;
+    var referenced = false;
+    var operates = false;
+    for (final token in tokens.skip(1)) {
+      if (token.type == TokenType.operator &&
+          _sumOperators.contains(token.text)) {
+        operates = true;
+      }
+      if (token.type != TokenType.identifier) continue;
+      if (scope.defines(token.text)) {
+        referenced = true;
+        continue;
+      }
+      if (!calcKeywords.contains(token.text.toLowerCase())) return null;
+    }
+    if (!referenced || !operates) return null;
+
+    final amount = _evaluateExpression(rest, index, evaluator, scope);
+    if (amount == null || !_isAmount(amount.result.value)) return null;
+    final before = scope[name.text];
+    final wasLabel = before != null && scope.labels(name.text);
+    final written = '${name.text}: $rest';
+    final read = _evaluateExpression(written, index, evaluator, scope);
+    if (read == null || !_isAmount(read.result.value)) {
+      if (before == null) {
+        scope.remove(name.text);
+      } else {
+        scope[name.text] = before;
+        if (wasLabel) scope.markLabel(name.text);
+      }
+      return null;
+    }
+    _keepColonNameALabel(written, scope);
+    return read;
+  }
+
+  static const _sumOperators = ['+', '-', '*', '/', '^', '×', '÷', '−'];
+
+  static final _continues = RegExp(r'^[+\-*/^×÷−]');
 
   /// Reads `mailboxes = domains * 5 mail boxes` or `fee: $2/mailbox`: an
   /// assignment whose value carries the same words [_labelledArithmetic] and
@@ -1818,9 +1889,12 @@ class CalcEngine {
     if (line.isEmpty) return null;
     // A list item is not arithmetic, but one that gives a name its value,
     // `• rent = 1200`, gives it to the lines below as a line of its own does.
-    if (_listMark.firstMatch(line) case final mark?) {
-      final item = line.substring(mark.end);
-      if (_assigns(item)) line = item;
+    // One that continues the line above, `• + 50`, is that continuation:
+    // the bullet is the list, and the plus is the sum.
+    final item = line.replaceFirst(_listMarks, '');
+    if (item != line &&
+        (_assigns(item) || _continuation(item) != _Builds.none)) {
+      line = item;
     }
     // Full-line comments must be dismissed before the leading-operator
     // continuation below. Otherwise `// note` begins with `/` and can be
@@ -1856,9 +1930,6 @@ class CalcEngine {
 
     return _looksLikeMath(line, scope.defines) ? line : null;
   }
-
-  /// The bullet or box an item of this app's lists starts with, at any depth.
-  static final _listMark = RegExp(r'^[•◦▪☐☑]\s+');
 
   /// How [line], trimmed, builds on the lines above it: a line that starts
   /// with an operator, `+ 12` or `× 12`, carries on the line above, and one
