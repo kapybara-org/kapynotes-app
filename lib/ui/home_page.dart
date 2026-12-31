@@ -8256,15 +8256,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           children: [
             SafeArea(top: shown, bottom: false, child: _callRow()),
             Expanded(
-              // On its own, or the pages' barrier takes the strip away from
-              // a screen reader.
-              child: Semantics(
-                container: true,
-                child: MediaQuery.removePadding(
-                  context: context,
-                  removeTop: shown,
-                  child: child!,
-                ),
+              child: MediaQuery.removePadding(
+                context: context,
+                removeTop: shown,
+                child: child!,
               ),
             ),
           ],
@@ -12925,25 +12920,31 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               }
             },
             child: _withCallAbove(
-              Navigator(
-                key: _phoneNavigator,
-                pages: [
-                  MaterialPage(
-                    key: _phoneListPage,
-                    child: _phoneList(root: true),
-                  ),
-                  if (level != null)
-                    MaterialPage(key: level, child: _phoneList()),
-                  if (_phonePageShown)
+              // A node of its own, or the pages' barrier takes the strip
+              // away from a screen reader.
+              Semantics(
+                container: true,
+                explicitChildNodes: true,
+                child: Navigator(
+                  key: _phoneNavigator,
+                  pages: [
                     MaterialPage(
-                      key: _phoneTopPage,
-                      child: _phonePage(selected, _phoneEditorKey),
+                      key: _phoneListPage,
+                      child: _phoneList(root: true),
                     ),
-                ],
-                onDidRemovePage: _popLevel,
-                transitionDelegate: _folding
-                    ? const _AtOnce()
-                    : const DefaultTransitionDelegate<void>(),
+                    if (level != null)
+                      MaterialPage(key: level, child: _phoneList()),
+                    if (_phonePageShown)
+                      MaterialPage(
+                        key: _phoneTopPage,
+                        child: _phonePage(selected, _phoneEditorKey),
+                      ),
+                  ],
+                  onDidRemovePage: _popLevel,
+                  transitionDelegate: _folding
+                      ? const _AtOnce()
+                      : const DefaultTransitionDelegate<void>(),
+                ),
               ),
             ),
           ),

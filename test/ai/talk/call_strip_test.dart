@@ -299,6 +299,19 @@ void main() {
     });
   }
 
+  testWidgets('with no call on an unfolded phone, Pick a day is a button of '
+      'its own for a screen reader', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await pump(tester, _layouts[2]);
+    final day = find.semantics.byLabel('Pick a day');
+    expect(day, findsOne);
+    final node = day.evaluate().single;
+    expect(node, isSemantics(isButton: true, hasTapAction: true));
+    expect(node.rect.width, lessThan(100));
+    expect(find.semantics.byLabel('9:41'), findsOne);
+    semantics.dispose();
+  });
+
   testWidgets('while a recording plays, the strip says the microphone is off '
       'and Mute waits for it', (tester) async {
     await pump(tester, _layouts.first);
