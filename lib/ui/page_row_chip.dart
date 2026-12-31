@@ -53,22 +53,23 @@ class PageRowChip extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: Container(
-            height: phone ? 30 : 24,
+            constraints: BoxConstraints(minHeight: phone ? 30 : 24),
             padding: EdgeInsets.symmetric(horizontal: phone ? 10 : 8),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               spacing: phone ? 7 : 6,
               children: [
                 lead,
-                Text(
-                  label,
-                  maxLines: 1,
-                  style: chromeStyle(
-                    size: phone ? 13 : 12,
-                    line: 16,
-                    weight: AppWeight.medium,
-                    color: color ?? palette.textPrimary,
-                    tabular: tabular,
+                Flexible(
+                  child: Text(
+                    label,
+                    style: chromeStyle(
+                      size: phone ? 13 : 12,
+                      line: 16,
+                      weight: AppWeight.medium,
+                      color: color ?? palette.textPrimary,
+                      tabular: tabular,
+                    ),
                   ),
                 ),
               ],

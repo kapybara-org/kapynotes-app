@@ -1,16 +1,22 @@
 import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/talk/kapy_talk.dart';
+import 'package:kapy_notes/ai/talk/talk_protocol.dart';
 import 'package:kapy_notes/calendar/meeting_notes.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/note_days.dart';
 import 'package:kapy_notes/meetings/meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_control.dart';
 import 'package:kapy_notes/meetings/meeting_prefs.dart';
 import 'package:kapy_notes/meetings/meeting_recorder.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_call_strip.dart';
 import 'package:kapy_notes/ui/meeting_note_record.dart';
 
+import '../ai/talk/talk_fakes.dart';
 import '../calendar/calendar_fakes.dart';
 import '../test_fonts.dart';
 import 'fake_meeting_audio.dart';
@@ -61,6 +67,20 @@ class _Recorder extends MeetingRecorder {
     asked.add('delete');
     value = const Ended(EndReason.deleted, null);
   }
+}
+
+class _Host implements TalkHost {
+  @override
+  String? get lang => 'en';
+
+  @override
+  Map<String, Object?> context(String heard) => const {'notes': []};
+
+  @override
+  Future<String?> answered(String question, TalkDone done) async => null;
+
+  @override
+  Future<void> heardOnly(String answerId, String heard) async {}
 }
 
 NoteMeeting _meeting({Duration endsIn = const Duration(minutes: 20)}) {
@@ -239,6 +259,116 @@ void main() {
     expect(recorder.asked, ['pause', 'resume', 'stop']);
     await tester.pump(MeetingControl.startedFor);
   });
+
+  for (final width in [320.0, 360.0, 375.0, 393.0, 412.0]) {
+    for (final scale in [1.0, 2.0]) {
+      for (final (off, calling) in [
+        (false, false),
+        (true, false),
+        (false, true),
+        (true, true),
+      ]) {
+        testWidgets('on a phone $width wide, at ${scale * 100}% text, '
+            '${off ? 'off' : 'on'} the record: the three stay whole, in '
+            'the note and pressable'
+            '${calling ? ', with the call in its strip above' : ''}', (
+          tester,
+        ) async {
+          tester.view
+            ..physicalSize = Size(width, 800)
+            ..devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          await recordingOf(_meeting());
+          if (off) offTheRecord();
+          KapyTalk? talk;
+          if (calling) {
+            AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+            addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+            talk = KapyTalk(
+              connect: () async => FakeConnection(),
+              audio: FakeAudio(),
+              host: _Host(),
+            );
+            await talk.start();
+            talk.giveWay(true);
+          }
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: KapyTheme.light(),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(scale)),
+                child: child!,
+              ),
+              home: Scaffold(
+                body: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (talk != null)
+                      KapyCallStrip(talk: talk, onShow: () {}, onEnd: () {}),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: Align(
+                        alignment: Alignment.topLeft,
+                        child: MeetingNoteRecord(
+                          control: control,
+                          meeting: _meeting(),
+                          phone: true,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+          expect(tester.takeException(), isNull);
+          for (final (name, edge) in [
+            ('note-meeting-off-the-record', 20),
+            ('note-meeting-stop', 20),
+            ('note-meeting-stop-and-delete', 20),
+            if (calling) ...[
+              ('kapy-call-show', 16),
+              ('kapy-call-mute', 16),
+              ('kapy-call-end', 16),
+            ],
+          ]) {
+            final chip = tester.getRect(key(name));
+            expect(chip.left, greaterThanOrEqualTo(edge), reason: name);
+            expect(chip.right, lessThanOrEqualTo(width - edge), reason: name);
+            final words = find.descendant(
+              of: key(name),
+              matching: find.byType(Text),
+            );
+            final paragraph = tester.renderObject<RenderParagraph>(
+              find.descendant(of: words, matching: find.byType(RichText)),
+            );
+            expect(
+              paragraph.size.height,
+              greaterThanOrEqualTo(16 * scale - 0.01),
+              reason: '$name reads whole',
+            );
+            final text = tester.getRect(words);
+            expect(chip.contains(text.topLeft), isTrue, reason: name);
+            expect(
+              chip.contains(text.bottomRight - const Offset(0.01, 0.01)),
+              isTrue,
+              reason: name,
+            );
+            expect(key(name).hitTestable(), findsOneWidget, reason: name);
+          }
+          await tester.tap(key('note-meeting-off-the-record'));
+          await tester.tap(key('note-meeting-stop-and-delete'));
+          expect(recorder.asked, [off ? 'resume' : 'pause', 'delete']);
+          await tester.pump(MeetingControl.startedFor);
+          await talk?.end();
+          if (calling) await tester.pumpWidget(const SizedBox());
+          await tester.pump(const Duration(seconds: 10));
+        });
+      }
+    }
+  }
 
   testWidgets('off the record reads in a lighter amber when dark', (
     tester,
