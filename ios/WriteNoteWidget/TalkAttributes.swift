@@ -14,10 +14,12 @@ struct TalkAttributes: ActivityAttributes {
   struct ContentState: Codable, Hashable {
     /// When the talk began: the time counts up from here.
     var began: Date
-    /// Dart's TalkOutside: listening, thinking, speaking, paused or muted.
+    /// Dart's TalkOutside: listening, thinking, speaking, paused (after a
+    /// quiet spell), callPaused (for a phone call), muted or reconnecting.
     var state: String
 
     var muted: Bool { state == "muted" }
+    var paused: Bool { state == "paused" || state == "callPaused" }
   }
 }
 
@@ -44,6 +46,20 @@ struct UnmuteTalkIntent: LiveActivityIntent {
 
   func perform() async throws -> some IntentResult {
     await TalkCommands.send("unmute")
+    return .result()
+  }
+}
+
+/// Paused, Carry on takes Mute's place. After a call iOS may keep the sound
+/// from an app that isn't in front; then the talk stays paused, and opening
+/// the app carries it on.
+@available(iOS 17.0, *)
+struct CarryOnTalkIntent: LiveActivityIntent {
+  static let title: LocalizedStringResource = "Carry on"
+  static let isDiscoverable = false
+
+  func perform() async throws -> some IntentResult {
+    await TalkCommands.send("carryOn")
     return .result()
   }
 }

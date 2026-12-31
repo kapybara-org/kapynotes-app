@@ -34,8 +34,10 @@ class Toast {
   /// desktop beside the notes list and Kapy AI's panel.
   static final Set<_ToastClearanceState> _clearances = {};
 
-  /// The height a [ToastClearance.room] opens while a toast shows: the
-  /// card's own, and 8 above and below it.
+  /// The height a [ToastClearance.room] opens while a toast shows, and
+  /// Kapy's box gives up above Chats and View: the card's own, and 8 above
+  /// and below it.
+  static ValueListenable<double> get room => _room;
   static final ValueNotifier<double> _room = ValueNotifier(0);
 
   static final ValueNotifier<bool> _hidden = ValueNotifier(false);
@@ -601,7 +603,10 @@ class _ToastBodyState extends State<_ToastBody> with TickerProviderStateMixin {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final card = _card.currentContext?.size?.height;
-      if (card != null) Toast._room.value = card + 16;
+      if (card != null && Toast._room.value != card + 16) {
+        Toast._room.value = card + 16;
+        Toast._clearancesChanged();
+      }
       if (Toast._place(MediaQuery.of(context)) != place) setState(() {});
     });
     final textStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(

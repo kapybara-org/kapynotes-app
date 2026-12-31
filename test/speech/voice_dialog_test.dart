@@ -50,6 +50,8 @@ class _FakeBackend implements VoicePlayerBackend {
   @override
   Stream<void> get completions => completionController.stream;
   @override
+  Stream<bool> get aloud => const Stream.empty();
+  @override
   Future<void> dispose() async {}
 }
 

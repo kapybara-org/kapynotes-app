@@ -3,6 +3,7 @@ package com.kapybara.kapynotes
 import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
@@ -56,14 +57,34 @@ class TalkAudio private constructor(
 
     /**
      * The sound, held as a call holds it. Lost to a phone call (or anything
-     * else that takes it for a while), the talk pauses for it, and one tap
-     * carries on after (V5); a moment's prompt that only lowers others'
+     * else that takes it for a while), the talk pauses for it; given back
+     * once the call is over, the talk carries on by itself, and otherwise one
+     * tap carries it on (V5). A moment's prompt that only lowers others'
      * sound is let be.
      */
     private var focus: AudioFocusRequest? = null
+    private var lostForAWhile = false
     private val focusChanged = AudioManager.OnAudioFocusChangeListener { change ->
-        if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-            main.post { channel.invokeMethod("pressed", "call") }
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                lostForAWhile = change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+                main.post { channel.invokeMethod("pressed", "call") }
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> if (lostForAWhile) {
+                lostForAWhile = false
+                main.post { channel.invokeMethod("pressed", "carryOn") }
+            }
+        }
+    }
+
+    /** Headphones in or out mid-talk: Kapy's voice follows them. */
+    private val devicesChanged = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+            if (record != null) route()
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+            if (record != null) route()
         }
     }
 
@@ -241,6 +262,7 @@ class TalkAudio private constructor(
         if (!holdFocus()) main.post { channel.invokeMethod("pressed", "call") }
         audio.mode = AudioManager.MODE_IN_COMMUNICATION
         route()
+        audio.registerAudioDeviceCallback(devicesChanged, main)
     }
 
     /**
@@ -287,6 +309,8 @@ class TalkAudio private constructor(
     }
 
     private fun leaveCall() {
+        audio.unregisterAudioDeviceCallback(devicesChanged)
+        lostForAWhile = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             focus?.let { audio.abandonAudioFocusRequest(it) }
         }

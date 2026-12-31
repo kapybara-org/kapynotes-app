@@ -44,9 +44,19 @@ Future<void> main() async {
             isolateId: event.isolate!.id,
             args: {'name': name, 'error': ?error},
           );
+        case 'kapynotes.deviceLog':
+          // What the app has to say, in the run's own log: an app built
+          // once for every test prints nowhere a run reads.
+          stderr.writeln('app: ${event.extensionData?.data['line']}');
         case 'kapynotes.deviceAction':
           final action = '${event.extensionData?.data['action']}';
-          final error = await _act(device, action);
+          String? error;
+          try {
+            error = await _act(device, action);
+          } on Object catch (thrown) {
+            // Answered all the same, so the test is never left waiting.
+            error = '$thrown';
+          }
           if (error != null) stderr.writeln('Could not $action: $error');
           await service.callServiceExtension(
             'ext.kapynotes.deviceAction',
@@ -324,13 +334,11 @@ end run
 /// `expand:Recording paused`. An emulator's keyboard is swiped with
 /// `swipe:` and a key pressed with `key:`, as each says below.
 Future<String?> _act(String device, String action) async {
-  // A test's line for the run's log, from the host: from Flutter 3.50.4 an
-  // iOS simulator's app prints never reach flutter drive's output.
-  if (action.startsWith('log:')) {
-    stdout.writeln(action.substring(4));
-    return null;
-  }
   if (device == 'macos') return _actOnMac(action);
+  if (action.startsWith('record:') &&
+      Platform.environment['KAPYNOTES_NO_RECORDING'] == '1') {
+    return 'no recording in a run that counts';
+  }
   if (action.startsWith('record:')) {
     return _record(device, action.substring(7));
   }
@@ -446,6 +454,46 @@ Future<String?> _act(String device, String action) async {
     return '${result.stdout}'.trim().endsWith(' 1');
   }
 
+  // Lock, pressed once and then waited for. On a busy simulator AXe's press
+  // can take minutes to come back, and SpringBoard can lock before it does,
+  // so the screen is asked every 2 s while the press is still going, for up
+  // to five minutes. One press only: a second one landing late would wake
+  // the phone again. Each step's time, and the Mac's load every 30 s, go to
+  // the run's log.
+  Future<String?> lockSimulator() async {
+    final started = DateTime.now();
+    String took() => '${DateTime.now().difference(started).inSeconds} s';
+    String? error;
+    var pressed = false;
+    unawaited(
+      press('lock').catchError((Object thrown) => '$thrown').then((result) {
+        error = result;
+        pressed = true;
+        stderr.writeln(
+          'host: lock press came back after ${took()}'
+          '${result == null ? '' : ': $result'}',
+        );
+      }),
+    );
+    var loadAt = started;
+    while (DateTime.now().difference(started) < const Duration(minutes: 5)) {
+      if (await springBoard('lockstate')) {
+        stderr.writeln('host: locked after ${took()}');
+        return null;
+      }
+      if (DateTime.now().difference(loadAt) >= const Duration(seconds: 30)) {
+        loadAt = DateTime.now();
+        final load = await Process.run('sysctl', ['-n', 'vm.loadavg']);
+        stderr.writeln(
+          'host: not locked yet after ${took()}, load ${'${load.stdout}'.trim()}',
+        );
+      }
+      await Future<void>.delayed(const Duration(seconds: 2));
+    }
+    return 'still not locked after ${took()}'
+        '${pressed && error != null ? ': $error' : ''}';
+  }
+
   // Sets the simulator's appearance, and reads it back for the run's log.
   Future<String?> appearance(String wanted) async {
     final error = await simctl(['ui', device, 'appearance', wanted]);
@@ -475,7 +523,7 @@ Future<String?> _act(String device, String action) async {
       await _refusePhotosNotifications(device);
     }
     return switch (action) {
-      'lock' => press('lock'),
+      'lock' => lockSimulator(),
       // Lock again lights a screen that locking turned off, as the side
       // button does.
       'wake' => springBoard(

@@ -95,7 +95,9 @@ import '../data/folders.dart';
 import '../data/note_days.dart';
 import '../notify/check_in_offer.dart';
 import '../notify/day_check_in.dart';
-import '../notify/reminder.dart' show ReminderKind, ReminderTaps;
+import '../notify/day_call.dart';
+import '../notify/reminder.dart'
+    show ReminderAction, ReminderKind, ReminderTaps;
 import '../data/layout_prefs.dart';
 import '../data/local_store.dart';
 import '../data/tags.dart';
@@ -127,6 +129,7 @@ import '../ai/kapy_actions.dart';
 import '../ai/kapy_ai.dart';
 import '../ai/kapy_attachment.dart' show kapyAttachmentMaxBytes;
 import '../ai/period_scope.dart';
+import '../ai/talk/kapy_talk.dart' show TalkOpening;
 import '../ai/talk/platform_talk_audio.dart';
 import '../ai/recording_translation.dart' show RecentLanguages;
 import '../recaps/recap_maker.dart';
@@ -187,7 +190,9 @@ import 'folders_ui.dart'
         showAddNotesSheet;
 import 'context_menu.dart';
 import 'note_menu.dart';
+import 'day_call_capsule.dart';
 import 'day_strip.dart';
+import 'editor/phone_format_bar.dart' show PhoneFormatBar;
 import 'phone_tab_row.dart';
 import 'hidden_notes_gate.dart';
 import 'kapy_ai/kapy_ai_mentions.dart' show KapyMentionPlace;
@@ -196,6 +201,7 @@ import 'kapy_ai/kapy_ai_media.dart';
 import 'kapy_ai/kapy_ai_panel.dart';
 import 'kapy_ai/kapy_ai_post.dart' show MakePostChip;
 import 'kapy_ai/kapy_ai_talk.dart';
+import 'kapy_ai/kapy_call_strip.dart';
 import 'kapy_ai/kapy_ask_bar.dart';
 import 'kapy_ai/kapy_ai_quick.dart';
 import 'kapy_ai/kapy_ai_settings.dart';
@@ -1207,6 +1213,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     HardwareKeyboard.instance.removeHandler(_noteKey);
     _trialNotice?.dispose();
     _checkInOffer?.dispose();
+    _dayCall?.dispose();
     widget.account?.removeListener(_offerRecoveryKey);
     widget.account?.removeListener(_rememberSignedIn);
     widget.account?.removeListener(_tellStorageFull);
@@ -1261,6 +1268,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     if (state == AppLifecycleState.resumed) {
       _kapyAi?.checkTalk();
+      _kapyAi?.talk?.cameBack();
       if (AppPlatform.isDesktop) {
         _windowBack();
       } else {
@@ -2875,7 +2883,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   VoidCallback? _sidePanelBack() {
     if (_kapyPanel.isOpen) {
       final period = _kapyPanel.period;
-      return () => _kapyPanel.open(noteId: _kapyNoteOnScreen, period: period);
+      final callAside = _kapyPanel.callAside;
+      return () => _kapyPanel.open(
+        noteId: _kapyNoteOnScreen,
+        period: period,
+        callAside: callAside,
+      );
     }
     if (_calendarMemory.panelOpen) {
       return () => _calendarMemory.setPanelOpen(true);
@@ -4948,8 +4961,170 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       case ReminderKind.meeting:
         _openMeeting(tap.recordId);
       case ReminderKind.checkIn:
-        _openDayEntry(dayOfKey(tap.recordId));
+        if (tap.action == ReminderAction.call) {
+          unawaited(_startDayCall(dayOfKey(tap.recordId)));
+        } else {
+          _openDayEntry(dayOfKey(tap.recordId));
+          // A plain tap offers the call over the entry; Write doesn't.
+          if (tap.action == null) _dayCallOfferedOn = _selectedId;
+        }
     }
+  }
+
+  /// The day's entry a plain tap on the question opened, which offers Call
+  /// Kapy over it until a word is written in it: see [_offersDayCall].
+  String? _dayCallOfferedOn;
+
+  /// Whether [note] shows Call Kapy over it: the entry a plain tap on the
+  /// question opened, still without words, while a call is offered.
+  bool _offersDayCall(Note note) =>
+      _dayCallOfferedOn == note.id &&
+      !hasDayWords(note) &&
+      _kapyAiOn &&
+      widget.prefs.checkIn.callOffered;
+
+  /// [page] with Call Kapy over its foot while [_offersDayCall], [bottom]
+  /// above the page's foot; [page] alone otherwise.
+  Widget _withDayCall(Note note, Widget page, {required double bottom}) =>
+      Stack(
+        fit: StackFit.expand,
+        children: [
+          page,
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: bottom,
+            child: ListenableBuilder(
+              listenable: widget.notes,
+              builder: (context, _) {
+                final now = widget.notes.byId(note.id);
+                if (now == null || !_offersDayCall(now)) {
+                  return const SizedBox.shrink();
+                }
+                return Center(
+                  child: DayCallCapsule(
+                    onCall: () {
+                      _dayCallOfferedOn = null;
+                      unawaited(
+                        _startDayCall(widget.days?.shownDayOf(note.id)),
+                      );
+                    },
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      );
+
+  /// The latest call from the day's question. Each keeper lets go once its
+  /// call stops and what the person said is in the day's entry, also when a
+  /// new call takes its place.
+  DayCallKeeper? _dayCall;
+
+  /// The day the last call from the question asked about, for its Call
+  /// again and Write instead.
+  DateTime? _dayCallDay;
+
+  /// The day's question answered with Call Kapy: a call that opens with
+  /// Kapy asking how the day was, reads no notes and makes nothing, and
+  /// leaves the person's own words in the entry of the [day] it asked about.
+  /// Where this device can't talk with Kapy at all, the entry opens to
+  /// write instead; on Free, what Pro brings; the first time, what the call
+  /// does. Otherwise it ends in a call, or in the call's own sentence on
+  /// what's missing (talking switched off, no talk time, no connection, no
+  /// microphone) with Write instead beside it.
+  Future<void> _startDayCall([DateTime? day]) async {
+    if (!mounted) return;
+    final ai = _kapyAi;
+    if (ai == null || !ai.enabled || !platformTalks) {
+      return _openDayEntry(day);
+    }
+    // Pressed on the question with the app closed: who is signed in, and
+    // with it Pro and the note limit, is known only once the account has
+    // been read.
+    await _accountRead();
+    if (!mounted) return;
+    if (ai.inCall) return _showCall();
+    if (recordingHoldsTalk(context)) return;
+    final checkIn = DayCheckIn(
+      prefs: widget.prefs.checkIn,
+      notes: widget.notes,
+      days: widget.days,
+    );
+    final asked = checkIn.askedDay(day);
+    if (checkIn.entryOf(asked) == null && !(_noteLimit?.canCreate ?? true)) {
+      unawaited(_explainNoteLimit(creating: true));
+      return;
+    }
+    if (!ai.isPro) {
+      final proSeconds =
+          widget.account?.billing?.entitlements?.talkTime?.proSeconds ?? 0;
+      if (await showKapyTalkPro(context, proSeconds: proSeconds) && mounted) {
+        await _kapyUpgrade?.call();
+      }
+      return;
+    }
+    final prefs = widget.prefs.checkIn;
+    if (!prefs.callIntroShown) {
+      if (!await showKapyTalkIntro(context, day: true) || !mounted) return;
+      prefs.markCallIntroShown();
+    }
+    final audio = platformTalkAudio();
+    if (audio == null) return;
+    _dayCallDay = asked;
+    final talk = ai.startTalk(audio, opening: TalkOpening.day);
+    if (talk == null) return;
+    _dayCall = DayCallKeeper(
+      talk: talk,
+      day: asked,
+      checkIn: checkIn,
+      notes: widget.notes,
+      onKept: _dayCallKept,
+    );
+    _kapyPanel.open();
+    if (_windowLayout == WindowLayout.phone && _kapySheet == null) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      _showKapySheet(ai, rest: false);
+    }
+  }
+
+  /// Once the account the last run left behind has been read, at once when
+  /// it already has.
+  Future<void> _accountRead() async {
+    final account = widget.account;
+    if (account == null || account.state != AccountState.restoring) return;
+    final read = Completer<void>();
+    void changed() {
+      if (account.state != AccountState.restoring && !read.isCompleted) {
+        read.complete();
+      }
+    }
+
+    account.addListener(changed);
+    try {
+      await read.future;
+    } finally {
+      account.removeListener(changed);
+    }
+  }
+
+  /// A call's words went into the day's entry: a toast with Open, unless
+  /// the entry is already in front of the person.
+  void _dayCallKept(DayCallKept kept) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _selectedId == kept.noteId) return;
+      Toast.show(
+        context,
+        'Added to My day',
+        action: 'Open',
+        onAction: () {
+          if (!mounted || widget.notes.byId(kept.noteId) == null) return;
+          _openTaskNote(kept.noteId);
+          _focusSelectedEditorAtEnd();
+        },
+      );
+    });
   }
 
   /// The day's question, tapped or answered with Write: the entry of the
@@ -7107,6 +7282,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// The search fields' words follow the Settings switch, so they are drawn
   /// again when it changes.
   void _onKapyAi() {
+    _onCallStopped();
     _coverPage();
     // Make a post asked from anywhere, My day's chip or the Share sheet's
     // More, shows its chat, where the draft opens once written.
@@ -7114,7 +7290,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         if (_kapySheet != null || (_kapyPanel.isOpen && !_onPhone)) {
-          _kapyPanel.closeDraft();
+          _kapyPanel
+            ..closeDraft()
+            ..setCallAside(true);
           return;
         }
         _openKapyAi(aboutNote: false);
@@ -7259,6 +7437,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (ai == null || !ai.enabled) return;
     final noteId = aboutNote && period == null ? _kapyNoteOnScreen : null;
     final draft = question != null && ai.answering ? question : null;
+    // Opened to ask or to write, a call going on leaves the chat its place.
+    final callAside =
+        question != null || typing || period != null || !aboutNote && !large;
     if (question != null && draft == null) {
       ai.newChat();
       unawaited(ai.ask(question, onScreen: noteId));
@@ -7272,11 +7453,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         period: period,
         draft: draft,
         large: large,
+        callAside: callAside,
       );
       return;
     }
     FocusManager.instance.primaryFocus?.unfocus();
-    _kapyPanel.open(noteId: noteId, period: period, draft: draft);
+    _kapyPanel.open(
+      noteId: noteId,
+      period: period,
+      draft: draft,
+      callAside: callAside,
+    );
     _showKapySheet(ai, rest: fromNote && noteId != null, typing: typing);
   }
 
@@ -7338,7 +7525,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // Opened on the note on screen set aside, so the panel, following that
     // note, leaves it out: what was shared is what the question is about.
     _kapyPanel
-      ..open(noteId: _kapyNoteOnScreen, draft: words)
+      ..open(noteId: _kapyNoteOnScreen, draft: words, callAside: true)
       ..setAside();
     await kapyAttachFiles(context, ai, _kapyPanel.attachments, files);
   }
@@ -7432,6 +7619,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           onTalkEnded: inSheet || compact
               ? ({required saved}) => _talkEnded(ai, onClose, saved: saved)
               : null,
+          onDayCall: () => unawaited(_startDayCall(_dayCallDay)),
+          onDayWrite: () => _openDayEntry(_dayCallDay),
           addTalkTime: () => addTalkTimeFrom(context, widget.account?.billing),
           talkTimeChanges: widget.account?.billing,
           offersPost: (noteId) => switch (widget.notes.byId(noteId)) {
@@ -7460,6 +7649,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// talk takes Kapy AI's place, beside the page or in a phone's sheet.
   Future<void> _startTalk(KapyAi ai, String? noteId) async {
     if (!ai.enabled) return;
+    // Only End ends a call: a second one is the one going on.
+    if (ai.inCall) return _showCall();
+    if (recordingHoldsTalk(context)) return;
     if (!ai.isPro) {
       final proSeconds =
           widget.account?.billing?.entitlements?.talkTime?.proSeconds ?? 0;
@@ -7969,17 +8161,112 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   CalendarSource? get _calendars => CalendarScope.peek(context);
 
   /// Kapy AI, the calendar and a recording's or a meeting's words share the
-  /// right side: opening one closes the others. Putting Kapy AI away ends a talk, which is never left going
-  /// where it can't be seen.
+  /// right side: opening one closes the others. A call with Kapy goes on in
+  /// its strip ([KapyCallRow]) when Kapy AI is put away; one that stopped by
+  /// itself goes with it.
   void _onKapyPanel() {
     _coverPage();
     if (_kapyPanel.isOpen) {
       _calendarMemory.setPanelOpen(false);
       _dropVisit();
-    } else if (_kapyAi?.talk != null) {
-      _kapyAi!.closeTalk();
+    } else if (_kapyAi case final ai? when ai.talk != null && !ai.inCall) {
+      ai.closeTalk();
     }
   }
+
+  /// A call that stopped by itself in its strip, as talk time used up does:
+  /// the strip goes, and a toast says why.
+  void _onCallStopped() {
+    if (_kapyPanel.isOpen && !_kapyPanel.callAside) return;
+    final ai = _kapyAi;
+    final talk = ai?.talk;
+    final stop = talk?.stopped;
+    if (ai == null || talk == null || stop == null) return;
+    scheduleMicrotask(() {
+      if (!mounted || ai.talk != talk) return;
+      final day = talk.opening == TalkOpening.day;
+      final said = talk.lines.any((line) => !line.kapy);
+      final problem = day
+          ? dayCallProblem(stop, talk.usage, said: said)
+          : kapyTalkProblem(stop, talk.usage);
+      final chatId = ai.hangUp();
+      if (problem == null) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _callToast(problem.title, ai, chatId);
+      });
+      WidgetsBinding.instance.ensureVisualUpdate();
+    });
+  }
+
+  void _callToast(String words, KapyAi ai, String? chatId) => Toast.show(
+    context,
+    words,
+    action: chatId == null ? null : 'Open',
+    onAction: chatId == null
+        ? null
+        : () {
+            if (!mounted || !ai.enabled) return;
+            ai.openChat(chatId);
+            _openKapyAi();
+          },
+  );
+
+  /// The call's own view again, from its strip.
+  void _showCall() {
+    final ai = _kapyAi;
+    if (ai == null || !ai.inCall) return;
+    _kapyPanel.open(noteId: _kapyNoteOnScreen);
+    if (_windowLayout == WindowLayout.phone && _kapySheet == null) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      _showKapySheet(ai, rest: false);
+    }
+  }
+
+  /// End on the call's strip: the page stays, and a toast points to the
+  /// chat that keeps what was said.
+  void _endCall() {
+    final ai = _kapyAi;
+    final chatId = ai?.hangUp();
+    if (ai != null && chatId != null) {
+      _callToast('Talk saved in Chats', ai, chatId);
+    }
+  }
+
+  /// The call's strip at the top of the page: see [KapyCallRow].
+  Widget _callRow() => KapyCallRow(
+    kapyAi: _kapyAi,
+    panel: _kapyPanel,
+    onShow: _showCall,
+    onEnd: _endCall,
+  );
+
+  /// [child] with the call's strip across the top of it, which then holds
+  /// the screen's top inset. Always the same widgets, so a call coming and
+  /// going keeps the pages under it.
+  Widget _withCallAbove(Widget child) => ListenableBuilder(
+    listenable: Listenable.merge([?_kapyAi, _kapyPanel]),
+    child: child,
+    builder: (context, child) {
+      final shown = KapyCallRow.shows(_kapyAi, _kapyPanel);
+      return ColoredBox(
+        color: context.palette.sidebarColor,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SafeArea(top: shown, bottom: false, child: _callRow()),
+            Expanded(
+              child: MediaQuery.removePadding(
+                context: context,
+                removeTop: shown,
+                child: child!,
+              ),
+            ),
+          ],
+        ),
+      );
+    },
+  );
 
   /// The window's buttons leave the page's row in full screen and come
   /// back with the window.
@@ -10899,6 +11186,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                             );
                                           },
                                         ),
+                                      _callRow(),
                                       _meetingPageRow(),
                                       Expanded(
                                         child: PastPane(
@@ -10929,6 +11217,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                             child: _MeetingRowAbove(
                                               control: widget.meetingControl,
                                               ownInFront: _meetingOwnInFront,
+                                              kapyAi: _kapyAi,
+                                              kapyPanel: _kapyPanel,
+                                              callRow: _callRow(),
                                               lineSight: _meetingLineSight,
                                               toolbar: cramped || _rowHides
                                                   ? null
@@ -12247,12 +12538,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  /// [toolbar] with the recording under it, while one goes on: see
-  /// [MeetingPageRow].
+  /// [toolbar] with the call and the recording under it, while one goes on:
+  /// see [KapyCallRow] and [MeetingPageRow].
   Widget _withMeetingRowUnder(Widget toolbar) => Column(
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [toolbar, _meetingPageRow()],
+    children: [toolbar, _callRow(), _meetingPageRow()],
   );
 
   /// The recording at the top of the page: see [MeetingPageRow].
@@ -12551,12 +12842,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
     final Widget body;
     if (note != null) {
-      body = _buildEditor(
+      body = _withDayCall(
         note,
-        key: _paneEditorKey(note.id),
-        active: active,
-        cramped: cramped,
-        onFocus: () => _activatePane(index),
+        _buildEditor(
+          note,
+          key: _paneEditorKey(note.id),
+          active: active,
+          cramped: cramped,
+          onFocus: () => _activatePane(index),
+        ),
+        bottom: MediaQuery.paddingOf(context).bottom + 20,
       );
     } else if (split) {
       body = EmptyPane(
@@ -12624,25 +12919,33 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 unawaited(pages.maybePop());
               }
             },
-            child: Navigator(
-              key: _phoneNavigator,
-              pages: [
-                MaterialPage(
-                  key: _phoneListPage,
-                  child: _phoneList(root: true),
+            child: _withCallAbove(
+              // A node of its own, or the pages' barrier takes the strip
+              // away from a screen reader.
+              Semantics(
+                container: true,
+                explicitChildNodes: true,
+                child: Navigator(
+                  key: _phoneNavigator,
+                  pages: [
+                    MaterialPage(
+                      key: _phoneListPage,
+                      child: _phoneList(root: true),
+                    ),
+                    if (level != null)
+                      MaterialPage(key: level, child: _phoneList()),
+                    if (_phonePageShown)
+                      MaterialPage(
+                        key: _phoneTopPage,
+                        child: _phonePage(selected, _phoneEditorKey),
+                      ),
+                  ],
+                  onDidRemovePage: _popLevel,
+                  transitionDelegate: _folding
+                      ? const _AtOnce()
+                      : const DefaultTransitionDelegate<void>(),
                 ),
-                if (level != null)
-                  MaterialPage(key: level, child: _phoneList()),
-                if (_phonePageShown)
-                  MaterialPage(
-                    key: _phoneTopPage,
-                    child: _phonePage(selected, _phoneEditorKey),
-                  ),
-              ],
-              onDidRemovePage: _popLevel,
-              transitionDelegate: _folding
-                  ? const _AtOnce()
-                  : const DefaultTransitionDelegate<void>(),
+              ),
             ),
           ),
         ),
@@ -12780,7 +13083,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     child: MediaQuery.removePadding(
                       context: context,
                       removeLeft: true,
-                      child: main,
+                      child: _withCallAbove(main),
                     ),
                   ),
                 ],
@@ -13178,7 +13481,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void _tapAskBar() {
     final ai = _kapyAiOn ? _kapyAi : null;
     if (_kapyUnread && ai != null) {
-      _kapyPanel.open(period: ai.current?.scope);
+      _kapyPanel.open(period: ai.current?.scope, callAside: true);
       _showKapySheet(ai, rest: false);
       return;
     }
@@ -13378,7 +13681,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           attached: question.attached,
         ),
       );
-      _kapyPanel.open(noteId: noteId, period: question.period);
+      _kapyPanel.open(noteId: noteId, period: question.period, callAside: true);
     }
     _showKapySheet(ai, rest: noteId != null && noteId == _kapyNoteOnScreen);
   }
@@ -14272,8 +14575,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// [page] with Ask about this note over its foot, while the keyboard is
   /// down, [outer] being where the page's keyboard is read.
   Widget _withNotePill(Note note, BuildContext outer, Widget page) {
-    if (!_asksAboutNote(note)) return page;
     final typing = MediaQuery.viewInsetsOf(outer).bottom > 0;
+    // Call Kapy, while offered, is the page's one action until the first
+    // words: over the keyboard's format bar while typing, else where the
+    // pill sits, which waits until it has gone.
+    page = _withDayCall(
+      note,
+      page,
+      bottom: typing
+          ? PhoneFormatBar.height + 12
+          : MediaQuery.paddingOf(outer).bottom + 12,
+    );
+    if (!_asksAboutNote(note)) return page;
     return NotificationListener<UserScrollNotification>(
       onNotification: (notification) {
         if (notification.metrics.axis == Axis.vertical) {
@@ -14292,7 +14605,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         fit: StackFit.expand,
         children: [
           page,
-          if (!typing)
+          if (!typing && !_offersDayCall(note))
             Positioned(
               left: 0,
               right: 0,
@@ -15720,15 +16033,19 @@ class _ClosesWhenMootState extends State<_ClosesWhenMoot> {
   Widget build(BuildContext context) => widget.child;
 }
 
-/// The notes' page with the recording at its top, under the [toolbar]'s
-/// room, while one goes on that the note in front doesn't show
-/// ([MeetingPageRow]): the page leaves it room under the row, as it does the
-/// row, and the row's edge ([RowEdge]) reaches under it. Built again only as the row comes, goes or changes height, not at
-/// each second.
+/// The notes' page with the call with Kapy ([KapyCallRow]) and the recording
+/// at its top, under the [toolbar]'s room, while one goes on that the note
+/// in front doesn't show ([MeetingPageRow]): the page leaves it room under
+/// the row, as it does the row, and the row's edge ([RowEdge]) reaches under
+/// it. Built again only as the row comes, goes or changes height, not at each
+/// second.
 class _MeetingRowAbove extends StatefulWidget {
   const _MeetingRowAbove({
     required this.control,
     required this.ownInFront,
+    required this.kapyAi,
+    required this.kapyPanel,
+    required this.callRow,
     required this.lineSight,
     required this.toolbar,
     required this.child,
@@ -15736,6 +16053,9 @@ class _MeetingRowAbove extends StatefulWidget {
 
   final MeetingControl? control;
   final bool Function() ownInFront;
+  final KapyAi? kapyAi;
+  final KapyAiPanelController kapyPanel;
+  final Widget callRow;
   final Listenable lineSight;
 
   /// The row over the page, or null where none is over it.
@@ -15751,12 +16071,15 @@ class _MeetingRowAboveState extends State<_MeetingRowAbove> {
   double _height = 0;
 
   bool get _shows =>
+      KapyCallRow.shows(widget.kapyAi, widget.kapyPanel) ||
       MeetingPageRow.shows(widget.control, ownInFront: widget.ownInFront());
 
   @override
   void initState() {
     super.initState();
     widget.control?.addListener(_onControl);
+    widget.kapyAi?.addListener(_onControl);
+    widget.kapyPanel.addListener(_onControl);
     widget.lineSight.addListener(_onControl);
   }
 
@@ -15767,6 +16090,10 @@ class _MeetingRowAboveState extends State<_MeetingRowAbove> {
       oldWidget.control?.removeListener(_onControl);
       widget.control?.addListener(_onControl);
     }
+    if (oldWidget.kapyAi != widget.kapyAi) {
+      oldWidget.kapyAi?.removeListener(_onControl);
+      widget.kapyAi?.addListener(_onControl);
+    }
     if (oldWidget.lineSight != widget.lineSight) {
       oldWidget.lineSight.removeListener(_onControl);
       widget.lineSight.addListener(_onControl);
@@ -15776,6 +16103,8 @@ class _MeetingRowAboveState extends State<_MeetingRowAbove> {
   @override
   void dispose() {
     widget.control?.removeListener(_onControl);
+    widget.kapyAi?.removeListener(_onControl);
+    widget.kapyPanel.removeListener(_onControl);
     widget.lineSight.removeListener(_onControl);
     super.dispose();
   }
@@ -15813,10 +16142,17 @@ class _MeetingRowAboveState extends State<_MeetingRowAbove> {
                   ),
             child: ReportsHeight(
               onHeight: _onHeight,
-              child: MeetingPageRow(
-                control: widget.control,
-                ownInFront: widget.ownInFront,
-                lineSight: widget.lineSight,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  widget.callRow,
+                  MeetingPageRow(
+                    control: widget.control,
+                    ownInFront: widget.ownInFront,
+                    lineSight: widget.lineSight,
+                  ),
+                ],
               ),
             ),
           ),

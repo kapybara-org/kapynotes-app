@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/audio/in_app_sound.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/blob_store.dart';
@@ -345,10 +346,13 @@ void main() {
       expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
     }
 
+    expect(inAppSound.playing.value, isTrue);
+
     await tester.tap(playPause);
     await tester.pump();
     expect(player.calls.last, 'pause');
     expect(iconOf(tester, playPause), KapyIcons.playRounded);
+    expect(inAppSound.playing.value, isFalse);
 
     await tester.tap(find.byKey(const ValueKey('video-sound')));
     await tester.pump();
@@ -357,6 +361,26 @@ void main() {
       iconOf(tester, find.byKey(const ValueKey('video-sound'))),
       KapyIcons.volumeOffRounded,
     );
+  });
+
+  testWidgets('on Android a video played during a call is made to play beside '
+      'it, and made again once the call is over', (tester) async {
+    await pumpCard(tester);
+    expect(player.made, 1);
+    inAppSound.callOn = true;
+    addTearDown(() => inAppSound.callOn = false);
+    await tester.tap(playButton);
+    await settleFiles(tester);
+    expect(player.made, 2);
+    expect(player.beside.last, isTrue);
+    expect(player.calls, contains('play'));
+    await tester.tap(playPause);
+    await tester.pump();
+    inAppSound.callOn = false;
+    await tester.tap(playPause);
+    await settleFiles(tester);
+    expect(player.made, 3);
+    expect(player.beside.last, isFalse);
   });
 
   testWidgets('scrolling it out of sight pauses it', (tester) async {

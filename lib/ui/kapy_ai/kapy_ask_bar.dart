@@ -11,6 +11,7 @@ import '../../audio/dictation.dart';
 import '../../core/phone_keyboard.dart';
 import '../../core/popup_keyboard.dart';
 import '../../core/theme.dart';
+import '../../core/toast.dart';
 import '../../recaps/recap_period.dart';
 import '../dictation_button.dart';
 import '../editor/editor_context_menu.dart';
@@ -1216,7 +1217,7 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                         end: 1.0,
                       ).animate(grown),
                       alignment: Alignment.bottomCenter,
-                      child: _box(palette, ai),
+                      child: ToastClearance(child: _box(palette, ai)),
                     ),
                   ),
                 ],
@@ -1333,31 +1334,45 @@ class _KapyAskBoxState extends State<KapyAskBox> {
         if (chips.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: 4),
-            child: Wrap(spacing: 8, children: chips),
+            child: ToastClearance(child: Wrap(spacing: 8, children: chips)),
           ),
         // At large text with the keyboard up the card can be taller than
         // the room above the box: it opens at its first row and scrolls
-        // there, fading where more follows.
+        // there, fading where more follows. A message showing takes its room
+        // above Chats and View from the card, down to one row and then all.
         if (suggestions.isNotEmpty)
           Flexible(
-            child: DecoratedBox(
-              key: const ValueKey('kapy-ask-suggestions'),
-              decoration: kapyCard(palette, radius: 20),
-              child: Material(
-                type: MaterialType.transparency,
-                borderRadius: BorderRadius.circular(20),
-                clipBehavior: Clip.antiAlias,
-                child: FadingScroll(
-                  fadeKey: const ValueKey('kapy-ask-suggestions-fade'),
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Column(
-                    children: [
-                      for (final suggestion in suggestions)
-                        _SuggestionRow(
-                          suggestion: suggestion,
-                          onPressed: () => _suggest(suggestion),
-                        ),
-                    ],
+            child: LayoutBuilder(
+              builder: (context, constraints) => ValueListenableBuilder(
+                valueListenable: Toast.room,
+                builder: (context, room, card) {
+                  final height = math.max(0.0, constraints.maxHeight - room);
+                  if (room > 0 && height < 56) return const SizedBox.shrink();
+                  return ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: height),
+                    child: card,
+                  );
+                },
+                child: DecoratedBox(
+                  key: const ValueKey('kapy-ask-suggestions'),
+                  decoration: kapyCard(palette, radius: 20),
+                  child: Material(
+                    type: MaterialType.transparency,
+                    borderRadius: BorderRadius.circular(20),
+                    clipBehavior: Clip.antiAlias,
+                    child: FadingScroll(
+                      fadeKey: const ValueKey('kapy-ask-suggestions-fade'),
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Column(
+                        children: [
+                          for (final suggestion in suggestions)
+                            _SuggestionRow(
+                              suggestion: suggestion,
+                              onPressed: () => _suggest(suggestion),
+                            ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -1536,7 +1551,10 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                         round: true,
                         extent: 36,
                         iconSize: 18,
-                        onPressed: () => _close(KapyAskTalk(noteId: _note?.id)),
+                        onPressed: () {
+                          if (!ai.inCall && recordingHoldsTalk(context)) return;
+                          _close(KapyAskTalk(noteId: _note?.id));
+                        },
                       ),
                     ] else if (ai != null && (canSend || dictation == null))
                       KeepsKeyboard(

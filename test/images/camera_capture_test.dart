@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:camera_platform_interface/camera_platform_interface.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/audio/in_app_sound.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/images/camera_capture.dart';
@@ -538,6 +539,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('camera-review-play')));
     await tester.pump();
     expect(player.calls, contains('play'));
+    expect(inAppSound.playing.value, isTrue);
 
     final first = directory.listSync().whereType<File>().single.path;
     await tester.tap(retake);
@@ -545,6 +547,7 @@ void main() {
     expect(File(first).existsSync(), isFalse);
     expect(shutterLabel(tester), 'Start recording');
     expect(result(), isNull);
+    expect(inAppSound.playing.value, isFalse);
 
     await record(tester);
     await tester.tap(shutter);
@@ -553,6 +556,38 @@ void main() {
     await tester.pumpAndSettle();
     expect(result()!.single.path, isNot(first));
     expect(File(result()!.single.path).existsSync(), isTrue);
+  });
+
+  testWidgets('a call with Kapy gives way from before a video starts until it '
+      'has stopped, is thrown away or fails to start', (tester) async {
+    await open(tester, startInVideo: true);
+    expect(inAppSound.recording.value, isFalse);
+    await record(tester);
+    expect(camera.toldAtStart, isTrue);
+    expect(inAppSound.recording.value, isTrue);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.tap(shutter);
+    await tester.pumpAndSettle();
+    expect(find.text('Review video'), findsOneWidget);
+    expect(inAppSound.recording.value, isFalse);
+
+    await tester.tap(retake);
+    await tester.pumpAndSettle();
+    await record(tester);
+    expect(inAppSound.recording.value, isTrue);
+    await tester.tap(find.byKey(const ValueKey('camera-close')));
+    await tester.pumpAndSettle();
+    expect(inAppSound.recording.value, isFalse);
+
+    camera
+      ..toldAtStart = null
+      ..startError = CameraException('busy', 'busy');
+    await open(tester, startInVideo: true);
+    await record(tester);
+    await tester.pumpAndSettle();
+    expect(camera.toldAtStart, isTrue);
+    expect(inAppSound.recording.value, isFalse);
+    await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets('closing mid-recording keeps nothing', (tester) async {

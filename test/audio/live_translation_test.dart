@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/audio/in_app_sound.dart';
 import 'package:kapy_notes/audio/live_text.dart';
 import 'package:kapy_notes/audio/voice_recording_controller.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -457,6 +458,25 @@ void main() {
         ('Hola a todos', true, 'Hello everyone'),
       ]);
       expect(stops, [LiveTranslationStop.denied]);
+    });
+
+    test('says when a call with Kapy goes on, which keeps the phone\'s '
+        'sound', () async {
+      final asked = <Object?>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'start') asked.add(call.arguments);
+        return null;
+      });
+      addTearDown(() => inAppSound.callOn = false);
+      final live = PlatformLiveTranslation();
+      inAppSound.callOn = true;
+      await live.start(from: 'es', to: 'en');
+      inAppSound.callOn = false;
+      await live.start(from: 'es', to: 'en');
+      expect(asked, [
+        {'from': 'es', 'to': 'en', 'besideCall': true},
+        {'from': 'es', 'to': 'en'},
+      ]);
     });
 
     test('translates texts, and reads a refusal as not here', () async {

@@ -82,6 +82,38 @@ void main() {
     });
   }
 
+  test('withheld, the voice stops at once with nothing more of that answer, '
+      'and an answer that comes meanwhile is never said', () {
+    fakeAsync((async) {
+      final speaker = _Speaker();
+      final voice = TalkVoice(speaker);
+      voice
+        ..add(1, tone(4))
+        ..add(2, tone(4));
+      async.elapse(const Duration(seconds: 1));
+      final said = speaker.samples(1);
+      voice.withheld = true;
+      expect(speaker.stopped, contains(1));
+      voice
+        ..add(1, tone(1))
+        ..add(3, tone(1));
+      async.elapse(const Duration(seconds: 10));
+      expect(speaker.samples(1), said);
+      expect(speaker.played.keys, [1]);
+      expect(voice.playing, isFalse);
+
+      voice.withheld = false;
+      voice
+        ..add(1, tone(1))
+        ..add(3, tone(1));
+      async.elapse(const Duration(seconds: 3));
+      expect(speaker.played.keys, [1], reason: 'the rest of what was stopped');
+      voice.add(4, tone(1));
+      async.elapse(const Duration(seconds: 3));
+      expect(speaker.samples(4), 24000);
+    });
+  });
+
   test('a new speed is heard from the next moment of the voice, in the '
       'middle of an answer', () {
     fakeAsync((async) {
@@ -167,6 +199,33 @@ void main() {
       async.elapse(const Duration(seconds: 2));
       final rest = Int16List.sublistView(speaker.played[1]!.toBytes());
       expect(rest.last, 8000);
+    });
+  });
+
+  test('while the phone has the sound for a call, nothing goes to the speaker, '
+      'and only what comes afterwards is said', () {
+    fakeAsync((async) {
+      for (final speed in [1.0, 1.5]) {
+        final speaker = _Speaker();
+        final voice = TalkVoice(speaker, speed: speed)..add(1, tone(4));
+        async.elapse(const Duration(seconds: 1));
+        final said = speaker.samples(1);
+        voice.hushed = true;
+        voice
+          ..add(1, tone(1))
+          ..add(2, tone(1));
+        async.elapse(const Duration(seconds: 10));
+        expect(speaker.samples(1), said);
+        expect(speaker.played.keys, [1]);
+        expect(voice.playing, isFalse);
+
+        voice.hushed = false;
+        async.elapse(const Duration(seconds: 3));
+        expect(speaker.samples(1), said);
+        voice.add(3, tone(1));
+        async.elapse(const Duration(seconds: 3));
+        expect(speaker.samples(3) / 24000, closeTo(1 / speed, 0.1));
+      }
     });
   });
 

@@ -6,6 +6,7 @@ import 'dart:ui' show PointerDeviceKind;
 import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart' show SystemChannels;
+import 'package:kapy_notes/audio/in_app_sound.dart';
 import 'package:kapy_notes/audio/voice_player.dart';
 import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -121,6 +122,7 @@ class _Opened {
 class _Backend implements VoicePlayerBackend {
   final positionController = StreamController<Duration>.broadcast();
   final completionController = StreamController<void>.broadcast();
+  final aloudController = StreamController<bool>.broadcast();
   final seeks = <Duration>[];
   int plays = 0;
   int disposals = 0;
@@ -141,6 +143,8 @@ class _Backend implements VoicePlayerBackend {
   Stream<Duration> get positions => positionController.stream;
   @override
   Stream<void> get completions => completionController.stream;
+  @override
+  Stream<bool> get aloud => aloudController.stream;
   @override
   Future<void> dispose() async => disposals++;
 }
@@ -735,6 +739,50 @@ void main() {
           findsOneWidget,
         );
       });
+    });
+
+    test('its sound counts as playing in the app until it stops, and until '
+        'another opens in its place', () async {
+      final player = MeetingPlayer(backend: () => backend);
+      Future<bool> aloud() async {
+        await pumpEventQueue();
+        return inAppSound.playing.value;
+      }
+
+      expect(await player.open(tracks()), isTrue);
+      expect(await aloud(), isFalse);
+      await player.play();
+      expect(await aloud(), isTrue);
+      await player.pause();
+      expect(await aloud(), isFalse);
+      await player.play();
+      final gone = MeetingTracks(
+        folder: Directory('/nowhere'),
+        startedAt: DateTime(2027, 1, 8, 10, 15),
+        call: null,
+        room: null,
+        callPieces: const [],
+        roomPieces: const [],
+      );
+      expect(await player.open(gone), isFalse);
+      expect(await aloud(), isFalse);
+      player.dispose();
+    });
+
+    test('its engine pausing by itself, as headphones coming out, shows it '
+        'paused and no longer heard in the app', () async {
+      final player = MeetingPlayer(backend: () => backend);
+      expect(await player.open(tracks()), isTrue);
+      await player.play();
+      backend.aloudController.add(false);
+      await pumpEventQueue();
+      expect(player.playing, isFalse);
+      expect(inAppSound.playing.value, isFalse);
+      backend.aloudController.add(true);
+      await pumpEventQueue();
+      expect(player.playing, isTrue);
+      expect(inAppSound.playing.value, isTrue);
+      player.dispose();
     });
 
     testWidgets('plays from a line, in meeting time; beside the sound, the '

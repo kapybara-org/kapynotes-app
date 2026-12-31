@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/talk/kapy_talk.dart';
 import 'package:kapy_notes/ai/talk/talk_protocol.dart';
+import 'package:kapy_notes/ai/talk/talk_socket.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_chats.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_conversation.dart';
@@ -290,6 +292,31 @@ void main() {
     await talk.end();
   });
 
+  testWidgets('while the app records, the talk says Muted and the mic waits '
+      'for it', (tester) async {
+    asDesktop();
+    final talk = await started();
+    connection.say({'t': 'state', 'state': 'speaking'});
+    final ai = FakeKapyAi(pro: true)..talkShown = talk;
+    await pump(tester, ai, panel());
+    expect(find.text('Muted'), findsNothing);
+    talk.giveWay(true);
+    await tester.pump();
+    expect(find.text('Muted'), findsOneWidget);
+    final sent = connection.sent.length;
+    await tester.tap(find.byKey(const ValueKey('kapy-talk-mute')));
+    await tester.pump();
+    expect(talk.muted, isFalse);
+    expect(talk.silent, isTrue);
+    expect(connection.sent, hasLength(sent));
+    talk.giveWay(false);
+    await tester.pump();
+    expect(find.text('Muted'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('kapy-talk-mute')));
+    expect(talk.muted, isTrue);
+    await talk.end();
+  });
+
   testWidgets('the row is a call: Type, Mute, Speed and a red hang-up that '
       'keeps End as its name, with the call icon on the talk', (tester) async {
     asDesktop();
@@ -381,8 +408,37 @@ void main() {
     await pump(tester, ai, panel());
     connection.say({'t': 'state', 'state': 'paused'});
     await tester.pump();
+    // It carries on when the person speaks; the tap stays too.
+    expect(find.text('Paused. Speak to carry on'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('kapy-talk-resume')));
     expect(connection.sent.last, {'t': 'resume'});
+    await talk.end();
+  });
+
+  testWidgets('a lost connection says Reconnecting while the talk rejoins', (
+    tester,
+  ) async {
+    asDesktop();
+    final never = Completer<TalkConnection>();
+    var opened = 0;
+    final talk = KapyTalk(
+      connect: () => opened++ == 0 ? Future.value(connection) : never.future,
+      audio: audio,
+      host: _Host(),
+      now: () => _now,
+    );
+    await talk.start();
+    connection.say({
+      't': 'ready',
+      'usage': _usage,
+      'talk': '0b7f5f2e-6a43-4d2c-9a3e-6f0d2c1a9b11',
+    });
+    final ai = FakeKapyAi(pro: true)..talkShown = talk;
+    await pump(tester, ai, panel());
+    connection.drop();
+    await tester.pump();
+    expect(find.text('Reconnecting'), findsOneWidget);
+    expect(talk.stopped, isNull);
     await talk.end();
   });
 
@@ -419,8 +475,8 @@ void main() {
     await talk.end();
   });
 
-  testWidgets('Type puts the talk away for the chat; End says whether its '
-      'words were kept', (tester) async {
+  testWidgets('Type mutes the call and leaves the chat its place, the call '
+      'going on over it; End says whether its words were kept', (tester) async {
     asDesktop();
     var talk = await started();
     final ai = FakeKapyAi(pro: true)..talkShown = talk;
@@ -433,9 +489,18 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('kapy-talk-type')));
     await tester.pump();
-    expect(ai.calls, contains('closeTalk'));
+    expect(ai.calls, contains('openTalkChat'));
+    expect(talk.stopped, isNull);
+    expect(talk.muted, isTrue);
+    expect(connection.sent.last, {'t': 'mute', 'muted': true});
     expect(find.byKey(const ValueKey('kapy-talk-view')), findsNothing);
     expect(find.byKey(const ValueKey('kapy-ai-field')), findsOneWidget);
+    expect(find.byKey(const ValueKey('kapy-call-strip')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('kapy-call-show')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('kapy-talk-view')), findsOneWidget);
+    expect(find.byKey(const ValueKey('kapy-call-strip')), findsNothing);
+    await talk.end();
 
     connection = FakeConnection();
     talk = await started();

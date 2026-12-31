@@ -205,6 +205,11 @@ class Account extends ChangeNotifier {
   /// signs it out with its notes removed; null in a test that does not look.
   final AccountRemoval? _removal;
 
+  /// Called as this device's account data starts to be removed, with the
+  /// notes already let go of: a call with Kapy ends here, and what it leaves
+  /// behind goes with the rest.
+  void Function()? onRemovingData;
+
   /// Called once this device's account data has been removed, for what the
   /// app keeps outside this object: an open Kapy AI chat, assistants' recent
   /// changes, pictures held in memory.
@@ -1376,6 +1381,7 @@ class Account extends ChangeNotifier {
     _endedRetry?.cancel();
     _endedRetry = null;
     _notes.forgetEverything();
+    onRemovingData?.call();
     _tags
       ..clear()
       ..forgetAccount();

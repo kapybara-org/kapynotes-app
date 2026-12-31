@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:record/record.dart';
 
+import '../../audio/in_app_sound.dart';
 import '../../core/platform.dart';
 import 'talk_audio.dart';
 
@@ -61,11 +62,12 @@ class ChannelTalkAudio implements TalkAudio {
         ..reset()
         ..start();
     }
-    _queued[turn] =
-        (_queued[turn] ?? Duration.zero) +
-        Duration(microseconds: pcm.length * 1000000 ~/ 48000);
+    _queued[turn] = (_queued[turn] ?? Duration.zero) + _lengthOf(pcm);
     unawaited(_channel.invokeMethod<void>('play', {'turn': turn, 'pcm': pcm}));
   }
+
+  static Duration _lengthOf(Uint8List pcm) =>
+      Duration(microseconds: pcm.length * 1000000 ~/ 48000);
 
   /// Stops [turn] at once; the native side says how much of it was heard.
   @override
@@ -88,9 +90,16 @@ class ChannelTalkAudio implements TalkAudio {
   /// Activity on the iPhone (TalkActivity.swift). The Mac has no place for
   /// it, so it ignores it. The system may refuse either, and the talk goes
   /// on all the same: a refusal never reaches the talk.
+  ///
+  /// Android shows a talk from the moment its sound starts
+  /// ([TalkOutside.starting]), so its microphone service comes to the front
+  /// while the app is still in front. The iPhone keeps a locked talk going
+  /// by its sound alone, and its Live Activity starts once the server is
+  /// ready.
   @override
   void showOutside(TalkOutside state, {required DateTime began}) {
     if (!_outside) return;
+    if (state == TalkOutside.starting && !AppPlatform.isAndroid) return;
     unawaited(
       _outsideSaid(
         _channel.invokeMethod<void>('showOutside', {
@@ -142,9 +151,19 @@ class ChannelTalkAudio implements TalkAudio {
   }
 
   @override
-  Future<void> close() async {
+  Future<void> close({Uint8List? tone}) async {
+    if (tone != null) {
+      final turn = _turn;
+      if (turn != null) await stop(turn);
+      play(talkToneTurn, tone);
+      await Future<void>.delayed(_lengthOf(tone));
+    }
     _queued.clear();
     _turn = null;
-    await _channel.invokeMethod<void>('close');
+    // The iPhone's sound is given back with the talk, which would end a
+    // recording made or played meanwhile.
+    await _channel.invokeMethod<void>('close', {
+      'recording': inAppSound.recording.value || inAppSound.playing.value,
+    });
   }
 }

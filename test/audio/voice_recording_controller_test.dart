@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/audio/adts.dart';
 import 'package:kapy_notes/audio/audio_decode.dart';
+import 'package:kapy_notes/audio/in_app_sound.dart';
 import 'package:kapy_notes/audio/mp4_duration.dart';
 import 'package:kapy_notes/audio/live_text.dart';
 import 'package:kapy_notes/audio/recording_controls.dart';
@@ -45,6 +46,9 @@ class FakeVoiceRecorder implements VoiceRecorderBackend {
   Completer<void>? startGate;
 
   String? startedAt;
+
+  /// Whether the app had said it records when the microphone was opened.
+  bool? toldAtStart;
   bool cancelled = false;
   bool stopped = false;
   bool disposed = false;
@@ -63,6 +67,7 @@ class FakeVoiceRecorder implements VoiceRecorderBackend {
   @override
   Future<void> start(String path) async {
     startedAt = path;
+    toldAtStart = inAppSound.recording.value;
     if (writesFile) await File(path).writeAsBytes(bytes ?? _fixture());
     await startGate?.future;
   }
@@ -405,6 +410,57 @@ void main() {
     recorder.amplitudes.add(-20);
     await pumpEventQueue();
     expect(controller.session, isNull);
+  });
+
+  group('a call with Kapy gives way', () {
+    test('from before the microphone opens until it is let go, a pause '
+        'too', () async {
+      expect(await controller.start(noteId: 'n1'), isTrue);
+      expect(recorder.toldAtStart, isTrue);
+      await controller.pause();
+      await pumpEventQueue();
+      expect(inAppSound.recording.value, isTrue);
+      await controller.resume();
+      expect(await controller.stop(), isNotNull);
+      await pumpEventQueue();
+      expect(inAppSound.recording.value, isFalse);
+    });
+
+    test('until a discarded one is gone', () async {
+      await controller.start(noteId: 'n1');
+      await controller.cancel();
+      await pumpEventQueue();
+      expect(inAppSound.recording.value, isFalse);
+    });
+
+    test('until one discarded while it was starting has let go', () async {
+      final gate = recorder.startGate = Completer<void>();
+      final started = controller.start(noteId: 'n1');
+      await pumpEventQueue();
+      await controller.cancel();
+      await pumpEventQueue();
+      expect(inAppSound.recording.value, isTrue);
+      gate.complete();
+      await started;
+      await pumpEventQueue();
+      expect(inAppSound.recording.value, isFalse);
+    });
+
+    test('and not for one that is refused or fails to start', () async {
+      recorder.permitted = false;
+      await controller.start(noteId: 'n1');
+      expect(inAppSound.recording.value, isFalse);
+
+      recorder.permitted = true;
+      final gate = recorder.startGate = Completer<void>();
+      final started = controller.start(noteId: 'n1');
+      await pumpEventQueue();
+      expect(inAppSound.recording.value, isTrue);
+      gate.completeError(StateError('busy'));
+      expect(await started, isFalse);
+      await pumpEventQueue();
+      expect(inAppSound.recording.value, isFalse);
+    });
   });
 
   test('a recording started again while a discarded one is still starting '

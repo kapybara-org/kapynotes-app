@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io' show Directory, File, Platform;
 import 'dart:math';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show TextRange;
@@ -11,6 +12,7 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import '../audio/audio_decode.dart';
+import '../audio/in_app_sound.dart';
 import '../billing/billing.dart';
 import '../core/haptics.dart';
 import '../core/keyring.dart';
@@ -187,6 +189,8 @@ class KapyAiController extends KapyAi {
     _billing?.addListener(_onBilling);
     _book.addListener(_notify);
     _memories.addListener(_notify);
+    inAppSound.playing.addListener(_onPlaying);
+    inAppSound.recording.addListener(_onRecording);
     unawaited(_memories.load());
   }
 
@@ -360,6 +364,8 @@ class KapyAiController extends KapyAi {
   set enabled(bool value) {
     if (value == enabled) return;
     _store.enabled = value;
+    // Nothing of Kapy AI is left on screen to end a call from.
+    if (!value) hangUp();
     _notify();
   }
 
@@ -397,8 +403,12 @@ class KapyAiController extends KapyAi {
     _wasOffer = offer;
     if (isPro != _wasPro && _started != null) unawaited(_refreshUsage());
     if (_signedIn != _wasSignedIn) {
-      // Another account may come next: it is asked about afresh.
-      if (!_signedIn) _store.setTalkOffered(false, null);
+      // Another account may come next: it is asked about afresh, and the
+      // call this one was paying for ends.
+      if (!_signedIn) {
+        _store.setTalkOffered(false, null);
+        hangUp();
+      }
       unawaited(_askTalk());
     }
     _wasPro = isPro;
@@ -3830,10 +3840,13 @@ class KapyAiController extends KapyAi {
     TalkAudio audio, {
     String? noteId,
     TalkConnector? connect,
+    TalkOpening opening = TalkOpening.ask,
   }) {
     unawaited(_talk?.end());
-    _talk?.removeListener(_notify);
-    final host = _talkHost = _KapyTalkHost(this, noteId);
+    _talk?.removeListener(_onTalk);
+    final day = opening == TalkOpening.day;
+    final notes = _talkHost = day ? null : _KapyTalkHost(this, noteId);
+    final TalkHost host = notes ?? _DayTalkHost(this);
     final talk = _talk = KapyTalk(
       connect:
           connect ??
@@ -3846,28 +3859,75 @@ class KapyAiController extends KapyAi {
       host: host,
       speed: _store.talkSpeed,
       onSpeed: (speed) => _store.talkSpeed = speed,
-    )..addListener(_notify);
-    host.talk = talk;
+      // Wi-Fi to mobile data and back, on a phone: the talk rejoins over
+      // the new network at once rather than waiting to notice the old one is
+      // gone. A computer notices within seconds anyway.
+      networkChanges: connect == null && AppPlatform.isMobile
+          ? _networkChanges()
+          : null,
+      opening: opening,
+    )..addListener(_onTalk);
+    notes?.talk = talk;
+    talk
+      ..holdOff(inAppSound.playing.value)
+      ..giveWay(inAppSound.recording.value);
     unawaited(talk.start());
-    _notify();
+    _onTalk();
     return talk;
+  }
+
+  void _onTalk() {
+    inAppSound.callOn = inCall;
+    _notify();
+  }
+
+  /// A recording or a video plays aloud, or stopped.
+  void _onPlaying() => _talk?.holdOff(inAppSound.playing.value);
+
+  /// The app records, or stopped.
+  void _onRecording() => _talk?.giveWay(inAppSound.recording.value);
+
+  /// Each time the phone moves to another network than the one it was on
+  /// when the talk began: Wi-Fi to mobile data, or back.
+  static Stream<void> _networkChanges() async* {
+    final connectivity = Connectivity();
+    String key(List<ConnectivityResult> results) =>
+        (results.map((r) => r.name).toList()..sort()).join(',');
+    var last = key(await connectivity.checkConnectivity());
+    await for (final results in connectivity.onConnectivityChanged) {
+      final now = key(results);
+      if (now == last) continue;
+      last = now;
+      yield null;
+    }
   }
 
   /// Puts the talk away, ending it if it still goes on, and opens its chat,
   /// which holds what was said, when anything was.
   @override
   void closeTalk() {
+    if (hangUp() case final chatId?) openChat(chatId);
+  }
+
+  @override
+  String? hangUp() {
     final talk = _talk;
-    if (talk == null) return;
+    if (talk == null) return null;
     _talk = null;
-    talk.removeListener(_notify);
+    talk.removeListener(_onTalk);
     unawaited(talk.end());
     final chatId = _talkHost?.chatId;
     _talkHost = null;
-    if (chatId != null) {
+    _onTalk();
+    return chatId;
+  }
+
+  @override
+  void openTalkChat() {
+    if (_talkHost?.chatId case final chatId?) {
       openChat(chatId);
     } else {
-      _notify();
+      newChat();
     }
   }
 
@@ -3907,8 +3967,6 @@ class KapyAiController extends KapyAi {
       for (final note in _notes.allNotes)
         if (note.isHidden) note.id,
     };
-    final today = _now();
-    String two(int value) => value.toString().padLeft(2, '0');
     return {
       'notes': [
         for (final note in notes)
@@ -3930,8 +3988,15 @@ class KapyAiController extends KapyAi {
         ))
           {'name': action.name, 'about': action.about},
       ],
-      'today': '${today.year}-${two(today.month)}-${two(today.day)}',
+      'today': _talkToday(),
     };
+  }
+
+  /// Today on this device, as a talk's context says it.
+  String _talkToday() {
+    final today = _now();
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${today.year}-${two(today.month)}-${two(today.day)}';
   }
 
   /// Makes what a talk's answer asks, as a typed answer's are made, and
@@ -4023,8 +4088,11 @@ class KapyAiController extends KapyAi {
 
   @override
   void dispose() {
+    inAppSound.playing.removeListener(_onPlaying);
+    inAppSound.recording.removeListener(_onRecording);
+    if (inCall) inAppSound.callOn = false;
     unawaited(_talk?.end());
-    _talk?.removeListener(_notify);
+    _talk?.removeListener(_onTalk);
     _stop?.call();
     _disposed = true;
     _device.removeListener(_onDevice);
@@ -4072,6 +4140,33 @@ class _Stopped implements Exception {
 /// The device's translator couldn't make a translation it said it could.
 class _DeviceDeclined implements Exception {
   const _DeviceDeclined();
+}
+
+/// The day's call's side of a talk: it reads no notes and makes nothing.
+/// What the person says stays on the talk, for the app to keep in their own
+/// words.
+class _DayTalkHost implements TalkHost {
+  _DayTalkHost(this._ai);
+
+  final KapyAiController _ai;
+
+  @override
+  String? get lang => _ai._talkLanguage();
+
+  @override
+  Map<String, Object?> context(String heard) => {
+    'notes': const <Object?>[],
+    'target': null,
+    'markdownNote': _ai._markdownNote(),
+    'actions': const <Object?>[],
+    'today': _ai._talkToday(),
+  };
+
+  @override
+  Future<String?> answered(String question, TalkDone done) async => null;
+
+  @override
+  Future<void> heardOnly(String answerId, String heard) async {}
 }
 
 /// Kapy AI's side of a talk: what it reads, and what its answers make.

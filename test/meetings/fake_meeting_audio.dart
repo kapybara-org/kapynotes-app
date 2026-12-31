@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:kapy_notes/audio/in_app_sound.dart';
 import 'package:kapy_notes/meetings/meeting_audio.dart';
 
 /// One AAC-LC frame in ADTS, 16 kHz mono, its payload [marker] repeated: not
@@ -50,6 +51,9 @@ class FakeMeetingAudio implements MeetingAudio {
   /// Thrown by the next [start].
   MeetingAudioException? startError;
 
+  /// Whether the app had said it records at the last [start].
+  bool? toldAtStart;
+
   /// What was called, in order.
   final calledLog = <String>[];
 
@@ -84,6 +88,7 @@ class FakeMeetingAudio implements MeetingAudio {
   @override
   Future<void> start(String folder) async {
     calledLog.add('start');
+    toldAtStart = inAppSound.recording.value;
     final error = startError;
     if (error != null) {
       startError = null;

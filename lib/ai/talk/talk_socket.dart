@@ -55,6 +55,10 @@ abstract class TalkConnection {
   /// What the server says, in order. Ends when the socket closes.
   Stream<TalkMessage> get messages;
 
+  /// The `n` of the last numbered frame the server sent here, read or not:
+  /// what a rejoin says it got. 0 before any.
+  int get lastNumber;
+
   /// Kapy's voice, by turn.
   Stream<({int turn, Uint8List pcm})> get voice;
 
@@ -82,6 +86,9 @@ class WebSocketTalkConnection implements TalkConnection {
           } on FormatException {
             return;
           }
+          if (decoded is Map && decoded['n'] is int) {
+            _lastNumber = decoded['n'] as int;
+          }
           final message = TalkMessage.fromJson(decoded);
           if (message != null && !_messages.isClosed) _messages.add(message);
         } else if (data is List<int>) {
@@ -102,7 +109,7 @@ class WebSocketTalkConnection implements TalkConnection {
     required String? token,
     required String deviceId,
     HttpClient? client,
-    Duration timeout = const Duration(seconds: 15),
+    Duration timeout = const Duration(seconds: 8),
   }) async {
     if (token == null) throw const TalkSignedOut();
     final http = client ?? HttpClient();
@@ -158,6 +165,11 @@ class WebSocketTalkConnection implements TalkConnection {
   }
 
   final WebSocket _socket;
+  int _lastNumber = 0;
+
+  @override
+  int get lastNumber => _lastNumber;
+
   final _messages = StreamController<TalkMessage>.broadcast(sync: true);
   final _voice = StreamController<({int turn, Uint8List pcm})>.broadcast(
     sync: true,

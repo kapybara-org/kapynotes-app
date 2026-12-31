@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/audio/in_app_sound.dart';
 import 'package:kapy_notes/audio/voice_player.dart';
 
 class FakeBackend implements VoicePlayerBackend {
@@ -10,6 +11,7 @@ class FakeBackend implements VoicePlayerBackend {
 
   final positionController = StreamController<Duration>.broadcast();
   final completionController = StreamController<void>.broadcast();
+  final aloudController = StreamController<bool>.broadcast();
 
   final loaded = <String>[];
   int plays = 0;
@@ -50,6 +52,8 @@ class FakeBackend implements VoicePlayerBackend {
 
   @override
   Stream<void> get completions => completionController.stream;
+  @override
+  Stream<bool> get aloud => aloudController.stream;
 
   @override
   Future<void> dispose() async => disposals++;
@@ -91,6 +95,44 @@ void main() {
     expect(backend.loaded, ['/tmp/a.m4a'], reason: 'and not reload the file');
     expect(backend.plays, 2);
     expect(player.playing, isTrue);
+  });
+
+  test('a recording is heard in the app only while it plays', () async {
+    await player.play('a');
+    await pumpEventQueue();
+    expect(inAppSound.playing.value, isTrue);
+    await player.pause();
+    await pumpEventQueue();
+    expect(inAppSound.playing.value, isFalse);
+    await player.play('a');
+    backend.completionController.add(null);
+    await pumpEventQueue();
+    expect(inAppSound.playing.value, isFalse);
+  });
+
+  test('the engine pausing by itself, as headphones coming out, shows it '
+      'paused where it stopped and no longer heard in the app', () async {
+    await player.play('a');
+    backend.positionController.add(const Duration(seconds: 4));
+    backend.aloudController.add(false);
+    await pumpEventQueue();
+    expect(player.playing, isFalse);
+    expect(inAppSound.playing.value, isFalse);
+
+    backend.seekedTo = null;
+    await player.play('a');
+    expect(backend.seekedTo, isNull, reason: 'it goes on from there');
+    expect(backend.plays, 2);
+    await pumpEventQueue();
+    expect(inAppSound.playing.value, isTrue);
+
+    // Paused for another app's sound, the engine starts again by itself.
+    backend.aloudController.add(false);
+    await pumpEventQueue();
+    backend.aloudController.add(true);
+    await pumpEventQueue();
+    expect(player.playing, isTrue);
+    expect(inAppSound.playing.value, isTrue);
   });
 
   test('pausing and resuming still keeps its place', () async {
@@ -331,6 +373,29 @@ void main() {
     await quick.play('a');
     await Future<void>.delayed(const Duration(milliseconds: 60));
     expect(quick.activeHash, 'a');
+    quick.dispose();
+  });
+
+  test('a recording a long phone call paused keeps its place and plays on '
+      'afterwards', () async {
+    final quick = VoicePlayer(
+      backend: backend,
+      files: onDisk,
+      idleTimeout: const Duration(milliseconds: 20),
+    );
+    await quick.play('a');
+    backend.positionController.add(const Duration(seconds: 4));
+    backend.aloudController.add(false);
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(quick.playing, isFalse);
+    expect(quick.activeHash, 'a');
+    expect(backend.disposals, 0);
+
+    backend.aloudController.add(true);
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(quick.playing, isTrue);
+    expect(quick.activeHash, 'a');
+    expect(quick.position, const Duration(seconds: 4));
     quick.dispose();
   });
 

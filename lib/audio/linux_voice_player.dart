@@ -78,6 +78,10 @@ class LinuxVoicePlayerBackend implements VoicePlayerBackend {
   @override
   Stream<void> get completions => _completions.stream;
 
+  /// Nothing but this class stops ffmpeg before a recording's end.
+  @override
+  Stream<bool> get aloud => const Stream.empty();
+
   Duration get _position {
     final run = _run;
     if (run == null) return _from;

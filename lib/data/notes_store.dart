@@ -1855,6 +1855,7 @@ class NotesStore extends ChangeNotifier {
   /// notes, and only once they have said so. Nothing else in the app removes
   /// notes in bulk, and a sign-out deliberately does not.
   void forgetEverything() {
+    _timesForgotten++;
     _notes = const [];
     _tombstones = const [];
     _encoded.clear();
@@ -1863,6 +1864,11 @@ class NotesStore extends ChangeNotifier {
     _store.put(_writingDaysKey, const <int>[]);
     _persist();
   }
+
+  /// Moves on with every [forgetEverything], so words that belong with the
+  /// notes held before it are never written among those that come after.
+  int get timesForgotten => _timesForgotten;
+  int _timesForgotten = 0;
 
   /// This device's own marks on notes, pins, hidden calculations, notes
   /// named here and changes from elsewhere, let go of with the notes they

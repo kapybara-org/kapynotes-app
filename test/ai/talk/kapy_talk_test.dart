@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
@@ -183,7 +184,7 @@ void main() {
       expect(connection.sent.last, {'t': 'pause'});
       expect(it.phase, TalkPhase.paused);
       expect(it.pausedForCall, isTrue);
-      expect(audio.outside.last, TalkOutside.paused);
+      expect(audio.outside.last, TalkOutside.callPaused);
       // The server stops the answer, says listening, then paused: the talk
       // stays paused for the call.
       connection.say({'t': 'state', 'state': 'listening'});
@@ -219,7 +220,7 @@ void main() {
       expect(it.pausedForCall, isTrue);
       expect(it.phase, TalkPhase.paused);
       expect(audio.outside, isNot(contains(TalkOutside.listening)));
-      expect(audio.outside.last, TalkOutside.paused);
+      expect(audio.outside.last, TalkOutside.callPaused);
       await it.end();
     },
   );
@@ -459,14 +460,149 @@ void main() {
         audio.mic.add(Uint8List(640));
         expect(connection.sound, isEmpty);
         expect(connection.sent.last, {'t': 'mute', 'muted': true});
+        // Every two seconds, so the server sees within five that the
+        // connection is alive.
         async.elapse(const Duration(seconds: 11));
-        expect(connection.kinds.where((kind) => kind == 'alive'), hasLength(2));
+        expect(connection.kinds.where((kind) => kind == 'alive'), hasLength(5));
         it.mute(false);
         audio.mic.add(Uint8List(640));
         expect(connection.sound, hasLength(1));
       }, initialTime: DateTime(2026, 12, 26));
     },
   );
+
+  test('held off while a recording plays, it stays muted for whoever muted '
+      'it, and the server is told once', () async {
+    final it = talk();
+    await it.start();
+    int told() => connection.kinds.where((kind) => kind == 'mute').length;
+    it.holdOff(true);
+    audio.mic.add(Uint8List(640));
+    expect(connection.sound, isEmpty);
+    expect(told(), 1);
+    it.mute(true);
+    expect(told(), 1);
+    it.holdOff(false);
+    expect(it.silent, isTrue);
+    expect(told(), 1);
+    it.mute(false);
+    expect(connection.sent.last, {'t': 'mute', 'muted': false});
+    audio.mic.add(Uint8List(640));
+    expect(connection.sound, hasLength(1));
+    await it.end();
+  });
+
+  test('while the app records, Kapy stops at once and hears nothing, and the '
+      'answer stays whole in the chat', () async {
+    final it = talk();
+    await it.start();
+    connection
+      ..say({'t': 'ready', 'usage': usage})
+      ..say({'t': 'final', 'turn': 1, 'text': 'How long is my trip?'})
+      ..say({'t': 'state', 'state': 'speaking'})
+      ..say({'t': 'say', 'turn': 1, 'text': 'Your trip is four nights.'})
+      ..voiceIn.add((turn: 1, pcm: Uint8List(48000)));
+    final said = audio.played[1]!;
+    expect(said, lessThan(48000));
+
+    it.giveWay(true);
+    expect(audio.stopped, [1]);
+    expect(it.recording, isTrue);
+    expect(it.silent, isTrue);
+    expect(it.muted, isFalse);
+    expect(it.showsMuted, isTrue);
+    expect(audio.outside.last, TalkOutside.muted);
+    expect(connection.sent.last, {'t': 'mute', 'muted': true});
+    audio.mic.add(Uint8List(640));
+    connection
+      ..voiceIn.add((turn: 1, pcm: Uint8List(4800)))
+      ..voiceIn.add((turn: 2, pcm: Uint8List(4800)))
+      ..say({
+        't': 'done',
+        'turn': 1,
+        'reply': 'Your trip is four nights.',
+        'changes': [],
+        'newNote': null,
+        'actions': [],
+      });
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(connection.sound, isEmpty);
+    expect(audio.played, {1: said});
+    expect(host.answers.single.$2.reply, 'Your trip is four nights.');
+    expect(it.stopped, isNull);
+
+    connection.say({'t': 'state', 'state': 'listening'});
+    it.giveWay(false);
+    expect(it.silent, isFalse);
+    expect(it.showsMuted, isFalse);
+    expect(audio.outside.last, TalkOutside.listening);
+    expect(connection.sent.last, {'t': 'mute', 'muted': false});
+    audio.mic.add(Uint8List(640));
+    expect(connection.sound, hasLength(1));
+    connection.voiceIn.add((turn: 3, pcm: Uint8List(4800)));
+    expect(audio.played[3], 4800);
+    await it.end();
+  });
+
+  test('once a recording stops, the call is as the person\'s Mute and what '
+      'plays leave it', () async {
+    final it = talk();
+    await it.start();
+    it
+      ..mute(true)
+      ..giveWay(true)
+      ..giveWay(false);
+    expect(it.silent, isTrue);
+    expect(connection.kinds.where((kind) => kind == 'mute'), hasLength(1));
+    it
+      ..mute(false)
+      ..giveWay(true)
+      ..holdOff(true)
+      ..giveWay(false);
+    expect(it.heldOff, isTrue);
+    expect(connection.sent.last, {'t': 'mute', 'muted': true});
+    it.holdOff(false);
+    expect(connection.sent.last, {'t': 'mute', 'muted': false});
+    await it.end();
+  });
+
+  test('a limit still ends the call while the app records, with no tone into '
+      'the recording', () async {
+    for (final recording in [true, false]) {
+      connection = FakeConnection();
+      audio = FakeAudio();
+      final it = talk();
+      await it.start();
+      connection.say({'t': 'ready', 'usage': usage});
+      it.giveWay(recording);
+      connection.say({'t': 'end', 'reason': 'quiet', 'usage': usage});
+      expect(it.stopped, TalkStop.quiet);
+      expect(audio.closed, isTrue);
+      expect(audio.closingTone, recording ? isNull : isNotNull);
+    }
+  });
+
+  test('a talk the server ends while the phone has the sound for a call asks '
+      'nothing of the speaker, not even the tone', () async {
+    final it = talk();
+    await it.start();
+    connection.say({'t': 'ready', 'usage': usage});
+    connection.say({'t': 'say', 'turn': 1, 'text': 'Hello there.'});
+    connection.say({'t': 'state', 'state': 'speaking'});
+    connection.voiceIn.add((turn: 1, pcm: Uint8List(48000 * 3)));
+    await pumpEventQueue();
+    expect(audio.played, isNotEmpty);
+    audio.pressed.add(TalkPress.call);
+    final played = audio.played.length;
+    connection.voiceIn.add((turn: 1, pcm: Uint8List(48000)));
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    connection.say({'t': 'end', 'reason': 'quiet', 'usage': usage});
+    await pumpEventQueue();
+    expect(it.stopped, TalkStop.quiet);
+    expect(audio.played, hasLength(played));
+    expect(audio.closed, isTrue);
+    expect(audio.closingTone, isNull);
+  });
 
   test(
     'Hidden Notes closing tells the server to forget what read them',
@@ -510,16 +646,52 @@ void main() {
       expect(denied.stopped, TalkStop.microphoneDenied);
       expect(opened, isFalse);
 
+      // The sound opens before the socket, so a microphone that won't open
+      // never opens one either.
       audio
         ..allow = true
         ..noMicrophone = true;
-      final none = talk();
+      final none = talk(
+        connect: () async {
+          opened = true;
+          return connection;
+        },
+      );
       await none.start();
       expect(none.stopped, TalkStop.noMicrophone);
-      expect(connection.sent.last, {'t': 'end'});
-      expect(connection.closed, isTrue);
+      expect(opened, isFalse);
     },
   );
+
+  test('the sound starts before the socket is opened, so a phone locked '
+      'the moment Call is pressed keeps the talk awake', () async {
+    final waiting = Completer<TalkConnection>();
+    final it = talk(connect: () => waiting.future);
+    unawaited(it.start());
+    await pumpEventQueue();
+    expect(audio.mic.hasListener, isTrue);
+    expect(it.phase, TalkPhase.opening);
+    // A call or Mute pressed while it opens is told to the server with start.
+    it.mute(true);
+    waiting.complete(connection);
+    await pumpEventQueue();
+    expect(connection.kinds.take(2), ['start', 'mute']);
+    await it.end();
+  });
+
+  test('a call that takes the sound while the talk opens is told to the '
+      'server with start', () async {
+    final waiting = Completer<TalkConnection>();
+    final it = talk(connect: () => waiting.future);
+    unawaited(it.start());
+    await pumpEventQueue();
+    audio.pressed.add(TalkPress.call);
+    expect(it.pausedForCall, isTrue);
+    waiting.complete(connection);
+    await pumpEventQueue();
+    expect(connection.kinds.take(2), ['start', 'pause']);
+    await it.end();
+  });
 
   test(
     'the server ending it, the socket dropping, and ending it here',
@@ -635,9 +807,14 @@ void main() {
       'and Mute and End there work', () async {
     final it = talk();
     await it.start();
-    expect(audio.outside, isEmpty, reason: 'nothing before the talk is ready');
+    // From the moment the sound starts, as the call's own screen says it,
+    // with no time counted yet and nothing sent.
+    expect(audio.outside, [TalkOutside.starting]);
+    expect(it.phase, TalkPhase.opening);
+    expect(it.began, isNull);
+    expect(connection.sound, isEmpty);
     connection.say({'t': 'ready', 'usage': usage});
-    expect(audio.outside, [TalkOutside.listening]);
+    expect(audio.outside, [TalkOutside.starting, TalkOutside.listening]);
     expect(audio.shownSince, it.began);
     connection
       ..say({'t': 'final', 'turn': 1, 'text': 'What did I promise Arjun?'})
@@ -646,6 +823,7 @@ void main() {
       ..say({'t': 'state', 'state': 'speaking'})
       ..say({'t': 'state', 'state': 'listening'});
     expect(audio.outside, [
+      TalkOutside.starting,
       TalkOutside.listening,
       TalkOutside.thinking,
       TalkOutside.speaking,
@@ -673,6 +851,19 @@ void main() {
     await it.start();
     expect(it.stopped, TalkStop.microphoneDenied);
     expect(audio.outside, isEmpty);
+  });
+
+  test('the sound is shown outside the app before the socket opens, and '
+      'taken away when the talk is refused', () async {
+    final opening = Completer<TalkConnection>();
+    final it = talk(connect: () => opening.future);
+    final started = it.start();
+    await pumpEventQueue();
+    expect(audio.outside, [TalkOutside.starting]);
+    opening.completeError(const TalkOffline());
+    await started;
+    expect(it.stopped, TalkStop.offline);
+    expect(audio.outside, [TalkOutside.starting, null]);
   });
 
   test('cut in on once whole, the answer kept keeps only what was heard, and '
@@ -712,5 +903,348 @@ void main() {
     expect(host.heard, [('answer-1', 'Done, I added eggs. That is')]);
     expect(it.lines.last.cut, isTrue);
     expect(it.lines.last.text, 'Done, I added eggs. That is');
+  });
+
+  group('a call that carries on', () {
+    const talkId = '0b7f5f2e-6a43-4d2c-9a3e-6f0d2c1a9b11';
+
+    /// [ms] of a voice: a pitch at 140 Hz with its overtones, loud.
+    Uint8List voice(int ms) {
+      final samples = Int16List(ms * 16);
+      for (var i = 0; i < samples.length; i++) {
+        var v = 0.0;
+        for (var k = 1; k <= 6; k++) {
+          v += math.sin(2 * math.pi * 140 * k * i / 16000) / k;
+        }
+        samples[i] = (v * 5000).round();
+      }
+      return samples.buffer.asUint8List();
+    }
+
+    /// [ms] of a noise as loud as a voice: a cough, a door, a clap.
+    Uint8List noise(int ms, {int seed = 1}) {
+      final random = math.Random(seed);
+      final samples = Int16List(ms * 16);
+      for (var i = 0; i < samples.length; i++) {
+        samples[i] = ((random.nextDouble() * 2 - 1) * 9000).round();
+      }
+      return samples.buffer.asUint8List();
+    }
+
+    /// [pcm] into the microphone, 20 ms at a time.
+    void hear(Uint8List pcm) {
+      for (var at = 0; at < pcm.length; at += 640) {
+        audio.mic.add(
+          Uint8List.sublistView(pcm, at, math.min(at + 640, pcm.length)),
+        );
+      }
+    }
+
+    Future<KapyTalk> paused() async {
+      final it = talk();
+      await it.start();
+      connection.say({'t': 'ready', 'usage': usage, 'talk': talkId, 'n': 1});
+      connection.say({'t': 'state', 'state': 'paused', 'n': 2});
+      return it;
+    }
+
+    test('paused after a quiet spell, the phone sends nothing; when the person '
+        'speaks it carries on, the words that began it first', () async {
+      final it = await paused();
+      final sent = connection.sound.length;
+      hear(Uint8List(2 * 16000 * 2));
+      expect(connection.sound, hasLength(sent));
+      expect(connection.kinds, isNot(contains('resume')));
+      final speech = voice(1500);
+      for (var at = 0; !connection.kinds.contains('resume'); at += 640) {
+        audio.mic.add(Uint8List.sublistView(speech, at, at + 640));
+      }
+      // What came before the voice kept, then the voice: all from after the
+      // pause began, a second and a half of it.
+      final kept = connection.sound
+          .skip(sent)
+          .fold<int>(0, (n, f) => n + f.length);
+      expect(kept, inInclusiveRange(47360, 48640));
+      // From here on, sound goes as it comes.
+      final after = connection.sound.length;
+      audio.mic.add(Uint8List(640));
+      expect(connection.sound, hasLength(after + 1));
+      connection.say({'t': 'state', 'state': 'listening', 'n': 3});
+      expect(it.phase, TalkPhase.listening);
+      await it.end();
+    });
+
+    test('a cough, a door or a clap doesn\'t carry it on', () async {
+      final it = await paused();
+      hear(Uint8List(8000 * 2));
+      for (var seed = 1; seed <= 20; seed++) {
+        hear(noise(250, seed: seed));
+        hear(Uint8List(3000 * 2));
+      }
+      expect(connection.kinds, isNot(contains('resume')));
+      expect(it.phase, TalkPhase.paused);
+      await it.end();
+    });
+
+    test('muted, or paused for a call, speech neither carries it on nor is '
+        'kept for when it does', () async {
+      final it = await paused();
+      it.mute(true);
+      hear(voice(1500));
+      expect(connection.kinds, isNot(contains('resume')));
+      it.mute(false);
+      hear(Uint8List(2000 * 2));
+      final sent = connection.sound.length;
+      hear(voice(500));
+      expect(connection.kinds.last, 'resume');
+      // What was kept holds only sound from after unmuting: silence, then
+      // the voice; none of the voice said while muted.
+      final kept = connection.sound.skip(sent).toList();
+      final loudFrames = kept.where((f) => f.any((b) => b != 0)).length;
+      expect(loudFrames, lessThanOrEqualTo(25));
+      await it.end();
+
+      connection = FakeConnection();
+      final call = await paused();
+      call.pauseForCall();
+      final before = connection.sound.length;
+      hear(voice(1500));
+      expect(connection.sound, hasLength(before));
+      expect(connection.kinds.where((kind) => kind == 'resume'), isEmpty);
+      await call.end();
+    });
+
+    test('a lost connection keeps the talk and rejoins it over a new one, '
+        'saying what it got', () async {
+      final again = FakeConnection();
+      var opened = 0;
+      final it = talk(connect: () async => opened++ == 0 ? connection : again);
+      await it.start();
+      connection.say({'t': 'ready', 'usage': usage, 'talk': talkId, 'n': 1});
+      connection.say({'t': 'state', 'state': 'speaking', 'n': 2});
+      connection.say({'t': 'say', 'turn': 1, 'text': 'Hello.', 'n': 3});
+      connection.voiceIn.add((turn: 1, pcm: Uint8List(4800)));
+      connection.voiceIn.add((turn: 1, pcm: Uint8List(2400)));
+      connection.drop();
+      await pumpEventQueue();
+      expect(it.stopped, isNull);
+      expect(again.sent.first, {
+        't': 'rejoin',
+        'talk': talkId,
+        'n': 3,
+        'heard': {'turn': 1, 'bytes': 7200},
+      });
+      expect(it.reconnecting, isFalse);
+      expect(it.lines.single.text, 'Hello.');
+      expect(audio.outside, contains(TalkOutside.reconnecting));
+      // Sound goes over the new socket.
+      audio.mic.add(Uint8List(640));
+      expect(again.sound, hasLength(1));
+      await it.end();
+    });
+
+    test('unmuted while it rejoins, the talk tells the server once it has, '
+        'so what is said is heard again', () async {
+      final again = FakeConnection();
+      final rejoining = Completer<TalkConnection>();
+      var opened = 0;
+      final it = talk(
+        connect: () =>
+            opened++ == 0 ? Future.value(connection) : rejoining.future,
+      );
+      await it.start();
+      connection.say({'t': 'ready', 'usage': usage, 'talk': talkId, 'n': 1});
+      it.mute(true);
+      expect(connection.sent.last, {'t': 'mute', 'muted': true});
+      connection.drop();
+      await pumpEventQueue();
+      expect(it.reconnecting, isTrue);
+      it.mute(false);
+      rejoining.complete(again);
+      await pumpEventQueue();
+      expect(it.reconnecting, isFalse);
+      expect(again.sent.first['t'], 'rejoin');
+      // The server kept the talk muted: told nothing, it drops every frame.
+      expect(again.sent, contains(equals({'t': 'mute', 'muted': false})));
+      audio.mic.add(Uint8List(640));
+      expect(again.sound, hasLength(1));
+      await it.end();
+    });
+
+    test('silence from the server for five seconds, or another network, '
+        'rejoins at once', () {
+      fakeAsync((async) {
+        final sockets = [
+          connection,
+          FakeConnection(),
+          FakeConnection(),
+          FakeConnection(),
+        ];
+        var opened = 0;
+        final it = talk(connect: () async => sockets[opened++]);
+        final networks = StreamController<void>.broadcast(sync: true);
+        final withNetwork = KapyTalk(
+          connect: () async => sockets[opened++],
+          audio: FakeAudio(),
+          host: host,
+          networkChanges: networks.stream,
+        );
+        unawaited(it.start());
+        async.flushMicrotasks();
+        connection.say({'t': 'ready', 'usage': usage, 'talk': talkId, 'n': 1});
+        async.elapse(const Duration(milliseconds: 4900));
+        expect(opened, 1);
+        async.elapse(const Duration(milliseconds: 600));
+        expect(opened, 2);
+        expect(sockets[1].sent.first['t'], 'rejoin');
+        unawaited(it.end());
+
+        unawaited(withNetwork.start());
+        async.flushMicrotasks();
+        sockets[2].say({'t': 'ready', 'usage': usage, 'talk': talkId, 'n': 1});
+        expect(opened, 3);
+        networks.add(null);
+        async.flushMicrotasks();
+        expect(opened, 4);
+        expect(sockets[3].sent.first['t'], 'rejoin');
+        unawaited(withNetwork.end());
+        async.flushMicrotasks();
+      });
+    });
+
+    test('a talk that can\'t be rejoined within a minute ends, and a call '
+        'that ends by itself says so with a tone', () {
+      fakeAsync((async) {
+        var opened = 0;
+        final it = talk(
+          connect: () async {
+            if (opened++ == 0) return connection;
+            throw const TalkOffline();
+          },
+        );
+        unawaited(it.start());
+        async.flushMicrotasks();
+        connection.say({'t': 'ready', 'usage': usage, 'talk': talkId, 'n': 1});
+        connection.drop();
+        async.elapse(const Duration(seconds: 59));
+        expect(it.stopped, isNull);
+        expect(it.reconnecting, isTrue);
+        async.elapse(const Duration(seconds: 5));
+        expect(it.stopped, TalkStop.lost);
+        expect(audio.closingTone, isNotNull);
+      });
+    });
+
+    test('ten quiet minutes end it with the tone; the person ending it hears '
+        'none', () async {
+      final it = await paused();
+      connection.say({'t': 'end', 'reason': 'quiet', 'n': 3});
+      expect(it.stopped, TalkStop.quiet);
+      expect(audio.closingTone, isNotNull);
+
+      connection = FakeConnection();
+      audio = FakeAudio();
+      final ended = talk();
+      await ended.start();
+      connection.say({'t': 'ready', 'usage': usage, 'talk': talkId, 'n': 1});
+      await ended.end();
+      expect(audio.closed, isTrue);
+      expect(audio.closingTone, isNull);
+    });
+
+    test('after a phone call, the phone giving the sound back, or the app '
+        'coming back, carries on with no tap', () async {
+      final it = talk();
+      await it.start();
+      connection.say({'t': 'ready', 'usage': usage, 'talk': talkId, 'n': 1});
+      audio.pressed.add(TalkPress.call);
+      expect(it.pausedForCall, isTrue);
+      audio.pressed.add(TalkPress.carryOn);
+      await pumpEventQueue();
+      expect(it.pausedForCall, isFalse);
+      expect(connection.sent.last, {'t': 'resume'});
+      connection.say({'t': 'state', 'state': 'listening', 'n': 2});
+
+      audio.pressed.add(TalkPress.call);
+      expect(it.pausedForCall, isTrue);
+      it.cameBack();
+      await pumpEventQueue();
+      expect(it.pausedForCall, isFalse);
+      await it.end();
+    });
+
+    test(
+      'a microphone gone silent for two seconds has its sound started '
+      'again, paused after a quiet spell too, but never muted or in a call',
+      () {
+        fakeAsync((async) {
+          final it = talk();
+          unawaited(it.start());
+          async.flushMicrotasks();
+          connection.say({
+            't': 'ready',
+            'usage': usage,
+            'talk': talkId,
+            'n': 1,
+          });
+          async.elapse(const Duration(milliseconds: 2500));
+          expect(audio.carriedOn, 1);
+          connection.say({'t': 'state', 'state': 'paused', 'n': 2});
+          async.elapse(const Duration(seconds: 1));
+          audio.mic.add(Uint8List(640));
+          async.elapse(const Duration(milliseconds: 2500));
+          expect(audio.carriedOn, 2);
+          it.mute(true);
+          async.elapse(const Duration(seconds: 5));
+          expect(audio.carriedOn, 2);
+          it.mute(false);
+          it.pauseForCall();
+          async.elapse(const Duration(seconds: 5));
+          expect(audio.carriedOn, 2);
+          unawaited(it.end());
+          async.flushMicrotasks();
+        });
+      },
+    );
+
+    test('ending while reconnecting still tells the server, over a socket '
+        'of its own', () async {
+      final ender = FakeConnection();
+      var calls = 0;
+      var ending = false;
+      final it = talk(
+        connect: () async {
+          if (calls++ == 0) return connection;
+          if (ending) return ender;
+          throw const TalkOffline();
+        },
+      );
+      await it.start();
+      connection.say({'t': 'ready', 'usage': usage, 'talk': talkId, 'n': 1});
+      connection.drop();
+      await pumpEventQueue();
+      expect(it.reconnecting, isTrue);
+      ending = true;
+      await it.end();
+      await pumpEventQueue();
+      expect(ender.kinds, ['rejoin', 'end']);
+      expect(ender.closed, isTrue);
+    });
+
+    test('an aside is Kapy\'s voice only: no line of the talk', () async {
+      final it = talk();
+      await it.start();
+      connection.say({'t': 'ready', 'usage': usage, 'talk': talkId, 'n': 1});
+      connection.say({
+        't': 'aside',
+        'turn': 4,
+        'text': 'One more minute, then this talk ends.',
+        'n': 2,
+      });
+      connection.voiceIn.add((turn: 4, pcm: Uint8List(4800)));
+      expect(it.lines, isEmpty);
+      expect(audio.played[4], 4800);
+      await it.end();
+    });
   });
 }
