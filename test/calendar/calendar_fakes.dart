@@ -11,6 +11,7 @@ import 'package:kapy_notes/calendar/calendar_prefs.dart';
 import 'package:kapy_notes/calendar/calendar_source.dart';
 import 'package:kapy_notes/calendar/calendar_times.dart';
 import 'package:kapy_notes/calendar/calendar_tokens.dart';
+import 'package:kapy_notes/calendar/calendar_writer.dart';
 import 'package:kapy_notes/core/oauth/oauth_random.dart';
 import 'package:kapy_notes/core/permissions.dart';
 import 'package:kapy_notes/data/local_store.dart';
@@ -206,6 +207,26 @@ class FakeDeviceCalendar implements DeviceCalendar {
     return access;
   }
 
+  /// Where changing events stands; Apple's full access already changes them.
+  PermissionState? writeAccess;
+  bool grantWrite = true;
+  int writeRequests = 0;
+
+  @override
+  Future<PermissionState> writeStatus() async => writeAccess ?? access;
+
+  @override
+  Future<PermissionState> requestWrite() async {
+    writeRequests++;
+    if (writeAccess == null) return request();
+    if (writeAccess == PermissionState.notAsked) {
+      writeAccess = grantWrite
+          ? PermissionState.allowed
+          : PermissionState.denied;
+    }
+    return writeAccess!;
+  }
+
   @override
   Future<List<CalendarInfo>> calendars() async => list;
 
@@ -256,6 +277,25 @@ class FakeSignIn extends CalendarSignIn {
     return answer!;
   }
 
+  /// What a sign-in to change events answers, and the accounts it was for.
+  CalendarTokens? changeAnswer;
+  CalendarAuthException? changeFailure;
+  final List<CalendarAccount> changeAsked = [];
+
+  @override
+  Future<CalendarTokens> signInToChange(
+    CalendarProvider provider,
+    CalendarAccount account, {
+    Pkce? pkce,
+    String? state,
+  }) async {
+    changeAsked.add(account);
+    await hold?.future;
+    final failure = changeFailure;
+    if (failure != null) throw failure;
+    return changeAnswer!;
+  }
+
   @override
   Future<void> cancel() async {
     hold?.complete();
@@ -295,6 +335,7 @@ CalendarSource fakeSource({
   CalendarSignIn? signIn,
   DateTime Function()? now,
   Permissions permissions = const Permissions(),
+  Map<String, CalendarWriter> writers = const {},
 }) => CalendarSource(
   prefs: CalendarPrefs(store ?? MemoryLocalStore()),
   tokens: CalendarTokenStore(keychain),
@@ -302,10 +343,46 @@ CalendarSource fakeSource({
   providers: providers,
   signIn: signIn ?? FakeSignIn(),
   readerFor: (account) => readers[account.key] ?? FakeReader(const []),
+  writerFor: (account) => writers[account.key],
   now: now,
   permissions: permissions,
   probeKeyring: () async {},
 );
+
+/// One source's writes, each answered with [answer].
+class FakeWriter implements CalendarWriter {
+  CalendarWriteResult answer = const CalendarWriteResult(
+    CalendarWriteOutcome.done,
+    version: 'v2',
+  );
+
+  /// Each write: the event, and what it was changed to, null for a delete.
+  final List<(CalendarEvent, CalendarChange?)> writes = [];
+
+  @override
+  CalendarGuestNotice get guestNotice => CalendarGuestNotice.asked;
+
+  @override
+  Future<CalendarWriteResult> change(
+    CalendarEvent event,
+    CalendarChange to, {
+    CalendarSpan span = CalendarSpan.one,
+    bool tellGuests = true,
+  }) async {
+    writes.add((event, to));
+    return answer;
+  }
+
+  @override
+  Future<CalendarWriteResult> delete(
+    CalendarEvent event, {
+    CalendarSpan span = CalendarSpan.one,
+    bool tellGuests = true,
+  }) async {
+    writes.add((event, null));
+    return answer;
+  }
+}
 
 /// Times for tasks and notes, as their records keep them: tasks
 /// found by their words, notes by their ids. Writes are kept and counted.

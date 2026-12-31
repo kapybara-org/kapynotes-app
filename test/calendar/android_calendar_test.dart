@@ -290,6 +290,23 @@ void main() {
       expect(await calendar.events(const [], window), isEmpty);
     });
 
+    test('changing events is asked for apart from reading them', () async {
+      final asked = <String>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        asked.add(call.method);
+        return switch (call.method) {
+          'status' => 'allowed',
+          'writeStatus' => 'notAsked',
+          'requestWrite' => 'denied',
+          _ => null,
+        };
+      });
+      final calendar = AndroidCalendarChannel();
+      expect(await calendar.writeStatus(), PermissionState.notAsked);
+      expect(await calendar.requestWrite(), PermissionState.denied);
+      expect(asked, ['writeStatus', 'requestWrite']);
+    });
+
     test('a build without the channel reads restricted and nothing', () async {
       final calendar = AndroidCalendarChannel();
       expect(await calendar.status(), PermissionState.restricted);

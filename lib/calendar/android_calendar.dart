@@ -1,3 +1,4 @@
+import '../core/permissions.dart';
 import '../import/apple_channel.dart';
 import '../sync/device_name.dart' show onThisDevice;
 import 'calendar_model.dart';
@@ -5,12 +6,20 @@ import 'device_calendar.dart';
 
 /// The Android phone's own calendars through CalendarContract: every Google
 /// account on the phone and any other calendar app that shares its
-/// calendars there (android/.../PhoneCalendar.kt). Read only.
+/// calendars there (android/.../PhoneCalendar.kt). Changing an event needs
+/// WRITE_CALENDAR, which Android asks for apart: `writeStatus` and
+/// `requestWrite`.
 class AndroidCalendarChannel extends DeviceCalendarChannel {
   AndroidCalendarChannel([super.channel]);
 
   @override
   CalendarKind get kind => CalendarKind.android;
+
+  @override
+  Future<PermissionState> writeStatus() => stateOf('writeStatus');
+
+  @override
+  Future<PermissionState> requestWrite() => stateOf('requestWrite');
 
   @override
   CalendarInfo? calendarFrom(Map<String, Object?> json) =>

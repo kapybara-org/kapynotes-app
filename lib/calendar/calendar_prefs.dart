@@ -250,6 +250,26 @@ class CalendarPrefs extends ChangeNotifier {
   static String _digest(String text) =>
       sha256.convert(utf8.encode(text)).toString().substring(0, 16);
 
+  List<String> get _changes => [
+    for (final digest in (_data['changes'] as List?) ?? const [])
+      if (digest is String) digest,
+  ];
+
+  /// Whether the person let Kapy Notes change events in the device's own
+  /// calendars of [accountKey], on the sheet the first change shows. A
+  /// connected account keeps that with its sign-in instead.
+  bool changesAllowed(String accountKey) =>
+      _changes.contains(_digest(accountKey));
+
+  void allowChanges(String accountKey) {
+    final digest = _digest(accountKey);
+    if (_changes.contains(digest)) return;
+    _put({
+      ..._data,
+      'changes': [..._changes, digest],
+    });
+  }
+
   Map<String, Object?> get _accounts => _map(_data['accounts']);
 
   Map<String, Object?> _choice(CalendarInfo calendar) => _map(

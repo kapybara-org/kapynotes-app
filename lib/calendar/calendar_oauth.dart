@@ -77,6 +77,31 @@ class CalendarProvider {
       'https://graph.microsoft.com/Calendars.Read';
   static const String _graphTasks = 'https://graph.microsoft.com/Tasks.Read';
 
+  /// What changing events needs in place of each scope that only reads.
+  /// Google's calendar.events.owned would be less, but it leaves out a
+  /// family or team calendar shared with the person to change.
+  static const Map<String, String> _toChange = {
+    _calendarEvents: 'https://www.googleapis.com/auth/calendar.events',
+    _graphCalendars: 'https://graph.microsoft.com/Calendars.ReadWrite',
+  };
+
+  /// This sign-in asking to change events too, for an account the person
+  /// lets Kapy Notes change: what reads the events gives way to what writes
+  /// them. Its refreshes ask for the same, so a token that reads only never
+  /// replaces it.
+  CalendarProvider get toChange => CalendarProvider(
+    kind: kind,
+    clientId: clientId,
+    clientSecret: clientSecret,
+    authorizeUrl: authorizeUrl,
+    tokenUrl: tokenUrl,
+    revokeUrl: revokeUrl,
+    scopes: [for (final scope in scopes) _toChange[scope] ?? scope],
+    wantedScopes: [for (final scope in wantedScopes) _toChange[scope] ?? scope],
+    loopbackHost: loopbackHost,
+    extraParameters: extraParameters,
+  );
+
   /// Google's desktop clients accept http://127.0.0.1 on any port.
   static const String googleLoopbackHost = '127.0.0.1';
 
@@ -423,18 +448,53 @@ class CalendarSignIn {
     );
   }
 
+  /// Signs [account] in again through [provider] asking to change events
+  /// ([CalendarProvider.toChange]), the account named to the provider so
+  /// the person needn't pick it. Answers the tokens, which then stand for
+  /// the read-only ones. Nothing is revoked when it stops: Google ends a
+  /// whole sign-in on a revoke, and the read-only one has to keep working.
+  Future<CalendarTokens> signInToChange(
+    CalendarProvider provider,
+    CalendarAccount account, {
+    Pkce? pkce,
+    String? state,
+  }) async {
+    final wider = provider.toChange;
+    final tokens = await _authorize(
+      wider,
+      pkce: pkce,
+      state: state,
+      hint: account.label,
+    );
+    if (!_grants(wider, tokens.scope)) {
+      throw const CalendarAuthException(CalendarAuthProblem.missingAccess);
+    }
+    if (identityIn(tokens.idToken)?.id != account.id ||
+        tokens.refreshToken == null) {
+      throw const CalendarAuthException(CalendarAuthProblem.failed);
+    }
+    return tokens;
+  }
+
   /// The browser's part of a sign-in and the code's exchange for tokens.
   Future<CalendarTokens> _authorize(
     CalendarProvider provider, {
     Pkce? pkce,
     String? state,
+    String? hint,
   }) async {
     final keys = pkce ?? Pkce.generate();
     final tie = state ?? randomUrlSafe();
     final redirect = await _redirects(provider, tie, timeout);
     _waiting = redirect;
     try {
-      final uri = authorizeUri(provider, keys, tie, redirect.redirectUri);
+      final uri = authorizeUri(
+        provider,
+        keys,
+        tie,
+        redirect.redirectUri,
+        hint: hint,
+      );
       final answer = await redirect.answer(uri);
       final code = switch (answer) {
         RedirectCode(:final code) => code,
@@ -456,13 +516,14 @@ class CalendarSignIn {
     }
   }
 
-  /// The page the browser opens.
+  /// The page the browser opens. [hint] names the account to sign in with.
   static Uri authorizeUri(
     CalendarProvider provider,
     Pkce pkce,
     String state,
-    String redirectUri,
-  ) => provider.authorizeUrl.replace(
+    String redirectUri, {
+    String? hint,
+  }) => provider.authorizeUrl.replace(
     queryParameters: {
       'client_id': provider.clientId,
       'response_type': 'code',
@@ -472,6 +533,7 @@ class CalendarSignIn {
       'code_challenge': pkce.challenge,
       'code_challenge_method': 'S256',
       ...provider.extraParameters,
+      if (hint != null && hint.isNotEmpty) 'login_hint': hint,
     },
   );
 

@@ -522,6 +522,146 @@ void main() {
       },
     );
 
+    group('signing in again to change events', () {
+      const account = CalendarAccount(
+        kind: CalendarKind.google,
+        id: 'g-1',
+        label: 'sam@rivera.studio',
+      );
+      const changing =
+          'openid https://www.googleapis.com/auth/calendar.calendarlist.readonly '
+          'https://www.googleapis.com/auth/calendar.events';
+      late Uri opened;
+
+      BrowserLauncher watching(BrowserLauncher browser) => (uri) {
+        opened = uri;
+        return browser(uri);
+      };
+
+      CalendarProvider google() => testProvider(
+        CalendarKind.google,
+        wantedScopes: CalendarProvider.google.wantedScopes,
+      );
+
+      test('asks for events in place of reading them, names the account, and '
+          'answers the tokens', () async {
+        tokenReply['scope'] = changing;
+        final signIn = CalendarSignIn(
+          client: tokenEndpoint(),
+          browser: watching(returning(approve)),
+        );
+        final tokens = await signIn.signInToChange(google(), account);
+        expect(tokens.refreshToken, 'refresh');
+        expect(
+          opened.queryParameters['scope']!.split(' '),
+          allOf(
+            contains('https://www.googleapis.com/auth/calendar.events'),
+            isNot(
+              contains(
+                'https://www.googleapis.com/auth/calendar.events.readonly',
+              ),
+            ),
+            contains(
+              'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
+            ),
+          ),
+        );
+        expect(opened.queryParameters['login_hint'], 'sam@rivera.studio');
+        expect(
+          posted.where((r) => r.url == CalendarProvider.google.revokeUrl),
+          isEmpty,
+        );
+      });
+
+      test('Outlook asks for Calendars.ReadWrite', () {
+        final uri = CalendarSignIn.authorizeUri(
+          testProvider(CalendarKind.outlook).toChange,
+          Pkce.fixed('v' * 64),
+          'st',
+          'http://localhost:5000',
+          hint: 'sam@acme.com',
+        );
+        expect(
+          uri.queryParameters['scope'],
+          'openid email offline_access '
+          'https://graph.microsoft.com/Calendars.ReadWrite',
+        );
+        expect(uri.queryParameters['login_hint'], 'sam@acme.com');
+      });
+
+      test('the first sign-in names no account', () {
+        final uri = CalendarSignIn.authorizeUri(
+          google(),
+          Pkce.fixed('v' * 64),
+          'st',
+          'http://127.0.0.1:5000',
+        );
+        expect(uri.queryParameters.containsKey('login_hint'), isFalse);
+      });
+
+      test(
+        'the change box left unticked stops it, and nothing is revoked',
+        () async {
+          final signIn = CalendarSignIn(
+            client: tokenEndpoint(),
+            browser: returning(approve),
+          );
+          await expectLater(
+            signIn.signInToChange(google(), account),
+            throwsA(
+              isA<CalendarAuthException>().having(
+                (e) => e.problem,
+                'problem',
+                CalendarAuthProblem.missingAccess,
+              ),
+            ),
+          );
+          expect(
+            posted.where((r) => r.url == CalendarProvider.google.revokeUrl),
+            isEmpty,
+          );
+        },
+      );
+
+      test('another account signed in on the page stops it', () async {
+        tokenReply['scope'] = changing;
+        tokenReply['id_token'] = idToken(sub: 'g-2', email: 'other@x.com');
+        final signIn = CalendarSignIn(
+          client: tokenEndpoint(),
+          browser: returning(approve),
+        );
+        await expectLater(
+          signIn.signInToChange(google(), account),
+          throwsA(
+            isA<CalendarAuthException>().having(
+              (e) => e.problem,
+              'problem',
+              CalendarAuthProblem.failed,
+            ),
+          ),
+        );
+        expect(
+          posted.where((r) => r.url == CalendarProvider.google.revokeUrl),
+          isEmpty,
+        );
+      });
+
+      test(
+        'a refresh of tokens that change events asks for the same',
+        () async {
+          final signIn = CalendarSignIn(client: tokenEndpoint());
+          await signIn.refresh(
+            testProvider(CalendarKind.outlook).toChange,
+            'old',
+          );
+          expect(
+            posted.last.bodyFields['scope'],
+            contains('https://graph.microsoft.com/Calendars.ReadWrite'),
+          );
+        },
+      );
+    });
+
     test('invalid_grant on refresh means reconnecting', () async {
       tokenStatus = 400;
       tokenReply = {'error': 'invalid_grant'};

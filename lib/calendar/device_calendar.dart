@@ -23,6 +23,14 @@ abstract class DeviceCalendar {
   /// stands.
   Future<PermissionState> request();
 
+  /// Where access to change events stands, without asking. Apple's full
+  /// access already changes them; Android asks for it apart.
+  Future<PermissionState> writeStatus();
+
+  /// Asks the system to let the app change events; answers where it then
+  /// stands.
+  Future<PermissionState> requestWrite();
+
   Future<List<CalendarInfo>> calendars();
 
   Future<List<CalendarEvent>> events(
@@ -80,6 +88,17 @@ abstract class DeviceCalendarChannel implements DeviceCalendar {
 
   @override
   Future<PermissionState> request() => _state('request');
+
+  @override
+  Future<PermissionState> writeStatus() => status();
+
+  @override
+  Future<PermissionState> requestWrite() => request();
+
+  /// [method]'s answer, as access stands: for a side that asks for changing
+  /// events apart.
+  @protected
+  Future<PermissionState> stateOf(String method) => _state(method);
 
   @override
   Future<List<CalendarInfo>> calendars() async => [
