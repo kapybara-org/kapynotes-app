@@ -6,6 +6,7 @@ import '../large_text.dart';
 import '../sharing_sheet.dart';
 import '../store_rating_scope.dart';
 import '../tonal_button.dart';
+import '../touch_sheet.dart';
 
 /// Asks once per account, before its first change, whether Kapy Notes may
 /// change its events, saying what comes next for [account]'s kind. A sheet
@@ -52,6 +53,9 @@ class _ChangeEventsDialog extends StatelessWidget {
   Widget build(BuildContext context) => AlertDialog(
     key: const ValueKey('change-events'),
     scrollable: true,
+    titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+    contentPadding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+    actionsPadding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
     title: Text(title),
     content: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 380),
@@ -80,7 +84,8 @@ class _ChangeEventsDialog extends StatelessWidget {
 }
 
 /// The phone's: the calendar beside the title, the words under it, then
-/// Not now and Continue side by side, Continue on the right.
+/// Not now and Continue side by side, Continue on the right and filled. In
+/// a tablet's card, as much room above and below as at the sides.
 class _ChangeEventsSheet extends StatelessWidget {
   const _ChangeEventsSheet({required this.title, required this.body});
 
@@ -97,7 +102,10 @@ class _ChangeEventsSheet extends StatelessWidget {
         TextRole.control.inColor(color, touch: true);
     return SingleChildScrollView(
       key: const ValueKey('change-events'),
-      padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
+      // The card's frame leaves 8 under it.
+      padding: inTouchCard(context)
+          ? const EdgeInsets.fromLTRB(20, 20, 20, 12)
+          : const EdgeInsets.fromLTRB(20, 10, 20, 10),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -146,9 +154,9 @@ class _ChangeEventsSheet extends StatelessWidget {
                 onPressed: () => Navigator.of(context).pop(true),
                 style: TextButton.styleFrom(
                   minimumSize: const Size.fromHeight(44),
-                  backgroundColor: palette.tonalBackground,
-                  foregroundColor: palette.tonalForeground,
-                  textStyle: label(palette.tonalForeground),
+                  backgroundColor: palette.accentFill,
+                  foregroundColor: palette.onAccent,
+                  textStyle: label(palette.onAccent),
                   shape: shape,
                 ),
                 child: const Text('Continue'),

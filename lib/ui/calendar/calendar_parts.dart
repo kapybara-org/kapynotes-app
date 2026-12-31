@@ -811,6 +811,7 @@ class CalendarButton extends StatelessWidget {
     this.dot,
     this.main = false,
     this.large = false,
+    this.round = false,
   });
 
   final String label;
@@ -824,17 +825,21 @@ class CalendarButton extends StatelessWidget {
   /// A phone sheet's or first run's: a full 48 high, words a step larger.
   final bool large;
 
+  /// Drawn 34 high with round ends, as a phone sheet's Done beside its
+  /// title, and pressed anywhere in the 44 high row it sits in.
+  final bool round;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final ink = main ? palette.onAccent : palette.textPrimary;
     final icon = this.icon;
     final dot = this.dot;
-    return TextButton(
+    final button = TextButton(
       onPressed: onPressed,
       style: TextButton.styleFrom(
-        minimumSize: Size(0, large ? 48 : 30),
-        padding: large
+        minimumSize: Size(0, round ? 34 : (large ? 48 : 30)),
+        padding: large || round
             ? const EdgeInsets.symmetric(horizontal: 16)
             : EdgeInsets.only(
                 left: icon == null && dot == null ? 12 : 10,
@@ -843,9 +848,11 @@ class CalendarButton extends StatelessWidget {
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         backgroundColor: main ? palette.accentFill : palette.controlBackground,
         foregroundColor: ink,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadii.control),
-        ),
+        shape: round
+            ? const StadiumBorder()
+            : RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppRadii.control),
+              ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -876,6 +883,13 @@ class CalendarButton extends StatelessWidget {
           ),
         ],
       ),
+    );
+    if (!round) return button;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
+      onTap: onPressed,
+      child: SizedBox(height: 44, child: Center(widthFactor: 1, child: button)),
     );
   }
 }
@@ -1053,4 +1067,75 @@ bool calendarFits(
   final fits = painter.width <= width;
   painter.dispose();
   return fits;
+}
+
+/// How much an event fades while its change waits on a question or on its
+/// calendar ([CalendarLook.waiting]).
+const calendarWaitingFade = 0.5;
+
+/// Where an event was while a question about its change is open
+/// ([CalendarLook.was]): its outline, dashed in its [color], over a faint
+/// fill. Nothing in it can be pressed.
+class CalendarWasOutline extends StatelessWidget {
+  const CalendarWasOutline({
+    super.key,
+    required this.color,
+    required this.radius,
+    this.child,
+  });
+
+  final Color color;
+  final double radius;
+
+  /// What gives it its size, unseen: the event as it was drawn.
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: ExcludeSemantics(
+      child: CustomPaint(
+        foregroundPainter: _DashedOutline(color, radius),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(radius),
+          ),
+          child: child == null
+              ? const SizedBox.expand()
+              : Opacity(opacity: 0, child: child),
+        ),
+      ),
+    ),
+  );
+}
+
+class _DashedOutline extends CustomPainter {
+  const _DashedOutline(this.color, this.radius);
+
+  final Color color;
+  final double radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color.withValues(alpha: 0.7)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    final outline = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          (Offset.zero & size).deflate(0.5),
+          Radius.circular(radius),
+        ),
+      );
+    for (final metric in outline.computeMetrics()) {
+      for (var at = 0.0; at < metric.length; at += 7) {
+        canvas.drawPath(metric.extractPath(at, at + 4), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashedOutline old) =>
+      old.color != color || old.radius != radius;
 }

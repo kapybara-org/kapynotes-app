@@ -169,7 +169,10 @@ class CalendarDetails extends StatelessWidget {
   ) {
     final source = this.source;
     final changes =
-        source != null && source.changesEvents && copyToChange(event) != null;
+        source != null &&
+        source.changesEvents &&
+        !source.isChanging(event) &&
+        copyToChange(event) != null;
     if (changes) {
       return ValueListenableBuilder(
         valueListenable: calendarChanging,

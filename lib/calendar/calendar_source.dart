@@ -223,7 +223,8 @@ class CalendarSource extends ChangeNotifier {
   /// The events between [from] and [to] that the person shows, soonest
   /// first: on shown calendars, not cancelled, and leaving out all-day
   /// events and declined meetings when Show says so. An event in more than
-  /// one of them is there once ([oneOfEach]).
+  /// one of them is there once ([oneOfEach]). One whose change waits shows
+  /// where it's being changed to ([startChanging]).
   List<CalendarEvent> eventsBetween(DateTime from, DateTime to) {
     final shown = <String>{
       for (final calendars in _calendars.entries)
@@ -231,8 +232,15 @@ class CalendarSource extends ChangeNotifier {
           for (final calendar in calendars.value)
             if (prefs.isShown(calendar)) calendar.key,
     };
-    final events =
-        oneOfEach(sameOutlook: _sameOutlook(deviceCalendars), moves: _moves, [
+    bool near(CalendarEvent event) => switch (_waiting[event.key]?.to) {
+      final change? => _changed(event, change, null).overlaps(from, to),
+      null => event.overlaps(from, to),
+    };
+    final events = [
+      for (final event in oneOfEach(
+        sameOutlook: _sameOutlook(deviceCalendars),
+        moves: _moves,
+        [
           for (final MapEntry(:key, :value) in _events.entries)
             if (shown.contains(key))
               for (final event in value)
@@ -241,9 +249,18 @@ class CalendarSource extends ChangeNotifier {
                     (prefs.allDayEvents || !event.allDay) &&
                     (prefs.declinedMeetings ||
                         event.response != CalendarResponse.declined) &&
-                    event.overlaps(from, to))
+                    near(event))
                   event,
-        ]);
+        ],
+      ))
+        if (_waitingOf(event)?.to case final change?)
+          _marked(
+            _changed(event, change, null).withCopies(event.copies),
+            CalendarLook.waiting,
+          )
+        else
+          event,
+    ];
     DateTime startOf(CalendarEvent event) => event.allDay
         ? DateTime(event.start.year, event.start.month, event.start.day)
         : event.start;
@@ -699,10 +716,9 @@ class CalendarSource extends ChangeNotifier {
     if (_disposed) return result;
     switch (result.outcome) {
       case CalendarWriteOutcome.done:
-        if (spanOf(event, span) == CalendarSpan.one) {
-          _put(event, _changed(event, to, result.version));
-          _moves.moved(event, to.start, allDay: to.allDay);
-        }
+        final one = spanOf(event, span) == CalendarSpan.one;
+        _put(event, _changed(event, to, one ? result.version : null));
+        _moves.moved(event, to.start, allDay: to.allDay);
         notifyListeners();
         unawaited(refresh());
       case CalendarWriteOutcome.changedElsewhere:
@@ -759,6 +775,67 @@ class CalendarSource extends ChangeNotifier {
   void release(CalendarEvent event) {
     _held.removeAll(event.keys);
     if (!_disposed) notifyListeners();
+  }
+
+  final Map<String, _Waiting> _waiting = {};
+  final Expando<CalendarLook> _looks = Expando();
+
+  /// Keeps [shown] from a second change until [stopChanging], and with
+  /// [to], shows it there ([CalendarLook.waiting]) while its change waits on
+  /// a question or on its calendar: in memory only, nothing written or
+  /// queued. False, and nothing kept, when a change to it is already under
+  /// way.
+  bool startChanging(CalendarEvent shown, CalendarChange? to) {
+    if (isChanging(shown)) return false;
+    final waiting = _Waiting(shown, to);
+    for (final key in shown.keys) {
+      _waiting[key] = waiting;
+    }
+    notifyListeners();
+    return true;
+  }
+
+  /// Whether a question about [shown]'s change is open, while its old place
+  /// shows too ([wasBetween]).
+  void askingAbout(CalendarEvent shown, bool asking) {
+    final waiting = _waitingOf(shown);
+    if (waiting == null || waiting.asking == asking) return;
+    waiting.asking = asking;
+    if (!_disposed) notifyListeners();
+  }
+
+  void stopChanging(CalendarEvent shown) {
+    final waiting = _waitingOf(shown);
+    _waiting.removeWhere((_, each) => identical(each, waiting));
+    if (!_disposed) notifyListeners();
+  }
+
+  /// Whether a change to [event] is under way: asked about, or being written.
+  bool isChanging(CalendarEvent event) => _waitingOf(event) != null;
+
+  /// How [event], as [eventsBetween] or [wasBetween] gave it, is drawn.
+  CalendarLook lookOf(CalendarEvent event) =>
+      _looks[event] ?? CalendarLook.asRead;
+
+  /// Where the events whose change waits on an open question were, between
+  /// [from] and [to], each [CalendarLook.was].
+  List<CalendarEvent> wasBetween(DateTime from, DateTime to) => [
+    for (final waiting in _waiting.values.toSet())
+      if (waiting.asking &&
+          waiting.to != null &&
+          waiting.shown.overlaps(from, to))
+        _marked(
+          waiting.shown.withCopies(waiting.shown.copies),
+          CalendarLook.was,
+        ),
+  ];
+
+  _Waiting? _waitingOf(CalendarEvent event) =>
+      event.keys.map((key) => _waiting[key]).nonNulls.firstOrNull;
+
+  CalendarEvent _marked(CalendarEvent event, CalendarLook look) {
+    _looks[event] = look;
+    return event;
   }
 
   /// [event] as last read or written here, at its newest version: what an
@@ -904,6 +981,26 @@ class CalendarSource extends ChangeNotifier {
     _client?.close();
     super.dispose();
   }
+}
+
+/// How an event shows while a change to it waits.
+enum CalendarLook {
+  /// As its calendar has it.
+  asRead,
+
+  /// At the place it's being changed to, faded, until its calendar answers.
+  waiting,
+
+  /// Where it was, outlined, while a question about its change is open.
+  was,
+}
+
+class _Waiting {
+  _Waiting(this.shown, this.to);
+
+  final CalendarEvent shown;
+  final CalendarChange? to;
+  bool asking = false;
 }
 
 /// Where the sheet before an account's first change leaves it.

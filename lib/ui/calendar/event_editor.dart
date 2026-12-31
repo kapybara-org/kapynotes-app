@@ -246,7 +246,7 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
                   key: const ValueKey('calendar-edit-done'),
                   label: 'Done',
                   main: true,
-                  large: sheet,
+                  round: sheet,
                   onPressed: _done,
                 ),
               ],
@@ -335,10 +335,11 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
                 CalendarIcons.people,
                 'Guests',
                 Flexible(
-                  child: Text(
-                    people,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  child: _Guests(
+                    names: people,
+                    count: event.attendees
+                        .where((person) => !person.self && !person.room)
+                        .length,
                     style: line(palette.textSecondary),
                   ),
                 ),
@@ -395,10 +396,12 @@ class DeleteEventButton extends StatelessWidget {
     return Center(
       child: TextButton.icon(
         key: const ValueKey('calendar-details-delete'),
-        onPressed: () {
-          calendarChanging.value = null;
-          unawaited(deleteCalendarEvent(context, source, event));
-        },
+        onPressed: source.isChanging(event)
+            ? null
+            : () {
+                calendarChanging.value = null;
+                unawaited(deleteCalendarEvent(context, source, event));
+              },
         icon: KapyIcon(
           KapyIcons.deleteOutlined,
           size: 16,
@@ -484,4 +487,38 @@ class _Chip extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The guests' names when they fit whole on the row, else "3 guests".
+class _Guests extends StatelessWidget {
+  const _Guests({
+    required this.names,
+    required this.count,
+    required this.style,
+  });
+
+  final String names;
+  final int count;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final painter = TextPainter(
+        text: TextSpan(text: names, style: style),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout(maxWidth: box.maxWidth);
+      final fits = !painter.didExceedMaxLines;
+      painter.dispose();
+      return Text(
+        fits || count < 2 ? names : '$count guests',
+        key: const ValueKey('calendar-edit-guests'),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: style,
+      );
+    },
+  );
 }

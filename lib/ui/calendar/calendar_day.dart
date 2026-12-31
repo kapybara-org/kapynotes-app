@@ -185,7 +185,17 @@ class CalendarDay extends StatelessWidget {
     final palette = context.palette;
     final region = CalendarRegion.of(context);
     final today = sameDay(day, now);
-    final list = AgendaDay.of(agenda, day, events);
+    // Where an event whose change waits on an open question was shows too,
+    // outlined ([CalendarLook.was]).
+    final was =
+        source?.wasBetween(day, DateTime(day.year, day.month, day.day + 1)) ??
+        const <CalendarEvent>[];
+    final list = AgendaDay.of(agenda, day, [...events, ...was]);
+    final overlapping = was.isEmpty
+        ? list.overlapping
+        : overlappingEvents(events);
+    CalendarLook lookOf(CalendarEvent event) =>
+        source?.lookOf(event) ?? CalendarLook.asRead;
     final plan = this.plan;
     final anytime = style.forPage && !today
         ? const <AgendaTask>[]
@@ -279,6 +289,7 @@ class CalendarDay extends StatelessWidget {
     Widget meeting(CalendarEvent event, Widget child) {
       final source = this.source;
       if (source == null || !source.changesEvents) return child;
+      if (source.isChanging(event)) return child;
       void menu(Offset at) => unawaited(
         showCalendarEventMenu(
           context,
@@ -342,6 +353,23 @@ class CalendarDay extends StatelessWidget {
         ),
     ];
 
+    /// [child] for [event] as its change has it: faded where it waits, and
+    /// outlined where it was while a question about it is open.
+    Widget looked(CalendarEvent event, double radius, Widget child) =>
+        switch (lookOf(event)) {
+          CalendarLook.waiting => Opacity(
+            opacity: calendarWaitingFade,
+            child: child,
+          ),
+          CalendarLook.was => CalendarWasOutline(
+            key: ValueKey('calendar-meeting-was-${event.key}'),
+            color: eventColor(source, event),
+            radius: radius,
+            child: child,
+          ),
+          CalendarLook.asRead => child,
+        };
+
     String? lastLabel;
     Iterable<Widget> timedRow(AgendaTimed item) {
       final label = region.time(item.at);
@@ -352,17 +380,21 @@ class CalendarDay extends StatelessWidget {
           shown,
           item is TimedMeeting ? style.meetingPad + 1 : style.rowPad + 2,
           switch (item) {
-            TimedMeeting(:final event) => meeting(
+            TimedMeeting(:final event) => looked(
               event,
-              CalendarDayMeeting(
-                event: event,
-                color: eventColor(source, event),
-                region: region,
-                now: now,
-                style: style,
-                overlaps: list.overlapping.contains(event.key),
-                soon: identical(item, soon),
-                onTap: () => onPick(MeetingPick(event)),
+              AppRadii.group,
+              meeting(
+                event,
+                CalendarDayMeeting(
+                  event: event,
+                  color: eventColor(source, event),
+                  region: region,
+                  now: now,
+                  style: style,
+                  overlaps: overlapping.contains(event.key),
+                  soon: identical(item, soon) && !was.contains(event),
+                  onTap: () => onPick(MeetingPick(event)),
+                ),
               ),
             ),
             TimedTask(task: final each) => task(each),
@@ -379,7 +411,8 @@ class CalendarDay extends StatelessWidget {
             ),
           },
         ),
-        if (item is TimedMeeting) ...notesOf(item.event),
+        if (item is TimedMeeting && !was.contains(item.event))
+          ...notesOf(item.event),
       ];
     }
 
@@ -455,16 +488,21 @@ class CalendarDay extends StatelessWidget {
                   runSpacing: 6,
                   children: [
                     for (final event in list.allDay)
-                      _AllDayChip(
-                        event: event,
-                        color: eventColor(source, event),
-                        style: style,
-                        onTap: () => onPick(MeetingPick(event)),
+                      looked(
+                        event,
+                        7,
+                        _AllDayChip(
+                          event: event,
+                          color: eventColor(source, event),
+                          style: style,
+                          onTap: () => onPick(MeetingPick(event)),
+                        ),
                       ),
                   ],
                 ),
               ),
-            for (final event in list.allDay) ...notesOf(event),
+            for (final event in list.allDay)
+              if (!was.contains(event)) ...notesOf(event),
             for (final (index, each) in list.allDayTasks.indexed)
               slot(
                 index == 0 && list.allDay.isEmpty ? 'All day' : null,

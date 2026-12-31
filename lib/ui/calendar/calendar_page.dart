@@ -858,6 +858,12 @@ class _ViewArgs {
     ];
   }
 
+  /// Where the events whose change waits on an open question were on
+  /// [day] ([CalendarSource.wasBetween]).
+  List<CalendarEvent> wasOn(DateTime day) =>
+      source?.wasBetween(day, DateTime(day.year, day.month, day.day + 1)) ??
+      const [];
+
   /// Opens [pick] in the pane beside the view, Day's, Week's or Month's
   /// (KAP-1031), so the view stays where it was.
   void open(DateTime day, CalendarPick pick) =>
@@ -1340,14 +1346,22 @@ class _DayColumn extends StatelessWidget {
     final hour = _hourOf(context);
     final grow = _gridGrowth(context);
     final placed = <_Placed>[];
-    for (final event in args.eventsOn(day)) {
-      if (event.allDay) continue;
+    (int, int) minutesOf(CalendarEvent event) {
       final start = eventStart(event);
       final end = eventEnd(event);
       final from = sameDay(start, day) ? start.hour * 60 + start.minute : 0;
       final to = sameDay(end, day) ? end.hour * 60 + end.minute : 24 * 60;
+      return (from, math.max(to, from + 26));
+    }
+
+    for (final event in args.eventsOn(day)) {
+      if (event.allDay) continue;
+      final end = eventEnd(event);
+      final (from, to) = minutesOf(event);
       final source = args.source;
-      final changes = source != null && source.changesEvents;
+      final changes =
+          source != null && source.changesEvents && !source.isChanging(event);
+      final waiting = source?.lookOf(event) == CalendarLook.waiting;
       Widget meeting(ValueChanged<Offset>? onMenu) => _GridMeeting(
         event: event,
         color: eventColor(source, event),
@@ -1363,8 +1377,10 @@ class _DayColumn extends StatelessWidget {
       placed.add(
         _Placed(
           start: from,
-          end: math.max(to, from + 26),
-          child: changes
+          end: to,
+          child: waiting
+              ? Opacity(opacity: calendarWaitingFade, child: meeting(null))
+              : changes
               ? _MovableMeeting(
                   source: source,
                   event: event,
@@ -1527,6 +1543,20 @@ class _DayColumn extends StatelessWidget {
                     color: palette.accent.withAlpha(0x59),
                   ),
                 ),
+              for (final was in args.wasOn(day))
+                if (!was.allDay)
+                  if (minutesOf(was) case (final from, final to))
+                    Positioned(
+                      top: from / 60 * hour + 1,
+                      height: math.max(20 * grow, (to - from) / 60 * hour - 2),
+                      left: 3,
+                      right: 3,
+                      child: CalendarWasOutline(
+                        key: ValueKey('calendar-meeting-was-${was.key}'),
+                        color: eventColor(args.source, was),
+                        radius: 6,
+                      ),
+                    ),
               for (final p in placed)
                 Positioned(
                   top: p.start / 60 * hour + 1,
@@ -2346,10 +2376,34 @@ class _AllDay extends StatelessWidget {
                     child: Column(
                       spacing: 3,
                       children: [
+                        for (final was in args.wasOn(day))
+                          if (was.allDay)
+                            CalendarWasOutline(
+                              key: ValueKey('calendar-meeting-was-${was.key}'),
+                              color: eventColor(args.source, was),
+                              radius: 7,
+                              child: _AllDayBar(
+                                event: was,
+                                color: eventColor(args.source, was),
+                                onTap: () {},
+                              ),
+                            ),
                         for (final event in args.eventsOn(day))
                           if (event.allDay)
-                            if (args.source case final source?
-                                when source.changesEvents)
+                            if (args.source?.lookOf(event)
+                                case CalendarLook.waiting)
+                              Opacity(
+                                opacity: calendarWaitingFade,
+                                child: _AllDayBar(
+                                  event: event,
+                                  color: eventColor(args.source, event),
+                                  onTap: () =>
+                                      args.open(day, MeetingPick(event)),
+                                ),
+                              )
+                            else if (args.source case final source?
+                                when source.changesEvents &&
+                                    !source.isChanging(event))
                               CalendarDraggable(
                                 drag: MeetingDrag(event)..from = day,
                                 label: event.title,

@@ -1,14 +1,18 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/calendar/calendar_oauth.dart';
 import 'package:kapy_notes/calendar/calendar_source.dart';
 import 'package:kapy_notes/calendar/calendar_writer.dart';
 import 'package:kapy_notes/calendar/change_events_in_build.dart';
+import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/core/toast.dart';
 import 'package:kapy_notes/ui/calendar/calendar_details.dart';
 import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
+import 'package:kapy_notes/ui/calendar/calendar_parts.dart';
 import 'package:kapy_notes/ui/calendar/change_event.dart';
 import 'package:kapy_notes/ui/calendar/event_editor.dart';
 import 'package:material_ui/material_ui.dart';
@@ -95,6 +99,7 @@ void main() {
   Future<CalendarSource> sourceOf(
     WidgetTester tester, {
     bool allowed = true,
+    List<CalendarEvent> more = const [],
   }) async {
     final keychain = MemorySecureStore();
     signIn = FakeSignIn()
@@ -113,7 +118,7 @@ void main() {
         googleAccount().key: FakeReader(
           [workCalendar],
           {
-            'work': [standup, weekly, review, theirs, trip],
+            'work': [standup, weekly, review, theirs, trip, ...more],
           },
         ),
       },
@@ -269,6 +274,71 @@ void main() {
     expect(writer.writes.last.$2!.start, standup.start);
     expect(writer.writes.last.$2!.end, standup.end);
   });
+
+  testWidgets(
+    'the first change\'s Continue is filled, on a phone\'s sheet '
+    'and in a computer\'s alert, and the alert keeps 20 at its top and '
+    'foot as at its sides',
+    (tester) async {
+      final source = await sourceOf(tester, allowed: false);
+      final mac = defaultTargetPlatform == TargetPlatform.macOS;
+      late BuildContext context;
+      await pumpCalendar(
+        tester,
+        Builder(
+          builder: (inner) {
+            context = inner;
+            return const SizedBox.expand();
+          },
+        ),
+        size: mac ? const Size(1000, 625) : const Size(393, 852),
+      );
+      unawaited(
+        changeCalendarEvent(
+          context,
+          source,
+          shown(source, 'standup'),
+          later(standup, const Duration(minutes: 45)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final go = key('change-events-continue');
+      final words = find.text('Continue');
+      expect(
+        Material.of(tester.element(words)).color,
+        context.palette.accentFill,
+      );
+      expect(
+        tester.renderObject<RenderParagraph>(words).text.style?.color,
+        context.palette.onAccent,
+      );
+      if (mac) {
+        final card = tester.getRect(
+          find
+              .descendant(
+                of: key('change-events'),
+                matching: find.byType(Material),
+              )
+              .first,
+        );
+        final title = tester.getRect(
+          find.text('Change events from Kapy Notes?'),
+        );
+        final button = tester.getRect(go);
+        expect(title.top - card.top, moreOrLessEquals(20, epsilon: 0.5));
+        expect(title.left - card.left, moreOrLessEquals(20, epsilon: 0.5));
+        expect(card.bottom - button.bottom, moreOrLessEquals(20, epsilon: 0.5));
+        expect(card.right - button.right, moreOrLessEquals(20, epsilon: 0.5));
+      }
+      await tester.tap(key('change-events-not-now'));
+      await tester.pumpAndSettle();
+      expect(writer.writes, isEmpty);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.macOS,
+    }),
+  );
 
   testWidgets('a move snaps its start to a quarter hour and keeps its length; '
       'a resize keeps its start', (tester) async {
@@ -710,5 +780,308 @@ void main() {
       expect(moved.start, DateTime.utc(2026, 12, 11));
       expect(moved.end, DateTime.utc(2026, 12, 13));
     }, variant: onMac);
+
+    /// Whether what [meeting] finds is drawn faded, as a change waits.
+    Finder faded(Finder meeting) => find.ancestor(
+      of: meeting,
+      matching: find.byWidgetPredicate(
+        (widget) => widget is Opacity && widget.opacity == calendarWaitingFade,
+      ),
+    );
+
+    testWidgets('a moved meeting waits at its new place, faded, with its old '
+        'place outlined while the question is open; Cancel puts it back', (
+      tester,
+    ) async {
+      final source = await sourceOf(tester);
+      await pumpCalendarPage(tester, source: source);
+      final review = shown(source, 'review');
+      final meeting = key('calendar-meeting-${review.key}');
+      final was = key('calendar-meeting-was-${review.key}');
+      final top = tester.getTopLeft(meeting).dy;
+      await dragBy(tester, meeting, const Offset(0, 46 * 2));
+
+      expect(find.text('Tell 3 guests about the new time?'), findsOneWidget);
+      expect(writer.writes, isEmpty);
+      expect(faded(meeting), findsOneWidget);
+      expect(tester.getTopLeft(meeting).dy, greaterThan(top + 40));
+      expect(tester.getTopLeft(was).dy, moreOrLessEquals(top, epsilon: 2));
+      expect(
+        tester.getSize(was).height,
+        moreOrLessEquals(tester.getSize(meeting).height, epsilon: 2),
+      );
+
+      await tester.tap(key('toast-action'));
+      await tester.pumpAndSettle();
+      expect(writer.writes, isEmpty);
+      expect(was, findsNothing);
+      expect(faded(meeting), findsNothing);
+      expect(tester.getTopLeft(meeting).dy, moreOrLessEquals(top));
+    }, variant: onMac);
+
+    testWidgets('with nothing to ask it waits at its new place, faded only '
+        'while the write is under way, and no second drag starts', (
+      tester,
+    ) async {
+      final source = await sourceOf(tester);
+      writer.slow = Completer();
+      await pumpCalendarPage(tester, source: source);
+      final standup = shown(source, 'standup');
+      final meeting = key('calendar-meeting-${standup.key}');
+      final top = tester.getTopLeft(meeting).dy;
+      await dragBy(tester, meeting, const Offset(0, 46 * 2));
+
+      expect(writer.writes, hasLength(1));
+      expect(faded(meeting), findsOneWidget);
+      expect(key('calendar-meeting-was-${standup.key}'), findsNothing);
+      final waitingTop = tester.getTopLeft(meeting).dy;
+      expect(waitingTop, greaterThan(top + 40));
+
+      await dragBy(tester, meeting, const Offset(0, 46 * 2));
+      expect(writer.writes, hasLength(1));
+      expect(
+        tester.getTopLeft(meeting).dy,
+        moreOrLessEquals(waitingTop, epsilon: 2),
+      );
+
+      writer.slow!.complete(
+        const CalendarWriteResult(CalendarWriteOutcome.done, version: 'v2'),
+      );
+      await tester.pumpAndSettle();
+      expect(faded(meeting), findsNothing);
+      expect(find.textContaining('Moved to Thu'), findsOneWidget);
+    }, variant: onMac);
+
+    testWidgets('a resize waits at its new length, faded, and while it is '
+        'under way neither its edge nor Change starts', (tester) async {
+      final source = await sourceOf(tester);
+      writer.slow = Completer();
+      await pumpCalendarPage(tester, source: source);
+      final standup = shown(source, 'standup');
+      final meeting = key('calendar-meeting-${standup.key}');
+      final edge = key('calendar-meeting-edge-${standup.key}');
+      final height = tester.getSize(meeting).height;
+      await tester.tap(meeting);
+      await tester.pumpAndSettle();
+      expect(key('calendar-details-change'), findsOneWidget);
+      await dragBy(tester, edge, const Offset(0, 46));
+
+      expect(writer.writes, hasLength(1));
+      final change = writer.writes.single.$2!;
+      expect(change.start, standup.start);
+      expect(change.end.isAfter(standup.end), isTrue);
+      expect(faded(meeting), findsOneWidget);
+      expect(tester.getSize(meeting).height, greaterThan(height + 15));
+      expect(edge, findsNothing);
+      expect(key('calendar-details-change'), findsNothing);
+
+      writer.slow!.complete(
+        const CalendarWriteResult(CalendarWriteOutcome.done, version: 'v2'),
+      );
+      await tester.pumpAndSettle();
+      expect(faded(meeting), findsNothing);
+      expect(key('calendar-details-change'), findsOneWidget);
+    }, variant: onMac);
+
+    testWidgets('a write that fails puts the meeting back where its calendar '
+        'has it, then says why', (tester) async {
+      final source = await sourceOf(tester);
+      writer.slow = Completer();
+      await pumpCalendarPage(tester, source: source);
+      final standup = shown(source, 'standup');
+      final meeting = key('calendar-meeting-${standup.key}');
+      final top = tester.getTopLeft(meeting).dy;
+      await dragBy(tester, meeting, const Offset(0, 46 * 2));
+      expect(faded(meeting), findsOneWidget);
+      expect(
+        find.text("No connection. Your change wasn't made."),
+        findsNothing,
+      );
+
+      writer.slow!.complete(CalendarWriteResult.noConnection);
+      await tester.pump();
+      await tester.pump();
+      expect(faded(meeting), findsNothing);
+      expect(tester.getTopLeft(meeting).dy, moreOrLessEquals(top));
+      await tester.pumpAndSettle();
+      expect(
+        find.text("No connection. Your change wasn't made."),
+        findsOneWidget,
+      );
+    }, variant: onMac);
+
+    testWidgets('All of them shows only the picked one at its new place '
+        'while it waits', (tester) async {
+      final next = CalendarEvent(
+        kind: weekly.kind,
+        accountId: weekly.accountId,
+        calendarId: weekly.calendarId,
+        eventId: weekly.eventId,
+        version: 'v1',
+        title: weekly.title,
+        start: DateTime(2026, 12, 11, 12).toUtc(),
+        end: DateTime(2026, 12, 11, 13).toUtc(),
+        occurrence: DateTime(2026, 12, 11, 12).toUtc(),
+      );
+      final source = await sourceOf(tester, more: [next]);
+      writer.slow = Completer();
+      await pumpCalendarPage(tester, source: source, view: CalendarView.week);
+      final picked = key('calendar-meeting-${shown(source, 'weekly').key}');
+      final other = key('calendar-meeting-${next.key}');
+      final top = tester.getTopLeft(picked).dy;
+      final otherAt = tester.getTopLeft(other);
+      await dragBy(tester, picked, const Offset(0, 46 * 2));
+      expect(find.text('Change this one, or all of them?'), findsOneWidget);
+      await tester.tap(key('toast-action'));
+      await tester.pumpAndSettle();
+
+      expect(writer.asked.single.$1, CalendarSpan.all);
+      expect(faded(picked), findsOneWidget);
+      expect(tester.getTopLeft(picked).dy, greaterThan(top + 40));
+      expect(faded(other), findsNothing);
+      expect(tester.getTopLeft(other), otherAt);
+      writer.slow!.complete(CalendarWriteResult.noConnection);
+      await tester.pumpAndSettle();
+    }, variant: onMac);
+
+    testWidgets('an all-day event waits on its new day in the all-day row, '
+        'its old day outlined while the question is open', (tester) async {
+      final party = CalendarEvent(
+        kind: trip.kind,
+        accountId: trip.accountId,
+        calendarId: trip.calendarId,
+        eventId: 'party',
+        title: 'Team lunch',
+        start: DateTime.utc(2026, 12, 10),
+        end: DateTime.utc(2026, 12, 11),
+        allDay: true,
+        version: 'v1',
+        organizer: review.organizer,
+        attendees: review.attendees,
+      );
+      final source = await sourceOf(tester, more: [party]);
+      await pumpCalendarPage(tester, source: source, view: CalendarView.week);
+      final shownParty = shown(source, 'party');
+      final bar = key('calendar-meeting-${shownParty.key}');
+      final was = key('calendar-meeting-was-${shownParty.key}');
+      final next = key(
+        'calendar-all-day-${calendarToday.add(const Duration(days: 1)).toIso8601String()}',
+      );
+      final barAt = tester.getTopLeft(bar);
+      await dragBy(
+        tester,
+        bar,
+        Offset(tester.getCenter(next).dx - tester.getCenter(bar).dx, 0),
+      );
+
+      expect(find.text('Tell 3 guests about the new time?'), findsOneWidget);
+      expect(faded(bar.first), findsNothing);
+      expect(faded(bar.last), findsOneWidget);
+      expect(tester.getTopLeft(bar.last).dx, greaterThan(barAt.dx + 20));
+      expect(tester.getTopLeft(was).dx, moreOrLessEquals(barAt.dx, epsilon: 1));
+
+      await tester.tap(key('toast-action'));
+      await tester.pumpAndSettle();
+      expect(writer.writes, isEmpty);
+      expect(was, findsNothing);
+      expect(bar, findsOneWidget);
+      expect(faded(bar), findsNothing);
+      expect(tester.getTopLeft(bar), barAt);
+    }, variant: onMac);
+  });
+
+  testWidgets('on a phone, the day list shows the event waiting while the '
+      'question about it is open, its old place outlined', (tester) async {
+    final source = await sourceOf(tester);
+    addTearDown(() => calendarChanging.value = null);
+    await pumpPhoneCalendar(tester, source: source);
+    final review = shown(source, 'review');
+    final row = key('calendar-meeting-${review.key}');
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    await tester.tap(key('calendar-details-change'));
+    await tester.pumpAndSettle();
+    await tester.enterText(key('calendar-edit-title'), 'Pricing review, final');
+    await tester.tap(key('calendar-edit-done'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Tell 3 guests about the change?'), findsOneWidget);
+    expect(key('calendar-meeting-was-${review.key}'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byWidgetPredicate(
+          (widget) =>
+              widget is Opacity && widget.opacity == calendarWaitingFade,
+        ),
+        matching: find.text('Pricing review, final'),
+      ),
+      findsWidgets,
+    );
+    await tester.tap(key('toast-action'));
+    await tester.pumpAndSettle();
+    expect(key('calendar-meeting-was-${review.key}'), findsNothing);
+    expect(find.text('Pricing review, final'), findsNothing);
+    expect(writer.writes, isEmpty);
+  });
+
+  testWidgets('a phone\'s editor draws Done 34 high with round ends, pressed '
+      'anywhere in its 44 high row, and says "3 guests" when the names '
+      'don\'t fit whole', (tester) async {
+    final pair = CalendarEvent(
+      kind: standup.kind,
+      accountId: standup.accountId,
+      calendarId: standup.calendarId,
+      eventId: 'pair',
+      version: 'v1',
+      title: 'Pair',
+      start: DateTime(2026, 12, 10, 17).toUtc(),
+      end: DateTime(2026, 12, 10, 18).toUtc(),
+      organizer: const CalendarPerson(name: 'Sam', self: true),
+      attendees: const [
+        CalendarPerson(name: 'Al', email: 'al@acme.com'),
+        CalendarPerson(name: 'Bo', email: 'bo@acme.com'),
+      ],
+    );
+    final source = await sourceOf(tester, more: [pair]);
+    addTearDown(() => calendarChanging.value = null);
+    await pumpPhoneCalendar(tester, source: source);
+
+    Future<void> edit(String id) async {
+      final row = key('calendar-meeting-${shown(source, id).key}');
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      await tester.tap(key('calendar-details-change'));
+      await tester.pumpAndSettle();
+    }
+
+    await edit('review');
+    final guests = key('calendar-edit-guests');
+    expect(tester.widget<Text>(guests).data, '3 guests');
+    expect(
+      tester.renderObject<RenderParagraph>(guests).didExceedMaxLines,
+      isFalse,
+    );
+
+    final done = key('calendar-edit-done');
+    final drawn = find.descendant(of: done, matching: find.byType(TextButton));
+    expect(tester.getSize(done).height, 44);
+    expect(tester.getSize(drawn).height, 34);
+    final shape = tester.widget<TextButton>(drawn).style!.shape!.resolve({});
+    expect(shape, isA<StadiumBorder>());
+    final area = tester.getRect(done);
+    expect(area.top, lessThan(tester.getRect(drawn).top - 4));
+    await tester.tapAt(Offset(tester.getRect(drawn).center.dx, area.top + 2));
+    await tester.pumpAndSettle();
+    expect(key('calendar-event-editor'), findsNothing);
+    expect(writer.writes, isEmpty);
+
+    await tester.tap(find.byType(ModalBarrier).last, warnIfMissed: false);
+    await tester.pumpAndSettle();
+    await edit('pair');
+    expect(tester.widget<Text>(guests).data, 'Al and Bo');
   });
 }

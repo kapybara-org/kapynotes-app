@@ -26,13 +26,17 @@ const calendarUndoTime = Duration(seconds: 10);
 /// repeating event asks which; guests are asked about. Then it's written
 /// over the version it was read at, and the toast says what happened, with
 /// Undo for [calendarUndoTime]. Nothing is queued or tried again on its own.
+/// From the start until its calendar answers, it waits at [to]
+/// ([CalendarSource.startChanging]), and nothing else changes it; when it
+/// isn't changed, it goes back to where its calendar has it before the line
+/// says why.
 Future<void> changeCalendarEvent(
   BuildContext context,
   CalendarSource source,
   CalendarEvent shown,
   CalendarChange to,
 ) async {
-  if (!source.changesEvents) return;
+  if (!source.changesEvents || source.isChanging(shown)) return;
   final region = CalendarRegion.of(context);
   final overlay = Overlay.maybeOf(context, rootOverlay: true);
   final target = copyToChange(shown);
@@ -40,36 +44,15 @@ Future<void> changeCalendarEvent(
     _say(overlay, cantChangeLine(source, shown));
     return;
   }
-  if (!context.mounted || !await _allowed(context, source, target)) return;
-  if (!context.mounted) return;
-  final asked = await _spanOf(context, target, to);
-  if (asked == null || !context.mounted) return;
-  var span = asked;
-  final timeMoved =
-      to.start != target.start ||
-      to.end != target.end ||
-      to.allDay != target.allDay;
-  final tell = await _tellGuests(
-    context,
-    source,
-    target,
-    timeMoved ? 'about the new time?' : 'about the change?',
-    timeMoved ? 'about the new time.' : 'about the change.',
-  );
-  if (tell == null) return;
-  var result = await source.change(target, to, span: span, tellGuests: tell);
-  if (result.otherDay && span == CalendarSpan.all && context.mounted) {
-    final one = await Toast.ask(
-      context,
-      seriesDayLine(result.zone),
-      icon: KapyIcons.calendarOutlined,
-      no: 'Cancel',
-      yes: 'Move this one',
-    );
-    if (one != true || !context.mounted) return;
-    span = CalendarSpan.one;
-    result = await source.change(target, to, span: span, tellGuests: tell);
+  source.startChanging(shown, to);
+  final ({CalendarWriteResult result, CalendarSpan span, bool tell})? written;
+  try {
+    written = await _write(context, source, shown, target, to);
+  } finally {
+    source.stopChanging(shown);
   }
+  if (written == null) return;
+  final (:result, :span, :tell) = written;
   if (result.outcome != CalendarWriteOutcome.done) {
     _sayWhy(
       overlay,
@@ -91,12 +74,14 @@ Future<void> changeCalendarEvent(
     told ? '$what. Guests were told.' : what,
     () async {
       final now = source.latest(target) ?? target;
-      final back = await source.change(
-        now,
-        CalendarChange.of(target),
-        span: span,
-        tellGuests: tell,
-      );
+      final was = CalendarChange.of(target);
+      if (!source.startChanging(now, was)) return;
+      final CalendarWriteResult back;
+      try {
+        back = await source.change(now, was, span: span, tellGuests: tell);
+      } finally {
+        source.stopChanging(now);
+      }
       if (back.outcome != CalendarWriteOutcome.done) {
         _sayWhy(overlay, source, now, back);
       }
@@ -107,48 +92,29 @@ Future<void> changeCalendarEvent(
 }
 
 /// Deletes the event [shown], after asking which of a series and whether
-/// to cancel it for its guests. It leaves the page at once, and goes to its
-/// calendar only once its Undo is gone.
+/// to cancel it for its guests, while nothing else changes it. It leaves
+/// the page at once, and goes to its calendar only once its Undo is gone.
 Future<void> deleteCalendarEvent(
   BuildContext context,
   CalendarSource source,
   CalendarEvent shown,
 ) async {
-  if (!source.changesEvents) return;
+  if (!source.changesEvents || source.isChanging(shown)) return;
   final overlay = Overlay.maybeOf(context, rootOverlay: true);
   final target = copyToChange(shown);
   if (target == null) {
     _say(overlay, cantChangeLine(source, shown));
     return;
   }
-  if (!context.mounted || !await _allowed(context, source, target)) return;
-  if (!context.mounted) return;
-  var span = CalendarSpan.one;
-  if (target.occurrence != null) {
-    final one = await Toast.ask(
-      context,
-      'Delete this one, or all of them?',
-      icon: KapyIcons.calendarOutlined,
-      no: 'All of them',
-      yes: 'This one',
-    );
-    if (one == null || !context.mounted) return;
-    span = one ? CalendarSpan.one : CalendarSpan.all;
+  source.startChanging(shown, null);
+  final ({CalendarSpan span, bool tell})? asked;
+  try {
+    asked = await _deleteAsks(context, source, target);
+  } finally {
+    source.stopChanging(shown);
   }
-  var tell = true;
-  final guests = target.guests();
-  if (guests > 0 && target.organizing) {
-    final cancel = await Toast.ask(
-      context,
-      'Cancel this meeting for ${_guestsWord(target, guests)}?',
-      icon: KapyIcons.groupOutlined,
-      no: 'Keep it',
-      yes: 'Cancel meeting',
-    );
-    if (cancel != true) return;
-  } else {
-    tell = false;
-  }
+  if (asked == null) return;
+  final (:span, :tell) = asked;
   source.hold(shown);
   var undone = false;
   TaskUndo.offer(
@@ -170,6 +136,101 @@ Future<void> deleteCalendarEvent(
     },
   );
 }
+
+/// The questions a change to [shown] asks, with its old place showing
+/// while each is open, then the write: null when the person doesn't go on.
+Future<({CalendarWriteResult result, CalendarSpan span, bool tell})?> _write(
+  BuildContext context,
+  CalendarSource source,
+  CalendarEvent shown,
+  CalendarEvent target,
+  CalendarChange to,
+) async {
+  Future<T> ask<T>(Future<T> Function() question) async {
+    source.askingAbout(shown, true);
+    try {
+      return await question();
+    } finally {
+      source.askingAbout(shown, false);
+    }
+  }
+
+  if (!context.mounted || !await _allowed(context, source, target, ask)) {
+    return null;
+  }
+  if (!context.mounted) return null;
+  final asked = await _spanOf(context, target, to, ask);
+  if (asked == null || !context.mounted) return null;
+  var span = asked;
+  final timeMoved =
+      to.start != target.start ||
+      to.end != target.end ||
+      to.allDay != target.allDay;
+  final tell = await _tellGuests(
+    context,
+    source,
+    target,
+    timeMoved ? 'about the new time?' : 'about the change?',
+    timeMoved ? 'about the new time.' : 'about the change.',
+    ask,
+  );
+  if (tell == null) return null;
+  var result = await source.change(target, to, span: span, tellGuests: tell);
+  if (result.otherDay && span == CalendarSpan.all && context.mounted) {
+    final one = await ask(
+      () => Toast.ask(
+        context,
+        seriesDayLine(result.zone),
+        icon: KapyIcons.calendarOutlined,
+        no: 'Cancel',
+        yes: 'Move this one',
+      ),
+    );
+    if (one != true || !context.mounted) return null;
+    span = CalendarSpan.one;
+    result = await source.change(target, to, span: span, tellGuests: tell);
+  }
+  return (result: result, span: span, tell: tell);
+}
+
+/// Which of a series a delete is for, and whether its guests are told:
+/// null when the person doesn't go on.
+Future<({CalendarSpan span, bool tell})?> _deleteAsks(
+  BuildContext context,
+  CalendarSource source,
+  CalendarEvent target,
+) async {
+  Future<T> ask<T>(Future<T> Function() question) => question();
+  if (!context.mounted || !await _allowed(context, source, target, ask)) {
+    return null;
+  }
+  if (!context.mounted) return null;
+  var span = CalendarSpan.one;
+  if (target.occurrence != null) {
+    final one = await Toast.ask(
+      context,
+      'Delete this one, or all of them?',
+      icon: KapyIcons.calendarOutlined,
+      no: 'All of them',
+      yes: 'This one',
+    );
+    if (one == null || !context.mounted) return null;
+    span = one ? CalendarSpan.one : CalendarSpan.all;
+  }
+  final guests = target.guests();
+  if (guests == 0 || !target.organizing) return (span: span, tell: false);
+  final cancel = await Toast.ask(
+    context,
+    'Cancel this meeting for ${_guestsWord(target, guests)}?',
+    icon: KapyIcons.groupOutlined,
+    no: 'Keep it',
+    yes: 'Cancel meeting',
+  );
+  return cancel == true ? (span: span, tell: true) : null;
+}
+
+/// A question asked about a change, while its old place shows.
+typedef _Ask = Future<T> Function<T>(Future<T> Function() question);
 
 /// What the toast says a change did: where it moved, its new times, or
 /// that it changed.
@@ -300,11 +361,12 @@ Future<bool> _allowed(
   BuildContext context,
   CalendarSource source,
   CalendarEvent event,
+  _Ask ask,
 ) async {
   final account = source.accountOf(event);
   if (account == null) return false;
   if (source.canChange(account)) return true;
-  if (!await showChangeEventsSheet(context, account)) return false;
+  if (!await ask(() => showChangeEventsSheet(context, account))) return false;
   final result = await source.allowChanges(account);
   final line = allowLine(result);
   if (line == null) return true;
@@ -320,28 +382,33 @@ Future<CalendarSpan?> _spanOf(
   BuildContext context,
   CalendarEvent event,
   CalendarChange to,
+  _Ask ask,
 ) async {
   if (event.occurrence == null) return CalendarSpan.one;
   final otherDay =
       to.allDay != event.allDay ||
       !sameDay(to.allDay ? to.start : to.start.toLocal(), eventStart(event));
   if (otherDay) {
-    final one = await Toast.ask(
-      context,
-      'Only this one can move to another day here. To move all of them, '
-      'use your calendar.',
-      icon: KapyIcons.calendarOutlined,
-      no: 'Cancel',
-      yes: 'Move this one',
+    final one = await ask(
+      () => Toast.ask(
+        context,
+        'Only this one can move to another day here. To move all of them, '
+        'use your calendar.',
+        icon: KapyIcons.calendarOutlined,
+        no: 'Cancel',
+        yes: 'Move this one',
+      ),
     );
     return one == true ? CalendarSpan.one : null;
   }
-  final one = await Toast.ask(
-    context,
-    'Change this one, or all of them?',
-    icon: KapyIcons.calendarOutlined,
-    no: 'All of them',
-    yes: 'This one',
+  final one = await ask(
+    () => Toast.ask(
+      context,
+      'Change this one, or all of them?',
+      icon: KapyIcons.calendarOutlined,
+      no: 'All of them',
+      yes: 'This one',
+    ),
   );
   return switch (one) {
     true => CalendarSpan.one,
@@ -359,6 +426,7 @@ Future<bool?> _tellGuests(
   CalendarEvent event,
   String about,
   String aboutSaid,
+  _Ask ask,
 ) async {
   final guests = event.guests();
   if (guests == 0 || !event.organizing) return true;
@@ -368,12 +436,14 @@ Future<bool?> _tellGuests(
   final question = writer?.guestNotice == CalendarGuestNotice.byCalendar
       ? 'Your calendar tells $who $aboutSaid'
       : 'Tell $who $about';
-  final send = await Toast.ask(
-    context,
-    question,
-    icon: KapyIcons.groupOutlined,
-    no: 'Cancel',
-    yes: 'Send',
+  final send = await ask(
+    () => Toast.ask(
+      context,
+      question,
+      icon: KapyIcons.groupOutlined,
+      no: 'Cancel',
+      yes: 'Send',
+    ),
   );
   return send == true ? true : null;
 }
@@ -414,6 +484,7 @@ void _say(
     action: action,
     onAction: onAction,
     long: action == null,
+    whole: true,
   );
 }
 
@@ -493,7 +564,7 @@ Future<void> resizeCalendarEvent(
 
 /// A meeting's menu at [at], from a right-click, the menu key or a long
 /// press, a sheet on a touch screen: Change…, which [change] opens, and
-/// Delete.
+/// Delete. None while a change to it is under way.
 Future<void> showCalendarEventMenu(
   BuildContext context,
   CalendarSource source,
@@ -501,6 +572,7 @@ Future<void> showCalendarEventMenu(
   Offset at, {
   required VoidCallback change,
 }) async {
+  if (source.isChanging(event)) return;
   const KapyMenu menu = (
     heading: null,
     groups: [

@@ -362,6 +362,10 @@ class FakeWriter implements CalendarWriter {
   /// Each write's span and whether it told the guests.
   final List<(CalendarSpan, bool)> asked = [];
 
+  /// When set, changes are answered only once it completes, as a slow
+  /// calendar answers.
+  Completer<CalendarWriteResult>? slow;
+
   @override
   CalendarGuestNotice get guestNotice => CalendarGuestNotice.asked;
 
@@ -374,7 +378,7 @@ class FakeWriter implements CalendarWriter {
   }) async {
     writes.add((event, to));
     asked.add((span, tellGuests));
-    return answer;
+    return slow?.future ?? answer;
   }
 
   @override

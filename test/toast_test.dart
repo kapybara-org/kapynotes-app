@@ -881,6 +881,112 @@ void main() {
       expect(card.bottom - words.bottom, greaterThanOrEqualTo(12));
     });
 
+    const longest =
+        'For all of them, that’s another day in New York, where this event '
+        'repeats. You can move only this one, or use your calendar.';
+    for (final width in [320.0, 393.0]) {
+      for (final scale in [1.0, 2.0]) {
+        testWidgets('a question reads whole at $width pt and ${scale * 100}% '
+            'text, its buttons under it when they can\'t sit beside it', (
+          tester,
+        ) async {
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          final context = await phone(tester, size: Size(width, 852));
+          unawaited(
+            Toast.ask(
+              context,
+              longest,
+              icon: KapyIcons.calendarOutlined,
+              no: 'Cancel',
+              yes: 'Move this one',
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(tester.takeException(), isNull);
+          final words = tester.renderObject<RenderParagraph>(
+            find.text(longest),
+          );
+          expect(words.didExceedMaxLines, isFalse);
+          final card = tester.getRect(surface);
+          final box = tester.getRect(find.text(longest));
+          final no = tester.getRect(action);
+          final yes = tester.getRect(
+            find.byKey(const ValueKey('toast-second-action')),
+          );
+          expect(card.width, width - 32);
+          expect(card.contains(box.topLeft), isTrue);
+          expect(card.contains(box.bottomRight), isTrue);
+          expect(no.top, greaterThanOrEqualTo(box.bottom));
+          expect(yes.top, greaterThanOrEqualTo(box.bottom));
+          expect(
+            no.right <= yes.left || no.bottom <= yes.top,
+            isTrue,
+            reason: 'Its buttons sit side by side, or one under the other.',
+          );
+          expect(card.contains(no.topLeft), isTrue);
+          expect(card.contains(yes.bottomRight), isTrue);
+          expect(card.right - yes.right, lessThan(16));
+          final color = tester.widget<Text>(find.text(longest)).style!.color;
+          expect(color, KapyTheme.darkPalette.textPrimary);
+        });
+      }
+    }
+
+    testWidgets('a short question keeps its buttons beside it', (tester) async {
+      final context = await phone(tester);
+      unawaited(
+        Toast.ask(
+          context,
+          'Tell Carol?',
+          icon: KapyIcons.groupOutlined,
+          no: 'Cancel',
+          yes: 'Send',
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final card = tester.getRect(surface);
+      final words = tester.getRect(find.text('Tell Carol?'));
+      final yes = tester.getRect(
+        find.byKey(const ValueKey('toast-second-action')),
+      );
+      expect(card.height, 44 + 8 + 1.5);
+      expect(yes.center.dy, moreOrLessEquals(words.center.dy, epsilon: 1));
+      expect(words.right, lessThanOrEqualTo(tester.getTopLeft(action).dx));
+    });
+
+    testWidgets('a line about a change that wasn\'t made reads whole, '
+        'without an error\'s colours', (tester) async {
+      final context = await phone(tester, size: const Size(320, 852));
+      const line =
+          'Couldn’t change Weekly review. Your calendar changed it '
+          'somewhere else since this device last looked, so nothing was '
+          'changed here. Look again at it in your calendar, then try once '
+          'more from here.';
+      Toast.show(
+        context,
+        line,
+        whole: true,
+        action: 'Try again',
+        onAction: () {},
+      );
+      await tester.pumpAndSettle();
+
+      final words = tester.renderObject<RenderParagraph>(find.text(line));
+      expect(words.didExceedMaxLines, isFalse);
+      final card = tester.getRect(surface);
+      final box = tester.getRect(find.text(line));
+      expect(card.contains(box.bottomRight), isTrue);
+      expect(tester.getTopLeft(action).dy, greaterThanOrEqualTo(box.bottom));
+      expect(icon, findsNothing);
+      expect(
+        tester.widget<Text>(find.text(line)).style!.color,
+        KapyTheme.darkPalette.textPrimary,
+      );
+    });
+
     testWidgets('stays above the keyboard at the same width', (tester) async {
       tester.view.viewInsets = const FakeViewPadding(bottom: 300);
       final context = await phone(tester);
@@ -1021,6 +1127,46 @@ void main() {
           .foregroundColor!
           .resolve({}),
       KapyTheme.darkPalette.accentText,
+    );
+  });
+
+  testWidgets("a desktop's long question reads whole on a card, its buttons "
+      'under it', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    Toast.debugAnimateLifetimeInTests = false;
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 800);
+    addTearDown(tester.view.reset);
+    late BuildContext context;
+    await tester.pumpWidget(_harness((value) => context = value));
+    const question =
+        'For all of them, that’s another day in New York, where this event '
+        'repeats. You can move only this one, or use your calendar.';
+    unawaited(
+      Toast.ask(
+        context,
+        question,
+        icon: KapyIcons.calendarOutlined,
+        no: 'Cancel',
+        yes: 'Move this one',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final surface = find.byKey(const ValueKey('toast-surface'));
+    final words = tester.renderObject<RenderParagraph>(find.text(question));
+    expect(words.didExceedMaxLines, isFalse);
+    final box = tester.getRect(find.text(question));
+    final yes = tester.getRect(
+      find.byKey(const ValueKey('toast-second-action')),
+    );
+    expect(yes.top, greaterThanOrEqualTo(box.bottom));
+    expect(tester.getRect(surface).contains(yes.bottomRight), isTrue);
+    expect(
+      (tester.widget<Container>(surface).decoration! as BoxDecoration)
+          .borderRadius,
+      BorderRadius.circular(AppRadii.surface),
     );
   });
 
