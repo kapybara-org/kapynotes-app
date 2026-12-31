@@ -513,7 +513,7 @@ Future<void> putPhoneFiltersAway(WidgetTester tester) async {
   }
 }
 
-/// The Filtered chip under the title while a filter narrows the list.
+/// The selected pill under the title while a filter narrows the list.
 Finder get phoneFilteredChip => find.byKey(const ValueKey('notes-filter-chip'));
 
 /// Chooses [show] in the View menu beside the rail, or a phone's filter.
@@ -14203,11 +14203,110 @@ void main() {
     await press('notes-filter-back');
     await press('notes-filter-done');
     expect(find.byType(NoteRow), findsOneWidget);
+    expect(find.text('+1'), findsOneWidget);
+    expect(find.text('Work'), findsOneWidget);
+    expect(find.textContaining('Filtered:'), findsNothing);
+    final name = find.byKey(const ValueKey('notes-filter-chip-open'));
+    final before = tester.getRect(phoneFilteredChip);
+    await putPhoneFiltersAway(tester);
+    expect(tester.getRect(phoneFilteredChip), before);
+    expect(tester.getSize(name).shortestSide, greaterThanOrEqualTo(44));
+    expect(tester.getSemantics(name).label, contains('Travel'));
+    expect(tester.getSemantics(name).label, contains('Work'));
     final clear = find.byKey(const ValueKey('notes-filter-chip-clear'));
     expect(tester.getSize(clear).shortestSide, greaterThanOrEqualTo(44));
+    expect(
+      tester.getSemantics(clear),
+      isSemantics(
+        isButton: true,
+        label: 'Clear all filters',
+        hasTapAction: true,
+      ),
+    );
     await tester.tap(clear);
     await tester.pumpAndSettle();
     expect(phoneFilteredChip, findsNothing);
+  });
+
+  testWidgets(
+    'a long tag picked beyond the edge stays visible on a narrow phone',
+    (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await notes.load();
+      final note = notes.create(body: 'Plan');
+      final tags = TagStore(store);
+      const longName = 'A long journey across the ocean';
+      final choices = [
+        for (final name in ['Travel', 'Work', 'House', 'Design', longName])
+          tags.create(name)!,
+      ];
+      for (final tag in choices) {
+        tags.addTag(note.id, tag.id);
+      }
+      await pumpApp(
+        tester,
+        size: const Size(320, 720),
+        tags: tags,
+        textScaler: const TextScaler.linear(2),
+      );
+      await showNotesList(tester);
+      await openPhoneFilters(tester);
+      final tag = find.byKey(ValueKey('phone-tag-${choices.last.id}'));
+      expect(tester.getRect(tag).left, greaterThan(320));
+      await tester.ensureVisible(tag);
+      await tester.pumpAndSettle();
+      await tester.tap(tag);
+      await tester.pumpAndSettle();
+      final clear = find.byKey(const ValueKey('notes-filter-chip-clear'));
+      expect(find.text(longName), findsOneWidget);
+      expect(tester.getRect(phoneFilteredChip).left, 20);
+      expect(tester.getRect(clear).right, lessThan(320));
+      expect(tester.getSemantics(clear).label, 'Clear $longName');
+      await putPhoneFiltersAway(tester);
+      await tester.tap(tag);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('phone-filter-row')), findsOneWidget);
+      expect(find.text(longName), findsOneWidget);
+      await tester.tap(clear);
+      await tester.pumpAndSettle();
+      expect(phoneFilteredChip, findsNothing);
+    },
+  );
+
+  testWidgets('one selected pill combines No tag and media and clears all', (
+    tester,
+  ) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    await notes.load();
+    final note = notes.create(body: 'Work meeting');
+    notes.create(body: 'Phone call');
+    final tags = TagStore(store);
+    tags.addTag(note.id, tags.create('Work')!.id);
+    await pumpApp(tester, size: const Size(390, 844), tags: tags);
+    await showNotesList(tester);
+    await openPhoneFilters(tester);
+    Future<void> press(String key) async {
+      await tester.tap(find.byKey(ValueKey(key)));
+      await tester.pumpAndSettle();
+    }
+
+    await press('sidebar-notes-filter');
+    await press('media-filter-Video');
+    await press('notes-filter-tags');
+    await press('tag-filter-none');
+    await press('notes-filter-done');
+    final name = find.byKey(const ValueKey('notes-filter-chip-open'));
+    expect(tester.getSemantics(name).label, 'No tag, Voice, Image');
+    expect(find.text('No tag'), findsOneWidget);
+    expect(find.text('+2'), findsOneWidget);
+    await putPhoneFiltersAway(tester);
+    expect(find.text('No tag'), findsOneWidget);
+    expect(find.text('+2'), findsOneWidget);
+    await press('notes-filter-chip-clear');
+    expect(phoneFilteredChip, findsNothing);
+    expect(find.byType(NoteRow), findsNWidgets(2));
   });
 
   for (final size in [const Size(680, 840), const Size(1100, 800)]) {
@@ -14230,20 +14329,31 @@ void main() {
       expect(row, findsOneWidget);
       await tester.tap(find.byKey(ValueKey('phone-tag-${tag.id}')));
       await tester.pumpAndSettle();
+      final selected = tester.getRect(phoneFilteredChip);
+      expect(
+        find.descendant(of: phoneFilteredChip, matching: find.text('Travel')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: row, matching: find.text('Travel')),
+        findsNothing,
+      );
+      expect(selected.center.dy, tester.getRect(row).center.dy);
       await tester.drag(trip, const Offset(0, -120));
       await tester.pumpAndSettle();
       expect(row, findsNothing);
       expect(phoneFilteredChip, findsOneWidget);
+      expect(tester.getRect(phoneFilteredChip), selected);
+      await tester.tap(find.byKey(const ValueKey('notes-filter-chip-open')));
+      await tester.pumpAndSettle();
+      expect(row, findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('notes-filter-chip-clear')));
+      await tester.pumpAndSettle();
+      expect(phoneFilteredChip, findsNothing);
       if (size.shortestSide < 720) {
-        await tester.tap(find.byKey(const ValueKey('notes-filter-chip-clear')));
-        await tester.pumpAndSettle();
-        expect(phoneFilteredChip, findsNothing);
-        await openPhoneFilters(tester);
-        expect(row, findsOneWidget);
+        await putPhoneFiltersAway(tester);
+        expect(row, findsNothing);
       } else {
-        await tester.tap(phoneFilteredChip);
-        await tester.pumpAndSettle();
-        expect(phoneFilteredChip, findsNothing);
         final work = folders.create('Work')!;
         folders.file([note.id], work.id);
         prefs.foldersShown = true;
@@ -14261,7 +14371,7 @@ void main() {
   }
 
   testWidgets('a phone keeps its filter row open while a filter narrows the '
-      'list, and with the row put away a Filtered chip says so, opens the '
+      'list, and with the row put away the selected tag opens the '
       'row again and clears the filter', (tester) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -14278,9 +14388,18 @@ void main() {
     final chip = find.byKey(const ValueKey('notes-filter-chip'));
     expect(chip, findsNothing);
 
-    await tester.tap(find.byKey(ValueKey('phone-tag-${travel.id}')));
+    final tag = find.byKey(ValueKey('phone-tag-${travel.id}'));
+    final tripRow = find.widgetWithText(NoteRow, 'Trip to Kochi');
+    final before = tester.getBottomLeft(rowShown).dy;
+    await tester.tap(tag);
     await tester.pumpAndSettle();
     expect(rowShown, findsOneWidget, reason: 'the row stays while it narrows');
+    expect(find.text('Trip'), findsOneWidget);
+    expect(find.textContaining('Filtered:'), findsNothing);
+    expect(tester.getBottomLeft(rowShown).dy, before);
+    expect(tester.getRect(chip).center.dy, tester.getRect(rowShown).center.dy);
+    final openRect = tester.getRect(chip);
+    final filteredTop = tester.getTopLeft(tripRow).dy;
     expect(
       chip,
       findsOneWidget,
@@ -14294,6 +14413,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(rowShown, findsNothing);
     expect(chip, findsOneWidget);
+    expect(tester.getRect(chip), openRect);
+    expect(tester.getTopLeft(tripRow).dy, filteredTop);
+    expect(find.text('Trip'), findsOneWidget);
+    final name = find.byKey(const ValueKey('notes-filter-chip-open'));
+    expect(tester.getSize(name).shortestSide, greaterThanOrEqualTo(44));
+    expect(
+      tester.getSemantics(name),
+      isSemantics(
+        isSelected: true,
+        isButton: true,
+        label: 'Trip',
+        hint: 'Show filters',
+        hasTapAction: true,
+      ),
+    );
     expect(find.widgetWithText(NoteRow, 'Groceries'), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('notes-filter-chip-open')));

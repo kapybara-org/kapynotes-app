@@ -225,7 +225,6 @@ import 'page_turn.dart';
 import 'save_status.dart';
 import 'phone_folder_tiles.dart';
 import 'phone_home_header.dart';
-import 'phone_note_filters.dart';
 import 'phone_note_header.dart';
 import 'note_day_scope.dart' show withNoteDays;
 import 'tasks/repeat_actions.dart';
@@ -9367,39 +9366,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     phone: phone,
   );
 
-  /// A phone's list, while a filter narrows it:
-  /// "Filtered: …" under the title, which opens the row; null while
-  /// nothing does. Archive, Hidden Notes and Recently deleted are pages of
-  /// their own there, which their titles name, so the chip leaves them out,
-  /// and Drawings has no media to narrow.
-  Widget? _phoneFilterChip() {
-    final media = _space == LibrarySpace.drawings ? null : _mediaFilter;
-    final tags = widget.tags == null ? null : _tagsNarrowed;
-    if (!NotesFilterChip.shows(
-      show: NotesShow.all,
-      media: media,
-      tags: tags,
-      when: _when,
-    )) {
-      return null;
-    }
-    return Builder(
-      builder: (context) => NotesFilterChip(
-        show: NotesShow.all,
-        media: media,
-        tags: tags,
-        when: _when,
-        onClear: _clearNarrowing,
-        onOpen: PhoneNoteFilters.maybeOf(context)!.toggle,
-      ),
-    );
-  }
-
-  Widget? _notesFilterChip(LibrarySpace space) {
+  Widget? _notesFilterChip(LibrarySpace space, {bool page = false}) {
+    final show = page ? NotesShow.all : _show;
     final media = space == LibrarySpace.drawings ? null : _mediaFilter;
     final tags = widget.tags == null ? null : _tagsNarrowed;
     if (!NotesFilterChip.shows(
-      show: _show,
+      show: show,
       media: media,
       tags: tags,
       when: _when,
@@ -9407,11 +9379,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       return null;
     }
     return NotesFilterChip(
-      show: _show,
+      show: show,
       media: media,
       tags: tags,
       when: _when,
-      onClear: _clearFilter,
+      onClear: page ? _clearNarrowing : _clearFilter,
     );
   }
 
@@ -10871,7 +10843,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                           : () => _createNote(drawing: true),
                       engine: widget.engines.engine,
                       now: widget.notes.now,
-                      filterChip: _notesFilterChip(space),
+                      filterChip: _notesFilterChip(
+                        space,
+                        page: AppPlatform.isMobile,
+                      ),
                       controls: AppPlatform.isMobile && !_foldersShown
                           ? _notesControls(space, phone: true)
                           : null,
@@ -12811,7 +12786,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       folderId: folderId,
       filed: filed,
       notes: _filtered(filed),
-      filterChip: _notesFilterChip(LibrarySpace.notes),
+      filterChip: _notesFilterChip(
+        LibrarySpace.notes,
+        page: AppPlatform.isMobile,
+      ),
       view: _notesControls(LibrarySpace.notes, onFolder: true),
       pullFilters: AppPlatform.isMobile
           ? _notesControls(LibrarySpace.notes, phone: true, onFolder: true)
@@ -14346,7 +14324,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       now: widget.notes.now,
       controls: filterable ? _notesControls(_space, phone: true) : null,
       searchField: !bar,
-      filterChip: filterable ? _phoneFilterChip() : null,
+      filterChip: filterable ? _notesFilterChip(_space, page: true) : null,
       waitingLine: _phoneHome && !page && !tree && !pinnedPage
           ? _waitingLine()
           : null,

@@ -8,9 +8,11 @@ class PhoneNoteFilters extends StatefulWidget {
     super.key,
     required this.titleButton,
     required this.builder,
+    this.selection,
   });
 
   final bool titleButton;
+  final Widget? selection;
   final Widget Function(PhoneNoteFiltersState filters) builder;
 
   static PhoneNoteFiltersState? maybeOf(BuildContext context) =>
@@ -54,8 +56,11 @@ class PhoneNoteFiltersState extends State<PhoneNoteFilters>
     final extent = _row.currentContext?.size?.height ?? 44;
     final height = _amount.value * extent + delta;
     _amount.value = height / extent;
+    if (widget.selection != null && delta < 0) return delta;
     return height < 0 ? height : 0;
   }
+
+  Animation<double> get amount => _amount.view;
 
   Widget reveal(Widget controls) => GestureDetector(
     excludeFromSemantics: true,
@@ -67,18 +72,44 @@ class PhoneNoteFiltersState extends State<PhoneNoteFilters>
     onVerticalDragUpdate: (details) => _barDrag?.update(details),
     onVerticalDragEnd: (details) => _barDrag?.end(details),
     onVerticalDragCancel: () => _barDrag?.cancel(),
-    child: AnimatedBuilder(
-      animation: _amount,
-      child: KeyedSubtree(key: _row, child: controls),
-      builder: (context, child) => _amount.value == 0
-          ? const SizedBox.shrink()
-          : ClipRect(
-              child: Align(
-                alignment: Alignment.bottomCenter,
-                heightFactor: _amount.value,
-                child: child,
-              ),
+    child: LayoutBuilder(
+      builder: (context, constraints) => Row(
+        children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: constraints.maxWidth * .65),
+            child: AnimatedSize(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 150),
+              alignment: Alignment.centerLeft,
+              curve: Curves.easeOutCubic,
+              child: widget.selection == null
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      padding: const EdgeInsets.only(left: 20),
+                      child: widget.selection,
+                    ),
             ),
+          ),
+          Expanded(
+            child: AnimatedBuilder(
+              animation: _amount,
+              child: KeyedSubtree(key: _row, child: controls),
+              builder: (context, child) => _amount.value == 0
+                  ? const SizedBox.shrink()
+                  : ClipRect(
+                      child: Align(
+                        alignment: Alignment.bottomLeft,
+                        heightFactor: _amount.value,
+                        child: widget.selection == null
+                            ? child
+                            : FadeTransition(opacity: _amount, child: child),
+                      ),
+                    ),
+            ),
+          ),
+        ],
+      ),
     ),
   );
 
@@ -146,6 +177,17 @@ class _FilterPosition extends ScrollPositionWithSingleContext {
       if (amount > 0) velocity = 0;
     }
     super.goBallistic(velocity);
+  }
+
+  @override
+  void dispose() {
+    final amount = filters._amount.value;
+    if (_pulling && amount > 0 && amount < 1) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (filters.mounted) filters._settle(amount >= .5);
+      });
+    }
+    super.dispose();
   }
 }
 

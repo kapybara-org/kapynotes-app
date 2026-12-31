@@ -731,7 +731,7 @@ void main() {
     });
 
     testWidgets("in a notebook the title opens the filters; a filter "
-        'shows the Filtered chip under the title, which opens them again, '
+        'stays under the title, opens them again, '
         'and its × clears it there', (tester) async {
       await _pump(tester);
       await _openPage(tester, work);
@@ -762,7 +762,7 @@ void main() {
       expect(find.text('Acme brief'), findsWidgets);
     });
 
-    testWidgets("in Archive the Filtered chip names only the filter, never "
+    testWidgets("in Archive the selected pill names only the filter, never "
         "Archive, and its × keeps Archive", (tester) async {
       (store.data['notes.v1']! as List<Map<String, Object?>>).add({
         ..._note('old', 'Old plans\nFrom last year'),
@@ -785,7 +785,7 @@ void main() {
         findsNothing,
       );
       expect(
-        find.descendant(of: chip, matching: find.textContaining('Filtered: ')),
+        find.descendant(of: chip, matching: find.text('Video')),
         findsOneWidget,
       );
       await _tap(tester, find.byKey(const ValueKey('notes-filter-chip-clear')));

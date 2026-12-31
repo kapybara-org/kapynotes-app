@@ -539,15 +539,11 @@ class NotebookPage extends StatelessWidget {
     if (controls == null) return list;
     return PhoneNoteFilters(
       titleButton: false,
+      selection: filterChip,
       builder: (filters) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           filters.reveal(controls),
-          if (filterChip case final chip?)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpace.s24),
-              child: chip,
-            ),
           Expanded(child: list),
         ],
       ),

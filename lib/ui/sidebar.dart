@@ -563,6 +563,7 @@ class Sidebar extends StatelessWidget {
         folderBelow?.folder?.id,
       )),
       titleButton: phone && !searchField,
+      selection: filterChip,
       builder: (filters) => _build(context, filters),
     );
   }
@@ -657,17 +658,19 @@ class Sidebar extends StatelessWidget {
                 if (controls != null && filters != null)
                   filters.reveal(controls),
                 if (phone) ...[
-                  if ([?waitingLine, ?filterChip] case final under
-                      when under.isNotEmpty)
+                  if (waitingLine case final line?)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
                       child: Align(
                         alignment: Alignment.centerLeft,
-                        child: Wrap(spacing: 8, runSpacing: 8, children: under),
+                        child: line,
                       ),
                     ),
                 ] else if (!_foldersTab)
-                  for (final line in [?waitingLine, ?filterChip])
+                  for (final line in [
+                    ?waitingLine,
+                    if (filters == null) ?filterChip,
+                  ])
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                       child: Align(
