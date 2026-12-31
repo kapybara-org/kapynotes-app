@@ -8,7 +8,7 @@
 //                              (its place from accessibility, else read off the picture)
 //   hand voice PICTURE         where the voice note's play button is in that picture: "X Y"
 //   hand rec FILE SECONDS      what the default input hears (BlackHole: what the Mac plays)
-//   hand note                  click the lower part of the open note, so the caret is in it
+//   hand note                  click empty note space below the cards, never on a card
 //   hand read PICTURE          the words in that picture, one line each, top to bottom
 import AVFoundation
 import ApplicationServices
@@ -43,6 +43,21 @@ func post(_ type: CGEventType, _ p: CGPoint, _ button: CGMouseButton = .left) {
   let e = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: p, mouseButton: button)
   if type != .mouseMoved { e?.setIntegerValueField(.mouseEventClickState, value: 1) }
   e?.post(tap: .cghidEventTap)
+}
+func wheel(_ p: CGPoint, _ dy: Int32) {
+  post(.mouseMoved, p)
+  usleep(80_000)
+  guard let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: dy, wheel2: 0, wheel3: 0) else { return }
+  e.location = p
+  e.post(tap: .cghidEventTap)
+}
+func grab(_ path: String) -> CGImage? {
+  let cap = Process()
+  cap.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+  cap.arguments = ["-x", path]
+  try? cap.run()
+  cap.waitUntilExit()
+  return picture(path)
 }
 func click(_ p: CGPoint, right: Bool = false) {
   post(.mouseMoved, CGPoint(x: p.x - 3, y: p.y - 2)); usleep(120_000)
@@ -228,18 +243,121 @@ case "voice":
   stop("no voice note card in the note at \(say(field))")
 
 case "note":
-  let fields = all(root) { ["AXTextField", "AXTextArea"].contains(role($0)) }
-    .map(rect)
-    .filter { $0.width > 200 && $0.height > 80 }
-  if let field = fields.max(by: { $0.width * $0.height < $1.width * $1.height }) {
-    let y = min(field.maxY - 40, field.minY + field.height * 0.72)
-    let p = CGPoint(x: field.midX, y: y)
-    click(p)
-    print("clicked the note at \(Int(p.x)),\(Int(p.y)) (\(say(field)))")
-  } else {
-    click(CGPoint(x: 550, y: 480))
-    print("clicked the window at 550,480; no text area")
+  // Click only a patch of the page's own colour below every card. The card and
+  // its "Turn on transcription" are gray, so they are never that patch. The
+  // gap between cards is too small to pass. Never fall back to a fixed point.
+  let areas = all(root) { ["AXTextField", "AXTextArea"].contains(role($0)) }.map(rect).filter { $0.width > 40 && $0.height > 16 }
+  guard let field = areas.filter({ $0.width > 200 && $0.height > 80 }).max(by: { $0.width * $0.height < $1.width * $1.height }) else {
+    stop("no note on screen")
   }
+  let others = areas.filter { abs($0.width - field.width) > 40 || abs($0.height - field.height) > 40 }
+  let searchTop = others.filter { $0.height < 72 && $0.width > 160 && $0.minY > field.midY }.map(\.minY).min() ?? field.maxY
+  let shot = "/tmp/race-note.png"
+  var landed: CGPoint?
+  var cards = 0
+  var sign: Int32 = -480
+  var flips = 0
+  var prevMark = -1
+  var scrolls = 0
+  for _ in 0..<8 {
+    guard let img = grab(shot) else { stop("no picture of the note") }
+    let w = img.width, h = img.height
+    var px = [UInt8](repeating: 0, count: w * h * 4)
+    px.withUnsafeMutableBytes { raw in
+      let c = CGContext(
+        data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+      c?.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+    }
+    let scale = Double(w) / screenWide
+    func at(_ x: Int, _ y: Int) -> Int {
+      guard x >= 0, y >= 0, x < w, y < h else { return -1 }
+      let i = (y * w + x) * 4
+      return Int(px[i]) << 16 | Int(px[i + 1]) << 8 | Int(px[i + 2])
+    }
+    let top = max(0, Int(Double(field.minY) * scale))
+    let low = min(h - 1, Int(Double(field.maxY) * scale))
+    let left = max(0, Int(Double(field.minX) * scale))
+    let right = min(w - 1, Int(Double(field.maxX) * scale))
+    var tally: [Int: Int] = [:]
+    var lit = 0
+    var mark = 0
+    for y in stride(from: top, to: low, by: 4) {
+      for x in stride(from: left, to: right, by: 8) {
+        let c = at(x, y)
+        mark = mark &+ c
+        if c >= 0 && (c >> 16) >= 248 && ((c >> 8) & 255) >= 248 && (c & 255) >= 248 {
+          tally[c, default: 0] += 1
+          lit += 1
+        }
+      }
+    }
+    let page = lit >= 40 ? (tally.max(by: { $0.value < $1.value })?.key ?? -1) : -1
+    var bottoms: [Int] = []
+    var runStart = -1
+    var runEnd = -1
+    for y in stride(from: top, to: low, by: 2) {
+      var best = 0, wide = 0, x = left
+      while x < right {
+        if page >= 0 && at(x, y) == page { wide = 0 } else { wide += 2 }
+        if wide > best { best = wide }
+        x += 2
+      }
+      // A voice-note card is about 60pt tall and far wider than the toast.
+      // The toast is shorter and narrower, so it must not hide the white below the cards.
+      if page >= 0 && Double(best) / scale >= 220 {
+        if runStart < 0 { runStart = y }
+        runEnd = y
+      } else if runStart >= 0 {
+        let tall = Double(runEnd - runStart) / scale
+        if tall >= 40 && tall <= 76 { bottoms.append(runEnd) }
+        runStart = -1
+      }
+    }
+    if runStart >= 0 {
+      let tall = Double(runEnd - runStart) / scale
+      if tall >= 40 && tall <= 76 { bottoms.append(runEnd) }
+    }
+    cards = bottoms.count
+    let floor = min(field.maxY - 18, searchTop - 14)
+    let ceiling = bottoms.isEmpty
+      ? field.minY + min(field.height * 0.4, CGFloat(150))
+      : CGFloat(Double(bottoms.max() ?? top) / scale + 16)
+    func clear(_ p: CGPoint) -> Bool {
+      if page < 0 || p.y < ceiling || p.y > floor || p.x < field.minX + 24 || p.x > field.maxX - 24 { return false }
+      if others.contains(where: { $0.insetBy(dx: -8, dy: -8).contains(p) }) { return false }
+      let cx = Int(Double(p.x) * scale), cy = Int(Double(p.y) * scale)
+      for dy in stride(from: -10, through: 10, by: 4) {
+        for dx in stride(from: -14, through: 14, by: 4) {
+          if at(cx + Int(Double(dx) * scale), cy + Int(Double(dy) * scale)) != page { return false }
+        }
+      }
+      return true
+    }
+    var found: CGPoint?
+    if page >= 0, ceiling + 8 < floor {
+      var y = ceiling + 8
+      while y + 10 < floor, found == nil {
+        var step: CGFloat = 0
+        while found == nil, step <= field.width / 2 {
+          let xs = step == 0 ? [field.midX] : [field.midX + step, field.midX - step]
+          for x in xs where clear(CGPoint(x: x, y: y)) { found = CGPoint(x: x, y: y); break }
+          step += 20
+        }
+        y += 12
+      }
+    }
+    if let found { landed = found; break }
+    if prevMark >= 0, mark == prevMark, flips < 1 { sign = -sign; flips += 1 }
+    prevMark = mark
+    print("note: no empty patch below \(cards) cards, scrolling")
+    wheel(CGPoint(x: field.midX, y: min(field.midY, field.minY + 90)), sign)
+    scrolls += 1
+    usleep(450_000)
+  }
+  guard let landed else { stop("no empty note below the cards; not clicking a card") }
+  click(landed)
+  print("clicked the empty note at \(Int(landed.x)),\(Int(landed.y)) below \(cards) cards after \(scrolls) scrolls (\(say(field)))")
 
 default: stop("usage: hand click|play|at|tray|voice|rec|note|read …")
 }

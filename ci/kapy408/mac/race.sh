@@ -8,7 +8,9 @@
 # stopped in a quiet moment after the voice has been heard, so a silent
 # discard is not mistaken for the race.
 # A lost note is one with no new file in images/ by 10 s after Stop.
-# Each start clicks into the note, then the chord. If the bar is not up,
+# Each start clicks empty note space below the cards, then the chord.
+# If that click cannot find empty space, it does not click, and the job stops.
+# If the bar is not up,
 # the microphone Allow is clicked and the wait starts again. If the chord
 # still does not start a recording, the slash menu's Voice note does.
 # The second start that still has no bar stops the job. The toast is read
@@ -159,7 +161,14 @@ said() { # $1 picture. The words on that picture, not an accessibility miss line
 }
 click_note() {
   front
-  hand note >/dev/null || hand at 550 480 >/dev/null
+  hand note
+}
+abort_click() { # $1 name $2 number. The click missed the empty note. Do not click elsewhere.
+  shot "$1-click-miss"
+  line "$1 RIG the click would not land in the empty note"
+  echo RIG > "/tmp/race-result-$1"
+  [ "$2" -gt 1 ] && echo 1 > /tmp/race-halt
+  kill "${talker:-}" 2>/dev/null; talker=; pkill -x say
 }
 wait_bar() { # seconds, at most 30. Prints the found line, or nothing.
   local until i hit
@@ -175,7 +184,7 @@ wait_bar() { # seconds, at most 30. Prints the found line, or nothing.
 }
 menu_start() { # $1 picture name. Note menu if it has a voice item, else the slash menu.
   local items item
-  click_note
+  click_note || { echo "menu: no empty note to click"; return 1; }
   items=$(se 'get name of every menu item of menu "Note" of menu bar 1' 2>/dev/null | tr '\n' ' ')
   echo "note menu: ${items:-unreadable}"
   item=$(printf '%s\n' "$items" | tr ',' '\n' | sed 's/^ *//;s/ *$//' | grep -i 'voice' | head -1)
@@ -184,7 +193,7 @@ menu_start() { # $1 picture name. Note menu if it has a voice item, else the sla
   fi
   code 53
   sleep 0.3
-  click_note
+  click_note || { echo "menu: no empty note to click"; return 1; }
   osa 'tell application "System Events" to keystroke "/"' >/dev/null
   sleep 0.6
   osa 'tell application "System Events" to keystroke "voice"' >/dev/null
@@ -313,7 +322,7 @@ one_note() { # $1 tag $2 number $3 speaking|quiet
     ( say -a 'BlackHole 2ch' 'This voice note speaks first, so the microphone is heard, and then it goes quiet before Stop.' ) &
     talker=$!
   fi
-  click_note
+  click_note || { abort_click "$name" "$n"; return; }
   keys r "command down, shift down"
   rec=$(wait_bar 12)
   if [ -z "$rec" ]; then
@@ -322,13 +331,13 @@ one_note() { # $1 tag $2 number $3 speaking|quiet
     rec=$(wait_bar 12)
   fi
   if [ -z "$rec" ]; then
-    click_note
+    click_note || { abort_click "$name" "$n"; return; }
     keys r "command down, shift down"
     rec=$(wait_bar 12)
   fi
   if [ -z "$rec" ]; then
     shot "$name-chord-miss"
-    menu_start "$name"
+    menu_start "$name" || { abort_click "$name" "$n"; return; }
     rec=$(wait_bar 15)
   fi
   if [ -z "$rec" ]; then
@@ -401,7 +410,7 @@ run_version() { # $1 dmg $2 tag
       RIG) r=$((r+1));;
     esac
     if [ -f /tmp/race-halt ]; then
-      line "$tag stopped after $name: the next start never brought the bar up"
+      line "$tag stopped after $name: the click missed the empty note, or the bar never came up"
       bad=1
       break
     fi
