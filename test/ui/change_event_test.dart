@@ -339,6 +339,53 @@ void main() {
     expect(writer.asked.single.$1, CalendarSpan.all);
   });
 
+  testWidgets('all of a series that is another day where it repeats asks to '
+      'move only this one, naming its city where it can', (tester) async {
+    expect(
+      seriesDayLine('America/New_York'),
+      'For all of them, that’s another day in New York, where this event '
+      'repeats. You can move only this one, or use your calendar.',
+    );
+    expect(
+      seriesDayLine('Eastern Standard Time'),
+      'For all of them, that’s another day in this event’s own time zone. '
+      'You can move only this one, or use your calendar.',
+    );
+    final source = await sourceOf(tester);
+    final context = await page(tester);
+    writer.answer = const CalendarWriteResult(
+      CalendarWriteOutcome.refused,
+      otherDay: true,
+      zone: 'America/New_York',
+    );
+    unawaited(
+      changeCalendarEvent(
+        context,
+        source,
+        shown(source, 'weekly'),
+        later(weekly, const Duration(minutes: 30)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(key('toast-action'));
+    await tester.pumpAndSettle();
+    expect(find.text(seriesDayLine('America/New_York')), findsOneWidget);
+    expect(find.text('Cancel'), findsOneWidget);
+    writer.answer = const CalendarWriteResult(
+      CalendarWriteOutcome.done,
+      version: 'v2',
+    );
+    await tester.tap(find.text('Move this one'));
+    await tester.pumpAndSettle();
+    expect(writer.asked.map((each) => each.$1), [
+      CalendarSpan.all,
+      CalendarSpan.one,
+    ]);
+    expect(find.textContaining('Moved to'), findsOneWidget);
+    await tester.pump(calendarUndoTime);
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('a repeating event moved to another day can move only this one', (
     tester,
   ) async {

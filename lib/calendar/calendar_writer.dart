@@ -72,7 +72,13 @@ enum CalendarWriteOutcome {
 }
 
 class CalendarWriteResult {
-  const CalendarWriteResult(this.outcome, {this.version, this.event});
+  const CalendarWriteResult(
+    this.outcome, {
+    this.version,
+    this.event,
+    this.otherDay = false,
+    this.zone,
+  });
 
   final CalendarWriteOutcome outcome;
 
@@ -82,6 +88,13 @@ class CalendarWriteResult {
 
   /// The event as it is now, with [CalendarWriteOutcome.changedElsewhere].
   final CalendarEvent? event;
+
+  /// With [CalendarWriteOutcome.refused]: all of a series would have moved
+  /// to another day in the series' own [zone], as the calendar names it,
+  /// where its rule names its days.
+  final bool otherDay;
+
+  final String? zone;
 
   static const CalendarWriteResult gone = CalendarWriteResult(
     CalendarWriteOutcome.gone,

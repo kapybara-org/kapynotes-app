@@ -789,6 +789,8 @@ void main() {
         span: CalendarSpan.all,
       );
       expect(midnight.outcome, CalendarWriteOutcome.refused);
+      expect(midnight.otherDay, isTrue);
+      expect(midnight.zone, 'America/New_York');
       expect(sent.map((r) => r.method), ['GET', 'GET']);
 
       sent.clear();
@@ -1102,14 +1104,14 @@ void main() {
           utc: '2026-12-08T03:30:00',
         ),
       ]);
-      expect(
-        (await (await writer()).change(
-          third,
-          later(third, by: const Duration(minutes: 90)),
-          span: CalendarSpan.all,
-        )).outcome,
-        CalendarWriteOutcome.refused,
+      final midnight = await (await writer()).change(
+        third,
+        later(third, by: const Duration(minutes: 90)),
+        span: CalendarSpan.all,
       );
+      expect(midnight.outcome, CalendarWriteOutcome.refused);
+      expect(midnight.otherDay, isTrue);
+      expect(midnight.zone, 'Eastern Standard Time');
       expect(sent.map((r) => r.method), ['GET', 'GET', 'GET']);
 
       sent.clear();

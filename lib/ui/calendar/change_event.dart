@@ -42,8 +42,9 @@ Future<void> changeCalendarEvent(
   }
   if (!context.mounted || !await _allowed(context, source, target)) return;
   if (!context.mounted) return;
-  final span = await _spanOf(context, target, to);
-  if (span == null || !context.mounted) return;
+  final asked = await _spanOf(context, target, to);
+  if (asked == null || !context.mounted) return;
+  var span = asked;
   final timeMoved =
       to.start != target.start ||
       to.end != target.end ||
@@ -56,7 +57,19 @@ Future<void> changeCalendarEvent(
     timeMoved ? 'about the new time.' : 'about the change.',
   );
   if (tell == null) return;
-  final result = await source.change(target, to, span: span, tellGuests: tell);
+  var result = await source.change(target, to, span: span, tellGuests: tell);
+  if (result.otherDay && span == CalendarSpan.all && context.mounted) {
+    final one = await Toast.ask(
+      context,
+      seriesDayLine(result.zone),
+      icon: KapyIcons.calendarOutlined,
+      no: 'Cancel',
+      yes: 'Move this one',
+    );
+    if (one != true || !context.mounted) return;
+    span = CalendarSpan.one;
+    result = await source.change(target, to, span: span, tellGuests: tell);
+  }
   if (result.outcome != CalendarWriteOutcome.done) {
     _sayWhy(
       overlay,
@@ -204,6 +217,19 @@ String calendarNamed(CalendarSource source, CalendarEvent event) =>
       CalendarKind.android => source.calendarNameOf(event) ?? 'your calendar',
       _ => event.kind.label,
     };
+
+/// What moving all of a series says when that's another day in the
+/// series' own [zone]: its city where the zone names one.
+String seriesDayLine(String? zone) {
+  final city = zone != null && zone.contains('/')
+      ? zone.split('/').last.replaceAll('_', ' ')
+      : null;
+  final where = city == null
+      ? 'in this event’s own time zone'
+      : 'in $city, where this event repeats';
+  return 'For all of them, that’s another day $where. '
+      'You can move only this one, or use your calendar.';
+}
 
 /// The line for a change or delete that didn't go through.
 String whyNotLine(

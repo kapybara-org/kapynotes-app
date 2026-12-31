@@ -231,6 +231,7 @@ class _CalendarEventEditorState extends State<CalendarEventEditor> {
                     cursorColor: palette.accent,
                     decoration: InputDecoration(
                       isDense: true,
+                      filled: false,
                       contentPadding: const EdgeInsets.only(bottom: 6),
                       enabledBorder: UnderlineInputBorder(
                         borderSide: BorderSide(color: palette.separator),
