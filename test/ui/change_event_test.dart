@@ -559,6 +559,136 @@ void main() {
     );
   });
 
+  testWidgets(
+    'no line about a change that wasn\'t made, nor any can\'t-change line, '
+    'shows a tick or any other icon',
+    (tester) async {
+      final desktop = defaultTargetPlatform == TargetPlatform.macOS;
+      final tick = key('toast-status-icon');
+      CalendarEvent locked(String id, CalendarLock? lock) => CalendarEvent(
+        kind: standup.kind,
+        accountId: standup.accountId,
+        calendarId: standup.calendarId,
+        eventId: id,
+        version: 'v1',
+        title: id,
+        start: DateTime(2026, 12, 10, 20).toUtc(),
+        end: DateTime(2026, 12, 10, 21).toUtc(),
+        lock: lock,
+      );
+      final locks = [
+        for (final lock in CalendarLock.values)
+          locked('lock-${lock.name}', lock),
+      ];
+      final spare = locked('spare', null);
+      var source = await sourceOf(tester, more: [...locks, spare]);
+      var context = await page(tester);
+      Future<void> change(CalendarEvent event) async {
+        unawaited(
+          changeCalendarEvent(
+            context,
+            source,
+            shown(source, event.eventId),
+            later(event, const Duration(minutes: 45)),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await change(standup);
+      expect(find.text('Moved to Thu 10:45'), findsOneWidget);
+      expect(tick, desktop ? findsOneWidget : findsNothing);
+      await tester.tap(key('toast-action'));
+      await tester.pumpAndSettle();
+
+      for (final (outcome, event) in [
+        (CalendarWriteOutcome.changedElsewhere, standup),
+        (CalendarWriteOutcome.noConnection, standup),
+        (CalendarWriteOutcome.notAllowed, standup),
+        (CalendarWriteOutcome.refused, standup),
+        (CalendarWriteOutcome.gone, spare),
+        (CalendarWriteOutcome.needsPermission, standup),
+      ]) {
+        writer.answer = CalendarWriteResult(outcome);
+        final line = whyNotLine(source, shown(source, event.eventId), outcome);
+        await change(event);
+        expect(find.text(line), findsOneWidget, reason: outcome.name);
+        expect(tick, findsNothing, reason: outcome.name);
+      }
+
+      for (final event in [theirs, ...locks]) {
+        await change(event);
+        final line = cantChangeLine(source, shown(source, event.eventId));
+        expect(find.text(line), findsOneWidget, reason: event.eventId);
+        expect(tick, findsNothing, reason: event.eventId);
+      }
+
+      source = await sourceOf(tester, allowed: false);
+      context = await page(tester);
+      for (final (problem, line) in [
+        (
+          CalendarAuthProblem.needsAdmin,
+          allowLine(CalendarAllowResult.needsAdmin)!,
+        ),
+        (CalendarAuthProblem.offline, allowLine(CalendarAllowResult.offline)!),
+        (CalendarAuthProblem.refused, allowLine(CalendarAllowResult.stopped)!),
+      ]) {
+        signIn.changeFailure = CalendarAuthException(problem);
+        await change(standup);
+        await tester.tap(key('change-events-continue'));
+        await tester.pumpAndSettle();
+        expect(find.text(line), findsOneWidget, reason: problem.name);
+        expect(tick, findsNothing, reason: problem.name);
+      }
+      expect(writer.writes, isEmpty);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.macOS,
+    }),
+  );
+
+  testWidgets('the editor says which calendar a change goes to where the '
+      'event shows from more than one, and nothing where it shows from one', (
+    tester,
+  ) async {
+    final source = await sourceOf(tester);
+    final outlook = CalendarEvent(
+      kind: CalendarKind.outlook,
+      accountId: 'outlook-account',
+      calendarId: 'outlook-calendar',
+      eventId: 'standup-outlook',
+      title: standup.title,
+      start: standup.start,
+      end: standup.end,
+      response: CalendarResponse.accepted,
+      version: 'o1',
+    );
+    for (final (event, line) in [
+      (
+        standup.withCopies([outlook]),
+        'Changes in Google Calendar. Outlook updates on its own.',
+      ),
+      (standup, null),
+    ]) {
+      await pumpCalendar(
+        tester,
+        CalendarEventEditor(
+          event: event,
+          source: source,
+          sheet: false,
+          today: calendarToday,
+        ),
+      );
+      expect(copiesLine(source, event), line);
+      expect(
+        find.textContaining('on its own'),
+        line == null ? findsNothing : findsOneWidget,
+      );
+      if (line != null) expect(find.text(line), findsOneWidget);
+    }
+  });
+
   group('a delete', () {
     setUp(() => Toast.debugAnimateLifetimeInTests = true);
     tearDown(() => Toast.debugAnimateLifetimeInTests = false);

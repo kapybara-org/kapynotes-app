@@ -206,9 +206,9 @@ class Toast {
   /// is a quieter line under the message, about what its action does.
   ///
   /// [whole] shows [message] whole, however many lines it takes, without
-  /// an error's colours, for a line that is never cut: why a change wasn't
-  /// made. Where it can't sit beside its actions in four lines, they go
-  /// under it.
+  /// an error's colours or a tick, for a line that is never cut: why a
+  /// change wasn't made. Where it can't sit beside its actions in four
+  /// lines, they go under it.
   static void show(
     BuildContext context,
     String message, {
@@ -542,6 +542,7 @@ class _ToastBody extends StatefulWidget {
 
   /// Null for the notice's own: a tick, or a warning for an error, on a
   /// desktop, and on a phone a warning for an error and nothing otherwise.
+  /// A [whole] line has none.
   final KapyIconData? icon;
   final bool isError;
   final bool progress;
@@ -825,13 +826,14 @@ class _ToastBodyState extends State<_ToastBody> with TickerProviderStateMixin {
 
     final phoneIcon =
         widget.icon ?? (widget.isError ? KapyIcons.errorOutlined : null);
+    final bare = widget.whole && widget.icon == null && !widget.isError;
     final under =
         widget.whole &&
         (button != null || second != null) &&
         !_fitsBeside(
           media,
           desktop: desktop,
-          icon: desktop || widget.progress || phoneIcon != null,
+          icon: (desktop && !bare) || widget.progress || phoneIcon != null,
           style: FloatingSurface.textStyle(context).merge(textStyle),
           maxLines: maxLines,
           width:
@@ -856,33 +858,35 @@ class _ToastBodyState extends State<_ToastBody> with TickerProviderStateMixin {
             ? CrossAxisAlignment.start
             : CrossAxisAlignment.center,
         children: [
-          Container(
-            width: 22,
-            height: 22,
-            alignment: Alignment.center,
-            decoration: widget.ask
-                ? null
-                : BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: statusColor.withValues(alpha: dark ? 0.14 : 0.10),
-                  ),
-            child: widget.progress
-                ? SizedBox.square(
-                    key: const ValueKey('toast-progress-indicator'),
-                    dimension: 12,
-                    child: _SteppedSpinner(color: statusColor),
-                  )
-                : KapyIcon(
-                    widget.icon ??
-                        (widget.isError
-                            ? KapyIcons.errorOutlined
-                            : KapyIcons.checkRounded),
-                    key: const ValueKey('toast-status-icon'),
-                    size: widget.ask ? 18 : 14,
-                    color: widget.ask ? palette.textSecondary : statusColor,
-                  ),
-          ),
-          const SizedBox(width: 9),
+          if (!bare) ...[
+            Container(
+              width: 22,
+              height: 22,
+              alignment: Alignment.center,
+              decoration: widget.ask
+                  ? null
+                  : BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: statusColor.withValues(alpha: dark ? 0.14 : 0.10),
+                    ),
+              child: widget.progress
+                  ? SizedBox.square(
+                      key: const ValueKey('toast-progress-indicator'),
+                      dimension: 12,
+                      child: _SteppedSpinner(color: statusColor),
+                    )
+                  : KapyIcon(
+                      widget.icon ??
+                          (widget.isError
+                              ? KapyIcons.errorOutlined
+                              : KapyIcons.checkRounded),
+                      key: const ValueKey('toast-status-icon'),
+                      size: widget.ask ? 18 : 14,
+                      color: widget.ask ? palette.textSecondary : statusColor,
+                    ),
+            ),
+            const SizedBox(width: 9),
+          ],
           Flexible(
             child: under
                 ? Padding(padding: const EdgeInsets.only(top: 2), child: text)
