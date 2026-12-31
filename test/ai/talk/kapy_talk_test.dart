@@ -14,6 +14,16 @@ import 'package:kapy_notes/ai/talk/talk_socket.dart';
 
 import 'talk_fakes.dart';
 
+class _Speaker extends FakeAudio {
+  final samples = <int>[];
+
+  @override
+  void play(int turn, Uint8List pcm) {
+    if (turn != talkToneTurn) samples.addAll(Int16List.sublistView(pcm));
+    super.play(turn, pcm);
+  }
+}
+
 class FakeHost implements TalkHost {
   final asked = <String>[];
   final answers = <(String, TalkDone)>[];
@@ -93,6 +103,35 @@ void main() {
     await it.end();
     expect(feedback.ended(it), 'owner');
     expect(feedback.ended(null), isNull);
+  });
+
+  test('a server goodbye followed by close ends normally and asks once', () {
+    fakeAsync((async) {
+      final feedback = CallFeedback(
+        LocalStore(fileName: 'call-test.json'),
+        userId: () => 'owner',
+        token: () => null,
+      );
+      var connects = 0;
+      final it = talk(
+        connect: () async {
+          connects++;
+          return connection;
+        },
+      );
+      unawaited(it.start());
+      async.flushMicrotasks();
+      connection.say({'t': 'ready', 'usage': usage});
+      expect(feedback.ended(it), isNull);
+      connection.say({'t': 'end', 'reason': 'ended', 'usage': usage});
+      connection.drop();
+      async.elapse(const Duration(seconds: 65));
+      expect(connects, 1);
+      expect(it.stopped, TalkStop.ended);
+      expect(audio.closingTone, isNull);
+      expect(feedback.ended(it), 'owner');
+      expect(feedback.ended(it), isNull);
+    });
   });
 
   test('a mute drops the buffered voice before it can go out', () async {
@@ -397,8 +436,40 @@ void main() {
       return it;
     }
 
-    test('turns Kapy down at once, and back up when no words come, as for '
-        'a cough', () {
+    for (final noise in [true, false]) {
+      test(
+        'steady playback through ${noise ? "noise" : "a pulsing tone"} without words',
+        () {
+          fakeAsync((async) {
+            final speaker = _Speaker();
+            audio = speaker;
+            final it = talk();
+            unawaited(it.start());
+            async.flushMicrotasks();
+            connection.say({'t': 'ready', 'usage': usage});
+            final pcm = Int16List(48000)..fillRange(0, 48000, 8000);
+            connection.voiceIn.add((turn: 0, pcm: Uint8List.sublistView(pcm)));
+            hear(mic(500));
+            final random = math.Random(42);
+            final hiss = Int16List.fromList(
+              List.generate(3200, (_) => random.nextInt(8001) - 4000),
+            );
+            hear(noise ? Uint8List.sublistView(hiss) : mic(200, voice: true));
+            connection.say({'t': 'partial', 'text': ' '});
+            connection.say({'t': 'partial', 'text': '…'});
+            async.elapse(const Duration(milliseconds: 500));
+            expect(speaker.samples.reduce(math.min), 8000);
+            hear(mic(700));
+            async.elapse(const Duration(seconds: 2));
+            expect(speaker.samples, orderedEquals(pcm));
+            unawaited(it.end());
+            async.flushMicrotasks();
+          });
+        },
+      );
+    }
+
+    test('a cough never turns Kapy down and late words cannot revive it', () {
       fakeAsync((async) {
         late KapyTalk it;
         speaking(async).then((value) => it = value);
@@ -406,10 +477,11 @@ void main() {
         hear(mic(40, voice: true));
         expect(it.turnedDown, isFalse);
         hear(mic(20, voice: true));
-        expect(it.turnedDown, isTrue);
+        expect(it.turnedDown, isFalse);
         hear(mic(680));
-        expect(it.turnedDown, isTrue);
+        expect(it.turnedDown, isFalse);
         hear(mic(20));
+        connection.say({'t': 'partial', 'text': 'late'});
         expect(it.turnedDown, isFalse);
         expect(audio.stopped, isEmpty);
         unawaited(it.end());
@@ -417,14 +489,35 @@ void main() {
       });
     });
 
+    test(
+      'a stale sound cannot turn down a later word when mic frames stop',
+      () {
+        fakeAsync((async) {
+          late KapyTalk it;
+          speaking(async).then((value) => it = value);
+          async.flushMicrotasks();
+          hear(mic(100, voice: true));
+          async.elapse(const Duration(milliseconds: 750));
+          connection.say({'t': 'partial', 'text': 'wait'});
+          expect(it.turnedDown, isFalse);
+          unawaited(it.end());
+          async.flushMicrotasks();
+        });
+      },
+    );
+
     test('words keep Kapy down until the server stops it', () {
       fakeAsync((async) {
         late KapyTalk it;
         speaking(async).then((value) => it = value);
         async.flushMicrotasks();
-        hear(mic(100, voice: true));
-        expect(it.turnedDown, isTrue);
+        hear(mic(40, voice: true));
         connection.say({'t': 'partial', 'text': 'wait'});
+        expect(it.turnedDown, isFalse);
+        hear(mic(20, voice: true));
+        expect(it.turnedDown, isFalse);
+        connection.say({'t': 'partial', 'text': 'रुको'});
+        expect(it.turnedDown, isTrue);
         hear(mic(1000));
         expect(it.turnedDown, isTrue);
         connection.say({'t': 'stop', 'turn': 1});
@@ -434,6 +527,44 @@ void main() {
         async.flushMicrotasks();
       });
     });
+
+    test(
+      'confirmed speech turns down only this answer, even if the microphone stalls',
+      () {
+        fakeAsync((async) {
+          final speaker = _Speaker();
+          audio = speaker;
+          final it = talk();
+          unawaited(it.start());
+          async.flushMicrotasks();
+          connection.say({'t': 'ready', 'usage': usage});
+          final pcm = Int16List(72000)..fillRange(0, 72000, 8000);
+          void play(int turn) => connection.voiceIn.add((
+            turn: turn,
+            pcm: Uint8List.sublistView(pcm),
+          ));
+          play(1);
+          hear(mic(500));
+          hear(mic(100, voice: true));
+          connection.say({'t': 'partial', 'text': 'wait'});
+          async.elapse(const Duration(milliseconds: 500));
+          expect(speaker.samples.last, 2000);
+          async.elapse(const Duration(milliseconds: 1200));
+          expect(speaker.samples.last, 8000);
+          hear(mic(100, voice: true));
+          connection.say({'t': 'partial', 'text': 'wait'});
+          async.elapse(const Duration(milliseconds: 300));
+          expect(speaker.samples.last, 2000);
+          connection.say({'t': 'stop', 'turn': 1});
+          speaker.samples.clear();
+          play(2);
+          expect(speaker.samples, isNotEmpty);
+          expect(speaker.samples, everyElement(8000));
+          unawaited(it.end());
+          async.flushMicrotasks();
+        });
+      },
+    );
 
     test('nothing turns Kapy down while it is silent, or while muted', () {
       fakeAsync((async) {
