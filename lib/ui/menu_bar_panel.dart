@@ -477,7 +477,15 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
     if (silent && widget.notes.byId(id)?.body == Note.blankBody) {
       widget.notes.delete(id);
     }
-    if (mounted) _say(silent ? const _SilentMicrophone() : _Saved(id));
+    if (!mounted) return;
+    if (silent) {
+      _say(const _SilentMicrophone());
+    } else if (widget.recording?.leftUnread ?? false) {
+      // Nothing was kept, so this must not say the note was saved.
+      _say(null);
+    } else {
+      _say(_Saved(id));
+    }
   }
 
   Future<void> _chooseMicrophone() async {

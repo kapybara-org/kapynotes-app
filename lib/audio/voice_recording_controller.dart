@@ -126,6 +126,7 @@ class VoiceRecordingController extends ChangeNotifier {
     RecordingControls? controls,
     Future<void> Function(VoiceRecordingResult result, String noteId)?
     onFinished,
+    this.fileReadyLimit = const Duration(seconds: 5),
   }) : _recorder =
            recorder ??
            (AppPlatform.isLinux ? LinuxVoiceRecorder() : VoiceRecorder()),
@@ -136,6 +137,14 @@ class VoiceRecordingController extends ChangeNotifier {
        _onFinished = onFinished {
     _controls?.onCommand = _onCommand;
   }
+
+  /// How long [stop] waits for the file to be readable before it gives up.
+  ///
+  /// The Mac recorder can return a path whose file is still being closed.
+  /// Judging or deleting it in that gap is how a voice note with sound is
+  /// lost. A file that is already closed is read at once; this is only the
+  /// limit.
+  final Duration fileReadyLimit;
 
   final VoiceRecorderBackend _recorder;
 
@@ -190,6 +199,13 @@ class VoiceRecordingController extends ChangeNotifier {
   bool _userPaused = false;
   bool _disposed = false;
   Future<bool>? _finishing;
+
+  /// The last stop left a recording that had sound and ran long enough to
+  /// keep, because its file was not ready. The file and its marker stay, so
+  /// the next launch can try again. Whoever pressed Stop must not be told
+  /// the note was saved.
+  bool get leftUnread => _leftUnread;
+  bool _leftUnread = false;
 
   /// A [start] still under way, which the next one waits for: one discarded
   /// while starting still ends the microphone it was starting, and that must
@@ -624,9 +640,19 @@ class VoiceRecordingController extends ChangeNotifier {
   /// Ends the recording and returns it, or null when there was nothing worth
   /// keeping: a mis-tap, or, with [discardSilent], a microphone that never
   /// gave a sound. Does not deliver it anywhere; see [finishRecordingAndFlush].
+  ///
+  /// A recording that had sound and ran longer than a second is never deleted
+  /// because its file was not ready. [leftUnread] is set, and the file and
+  /// its marker stay so the next launch can try again.
   Future<VoiceRecordingResult?> stop({bool discardSilent = false}) async {
     final session = _session;
     if (session == null) return null;
+    _leftUnread = false;
+
+    // Captured before teardown stops the clock. A level stream that never
+    // arrived is not silence: the recording is kept, as it always has been.
+    final elapsed = _clock.elapsed;
+    final worthKeeping = elapsed >= minimumKept && !_neverHeard;
 
     await _teardown();
     final path = _path;
@@ -640,27 +666,46 @@ class VoiceRecordingController extends ChangeNotifier {
       written = await _backend.stop();
     } catch (error) {
       debugPrint('KapyNotes: could not stop recording: $error');
+      if (!worthKeeping) {
+        await _delete(_markerFor(path));
+      } else {
+        _leftUnread = true;
+      }
       return null;
-    } finally {
-      await _delete(_markerFor(path));
     }
 
     final file = File(written ?? path);
-    if (!await file.exists()) return null;
+    final ready = await _bytesWhenReady(file);
+    if (ready == null) {
+      if (worthKeeping) {
+        _leftUnread = true;
+        return null;
+      }
+      await _delete(file);
+      await _delete(_markerFor(path));
+      return null;
+    }
+
+    await _delete(_markerFor(path));
     if (discardSilent && _neverHeard) {
       await _delete(file);
       return null;
     }
-
-    final bytes = await file.readAsBytes();
-    if (bytes.isEmpty) {
+    if (ready.isEmpty) {
       await _delete(file);
       return null;
     }
 
-    final duration = durationFor(bytes, session.elapsed);
-
+    final duration = durationFor(ready, elapsed);
+    // A header much shorter than the recording is not a finished file yet:
+    // a mis-tap is already excluded by [worthKeeping], because its clock
+    // never reached a second.
     if (duration < minimumKept) {
+      if (worthKeeping) {
+        _leftUnread = true;
+        _restoreMarker(path, session.noteId);
+        return null;
+      }
       await _delete(file);
       return null;
     }
@@ -671,6 +716,40 @@ class VoiceRecordingController extends ChangeNotifier {
       peaks: bucketPeaks(_samples),
     );
   }
+
+  /// The file's bytes once it exists, is not empty, and its duration can be
+  /// read, or null when [fileReadyLimit] runs out first.
+  ///
+  /// Read again only when the length changes, so a file still being written
+  /// is not copied into memory on every poll. A file that is already closed
+  /// returns on the first read.
+  Future<Uint8List?> _bytesWhenReady(File file) async {
+    final deadline = clock.now().add(fileReadyLimit);
+    var seen = -1;
+    while (true) {
+      try {
+        if (await file.exists()) {
+          final length = await file.length();
+          if (length > 0 && length != seen) {
+            seen = length;
+            final bytes = await file.readAsBytes();
+            if (bytes.isNotEmpty && mp4DurationMs(bytes) != null) return bytes;
+          }
+        }
+      } catch (_) {
+        // Still being written. The next poll tries again.
+      }
+      if (!clock.now().isBefore(deadline)) return null;
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+  }
+
+  /// Puts the marker back after a finished-looking file turned out not to be.
+  ///
+  /// [stop] removes the marker only once the file has been read. A header
+  /// that is far too short is not that, and the next launch needs the marker
+  /// to find the note.
+  void _restoreMarker(String path, String noteId) => _writeMarker(path, noteId);
 
   /// How long the recording actually is.
   ///
@@ -723,8 +802,14 @@ class VoiceRecordingController extends ChangeNotifier {
   /// it, because only then is someone there to tell. Every other ending keeps
   /// what was recorded, as it always has: a recording is never lost on a
   /// guess about the room it was made in.
+  ///
+  /// A recording that could not be read is not that case. This still resolves
+  /// to false, and [leftUnread] says the note was not saved.
   Future<bool> finishRecordingAndFlush({bool discardSilent = false}) {
-    if (_session == null) return Future.value(false);
+    if (_session == null) {
+      _leftUnread = false;
+      return Future.value(false);
+    }
     return _finishing ??= _finish(
       discardSilent,
     ).whenComplete(() => _finishing = null);
