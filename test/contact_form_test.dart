@@ -46,19 +46,19 @@ class _SlowDrafts extends ContactDrafts {
   var saves = 0;
 
   @override
-  Future<ContactDraft?> load() {
+  Future<ContactDraft?> load(String? account) {
     final saved = current;
     return gate.future.then((_) => saved);
   }
 
   @override
-  Future<void> save(ContactDraft draft) async {
+  Future<void> save(String? account, ContactDraft draft) async {
     saves += 1;
     current = draft;
   }
 
   @override
-  Future<void> clear() async {
+  Future<void> clear(String? account) async {
     current = null;
   }
 }
@@ -278,6 +278,26 @@ void main() {
       expect(find.text('The list\u0001jumps.'), findsOneWidget);
     },
   );
+
+  testWidgets('a signed-out name that is the email asks for a name', (
+    tester,
+  ) async {
+    final held = _Held();
+    await _pump(tester, held: held);
+    await _type(tester, 'contact-email', 'ada@example.com');
+    await _type(tester, 'contact-name', '  Ada@Example.com  ');
+    await _type(tester, 'contact-message', 'The list jumps.');
+    await tester.tap(find.byKey(const ValueKey('contact-send')));
+    await tester.pump();
+    expect(_status(tester), 'Add your name.');
+    expect(held.calls, 0);
+
+    await _type(tester, 'contact-name', 'Ada');
+    await tester.tap(find.byKey(const ValueKey('contact-send')));
+    await tester.pump();
+    expect(held.calls, 1);
+    expect(held.write!.name, 'Ada');
+  });
 
   testWidgets('a failure keeps the letter, and a send clears it', (
     tester,

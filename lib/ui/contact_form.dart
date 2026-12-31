@@ -101,6 +101,11 @@ class _ContactFormState extends State<ContactForm> {
   /// True once this letter was mailed, so closing does not save it again.
   bool _sent = false;
 
+  /// Who this letter waits for. The account the form was opened as, not the
+  /// sign-in after it ends: an ended sign-in must not move the letter into
+  /// the slot for nobody.
+  String? get _draftAccount => widget.person?.email;
+
   @override
   void initState() {
     super.initState();
@@ -112,7 +117,7 @@ class _ContactFormState extends State<ContactForm> {
   }
 
   Future<void> _load() async {
-    final draft = await widget.drafts.load();
+    final draft = await widget.drafts.load(_draftAccount);
     if (!mounted) return;
     if (draft != null && !_edited) {
       _topic = ContactTopic.byWire(draft.topic);
@@ -148,9 +153,9 @@ class _ContactFormState extends State<ContactForm> {
   void _persist() {
     if (!_ready || _sent) return;
     if (_blank) {
-      unawaited(widget.drafts.clear());
+      unawaited(widget.drafts.clear(_draftAccount));
     } else {
-      unawaited(widget.drafts.save(_draft));
+      unawaited(widget.drafts.save(_draftAccount, _draft));
     }
   }
 
@@ -209,8 +214,12 @@ class _ContactFormState extends State<ContactForm> {
       if (!contactEmailOk(_email.text)) {
         return "That email doesn’t look right.";
       }
-      if (_name.text.trim().isEmpty) return 'Add your name.';
-      if (!contactNameOk(_name.text)) {
+      final name = _name.text.trim();
+      if (name.isEmpty ||
+          name.toLowerCase() == _email.text.trim().toLowerCase()) {
+        return 'Add your name.';
+      }
+      if (!contactNameOk(name)) {
         return "That doesn’t look right. Your message is still here.";
       }
     }
@@ -248,7 +257,7 @@ class _ContactFormState extends State<ContactForm> {
     final outcome = await widget.send(write);
     if (outcome == ContactOutcome.sent) {
       _sent = true;
-      await widget.drafts.clear();
+      await widget.drafts.clear(_draftAccount);
       _name.clear();
       _email.clear();
       _message.clear();

@@ -225,50 +225,67 @@ class ContactDraft {
 
   static ContactDraft? parse(String raw) {
     try {
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map) return null;
-      return ContactDraft(
-        topic: decoded['topic'] as String? ?? ContactTopic.bug.wire,
-        name: decoded['name'] as String? ?? '',
-        email: decoded['email'] as String? ?? '',
-        message: decoded['message'] as String? ?? '',
-      );
+      return fromJson(jsonDecode(raw));
     } catch (_) {
       return null;
     }
   }
+
+  static ContactDraft? fromJson(Object? decoded) {
+    if (decoded is! Map) return null;
+    return ContactDraft(
+      topic: decoded['topic'] is String
+          ? decoded['topic'] as String
+          : ContactTopic.bug.wire,
+      name: decoded['name'] is String ? decoded['name'] as String : '',
+      email: decoded['email'] is String ? decoded['email'] as String : '',
+      message: decoded['message'] is String ? decoded['message'] as String : '',
+    );
+  }
 }
 
-/// Where an unsent letter waits. A failure to read or write must not crash
-/// the form: the words stay on screen either way.
+/// The address a letter waits under. Empty when nobody is signed in, so
+/// that letter is not the next account's.
+String _draftKey(String? account) => account?.trim().toLowerCase() ?? '';
+
+/// Where an unsent letter waits. Each account has its own, and a letter
+/// typed while nobody is signed in waits apart from those. [account] is the
+/// signed-in address, or null when nobody is signed in. A failure to read
+/// or write must not crash the form: the words stay on screen either way.
 abstract class ContactDrafts {
   const ContactDrafts();
-  Future<ContactDraft?> load();
-  Future<void> save(ContactDraft draft);
-  Future<void> clear();
+  Future<ContactDraft?> load(String? account);
+  Future<void> save(String? account, ContactDraft draft);
+  Future<void> clear(String? account);
 }
 
 class MemoryContactDrafts extends ContactDrafts {
-  ContactDraft? current;
+  final Map<String, ContactDraft> _letters = {};
+
+  /// The letter saved while nobody is signed in.
+  ContactDraft? get current => _letters[_draftKey(null)];
 
   @override
-  Future<ContactDraft?> load() async => current;
+  Future<ContactDraft?> load(String? account) async =>
+      _letters[_draftKey(account)];
 
   @override
-  Future<void> save(ContactDraft draft) {
-    current = draft;
+  Future<void> save(String? account, ContactDraft draft) {
+    _letters[_draftKey(account)] = draft;
     return Future.value();
   }
 
   @override
-  Future<void> clear() {
-    current = null;
+  Future<void> clear(String? account) {
+    _letters.remove(_draftKey(account));
     return Future.value();
   }
 }
 
 /// `contact-draft.json` in application support, beside the notes store and
-/// not in it. Every path and IO failure is swallowed.
+/// not in it. One file holds every waiting letter, each under its account.
+/// A letter saved before accounts were kept names nobody, so it is not
+/// shown. Every path and IO failure is swallowed.
 class FileContactDrafts extends ContactDrafts {
   const FileContactDrafts();
 
@@ -283,31 +300,54 @@ class FileContactDrafts extends ContactDrafts {
     }
   }
 
-  @override
-  Future<ContactDraft?> load() async {
+  Future<Map<String, ContactDraft>> _read() async {
     try {
       final file = await _file();
-      if (file == null || !file.existsSync()) return null;
-      return ContactDraft.parse(file.readAsStringSync());
+      if (file == null || !file.existsSync()) return {};
+      final decoded = jsonDecode(file.readAsStringSync());
+      if (decoded is! Map || decoded['message'] is String) return {};
+      final letters = <String, ContactDraft>{};
+      for (final entry in decoded.entries) {
+        final draft = ContactDraft.fromJson(entry.value);
+        if (draft != null) letters['${entry.key}'] = draft;
+      }
+      return letters;
     } catch (_) {
-      return null;
+      return {};
     }
   }
 
-  @override
-  Future<void> save(ContactDraft draft) async {
+  Future<void> _write(Map<String, ContactDraft> letters) async {
     try {
       final file = await _file();
       if (file == null) return;
-      file.writeAsStringSync(jsonEncode(draft.toJson()));
+      if (letters.isEmpty) {
+        if (file.existsSync()) file.deleteSync();
+        return;
+      }
+      file.writeAsStringSync(
+        jsonEncode({
+          for (final entry in letters.entries) entry.key: entry.value.toJson(),
+        }),
+      );
     } catch (_) {}
   }
 
   @override
-  Future<void> clear() async {
-    try {
-      final file = await _file();
-      if (file != null && file.existsSync()) file.deleteSync();
-    } catch (_) {}
+  Future<ContactDraft?> load(String? account) async =>
+      (await _read())[_draftKey(account)];
+
+  @override
+  Future<void> save(String? account, ContactDraft draft) async {
+    final letters = await _read();
+    letters[_draftKey(account)] = draft;
+    await _write(letters);
+  }
+
+  @override
+  Future<void> clear(String? account) async {
+    final letters = await _read();
+    letters.remove(_draftKey(account));
+    await _write(letters);
   }
 }
