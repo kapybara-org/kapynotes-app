@@ -26,7 +26,6 @@ fields lib/ai/kapy_chat_records.dart: act at attached chatId createdAt credits e
 fields lib/ai/kapy_memory.dart: createdAt kind memories memoryId on text
 fields lib/ai/task_note.dart: body date dateDropped day details label minute nextYear onDay reminds task text time timePassed title words
 fields lib/crdt/note_doc.dart: archived att clock created draw fmt hidden nodes offset pending regs trashed v
-fields lib/data/check_in_prefs.dart: minute offer on
 fields lib/data/folders.dart: colour createdAt deleted folder folders id kapy kind lilac look moss name navy noteId notes order parent pattern peach pinned rose sage sea slate stone wheat
 fields lib/data/note.dart: archivedAt attachments body contentKey contentKeyEpoch contentKeyGeneration createdAt drawing formats hiddenAt id spaceId syncedAt trashedAt updatedAt
 fields lib/data/note_attachment.dart: at attachmentId bytes decisions device due durationMs e engine gaps hash height instruction jobId key kind lang language mime ms name named offset outline outlineMissed peaks points s segments soundUntil sp speakers src stage startedAt stoppedQuiet summary t takes task text thumbHash thumbId timeline title todos transcript who width widthFactor
@@ -52,6 +51,7 @@ keeps lib/ai/recording_translation.dart: translations of recordings, made again 
 keeps lib/billing/plan_terms.dart: the server's plan terms, read again from it
 keeps lib/billing/trial_notice.dart: when the trial notice was shown
 keeps lib/calendar/calendar_prefs.dart: calendar settings
+keeps lib/data/check_in_prefs.dart: the day's question on this device; every change keeps the values it doesn't know
 keeps lib/data/editor_workspace.dart: which notes are open in tabs
 keeps lib/data/focus_tip.dart: a hint shown once
 keeps lib/data/kapy_peek_day.dart: the days Kapy last peeked, from the cursor and from the page's corner

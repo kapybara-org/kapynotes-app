@@ -153,6 +153,31 @@ void main() {
     });
   }
 
+  testWidgets('a toast sits above the ask bar over the tabs on a small '
+      'phone at 2× text', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    await pumpBar(
+      tester,
+      scale: 2,
+      size: const Size(320, 568),
+      ask: const SizedBox.expand(key: ValueKey('ask')),
+    );
+    Toast.show(
+      tester.element(find.byKey(const ValueKey('ask'))),
+      'Moved to Hidden Notes. Choose Hidden in the notes filter to find it.',
+    );
+    await tester.pumpAndSettle();
+    final message = tester.getRect(find.byKey(const ValueKey('toast-surface')));
+    expect(
+      message.bottom,
+      lessThanOrEqualTo(
+        tester.getRect(find.byKey(const ValueKey('ask'))).top - 16,
+      ),
+    );
+    expect(message.top, greaterThanOrEqualTo(0));
+  });
+
   testWidgets('with the bar in a navigator of its own, as on Home, a sheet '
       'from the one around it takes a toast back to the bottom edge', (
     tester,

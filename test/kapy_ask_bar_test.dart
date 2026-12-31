@@ -11,6 +11,7 @@ import 'package:kapy_notes/audio/dictation.dart';
 import 'package:kapy_notes/core/phone_keyboard.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/core/toast.dart';
 import 'package:kapy_notes/recaps/recap_period.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_attach.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_parts.dart';
@@ -779,6 +780,63 @@ void main() {
         );
         expect(message.bottom, lessThanOrEqualTo(box.top));
         expect(message.top, greaterThan(0));
+      }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+    }
+
+    for (final (size, scale, keyboard) in [
+      (const Size(393, 852), 1.0, 0.0),
+      (const Size(393, 852), 1.0, 336.0),
+      (const Size(320, 568), 1.0, 253.0),
+      (const Size(320, 568), 2.0, 0.0),
+      (const Size(320, 693), 2.0, 253.0),
+    ]) {
+      testWidgets('a message leaves Chats, View and the box in reach at '
+          '${size.width} by ${size.height}, $scale× text and the keyboard at '
+          '$keyboard', (tester) async {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        final outcome = await _open(
+          tester,
+          ai: _ai(),
+          size: size,
+          textScale: scale,
+          keyboard: keyboard,
+        );
+        final view = find.byKey(const ValueKey('kapy-ask-view'));
+        final before = tester.getRect(view);
+        void show() => Toast.show(
+          tester.element(view),
+          'Moved to Hidden Notes. Choose Hidden in the notes filter to find '
+          'it.',
+        );
+        show();
+        await tester.pumpAndSettle();
+        final message = tester.getRect(
+          find.byKey(const ValueKey('toast-surface')),
+        );
+        for (final key in [
+          'kapy-ask-chats',
+          'kapy-ask-view',
+          'kapy-ask-composer',
+        ]) {
+          expect(
+            message.bottom,
+            lessThanOrEqualTo(tester.getRect(find.byKey(ValueKey(key))).top),
+            reason: key,
+          );
+        }
+        expect(message.top, greaterThanOrEqualTo(0));
+        expect(tester.takeException(), isNull);
+
+        Toast.debugTimeUp();
+        await tester.pumpAndSettle();
+        expect(tester.getRect(view), before, reason: 'the room is given back');
+
+        show();
+        await tester.pumpAndSettle();
+        await tester.tap(view);
+        await tester.pumpAndSettle();
+        expect(await outcome, isA<KapyAskView>());
       }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
     }
   });
