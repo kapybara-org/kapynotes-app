@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../calendar/calendar_agenda.dart';
+import '../../calendar/calendar_copies.dart';
 import '../../calendar/calendar_model.dart';
 import '../../calendar/calendar_region.dart';
 import '../../calendar/calendar_source.dart';
@@ -19,6 +20,7 @@ import 'calendar_details.dart';
 import 'calendar_memory.dart';
 import 'calendar_parts.dart';
 import 'calendar_when.dart';
+import 'change_event.dart';
 import '../tasks/task_marks.dart';
 import '../tasks/task_place.dart' show TaskUndo;
 import '../kapy_ai/kapy_ask_bar.dart' show KapyBarGround, KapyBarRoom;
@@ -29,8 +31,8 @@ import '../page_toolbar.dart'
     show ActionsRoom, ToolbarActionsRoom, ToolbarCrumb;
 import '../split_view.dart' show PageStart;
 
-/// What can be dragged on the page: a task or a note, never a meeting,
-/// which stays where its calendar puts it.
+/// What can be dragged on the page: a task, a note, or a meeting where the
+/// build changes events.
 sealed class CalendarDrag {
   const CalendarDrag();
 }
@@ -43,6 +45,15 @@ class TaskDrag extends CalendarDrag {
 class NoteDrag extends CalendarDrag {
   const NoteDrag(this.note);
   final AgendaNote note;
+}
+
+/// A meeting carried to another time, which [moveCalendarEvent] writes to
+/// its calendar. [from] is the quarter hour it was picked up at, so it moves
+/// by as much as the pointer did.
+class MeetingDrag extends CalendarDrag {
+  MeetingDrag(this.event);
+  final CalendarEvent event;
+  DateTime? from;
 }
 
 /// Puts what was dragged on [day] at [minute], or on [day] with no hour
@@ -65,6 +76,8 @@ bool dropOnCalendar(
         minute: minute,
         alert: task.time?.alert ?? false,
       ));
+    case MeetingDrag():
+      return false;
     case NoteDrag(:final note):
       return times.setNote(
         note.note.id,
@@ -1333,22 +1346,34 @@ class _DayColumn extends StatelessWidget {
       final end = eventEnd(event);
       final from = sameDay(start, day) ? start.hour * 60 + start.minute : 0;
       final to = sameDay(end, day) ? end.hour * 60 + end.minute : 24 * 60;
+      final source = args.source;
+      final changes = source != null && source.changesEvents;
+      Widget meeting(ValueChanged<Offset>? onMenu) => _GridMeeting(
+        event: event,
+        color: eventColor(source, event),
+        region: region,
+        past: !end.isAfter(args.now),
+        whole: args.memory.view == CalendarView.day,
+        notes: [
+          for (final note in args.agenda.notesOfMeeting(event)) note.note.name,
+        ],
+        onTap: () => args.open(day, MeetingPick(event)),
+        onMenu: onMenu,
+      );
       placed.add(
         _Placed(
           start: from,
           end: math.max(to, from + 26),
-          child: _GridMeeting(
-            event: event,
-            color: eventColor(args.source, event),
-            region: region,
-            past: !end.isAfter(args.now),
-            whole: args.memory.view == CalendarView.day,
-            notes: [
-              for (final note in args.agenda.notesOfMeeting(event))
-                note.note.name,
-            ],
-            onTap: () => args.open(day, MeetingPick(event)),
-          ),
+          child: changes
+              ? _MovableMeeting(
+                  source: source,
+                  event: event,
+                  day: day,
+                  hour: hour,
+                  open: () => args.open(day, MeetingPick(event)),
+                  builder: meeting,
+                )
+              : meeting(null),
         ),
       );
     }
@@ -1406,11 +1431,24 @@ class _DayColumn extends StatelessWidget {
       onAcceptWithDetails: (details) {
         final box = context.findRenderObject() as RenderBox?;
         if (box == null) return;
-        args.drop(
-          details.data,
-          day,
-          minute: _minuteAt(box.globalToLocal(details.offset).dy, hour),
-        );
+        final minute = _minuteAt(box.globalToLocal(details.offset).dy, hour);
+        switch ((details.data, args.source)) {
+          case (MeetingDrag(:final event, :final from?), final source?):
+            moveCalendarEvent(
+              context,
+              source,
+              event,
+              DateTime(
+                day.year,
+                day.month,
+                day.day,
+                0,
+                minute,
+              ).difference(from),
+            );
+          case (final drag, _):
+            args.drop(drag, day, minute: minute);
+        }
         Haptics.dropped();
       },
       builder: (context, candidates, _) => LayoutBuilder(
@@ -1508,6 +1546,160 @@ class _DayColumn extends StatelessWidget {
   }
 }
 
+/// A meeting on the hours, where the build changes events: carried to
+/// another time (after a long press on a touch screen), its bottom edge
+/// drawn longer or shorter by its bar, and its menu. Each change snaps to a
+/// quarter hour and goes through [changeCalendarEvent].
+class _MovableMeeting extends StatefulWidget {
+  const _MovableMeeting({
+    required this.source,
+    required this.event,
+    required this.day,
+    required this.hour,
+    required this.open,
+    required this.builder,
+  });
+
+  final CalendarSource source;
+  final CalendarEvent event;
+  final DateTime day;
+  final double hour;
+  final VoidCallback open;
+
+  /// The meeting itself, with its menu where a pointer opens it.
+  final Widget Function(ValueChanged<Offset>? onMenu) builder;
+
+  @override
+  State<_MovableMeeting> createState() => _MovableMeetingState();
+}
+
+class _MovableMeetingState extends State<_MovableMeeting> {
+  late MeetingDrag _drag = MeetingDrag(widget.event);
+  Offset? _down;
+  double? _stretch;
+  bool _hover = false;
+
+  @override
+  void didUpdateWidget(_MovableMeeting old) {
+    super.didUpdateWidget(old);
+    if (old.event != widget.event) _drag = MeetingDrag(widget.event);
+  }
+
+  void _menu(Offset at) => showCalendarEventMenu(
+    context,
+    widget.source,
+    widget.event,
+    at,
+    change: widget.open,
+  );
+
+  /// The quarter hour under [dy], from the top of the meeting.
+  DateTime _at(double dy) {
+    final start = eventStart(widget.event);
+    final minute = start.hour * 60 + start.minute + dy / widget.hour * 60;
+    final day = widget.day;
+    return DateTime(day.year, day.month, day.day, 0, minute ~/ 15 * 15);
+  }
+
+  void _resized() {
+    final stretch = _stretch ?? 0;
+    setState(() => _stretch = null);
+    final minutes = (stretch / widget.hour * 60).round();
+    if (minutes == 0) return;
+    resizeCalendarEvent(
+      context,
+      widget.source,
+      widget.event,
+      eventEnd(widget.event).add(Duration(minutes: minutes)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final event = widget.event;
+    final touch = AppPlatform.isMobile;
+    final meeting = widget.builder(touch ? null : _menu);
+    if (!sameDay(eventStart(event), widget.day)) return meeting;
+    final ends = sameDay(eventEnd(event), widget.day);
+    final palette = context.palette;
+    final stretch = _stretch ?? 0;
+    final carried = Listener(
+      onPointerDown: (down) {
+        _down = down.position;
+        _drag.from = _at(down.localPosition.dy);
+      },
+      child: CalendarDraggable(
+        drag: _drag,
+        label: event.title,
+        onDragEnd: touch
+            ? (end) {
+                final down = _down;
+                if (down != null && (end.offset - down).distance < 8) {
+                  _menu(down);
+                }
+              }
+            : null,
+        child: meeting,
+      ),
+    );
+    if (!ends || copyToChange(event) == null) return carried;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final height = math.max(widget.hour / 4, box.maxHeight + stretch);
+          return Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                height: height,
+                child: carried,
+              ),
+              Positioned(
+                key: ValueKey('calendar-meeting-edge-${event.key}'),
+                left: 0,
+                right: 0,
+                top: height - 5,
+                height: 8,
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.resizeUpDown,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onVerticalDragStart: (_) => setState(() => _stretch = 0),
+                    onVerticalDragUpdate: (update) => setState(
+                      () => _stretch = (_stretch ?? 0) + update.delta.dy,
+                    ),
+                    onVerticalDragEnd: (_) => _resized(),
+                    onVerticalDragCancel: () => setState(() => _stretch = null),
+                    child: Center(
+                      child: AnimatedOpacity(
+                        opacity: _hover || _stretch != null ? 1 : 0,
+                        duration: const Duration(milliseconds: 120),
+                        child: Container(
+                          width: 20,
+                          height: 3,
+                          decoration: BoxDecoration(
+                            color: palette.textSecondary.withAlpha(0x99),
+                            borderRadius: BorderRadius.circular(1.5),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
 class _GridMeeting extends StatelessWidget {
   const _GridMeeting({
     required this.event,
@@ -1517,6 +1709,7 @@ class _GridMeeting extends StatelessWidget {
     required this.onTap,
     this.whole = false,
     this.notes = const [],
+    this.onMenu,
   });
 
   final CalendarEvent event;
@@ -1524,6 +1717,9 @@ class _GridMeeting extends StatelessWidget {
   final CalendarRegion region;
   final bool past;
   final VoidCallback onTap;
+
+  /// Its menu at a point, where the build changes events.
+  final ValueChanged<Offset>? onMenu;
 
   /// Day's: its whole time, start to end, with the place after it on the
   /// same line while they fit.
@@ -1541,6 +1737,7 @@ class _GridMeeting extends StatelessWidget {
     return CalendarTap(
       key: ValueKey('calendar-meeting-${event.key}'),
       onTap: onTap,
+      onMenu: onMenu,
       label: event.title,
       radius: 6,
       hover: false,
@@ -1929,11 +2126,16 @@ class CalendarDraggable extends StatelessWidget {
     required this.drag,
     required this.label,
     required this.child,
+    this.onDragEnd,
   });
 
   final CalendarDrag drag;
   final String label;
   final Widget child;
+
+  /// Where it was let go: a meeting held still on a touch screen opens its
+  /// menu.
+  final DragEndCallback? onDragEnd;
 
   /// What is being carried, from its pick-up until the pointer lets go, so
   /// a sidebar lying over the page can step aside for the page's hours
@@ -1961,45 +2163,66 @@ class CalendarDraggable extends StatelessWidget {
       return child;
     }
     final palette = context.palette;
+    final feedback = Material(
+      color: Colors.transparent,
+      child: Transform.translate(
+        offset: const Offset(-12, -12),
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 240),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: palette.cardBackground,
+            borderRadius: BorderRadius.circular(AppRadii.control),
+            boxShadow: [
+              BoxShadow(
+                color: palette.shadowAt(0x59),
+                offset: const Offset(0, 4),
+                blurRadius: 12,
+              ),
+            ],
+          ),
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextRole.secondary.inColor(
+              palette.textPrimary,
+              weight: AppWeight.medium,
+              touch: false,
+            ),
+          ),
+        ),
+      ),
+    );
+    final faded = Opacity(opacity: 0.4, child: child);
+    // A meeting on a touch screen moves after a long press, so a swipe
+    // still scrolls the hours.
+    if (drag is MeetingDrag && AppPlatform.isMobile) {
+      return LongPressDraggable<CalendarDrag>(
+        data: drag,
+        dragAnchorStrategy: pointerDragAnchorStrategy,
+        onDragStarted: () => _carry(drag),
+        onDragEnd: (details) {
+          _slot = null;
+          onDragEnd?.call(details);
+        },
+        feedback: feedback,
+        childWhenDragging: faded,
+        child: child,
+      );
+    }
     return MouseRegion(
       cursor: SystemMouseCursors.grab,
       child: Draggable<CalendarDrag>(
         data: drag,
         dragAnchorStrategy: pointerDragAnchorStrategy,
         onDragStarted: () => _carry(drag),
-        feedback: Material(
-          color: Colors.transparent,
-          child: Transform.translate(
-            offset: const Offset(-12, -12),
-            child: Container(
-              constraints: const BoxConstraints(maxWidth: 240),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: palette.cardBackground,
-                borderRadius: BorderRadius.circular(AppRadii.control),
-                boxShadow: [
-                  BoxShadow(
-                    color: palette.shadowAt(0x59),
-                    offset: const Offset(0, 4),
-                    blurRadius: 12,
-                  ),
-                ],
-              ),
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextRole.secondary.inColor(
-                  palette.textPrimary,
-                  weight: AppWeight.medium,
-                  touch: false,
-                ),
-              ),
-            ),
-          ),
-        ),
-        childWhenDragging: Opacity(opacity: 0.4, child: child),
-        onDragEnd: (_) => _slot = null,
+        feedback: feedback,
+        childWhenDragging: faded,
+        onDragEnd: (details) {
+          _slot = null;
+          onDragEnd?.call(details);
+        },
         child: child,
       ),
     );
@@ -2077,6 +2300,16 @@ class _AllDay extends StatelessWidget {
                   switch ((details.data, args.actions.taskOnDay)) {
                     case (TaskDrag(:final task), final onDay?):
                       onDay(context, task, day);
+                    case (MeetingDrag(:final event, :final from?), _)
+                        when event.allDay && args.source != null:
+                      moveCalendarEvent(
+                        context,
+                        args.source!,
+                        event,
+                        day.difference(
+                          DateTime(from.year, from.month, from.day),
+                        ),
+                      );
                     default:
                       args.drop(details.data, day);
                   }
@@ -2115,11 +2348,24 @@ class _AllDay extends StatelessWidget {
                       children: [
                         for (final event in args.eventsOn(day))
                           if (event.allDay)
-                            _AllDayBar(
-                              event: event,
-                              color: eventColor(args.source, event),
-                              onTap: () => args.open(day, MeetingPick(event)),
-                            ),
+                            if (args.source case final source?
+                                when source.changesEvents)
+                              CalendarDraggable(
+                                drag: MeetingDrag(event)..from = day,
+                                label: event.title,
+                                child: _AllDayBar(
+                                  event: event,
+                                  color: eventColor(source, event),
+                                  onTap: () =>
+                                      args.open(day, MeetingPick(event)),
+                                ),
+                              )
+                            else
+                              _AllDayBar(
+                                event: event,
+                                color: eventColor(args.source, event),
+                                onTap: () => args.open(day, MeetingPick(event)),
+                              ),
                         for (final task in args.allDayOn(day))
                           CalendarDraggable(
                             drag: TaskDrag(task),
@@ -2462,6 +2708,20 @@ class _DayColumnList extends StatelessWidget {
       plan: CalendarDayPlan(
         drop: (context, drag, minute) =>
             switch ((drag, minute, args.actions.taskOnDay)) {
+              (MeetingDrag(:final event, :final from?), final minute?, _)
+                  when args.source != null =>
+                moveCalendarEvent(
+                  context,
+                  args.source!,
+                  event,
+                  DateTime(
+                    day.year,
+                    day.month,
+                    day.day,
+                    0,
+                    minute + from.minute,
+                  ).difference(from),
+                ),
               (TaskDrag(:final task), null, final onDay?) => onDay(
                 context,
                 task,

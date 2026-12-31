@@ -359,6 +359,9 @@ class FakeWriter implements CalendarWriter {
   /// Each write: the event, and what it was changed to, null for a delete.
   final List<(CalendarEvent, CalendarChange?)> writes = [];
 
+  /// Each write's span and whether it told the guests.
+  final List<(CalendarSpan, bool)> asked = [];
+
   @override
   CalendarGuestNotice get guestNotice => CalendarGuestNotice.asked;
 
@@ -370,6 +373,7 @@ class FakeWriter implements CalendarWriter {
     bool tellGuests = true,
   }) async {
     writes.add((event, to));
+    asked.add((span, tellGuests));
     return answer;
   }
 
@@ -380,6 +384,7 @@ class FakeWriter implements CalendarWriter {
     bool tellGuests = true,
   }) async {
     writes.add((event, null));
+    asked.add((span, tellGuests));
     return answer;
   }
 }

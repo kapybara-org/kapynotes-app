@@ -29,10 +29,21 @@ class TaskUndo {
   /// Shows [message] with Undo, which runs [undo] once, as does ⌘Z while
   /// the toast is there. With no overlay to show it on, nothing is offered,
   /// and the change before it can't be taken back past this one either.
-  static void offer(OverlayState? overlay, String message, VoidCallback undo) {
+  /// [onGone] runs once the toast goes without its Undo, or at once when
+  /// nothing is offered; [lifetime] is how long it stays, and [note] a
+  /// quieter line under [message].
+  static void offer(
+    OverlayState? overlay,
+    String message,
+    VoidCallback undo, {
+    Duration? lifetime,
+    VoidCallback? onGone,
+    String? note,
+  }) {
     final generation = ++_generation;
     if (overlay == null || !overlay.mounted) {
       _last = null;
+      onGone?.call();
       return;
     }
     var used = false;
@@ -49,8 +60,11 @@ class TaskUndo {
       message,
       action: 'Undo',
       onAction: once,
+      lifetime: lifetime,
+      note: note,
       onGone: () {
         if (_generation == generation) _last = null;
+        onGone?.call();
       },
     );
   }

@@ -237,6 +237,7 @@ class CalendarSource extends ChangeNotifier {
             if (shown.contains(key))
               for (final event in value)
                 if (!event.cancelled &&
+                    !_held.contains(event.key) &&
                     (prefs.allDayEvents || !event.allDay) &&
                     (prefs.declinedMeetings ||
                         event.response != CalendarResponse.declined) &&
@@ -745,6 +746,38 @@ class CalendarSource extends ChangeNotifier {
     }
     return result;
   }
+
+  final Set<String> _held = {};
+
+  /// Leaves [event] and its copies out of what shows while its delete
+  /// waits on Undo; [release] brings it back.
+  void hold(CalendarEvent event) {
+    _held.addAll(event.keys);
+    notifyListeners();
+  }
+
+  void release(CalendarEvent event) {
+    _held.removeAll(event.keys);
+    if (!_disposed) notifyListeners();
+  }
+
+  /// [event] as last read or written here, at its newest version: what an
+  /// Undo writes over.
+  CalendarEvent? latest(CalendarEvent event) => _events[event.calendarKey]
+      ?.where((each) => each.key == event.key)
+      .firstOrNull;
+
+  /// The name of [event]'s calendar, as it calls itself.
+  String? calendarNameOf(CalendarEvent event) => _calendars.values
+      .expand((calendars) => calendars)
+      .where(
+        (calendar) =>
+            calendar.kind == event.kind &&
+            calendar.accountId == event.accountId &&
+            calendar.id == event.calendarId,
+      )
+      .firstOrNull
+      ?.name;
 
   /// The copies folded into [shown] still at the old start a while after
   /// it was moved here: the calendars that haven't caught up.

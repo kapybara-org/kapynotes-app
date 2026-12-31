@@ -37,8 +37,9 @@ import java.util.concurrent.Executors
  * Each calendar and event says what keeps it from being changed (`lock`),
  * and each event its `version`, as [PhoneCalendarWriter] reads them. `change`
  * and `delete` are that writer's, run off the main thread; they need
- * WRITE_CALENDAR, which the app doesn't ask for yet, so until it does they
- * answer `needsPermission`.
+ * WRITE_CALENDAR (`requestWrite`, asked on the first change and declared only
+ * in debug builds until changing events ships), and without it they answer
+ * `needsPermission`.
  *
  * `add` is Add to calendar (lib/calendar/add_to_calendar.dart): the calendar
  * app's own insert screen, filled in with `{title, notes, startMillis,

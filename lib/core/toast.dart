@@ -201,6 +201,9 @@ class Toast {
   /// × pressed, another toast in its place, or the app leaving the foreground (see
   /// [giveUpUndo]). A toast still showing when the app is killed never goes
   /// that way, so what [onGone] would have done stays undone.
+  ///
+  /// [lifetime], when given, is how long the toast stays instead. [note]
+  /// is a quieter line under the message, about what its action does.
   static void show(
     BuildContext context,
     String message, {
@@ -212,6 +215,8 @@ class Toast {
     VoidCallback? onSecondAction,
     VoidCallback? onGone,
     bool long = false,
+    Duration? lifetime,
+    String? note,
   }) {
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
     if (overlay == null) return;
@@ -226,6 +231,8 @@ class Toast {
       onSecondAction: onSecondAction,
       onGone: onGone,
       long: long,
+      lifetime: lifetime,
+      note: note,
     );
   }
 
@@ -242,6 +249,8 @@ class Toast {
     VoidCallback? onSecondAction,
     VoidCallback? onGone,
     bool long = false,
+    Duration? lifetime,
+    String? note,
   }) {
     if (!overlay.mounted) return;
     // After an error, the store's rating request waits a day.
@@ -253,12 +262,46 @@ class Toast {
       isError: isError,
       progress: false,
       long: long,
+      lifetime: lifetime,
+      note: note,
       action: action == null || onAction == null ? null : (action, onAction),
       secondAction: secondAction == null || onSecondAction == null
           ? null
           : (secondAction, onSecondAction),
       onGone: onGone,
     );
+  }
+
+  /// Asks [question] in the toast's place, with [icon] before it, until it
+  /// is answered: [no] as a quiet button and [yes], the main one, filled
+  /// after it. There is no × and no time running out. True for [yes], false
+  /// for [no], and null once another toast takes its place.
+  static Future<bool?> ask(
+    BuildContext context,
+    String question, {
+    required KapyIconData icon,
+    required String no,
+    required String yes,
+  }) {
+    final overlay = Overlay.maybeOf(context, rootOverlay: true);
+    if (overlay == null) return Future.value();
+    final answer = Completer<bool?>();
+    void settle(bool? value) {
+      if (!answer.isCompleted) answer.complete(value);
+    }
+
+    _showOn(
+      overlay,
+      question,
+      icon: icon,
+      isError: false,
+      progress: false,
+      ask: true,
+      action: (no, () => settle(false)),
+      secondAction: (yes, () => settle(true)),
+      onGone: () => settle(null),
+    );
+    return answer.future;
   }
 
   /// Shows a persistent waiting state that the caller resolves explicitly.
@@ -295,7 +338,10 @@ class Toast {
     required KapyIconData? icon,
     required bool isError,
     required bool progress,
+    bool ask = false,
     bool long = false,
+    Duration? lifetime,
+    String? note,
     (String, VoidCallback)? action,
     (String, VoidCallback)? secondAction,
     VoidCallback? onGone,
@@ -321,20 +367,24 @@ class Toast {
     entry = OverlayEntry(
       builder: (context) => _ToastBody(
         message: message,
+        note: note,
         icon: icon,
         isError: isError,
         progress: progress,
+        ask: ask,
         action: action == null ? null : ending(action),
         secondAction: secondAction == null ? null : ending(secondAction),
         duration:
             progress ||
+                ask ||
                 AppPlatform.isFlutterTest && !debugAnimateLifetimeInTests
             ? null
-            : action != null
-            ? actionLifetime
-            : long
-            ? longLifetime
-            : plainLifetime,
+            : lifetime ??
+                  (action != null
+                      ? actionLifetime
+                      : long
+                      ? longLifetime
+                      : plainLifetime),
         onEnd: () {
           if (_generation == generation) _dismiss();
         },
@@ -459,23 +509,32 @@ class ToastProgress {
 class _ToastBody extends StatefulWidget {
   const _ToastBody({
     required this.message,
+    this.note,
     this.icon,
     required this.isError,
     required this.progress,
     required this.duration,
     required this.onEnd,
     required this.onDisposed,
+    this.ask = false,
     this.action,
     this.secondAction,
   });
 
   final String message;
 
+  /// A quieter line under [message].
+  final String? note;
+
   /// Null for the notice's own: a tick, or a warning for an error, on a
   /// desktop, and on a phone a warning for an error and nothing otherwise.
   final KapyIconData? icon;
   final bool isError;
   final bool progress;
+
+  /// A question, [Toast.ask]'s: its icon plain, [secondAction] filled as
+  /// the main answer, and no ×.
+  final bool ask;
   final (String, VoidCallback)? action;
   final (String, VoidCallback)? secondAction;
   final Duration? duration;
@@ -611,33 +670,78 @@ class _ToastBodyState extends State<_ToastBody> with TickerProviderStateMixin {
       fontVariations: AppWeight.wght(AppWeight.regular),
       height: 1.2,
     );
-    final text = Text(
+    final words = Text(
       widget.message,
       maxLines: widget.isError ? 4 : 2,
       overflow: TextOverflow.ellipsis,
       style: textStyle,
     );
-    Widget? actionButton((String, VoidCallback)? action, String key) =>
-        switch (action) {
-          (final label, final onPressed) => TextButton(
-            key: ValueKey(key),
-            onPressed: onPressed,
-            style: TextButton.styleFrom(
-              foregroundColor: palette.accentText,
-              minimumSize: const Size(0, Toast._actionHeight),
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              textStyle: textStyle?.copyWith(
-                fontWeight: AppWeight.font(AppWeight.regular),
-                fontVariations: AppWeight.wght(AppWeight.regular),
-              ),
+    final text = switch (widget.note) {
+      null => words,
+      final note => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          words,
+          const SizedBox(height: 2),
+          Text(
+            note,
+            key: const ValueKey('toast-note'),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: textStyle?.copyWith(
+              fontSize: AppTypeScale.caption,
+              color: palette.textSecondary,
             ),
-            child: Text(label),
           ),
-          null => null,
-        };
+        ],
+      ),
+    };
+    Widget? actionButton(
+      (String, VoidCallback)? action,
+      String key, {
+      bool main = false,
+    }) => switch (action) {
+      (final label, final onPressed) when main => FilledButton(
+        key: ValueKey(key),
+        onPressed: onPressed,
+        style: FilledButton.styleFrom(
+          minimumSize: Size(0, desktop ? 32 : 36),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          shape: const StadiumBorder(),
+          textStyle: textStyle?.copyWith(
+            fontWeight: AppWeight.font(AppWeight.medium),
+            fontVariations: AppWeight.wght(AppWeight.medium),
+          ),
+        ),
+        child: Text(label),
+      ),
+      (final label, final onPressed) => TextButton(
+        key: ValueKey(key),
+        onPressed: onPressed,
+        style: TextButton.styleFrom(
+          foregroundColor: widget.ask
+              ? palette.textPrimary
+              : palette.accentText,
+          minimumSize: const Size(0, Toast._actionHeight),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          textStyle: textStyle?.copyWith(
+            fontWeight: AppWeight.font(AppWeight.regular),
+            fontVariations: AppWeight.wght(AppWeight.regular),
+          ),
+        ),
+        child: Text(label),
+      ),
+      null => null,
+    };
     final button = actionButton(widget.action, 'toast-action');
-    final second = actionButton(widget.secondAction, 'toast-second-action');
+    final second = actionButton(
+      widget.secondAction,
+      'toast-second-action',
+      main: widget.ask,
+    );
     final close = CompactIconButton(
       key: const ValueKey('toast-close'),
       icon: KapyIcon(
@@ -663,10 +767,12 @@ class _ToastBodyState extends State<_ToastBody> with TickerProviderStateMixin {
             width: 22,
             height: 22,
             alignment: Alignment.center,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: statusColor.withValues(alpha: dark ? 0.14 : 0.10),
-            ),
+            decoration: widget.ask
+                ? null
+                : BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: statusColor.withValues(alpha: dark ? 0.14 : 0.10),
+                  ),
             child: widget.progress
                 ? SizedBox.square(
                     key: const ValueKey('toast-progress-indicator'),
@@ -679,16 +785,16 @@ class _ToastBodyState extends State<_ToastBody> with TickerProviderStateMixin {
                             ? KapyIcons.errorOutlined
                             : KapyIcons.checkRounded),
                     key: const ValueKey('toast-status-icon'),
-                    size: 14,
-                    color: statusColor,
+                    size: widget.ask ? 18 : 14,
+                    color: widget.ask ? palette.textSecondary : statusColor,
                   ),
           ),
           const SizedBox(width: 9),
           Flexible(child: text),
           if (button != null) ...[const SizedBox(width: 4), button],
+          if (widget.ask && second != null) const SizedBox(width: 6),
           ?second,
-          const SizedBox(width: 2),
-          close,
+          if (!widget.ask) ...[const SizedBox(width: 2), close],
         ],
       );
     } else {
@@ -742,7 +848,7 @@ class _ToastBodyState extends State<_ToastBody> with TickerProviderStateMixin {
                 height: Toast._phoneRow,
                 child: Center(child: second),
               ),
-            close,
+            if (!widget.ask) close,
           ],
         ),
       );
