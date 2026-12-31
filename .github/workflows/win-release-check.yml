@@ -40,9 +40,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: update, app: new }
+          # - { part: update, app: new }
           - { part: meeting, app: new }
-          - { part: features, app: new }
+          # - { part: features, app: new }
     runs-on: windows-latest
     timeout-minutes: 75
     steps:

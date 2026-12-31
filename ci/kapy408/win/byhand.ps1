@@ -13,6 +13,27 @@ public static class KRight {
   [DllImport("user32.dll")] static extern void mouse_event(uint f, int dx, int dy, uint d, UIntPtr e);
   public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(150); mouse_event(0x0008, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(80); mouse_event(0x0010, 0, 0, 0, UIntPtr.Zero); }
 }
+// An open popup menu, read as Windows holds it: its items never reach UI Automation here.
+public static class KMenu {
+  [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string c, string n);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern int GetMenuItemCount(IntPtr m);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetMenuString(IntPtr m, uint i, System.Text.StringBuilder s, int n, uint f);
+  [DllImport("user32.dll")] static extern bool GetMenuItemRect(IntPtr h, IntPtr m, uint i, out R r);
+  // One line an item: name, tab, the middle's x and y.
+  public static string[] Items() {
+    var o = new System.Collections.Generic.List<string>();
+    IntPtr h = FindWindow("#32768", null); if (h == IntPtr.Zero || !IsWindowVisible(h)) return o.ToArray();
+    IntPtr m = SendMessage(h, 0x01E1, IntPtr.Zero, IntPtr.Zero); int n = GetMenuItemCount(m);
+    for (int i = 0; i < n; i++) {
+      var s = new System.Text.StringBuilder(200); GetMenuString(m, (uint)i, s, 200, 0x400); R r;
+      if (s.Length > 0 && (GetMenuItemRect(IntPtr.Zero, m, (uint)i, out r) || GetMenuItemRect(h, m, (uint)i, out r))) o.Add(s + "\t" + (r.L + r.Rt) / 2 + "\t" + (r.T + r.B) / 2);
+    }
+    return o.ToArray();
+  }
+}
 '@
 
 function Quick([string] $command) {
@@ -55,15 +76,13 @@ function Tray([string] $item) {
   if (-not $icon) { Note 'tray: no Kapy Notes icon found'; return $false }
   $r = $icon.Current.BoundingRectangle
   [KRight]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)); Start-Sleep 2
-  $A = [System.Windows.Automation.AutomationElement]
-  $mi = New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem)
-  $items = @($A::RootElement.FindAll([System.Windows.Automation.TreeScope]::Descendants, $mi))
-  $names = @($items | ForEach-Object { $_.Current.Name } | Where-Object { $_ })
+  $items = @([KMenu]::Items() | ForEach-Object { $f = $_ -split "`t"; [pscustomobject]@{ Name = $f[0].Replace('&', ''); X = [int]$f[1]; Y = [int]$f[2] } })
+  $names = @($items | ForEach-Object { $_.Name })
   Shot ("tray-" + ($item -replace '\W+', '-'))
-  $hit = $items | Where-Object { $_.Current.Name -eq $item } | Select-Object -First 1
+  $hit = $items | Where-Object { $_.Name -eq $item } | Select-Object -First 1
   if (-not $hit) { Note "tray menu: no '$item' among: $($names -join ' | ')"; Keys '{ESC}'; return $false }
-  $m = $hit.Current.BoundingRectangle; [KScreen]::Click([int]($m.X + $m.Width / 2), [int]($m.Y + $m.Height / 2))
-  Note "tray menu ($($names -join ' | ')): clicked '$item'"; Start-Sleep 2
+  [KScreen]::Click($hit.X, $hit.Y)
+  Note "tray menu ($($names -join ' | ')): clicked '$item' at $($hit.X),$($hit.Y)"; Start-Sleep 2
   return $true
 }
 

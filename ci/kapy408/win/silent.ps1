@@ -16,7 +16,7 @@ $nh = (Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $_.Mai
 if ($nh) { [KScreen]::Front($nh) | Out-Null }
 $yet = $null; $t = Get-Date; $last = ''
 while (((Get-Date) - $t).TotalSeconds -lt 30) { $s = Control-Says; if ($s -ne $last) { Note "control: $s"; $last = $s }; if ($s -match 'Not hearing anything yet') { $yet = $s; break }; Start-Sleep -Milliseconds 300 }
-Shot 's1-not-hearing'; Dump 'silent control' $ControlClass
+Shot 's1-not-hearing'; Start-Sleep 2; Shot 's1b-not-hearing'; Dump 'silent control' $ControlClass
 Result ([bool]$yet) "silent meeting, another app in front: the control says $(if ($yet) { $yet } else { $last })"
 Start-Sleep 5
 Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
