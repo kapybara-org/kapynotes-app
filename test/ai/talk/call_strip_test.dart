@@ -269,6 +269,36 @@ void main() {
     });
   }
 
+  for (final layout in _layouts) {
+    testWidgets('on ${layout.name} a screen reader finds the strip\'s three '
+        'controls and presses them', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pump(tester, layout);
+      final talk = await call(tester);
+      final show = find.semantics.byLabel(
+        RegExp(r'^Talking with Kapy, .*Show the call$'),
+      );
+      final mute = find.semantics.byLabel('Mute');
+      final end = find.semantics.byLabel('End the call');
+      for (final control in [show, mute, end]) {
+        expect(control, findsOne);
+      }
+      tester.semantics.tap(mute);
+      await tester.pump();
+      expect(talk.muted, isTrue);
+      tester.semantics.tap(show);
+      await tester.pumpAndSettle();
+      expect(_view, findsOneWidget);
+      await putAway(tester, layout);
+      tester.semantics.tap(end);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(talk.stopped, TalkStop.ended);
+      await finish(tester, talk);
+      semantics.dispose();
+    });
+  }
+
   testWidgets('while a recording plays, the strip says the microphone is off '
       'and Mute waits for it', (tester) async {
     await pump(tester, _layouts.first);

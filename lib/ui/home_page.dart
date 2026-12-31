@@ -8256,10 +8256,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           children: [
             SafeArea(top: shown, bottom: false, child: _callRow()),
             Expanded(
-              child: MediaQuery.removePadding(
-                context: context,
-                removeTop: shown,
-                child: child!,
+              // On its own, or the pages' barrier takes the strip away from
+              // a screen reader.
+              child: Semantics(
+                container: true,
+                child: MediaQuery.removePadding(
+                  context: context,
+                  removeTop: shown,
+                  child: child!,
+                ),
               ),
             ),
           ],
