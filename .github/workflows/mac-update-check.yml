@@ -1,45 +1,17 @@
-# One-off (KAPY-116): the real Mac update 1.41.0 -> 1.42.0 through 1.41.0's own
-# About › Update and restart, with a voice note recording when it is pressed.
-# Runs only once 1.42.0's appcast is published. Pass: one copy of TO_VERSION
-# back with its window, the note, settings and Hidden Notes PIN kept, and the
-# voice note in the note, playable, as long as it recorded before the press.
-#
-# Earlier header, from the check this grew out of:
-# One-off (KAPY-116): does a Mac download open on an ordinary Mac?
-# Started only by a push to its own branch; it ships nothing and uses no
-# secrets. Delete with the branch.
-#
-# To reuse: set RUN_ID (the Desktop release run) and ARTIFACT (its DMG
-# artifact) below, and the branch under on.push. Not release/**, which starts
-# Desktop CI and Goldens. Follow it with mac_run.sh.
-# Beta 6 (1.36.0 build 105): run 51911404408 passed on 51902842915's DMG.
-# Beta 7: 51947577471. 1.36.0: 52107991668 on 52104732563's `macos` (a tag
-# run's artifact is `macos`, a beta's macos-beta-<v>-<build>). If xcode-27 has
-# no Mac, a copy with runs-on: macos-15 on its own branch works too.
-# KAPY-323 keys probe: set RUN_ID to the fix build's Desktop CI run (macos-dmg-unsigned,
-# SIGNED no). Rows "keys/1100-open: ..." in the run summary say works or DEAD.
-# The full-screen section only prints and takes pictures; it never fails the run.
-# 1.38.0 adds a print-only section before it: Kapy AI from a note in the first
-# window and at 400, from a task in Tasks at 400, and Focus mode on and off with
-# ⇧⌘S (pictures 6a-6h, 7a-7c). It drives the app with System Events keys and a
-# small AX helper (/tmp/ax). Part 1 of 1.38.0 ran it with SIGNED: 'no' on
-# Desktop CI 52200313680's macos-dmg-unsigned: 52203284434 (attempt 4). Since
-# then: ⌥⌘1 is tried again where it failed, then after a click (7x, 7y), and
-# Focus mode runs in Notes on the note, with the window moved to the left edge
-# first so it can be 900 wide.
-# 1.38.1 adds three print-only sections after Focus mode: Esc in full screen
-# with Focus mode and with Settings (10-*), one colour for the rail and the
-# panel beside it in Notes and Calendar, light and dark, read from the
-# pixels (11-*), and Quick find at 400 and 900 (12-*).
-# ⌥⌘ and a digit only reach the app as System Events key codes (18, 19):
-# keystroke "1" and a bare CGEvent with ⌘⌥ flags never do, in 1.37.0 too
-# (52212829639). The 1.37.0 repeat now runs only if the key codes fail.
+# One-off (KAPY-408, from KAPY-116): the real Mac update FROM_DMG -> TO_VERSION through the
+# old version's own About > Update and restart, with a voice note recording when it is
+# pressed. Runs only once TO_VERSION's appcast is published. Pass: one copy of TO_VERSION
+# back with its window, the note, settings and Hidden Notes PIN kept, the voice note in the
+# note and playable, as long as it recorded before the press. icon-before-* and icon-after-*
+# show the app's icon in the Dock, Finder and the menu bar.
+# Started only by a push to its own branch; it ships nothing and uses no secrets. Delete
+# with the branch. For the next version change FROM_DMG, TO_VERSION and the branch.
 name: Mac update check
 
 on:
   push:
     branches:
-      - kapy116/mac-update-check-142
+      - kapy408/mac-update-check
 
 permissions:
   actions: read
@@ -47,9 +19,9 @@ permissions:
 
 env:
   # The published version a person has, updated to whatever the appcast offers.
-  FROM_DMG: https://dl.kapynotes.com/downloads/KapyNotes-1.41.0.dmg
+  FROM_DMG: https://dl.kapynotes.com/downloads/KapyNotes-1.42.0.dmg
   # What the update must arrive at (CFBundleShortVersionString (CFBundleVersion)).
-  TO_VERSION: 1.42.0 (120)
+  TO_VERSION: 1.43.0 (122)
 
 jobs:
   open:
@@ -317,6 +289,15 @@ jobs:
           sudo killall tccd 2>/dev/null || true; sleep 2
           echo "input: $(SwitchAudioSource -c -t input)"
 
+          crop() { local x y w h; IFS=', ' read -r x y w h <<< "$2"; if [[ "$x$y$w$h" =~ ^-?[0-9-]+$ ]]; then within 15 screencapture -x -R "$((x - $3)),$((y - $3)),$((w + 2 * $3)),$((h + 2 * $3))" "$O/$1.png" && echo "picture: $1.png"; else echo "no place for $1: $2"; shot "$1"; fi; }
+          icons() { # $1 before|after
+            local f='tell application "System Events" to tell process'
+            crop "icon-$1-dock" "$(osa "$f \"Dock\" to get {position, size} of list 1" | tr -d '{}')" 12
+            crop "icon-$1-menubar" "$(osa "$f \"Kapy Notes\" to get {position, size} of menu bar item 1 of menu bar 2" | tr -d '{}')" 14
+            within 20 open -R "$app"; sleep 3; osa "$f \"Finder\" to set frontmost to true" >/dev/null; keys 1 "command down" >/dev/null; sleep 2
+            crop "icon-$1-finder" "$(osa "$f \"Finder\" to get {position, size} of window 1" | tr -d '{}')" 0
+            keys w "command down" >/dev/null; sleep 1; front; }
+
           step "A real update through the app's own Update"
           reports() { ls ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports 2>/dev/null | grep -i kapy | sort; }
           before=$(reports)
@@ -332,7 +313,7 @@ jobs:
           open "$app"; winup 40 && echo "up with its window as pid $pid" || echo "NO WINDOW"
           sleep 5; front; if ax exact Skip >/dev/null; then echo "welcome screen; Skip"; ax press Skip >/dev/null; sleep 4; fi; front
           se 'set position of window 1 to {0, 31}'; sleep 1; se 'set size of window 1 to {1024, 737}'; sleep 2
-          keys n "command down"; sleep 2; typed "Kept over the update"; sleep 4; pic 50-before-note
+          keys n "command down"; sleep 2; typed "Kept over the update"; sleep 4; pic 50-before-note; icons before
           echo "-- a Hidden Notes PIN, so the keychain holds the app's secret"
           front; keys h "command down, control down"; sleep 3; pic 50b-pin-dialog
           if ax find 'Create a Hidden Notes PIN' >/dev/null; then typed "2580"; sleep 1; code 48; sleep 1; typed "2580"; sleep 1; code 36; sleep 4; pic 50c-pin-set
@@ -402,6 +383,7 @@ jobs:
           PYV
             }
             echo "update: voice note kept ${best} s of the ${recorded} s recorded before the press: $(python3 -c "print('whole' if float('$best') >= $recorded - 3 else 'SHORT or MISSING')")" | tee -a "$GITHUB_STEP_SUMMARY"
+            icons after
             front; ax find 'Kept over the update' >/dev/null; pic 54a-note-with-voice
             echo "voice note as the app shows it: $(ax find 'Voice' | head -2 | tr '\n' ' ' | cut -c1-200)"
             echo "update: the voice note in the note: $(ax find 'voice note' 2>/dev/null | head -1 | cut -c1-120)" | tee -a "$GITHUB_STEP_SUMMARY"
