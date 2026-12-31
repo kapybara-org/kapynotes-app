@@ -14,6 +14,8 @@ void main() {
     DateTime? occurrence,
     bool allDay = false,
     String? organizer,
+    String? version = 'v1',
+    CalendarLock? lock,
   }) {
     final at = start ?? DateTime.utc(2026, 12, 10, 10);
     return CalendarEvent(
@@ -32,6 +34,8 @@ void main() {
       allDay: allDay,
       sharedId: shared,
       organizer: organizer == null ? null : CalendarPerson(email: organizer),
+      version: version,
+      lock: lock,
     );
   }
 
@@ -392,6 +396,160 @@ void main() {
         ], sameOutlook: yes),
         hasLength(2),
       );
+    });
+  });
+
+  group('a one-off event moved here', () {
+    final ten = DateTime.utc(2026, 12, 10, 10);
+    final eleven = DateTime.utc(2026, 12, 10, 11);
+    var now = DateTime.utc(2026, 12, 10, 9);
+    late CalendarMoves moves;
+    setUp(() {
+      now = DateTime.utc(2026, 12, 10, 9);
+      moves = CalendarMoves(now: () => now);
+    });
+
+    test('keeps a copy still at the old time folded into it, names that copy '
+        'after the hold, and lets go once it catches up', () {
+      final google = copy(CalendarKind.google, 'work', 'g1', shared: 'u1');
+      final apple = copy(CalendarKind.apple, 'home', 'A-1', shared: 'u1');
+      moves.moved(google, eleven);
+      expect(moves.isEmpty, isFalse);
+
+      final movedGoogle = copy(
+        CalendarKind.google,
+        'work',
+        'g1',
+        shared: 'u1',
+        start: eleven,
+      );
+      var one = oneOfEach([apple, movedGoogle], moves: moves);
+      expect(shown(one), [movedGoogle.key]);
+      expect(one.single.copies.single.key, apple.key);
+      expect(moves.behind(one.single), isEmpty);
+
+      now = now.add(CalendarMoves.hold);
+      expect([for (final c in moves.behind(one.single)) c.key], [apple.key]);
+
+      final caughtUp = copy(
+        CalendarKind.apple,
+        'home',
+        'A-1',
+        shared: 'u1',
+        start: eleven,
+      );
+      moves.settle([movedGoogle, caughtUp]);
+      expect(moves.isEmpty, isTrue);
+      one = oneOfEach([caughtUp, movedGoogle], moves: moves);
+      expect(shown(one), [movedGoogle.key]);
+      expect(moves.behind(one.single), isEmpty);
+    });
+
+    test('the moved copy stands for the rest, even over one that comes '
+        'first otherwise', () {
+      final google = copy(CalendarKind.google, 'work', 'g1', shared: 'u1');
+      final apple = copy(CalendarKind.apple, 'home', 'A-1', shared: 'u1');
+      moves.moved(apple, eleven);
+      final movedApple = copy(
+        CalendarKind.apple,
+        'home',
+        'A-1',
+        shared: 'u1',
+        start: eleven,
+      );
+      final one = oneOfEach([google, movedApple], moves: moves);
+      expect(shown(one), [movedApple.key]);
+      expect(one.single.copies.single.key, google.key);
+      expect(oneOfEach([google, movedApple]), hasLength(2));
+    });
+
+    test('moving it again goes on from the first start, and moving it back '
+        'lets go', () {
+      final google = copy(CalendarKind.google, 'work', 'g1', shared: 'u1');
+      final apple = copy(CalendarKind.apple, 'home', 'A-1', shared: 'u1');
+      final noon = DateTime.utc(2026, 12, 10, 12);
+      moves.moved(google, eleven);
+      final atEleven = copy(
+        CalendarKind.google,
+        'work',
+        'g1',
+        shared: 'u1',
+        start: eleven,
+      );
+      moves.moved(atEleven, noon);
+      final atNoon = copy(
+        CalendarKind.google,
+        'work',
+        'g1',
+        shared: 'u1',
+        start: noon,
+      );
+      expect(shown(oneOfEach([apple, atNoon], moves: moves)), [atNoon.key]);
+
+      moves.moved(atNoon, ten);
+      expect(moves.isEmpty, isTrue);
+    });
+
+    test('a repeating event or one with no shared id needs no noting', () {
+      moves.moved(
+        copy(CalendarKind.google, 'work', 'g1', shared: 'u1', occurrence: ten),
+        eleven,
+      );
+      moves.moved(copy(CalendarKind.google, 'work', 'g2'), eleven);
+      expect(moves.isEmpty, isTrue);
+    });
+  });
+
+  group('the copy a change goes to', () {
+    test("is the organizer's, of those that can be changed", () {
+      final google = copy(
+        CalendarKind.google,
+        'work',
+        'g1',
+        shared: 'u1',
+        organizer: 'priya@acme.com',
+      );
+      final outlook = CalendarEvent(
+        kind: CalendarKind.outlook,
+        accountId: 'o-1',
+        calendarId: 'team',
+        eventId: 'O-1',
+        title: 'Pricing review',
+        start: google.start,
+        end: google.end,
+        sharedId: 'u1',
+        organizer: const CalendarPerson(email: 'sam@acme.com', self: true),
+        attendees: const [CalendarPerson(email: 'priya@acme.com')],
+        version: 'ck',
+      );
+      final shown = google.withCopies([outlook]);
+      expect(copyToChange(shown)?.key, outlook.key);
+    });
+
+    test('is the one that comes first when none or both organize it', () {
+      final google = copy(CalendarKind.google, 'work', 'g1', shared: 'u1');
+      final apple = copy(CalendarKind.apple, 'home', 'A-1', shared: 'u1');
+      expect(copyToChange(apple.withCopies([google]))?.key, google.key);
+    });
+
+    test('skips a copy that only reads, and is null when every copy does', () {
+      final locked = copy(
+        CalendarKind.google,
+        'work',
+        'g1',
+        shared: 'u1',
+        lock: CalendarLock.organizer,
+      );
+      final unread = copy(
+        CalendarKind.outlook,
+        'team',
+        'O-1',
+        shared: 'u1',
+        version: null,
+      );
+      final apple = copy(CalendarKind.apple, 'home', 'A-1', shared: 'u1');
+      expect(copyToChange(locked.withCopies([unread, apple]))?.key, apple.key);
+      expect(copyToChange(locked.withCopies([unread])), isNull);
     });
   });
 }

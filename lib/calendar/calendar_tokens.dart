@@ -14,6 +14,7 @@ class StoredCalendarAccount {
     required this.refreshToken,
     this.accessToken,
     this.expiresAt,
+    this.canChange = false,
   });
 
   final CalendarAccount account;
@@ -21,16 +22,22 @@ class StoredCalendarAccount {
   final String? accessToken;
   final DateTime? expiresAt;
 
+  /// Whether these tokens may change events: the person let Kapy Notes,
+  /// and signed in again for it ([CalendarProvider.toChange]).
+  final bool canChange;
+
   StoredCalendarAccount copyWith({
     CalendarAccount? account,
     String? refreshToken,
     String? accessToken,
     DateTime? expiresAt,
+    bool? canChange,
   }) => StoredCalendarAccount(
     account: account ?? this.account,
     refreshToken: refreshToken ?? this.refreshToken,
     accessToken: accessToken ?? this.accessToken,
     expiresAt: expiresAt ?? this.expiresAt,
+    canChange: canChange ?? this.canChange,
   );
 
   Map<String, Object?> _toJson() => {
@@ -41,6 +48,7 @@ class StoredCalendarAccount {
     'refresh': refreshToken,
     if (accessToken != null) 'access': accessToken,
     if (expiresAt != null) 'expires': expiresAt!.toUtc().toIso8601String(),
+    if (canChange) 'change': true,
   };
 
   static StoredCalendarAccount? _fromJson(Object? json) {
@@ -67,6 +75,7 @@ class StoredCalendarAccount {
       refreshToken: refresh,
       accessToken: access is String ? access : null,
       expiresAt: expires is String ? DateTime.tryParse(expires) : null,
+      canChange: json['change'] == true,
     );
   }
 }
@@ -143,6 +152,25 @@ class CalendarTokenStore {
       refreshToken: tokens.refreshToken,
       accessToken: tokens.accessToken,
       expiresAt: tokens.expiresAt,
+    );
+    await put(next);
+    return next;
+  }
+
+  /// Saves the tokens of [key]'s sign-in to change events, which stand for
+  /// the read-only ones from now on.
+  Future<StoredCalendarAccount?> allowChanges(
+    String key,
+    CalendarTokens tokens,
+  ) async {
+    final current = byKey(key);
+    if (current == null) return null;
+    final next = StoredCalendarAccount(
+      account: current.account.copyWith(needsReconnecting: false),
+      refreshToken: tokens.refreshToken ?? current.refreshToken,
+      accessToken: tokens.accessToken,
+      expiresAt: tokens.expiresAt,
+      canChange: true,
     );
     await put(next);
     return next;

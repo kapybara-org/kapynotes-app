@@ -86,7 +86,10 @@ class CalendarHttp {
     if (fresh) return access;
     final CalendarTokens next;
     try {
-      next = await signIn.refresh(provider, stored.refreshToken);
+      next = await signIn.refresh(
+        stored.canChange ? provider.toChange : provider,
+        stored.refreshToken,
+      );
     } on CalendarAuthException catch (e) {
       switch (e.problem) {
         case CalendarAuthProblem.needsReconnecting:

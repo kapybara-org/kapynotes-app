@@ -6,6 +6,8 @@ import 'package:kapy_notes/calendar/calendar_oauth.dart';
 import 'package:kapy_notes/calendar/calendar_prefs.dart';
 import 'package:kapy_notes/calendar/calendar_source.dart';
 import 'package:kapy_notes/calendar/calendar_tokens.dart';
+import 'package:kapy_notes/calendar/calendar_writer.dart';
+import 'package:kapy_notes/calendar/change_events_in_build.dart';
 import 'package:kapy_notes/core/permissions.dart';
 import 'package:kapy_notes/core/system_questions.dart';
 
@@ -74,12 +76,14 @@ void main() {
   CalendarSource make({
     FakeSignIn? signIn,
     List<CalendarProvider> providers = const [],
+    Map<String, CalendarWriter> writers = const {},
   }) => fakeSource(
     keychain: keychain,
     device: apple,
     readers: {googleAccount().key: google, outlookAccount.key: outlook},
     providers: providers,
     signIn: signIn,
+    writers: writers,
     now: () => now,
   );
 
@@ -819,6 +823,255 @@ void main() {
     withAccounts.dispose();
     none.dispose();
     refused.dispose();
+  });
+
+  group('changing events', () {
+    final wider = CalendarTokens(
+      accessToken: 'change-access',
+      refreshToken: 'change-refresh',
+      expiresAt: DateTime.utc(2100),
+    );
+    const device = CalendarAccount(
+      kind: CalendarKind.apple,
+      id: deviceAccountId,
+      label: 'Apple Calendar',
+    );
+    late FakeSignIn signIn;
+    late FakeWriter writer;
+
+    setUp(() {
+      changeEventsInBuild = true;
+      signIn = FakeSignIn()..changeAnswer = wider;
+      writer = FakeWriter();
+    });
+    tearDown(() => changeEventsInBuild = false);
+
+    CalendarSource changing() => make(
+      signIn: signIn,
+      providers: [
+        testProvider(CalendarKind.google),
+        testProvider(CalendarKind.outlook),
+      ],
+      writers: {googleAccount().key: writer, device.key: writer},
+    );
+
+    CalendarEvent standupOf(CalendarSource source) => source
+        .eventsBetween(today, tomorrow)
+        .firstWhere((e) => e.eventId == 'standup');
+
+    test(
+      'a build without the switch asks for nothing and writes nothing',
+      () async {
+        changeEventsInBuild = false;
+        final source = changing();
+        addTearDown(source.dispose);
+        source.open();
+        await source.refresh();
+        expect(source.changesEvents, isFalse);
+        expect(source.canChange(googleAccount()), isFalse);
+        expect(source.writerOf(googleAccount()), isNull);
+        expect(
+          await source.allowChanges(googleAccount()),
+          CalendarAllowResult.stopped,
+        );
+        expect(signIn.changeAsked, isEmpty);
+        final standup = standupOf(source);
+        final result = await source.change(standup, CalendarChange.of(standup));
+        expect(result.outcome, CalendarWriteOutcome.needsPermission);
+        expect(writer.writes, isEmpty);
+        source.close();
+      },
+    );
+
+    test('the first change in an account signs in again for that account '
+        'once, and its events keep being read', () async {
+      final source = changing();
+      addTearDown(source.dispose);
+      source.open();
+      await source.refresh();
+      expect(source.canChange(googleAccount()), isFalse);
+
+      final asking = source.allowChanges(googleAccount());
+      expect(source.allowing, googleAccount().key);
+      expect(await asking, CalendarAllowResult.allowed);
+      expect(source.allowing, isNull);
+      expect(signIn.changeAsked, [googleAccount()]);
+      expect(signIn.revoked, isEmpty);
+      expect(source.canChange(googleAccount()), isTrue);
+      expect(source.canChange(outlookAccount), isFalse);
+      final held = (await CalendarTokenStore(keychain).read()).first;
+      expect(held.canChange, isTrue);
+      expect(held.refreshToken, 'change-refresh');
+
+      expect(
+        await source.allowChanges(googleAccount()),
+        CalendarAllowResult.allowed,
+      );
+      expect(signIn.changeAsked, hasLength(1));
+      await source.refresh();
+      expect(standupOf(source).title, 'Event standup');
+      source.close();
+    });
+
+    test('a work account an admin must allow, no connection, or a sign-in '
+        'left unfinished each leave the account reading only', () async {
+      final source = changing();
+      addTearDown(source.dispose);
+      source.open();
+      await source.refresh();
+      for (final (problem, result) in [
+        (CalendarAuthProblem.needsAdmin, CalendarAllowResult.needsAdmin),
+        (CalendarAuthProblem.offline, CalendarAllowResult.offline),
+        (CalendarAuthProblem.cancelled, CalendarAllowResult.stopped),
+        (CalendarAuthProblem.missingAccess, CalendarAllowResult.stopped),
+        (CalendarAuthProblem.failed, CalendarAllowResult.stopped),
+      ]) {
+        signIn.changeFailure = CalendarAuthException(problem);
+        expect(await source.allowChanges(outlookAccount), result);
+        expect(source.canChange(outlookAccount), isFalse);
+        expect(source.accounts, contains(outlookAccount));
+      }
+      expect(
+        (await CalendarTokenStore(keychain).read())
+            .firstWhere((a) => a.account.key == outlookAccount.key)
+            .canChange,
+        isFalse,
+      );
+      source.close();
+    });
+
+    test("the device's own calendars ask the system once, and remember the "
+        'answer', () async {
+      apple.writeAccess = PermissionState.notAsked;
+      final source = changing();
+      addTearDown(source.dispose);
+      expect(source.canChange(device), isFalse);
+      expect(await source.allowChanges(device), CalendarAllowResult.allowed);
+      expect(apple.writeRequests, 1);
+      expect(source.canChange(device), isTrue);
+      expect(source.prefs.changesAllowed(device.key), isTrue);
+      expect(await source.allowChanges(device), CalendarAllowResult.allowed);
+      expect(apple.writeRequests, 1);
+
+      apple = FakeDeviceCalendar(access: PermissionState.allowed)
+        ..writeAccess = PermissionState.notAsked
+        ..grantWrite = false;
+      final refused = changing();
+      addTearDown(refused.dispose);
+      expect(await refused.allowChanges(device), CalendarAllowResult.denied);
+      expect(refused.canChange(device), isFalse);
+      expect(refused.prefs.changesAllowed(device.key), isFalse);
+      expect(signIn.changeAsked, isEmpty);
+    });
+
+    test('an Apple calendar with full access already changes events, '
+        'asking nothing more', () async {
+      final source = changing();
+      addTearDown(source.dispose);
+      expect(await source.allowChanges(device), CalendarAllowResult.allowed);
+      expect(apple.writeRequests, 0);
+    });
+
+    test('a change is written once, over what was read, and shows at once; '
+        'nothing is written before the account allows it', () async {
+      final source = changing();
+      addTearDown(source.dispose);
+      source.open();
+      await source.refresh();
+      final standup = standupOf(source);
+      final later = CalendarChange(
+        title: standup.title,
+        start: standup.start.add(const Duration(minutes: 45)),
+        end: standup.end.add(const Duration(minutes: 45)),
+      );
+      expect(
+        (await source.change(standup, later)).outcome,
+        CalendarWriteOutcome.needsPermission,
+      );
+      expect(writer.writes, isEmpty);
+
+      await source.allowChanges(googleAccount());
+      final result = await source.change(standup, later);
+      expect(result.outcome, CalendarWriteOutcome.done);
+      expect(writer.writes.single.$1, standup);
+      expect(writer.writes.single.$2, later);
+      final moved = standupOf(source);
+      expect(moved.start, later.start);
+      expect(moved.version, 'v2');
+      source.close();
+    });
+
+    test('a change made elsewhere first shows the event as it is now, and '
+        'nothing is tried again', () async {
+      final source = changing();
+      addTearDown(source.dispose);
+      source.open();
+      await source.refresh();
+      await source.allowChanges(googleAccount());
+      final standup = standupOf(source);
+      final elsewhere = CalendarEvent(
+        kind: standup.kind,
+        accountId: standup.accountId,
+        calendarId: standup.calendarId,
+        eventId: standup.eventId,
+        title: 'Standup, moved by Priya',
+        start: standup.start.add(const Duration(hours: 2)),
+        end: standup.end.add(const Duration(hours: 2)),
+        version: 'v9',
+      );
+      writer.answer = CalendarWriteResult(
+        CalendarWriteOutcome.changedElsewhere,
+        event: elsewhere,
+      );
+      final result = await source.change(standup, CalendarChange.of(standup));
+      expect(result.outcome, CalendarWriteOutcome.changedElsewhere);
+      expect(writer.writes, hasLength(1));
+      expect(standupOf(source).title, 'Standup, moved by Priya');
+
+      writer.answer = CalendarWriteResult.noConnection;
+      expect(
+        (await source.delete(standupOf(source))).outcome,
+        CalendarWriteOutcome.noConnection,
+      );
+      expect(writer.writes, hasLength(2));
+      expect(standupOf(source).title, 'Standup, moved by Priya');
+      source.close();
+    });
+
+    test('a delete takes the event out at once', () async {
+      final source = changing();
+      addTearDown(source.dispose);
+      source.open();
+      await source.refresh();
+      await source.allowChanges(googleAccount());
+      final standup = standupOf(source);
+      final result = await source.delete(standup);
+      expect(result.outcome, CalendarWriteOutcome.done);
+      expect(writer.writes.single, (standup, null));
+      expect(
+        source.eventsBetween(today, tomorrow).map((e) => e.eventId),
+        isNot(contains('standup')),
+      );
+      source.close();
+    });
+  });
+
+  test('the device calendars allowed to change are kept by digest, never by '
+      'name', () {
+    final store = MemoryLocalStore();
+    final prefs = CalendarPrefs(store);
+    expect(prefs.changesAllowed('apple:$deviceAccountId'), isFalse);
+    prefs.allowChanges('apple:$deviceAccountId');
+    prefs.allowChanges('apple:$deviceAccountId');
+    expect(
+      CalendarPrefs(store).changesAllowed('apple:$deviceAccountId'),
+      isTrue,
+    );
+    expect(
+      CalendarPrefs(store).changesAllowed('android:$deviceAccountId'),
+      isFalse,
+    );
+    expect(store.data.toString(), isNot(contains(deviceAccountId)));
   });
 
   test('colours picked here win over the calendar\'s own', () {

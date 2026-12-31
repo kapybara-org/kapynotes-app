@@ -69,6 +69,69 @@ void main() {
     expect(held.accessToken, 'new-access');
   });
 
+  test('tokens that change events say so, keep saying so through a refresh, '
+      'and are let go of when the account has to reconnect', () async {
+    final keychain = MemorySecureStore();
+    final store = CalendarTokenStore(keychain);
+    await store.put(_stored(googleAccount()));
+    expect(
+      (await CalendarTokenStore(keychain).read()).single.canChange,
+      isFalse,
+    );
+
+    await store.allowChanges(
+      googleAccount().key,
+      CalendarTokens(
+        accessToken: 'change-access',
+        refreshToken: 'change-refresh',
+        expiresAt: DateTime.utc(2027),
+      ),
+    );
+    var held = (await CalendarTokenStore(keychain).read()).single;
+    expect(held.canChange, isTrue);
+    expect(held.refreshToken, 'change-refresh');
+    expect(held.accessToken, 'change-access');
+
+    await store.updateTokens(
+      googleAccount().key,
+      CalendarTokens(accessToken: 'refreshed', expiresAt: DateTime.utc(2028)),
+    );
+    held = (await CalendarTokenStore(keychain).read()).single;
+    expect(held.canChange, isTrue);
+    expect(held.refreshToken, 'change-refresh');
+
+    await store.markNeedsReconnecting(googleAccount().key);
+    held = (await CalendarTokenStore(keychain).read()).single;
+    expect(held.canChange, isFalse);
+  });
+
+  test('a sign-in to change events with no refresh token keeps the one it '
+      'had, and an account not stored is left alone', () async {
+    final keychain = MemorySecureStore();
+    final store = CalendarTokenStore(keychain);
+    await store.put(_stored(googleAccount()));
+    final held = await store.allowChanges(
+      googleAccount().key,
+      CalendarTokens(
+        accessToken: 'change-access',
+        expiresAt: DateTime.utc(2027),
+      ),
+    );
+    expect(held!.refreshToken, 'refresh-g-1');
+    expect(held.canChange, isTrue);
+    expect(
+      await store.allowChanges(
+        outlookAccount.key,
+        CalendarTokens(accessToken: 'x', expiresAt: DateTime.utc(2027)),
+      ),
+      isNull,
+    );
+    expect(
+      [for (final a in await CalendarTokenStore(keychain).read()) a.account],
+      [googleAccount()],
+    );
+  });
+
   test('removing the last account deletes the entry', () async {
     final keychain = MemorySecureStore();
     final store = CalendarTokenStore(keychain);

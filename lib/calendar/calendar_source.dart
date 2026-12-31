@@ -14,6 +14,8 @@ import 'calendar_model.dart';
 import 'calendar_oauth.dart';
 import 'calendar_prefs.dart';
 import 'calendar_tokens.dart';
+import 'calendar_writer.dart';
+import 'change_events_in_build.dart';
 import 'device_calendar.dart';
 import 'google_calendar.dart';
 import 'outlook_calendar.dart';
@@ -34,6 +36,7 @@ class CalendarSource extends ChangeNotifier {
     CalendarSignIn? signIn,
     List<CalendarProvider>? providers,
     RemoteCalendarReader Function(CalendarAccount account)? readerFor,
+    CalendarWriter? Function(CalendarAccount account)? writerFor,
     http.Client? client,
     Permissions permissions = const Permissions(),
     DateTime Function()? now,
@@ -45,6 +48,8 @@ class CalendarSource extends ChangeNotifier {
        _signInGiven = signIn,
        _providersGiven = providers,
        _readerFor = readerFor,
+       _writerFor = writerFor,
+       _moves = CalendarMoves(now: now),
        _permissions = permissions,
        _now = now ?? DateTime.now,
        _pause = pause,
@@ -70,6 +75,8 @@ class CalendarSource extends ChangeNotifier {
   final CalendarSignIn? _signInGiven;
   final List<CalendarProvider>? _providersGiven;
   final RemoteCalendarReader Function(CalendarAccount account)? _readerFor;
+  final CalendarWriter? Function(CalendarAccount account)? _writerFor;
+  final CalendarMoves _moves;
   final Permissions _permissions;
   final DateTime Function() _now;
   final CalendarPause? _pause;
@@ -98,6 +105,7 @@ class CalendarSource extends ChangeNotifier {
   PermissionState? _deviceAccess;
   CalendarKind? _connecting;
   CalendarAuthProblem? _connectProblem;
+  String? _allowing;
 
   int _opens = 0;
   int _eventOpens = 0;
@@ -223,17 +231,18 @@ class CalendarSource extends ChangeNotifier {
           for (final calendar in calendars.value)
             if (prefs.isShown(calendar)) calendar.key,
     };
-    final events = oneOfEach(sameOutlook: _sameOutlook(deviceCalendars), [
-      for (final MapEntry(:key, :value) in _events.entries)
-        if (shown.contains(key))
-          for (final event in value)
-            if (!event.cancelled &&
-                (prefs.allDayEvents || !event.allDay) &&
-                (prefs.declinedMeetings ||
-                    event.response != CalendarResponse.declined) &&
-                event.overlaps(from, to))
-              event,
-    ]);
+    final events =
+        oneOfEach(sameOutlook: _sameOutlook(deviceCalendars), moves: _moves, [
+          for (final MapEntry(:key, :value) in _events.entries)
+            if (shown.contains(key))
+              for (final event in value)
+                if (!event.cancelled &&
+                    (prefs.allDayEvents || !event.allDay) &&
+                    (prefs.declinedMeetings ||
+                        event.response != CalendarResponse.declined) &&
+                    event.overlaps(from, to))
+                  event,
+        ]);
     DateTime startOf(CalendarEvent event) => event.allDay
         ? DateTime(event.start.year, event.start.month, event.start.day)
         : event.start;
@@ -300,17 +309,18 @@ class CalendarSource extends ChangeNotifier {
         debugPrint('KapyNotes: calendar not read: ${error.runtimeType}');
       }
     }
-    final meetings = oneOfEach(sameOutlook: _sameOutlook(onDevice), [
-      for (final event in read)
-        if (!event.cancelled &&
-            !event.allDay &&
-            event.response != CalendarResponse.declined &&
-            (running
-                ? event.end.isAfter(window.start)
-                : !event.start.isBefore(window.start)) &&
-            event.start.isBefore(window.end))
-          event,
-    ])..sort((a, b) => a.start.compareTo(b.start));
+    final meetings =
+        oneOfEach(sameOutlook: _sameOutlook(onDevice), moves: _moves, [
+          for (final event in read)
+            if (!event.cancelled &&
+                !event.allDay &&
+                event.response != CalendarResponse.declined &&
+                (running
+                    ? event.end.isAfter(window.start)
+                    : !event.start.isBefore(window.start)) &&
+                event.start.isBefore(window.end))
+              event,
+        ])..sort((a, b) => a.start.compareTo(b.start));
     return meetings;
   }
 
@@ -386,6 +396,7 @@ class CalendarSource extends ChangeNotifier {
           _problems.isEmpty &&
           !_accounts.any((account) => account.needsReconnecting)) {
         _eventsRead = true;
+        _moves.settle([for (final events in _events.values) ...events]);
       }
     } catch (error) {
       debugPrint('KapyNotes: calendars not read: ${error.runtimeType}');
@@ -425,16 +436,18 @@ class CalendarSource extends ChangeNotifier {
       _readers[account.key] ??=
           _readerFor?.call(account) ?? _defaultReader(account);
 
+  CalendarHttp _httpOf(CalendarAccount account) => CalendarHttp(
+    provider: CalendarProvider.forKind(account.kind),
+    accountKey: account.key,
+    tokens: _tokens,
+    signIn: _signIn,
+    client: _http,
+    pause: _pause ?? (delay) => Future<void>.delayed(delay),
+    now: _now,
+  );
+
   RemoteCalendarReader _defaultReader(CalendarAccount account) {
-    final client = CalendarHttp(
-      provider: CalendarProvider.forKind(account.kind),
-      accountKey: account.key,
-      tokens: _tokens,
-      signIn: _signIn,
-      client: _http,
-      pause: _pause ?? (delay) => Future<void>.delayed(delay),
-      now: _now,
-    );
+    final client = _httpOf(account);
     return account.kind == CalendarKind.google
         ? GoogleCalendarReader(client, accountId: account.id)
         : OutlookCalendarReader(client, accountId: account.id);
@@ -507,6 +520,7 @@ class CalendarSource extends ChangeNotifier {
         ),
       );
       _readers.remove(account.key);
+      _writers.remove(account.key);
       _problems.remove(account.key);
       _accounts = _has(account)
           ? [for (final a in _accounts) a.key == account.key ? account : a]
@@ -525,8 +539,254 @@ class CalendarSource extends ChangeNotifier {
     if (!_disposed && _connectProblem == null) await refresh();
   }
 
-  /// Stops a connect waiting on the browser.
+  /// Stops a connect, or a sign-in to change events, waiting on the browser.
   Future<void> cancelConnect() => _signIn.cancel();
+
+  /// The account [event]'s calendar belongs to: a connected one, or the
+  /// device's own.
+  CalendarAccount? accountOf(CalendarEvent event) {
+    if (event.accountId == deviceAccountId) {
+      return device?.kind == event.kind
+          ? CalendarAccount(
+              kind: event.kind,
+              id: deviceAccountId,
+              label: event.kind.label,
+            )
+          : null;
+    }
+    return _accounts
+        .where((a) => a.kind == event.kind && a.id == event.accountId)
+        .firstOrNull;
+  }
+
+  /// Whether this build lets a person change events at all
+  /// ([changeEventsInBuild]).
+  bool get changesEvents => changeEventsInBuild;
+
+  /// Whether [account]'s events can be changed now, or the first change
+  /// has to ask ([allowChanges]): once per account.
+  bool canChange(CalendarAccount account) {
+    if (!changeEventsInBuild) return false;
+    return switch (account.kind) {
+      CalendarKind.google ||
+      CalendarKind.outlook => _tokens.byKey(account.key)?.canChange ?? false,
+      CalendarKind.apple ||
+      CalendarKind.android => prefs.changesAllowed(account.key),
+    };
+  }
+
+  /// The account a sign-in to change events waits on, by key.
+  String? get allowing => _allowing;
+
+  /// What the first-change sheet goes on to when the person continues: a
+  /// sign-in asking to change events for Google and Outlook, Android's own
+  /// question, and for Apple, whose full access already changes events,
+  /// nothing more. The read-only sign-in keeps working whatever happens.
+  Future<CalendarAllowResult> allowChanges(CalendarAccount account) async {
+    if (!changeEventsInBuild) return CalendarAllowResult.stopped;
+    if (canChange(account)) return CalendarAllowResult.allowed;
+    if (_allowing != null || _connecting != null) {
+      return CalendarAllowResult.stopped;
+    }
+    _allowing = account.key;
+    notifyListeners();
+    try {
+      final result = switch (account.kind) {
+        CalendarKind.google ||
+        CalendarKind.outlook => await _allowAccount(account),
+        CalendarKind.apple || CalendarKind.android => await _allowDevice(),
+      };
+      if (result == CalendarAllowResult.allowed &&
+          account.id == deviceAccountId) {
+        prefs.allowChanges(account.key);
+      }
+      return result;
+    } finally {
+      _allowing = null;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<CalendarAllowResult> _allowAccount(CalendarAccount account) async {
+    final provider = providers.where((p) => p.kind == account.kind).firstOrNull;
+    if (provider == null || _tokens.byKey(account.key) == null) {
+      return CalendarAllowResult.stopped;
+    }
+    try {
+      final tokens = await _signIn.signInToChange(provider, account);
+      if (await _tokens.allowChanges(account.key, tokens) == null) {
+        return CalendarAllowResult.stopped;
+      }
+      _readers.remove(account.key);
+      _writers.remove(account.key);
+      _problems.remove(account.key);
+      _replace(account.copyWith(needsReconnecting: false));
+      return CalendarAllowResult.allowed;
+    } on CalendarAuthException catch (e) {
+      return switch (e.problem) {
+        CalendarAuthProblem.needsAdmin => CalendarAllowResult.needsAdmin,
+        CalendarAuthProblem.offline => CalendarAllowResult.offline,
+        _ => CalendarAllowResult.stopped,
+      };
+    } catch (error) {
+      debugPrint('KapyNotes: calendar allow failed: ${error.runtimeType}');
+      return CalendarAllowResult.stopped;
+    }
+  }
+
+  Future<CalendarAllowResult> _allowDevice() async {
+    final device = this.device;
+    if (device == null) return CalendarAllowResult.stopped;
+    var access = await device.writeStatus();
+    if (access != PermissionState.allowed) {
+      access = await SystemQuestions.ask(device.requestWrite);
+    }
+    return access == PermissionState.allowed
+        ? CalendarAllowResult.allowed
+        : CalendarAllowResult.denied;
+  }
+
+  final Map<String, CalendarWriter> _writers = {};
+
+  /// What writes to [account]'s calendars; null in a build that doesn't
+  /// change events.
+  CalendarWriter? writerOf(CalendarAccount account) {
+    if (!changeEventsInBuild) return null;
+    final made =
+        _writers[account.key] ??
+        _writerFor?.call(account) ??
+        _defaultWriter(account);
+    if (made != null) _writers[account.key] = made;
+    return made;
+  }
+
+  CalendarWriter? _defaultWriter(CalendarAccount account) {
+    final device = this.device;
+    if (account.id == deviceAccountId) {
+      return device is DeviceCalendarChannel
+          ? DeviceCalendarWriter(device)
+          : null;
+    }
+    final client = _httpOf(account);
+    return account.kind == CalendarKind.google
+        ? GoogleCalendarWriter(client)
+        : OutlookCalendarWriter(client);
+  }
+
+  /// Changes [event], the very copy to write ([copyToChange]), to [to],
+  /// written only over the version it was read at. Done, it shows at once,
+  /// and a copy elsewhere still at the old start folds into it until it
+  /// catches up. Changed elsewhere, it shows as it is now. Nothing is
+  /// queued or tried again.
+  Future<CalendarWriteResult> change(
+    CalendarEvent event,
+    CalendarChange to, {
+    CalendarSpan span = CalendarSpan.one,
+    bool tellGuests = true,
+  }) async {
+    final account = accountOf(event);
+    final writer = account == null ? null : writerOf(account);
+    if (account == null || writer == null || !canChange(account)) {
+      return CalendarWriteResult.needsPermission;
+    }
+    final result = await writer.change(
+      event,
+      to,
+      span: span,
+      tellGuests: tellGuests,
+    );
+    if (_disposed) return result;
+    switch (result.outcome) {
+      case CalendarWriteOutcome.done:
+        if (spanOf(event, span) == CalendarSpan.one) {
+          _put(event, _changed(event, to, result.version));
+          _moves.moved(event, to.start, allDay: to.allDay);
+        }
+        notifyListeners();
+        unawaited(refresh());
+      case CalendarWriteOutcome.changedElsewhere:
+        if (result.event case final now?) _put(event, now);
+        notifyListeners();
+      case CalendarWriteOutcome.gone:
+        _put(event, null);
+        notifyListeners();
+      default:
+    }
+    return result;
+  }
+
+  /// Deletes [event], the very copy to write ([copyToChange]), only over
+  /// the version it was read at.
+  Future<CalendarWriteResult> delete(
+    CalendarEvent event, {
+    CalendarSpan span = CalendarSpan.one,
+    bool tellGuests = true,
+  }) async {
+    final account = accountOf(event);
+    final writer = account == null ? null : writerOf(account);
+    if (account == null || writer == null || !canChange(account)) {
+      return CalendarWriteResult.needsPermission;
+    }
+    final result = await writer.delete(
+      event,
+      span: span,
+      tellGuests: tellGuests,
+    );
+    if (_disposed) return result;
+    switch (result.outcome) {
+      case CalendarWriteOutcome.done || CalendarWriteOutcome.gone:
+        _put(event, null);
+        notifyListeners();
+        unawaited(refresh());
+      case CalendarWriteOutcome.changedElsewhere:
+        if (result.event case final now?) _put(event, now);
+        notifyListeners();
+      default:
+    }
+    return result;
+  }
+
+  /// The copies folded into [shown] still at the old start a while after
+  /// it was moved here: the calendars that haven't caught up.
+  List<CalendarEvent> behind(CalendarEvent shown) => _moves.behind(shown);
+
+  /// [event] as [to] leaves it, at [version].
+  static CalendarEvent _changed(
+    CalendarEvent event,
+    CalendarChange to,
+    String? version,
+  ) => CalendarEvent(
+    kind: event.kind,
+    accountId: event.accountId,
+    calendarId: event.calendarId,
+    eventId: event.eventId,
+    title: to.title,
+    start: to.start,
+    end: to.end,
+    occurrence: event.occurrence,
+    allDay: to.allDay,
+    location: to.location,
+    videoLink: event.videoLink,
+    organizer: event.organizer,
+    attendees: event.attendees,
+    response: event.response,
+    cancelled: event.cancelled,
+    sharedId: event.sharedId,
+    lock: event.lock,
+    version: version ?? event.version,
+    occurrenceId: event.occurrenceId,
+  );
+
+  /// Puts [now] where [before] was in what's been read, or takes [before]
+  /// out for null.
+  void _put(CalendarEvent before, CalendarEvent? now) {
+    final events = _events[before.calendarKey];
+    if (events == null) return;
+    _events[before.calendarKey] = [
+      for (final event in events)
+        if (event.key != before.key) event else ?now,
+    ];
+  }
 
   /// Removes [account]: its tokens leave the keychain, Google is told to
   /// forget the sign-in, and its calendars and their show choices go.
@@ -538,6 +798,7 @@ class CalendarSource extends ChangeNotifier {
         if (a.key != account.key) a,
     ];
     _readers.remove(account.key);
+    _writers.remove(account.key);
     _problems.remove(account.key);
     _forget(account.key);
     prefs.forgetAccount(account.key);
@@ -559,6 +820,7 @@ class CalendarSource extends ChangeNotifier {
     _accounts = const [];
     unawaited(_tokens.forgetAll());
     _readers.clear();
+    _writers.clear();
     _problems.clear();
     _calendars.clear();
     _events.clear();
@@ -609,6 +871,25 @@ class CalendarSource extends ChangeNotifier {
     _client?.close();
     super.dispose();
   }
+}
+
+/// Where the sheet before an account's first change leaves it.
+enum CalendarAllowResult {
+  /// Its events can be changed now.
+  allowed,
+
+  /// The sign-in was closed, refused or came back without the access: the
+  /// account reads as before.
+  stopped,
+
+  /// A work account whose organization has to allow it first.
+  needsAdmin,
+
+  /// No connection for the sign-in.
+  offline,
+
+  /// The device said no.
+  denied,
 }
 
 /// The events of one range, kept current while it's watched.

@@ -10,9 +10,10 @@
          the phone in call mode, so the echo of Kapy's voice is taken out of
          what the microphone hears. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
-    <!-- Changing and deleting calendar events, which the app doesn't ask for
-         yet: debug builds carry it so PhoneCalendarWriterTest can write to a
-         scratch calendar of its own. -->
+    <!-- Changing and deleting calendar events, which only a build with
+         KAPYNOTES_CHANGE_EVENTS asks for (lib/calendar/change_events_in_build.dart):
+         debug builds carry it for those and so PhoneCalendarWriterTest can
+         write to a scratch calendar of its own. A store build leaves it out. -->
     <uses-permission android:name="android.permission.WRITE_CALENDAR"/>
     <application>
         <!-- A talk with Kapy while the app is out of sight. Stops with the

@@ -53,11 +53,14 @@ class PhoneCalendar private constructor(
     private val main = Handler(Looper.getMainLooper())
     private var observer: ContentObserver? = null
     private var asking: MethodChannel.Result? = null
+    private var askingFor = Manifest.permission.READ_CALENDAR
 
     private fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "status" -> result.success(status())
-            "request" -> request(result)
+            "request" -> request(result, Manifest.permission.READ_CALENDAR)
+            "writeStatus" -> result.success(writeStatus())
+            "requestWrite" -> request(result, Manifest.permission.WRITE_CALENDAR)
             "calendars" -> read(result) { calendars() }
             "events" -> {
                 val ids = (call.argument<List<*>>("calendars") ?: emptyList<Any>())
@@ -108,17 +111,23 @@ class PhoneCalendar private constructor(
 
     private fun status(): String = Permissions.state(activity, Manifest.permission.READ_CALENDAR)
 
-    private fun request(result: MethodChannel.Result) {
-        if (status() == "allowed" || asking != null) {
-            result.success(status())
+    /**
+     * Where changing events stands. WRITE_CALENDAR is declared only in debug
+     * builds until changing events ships; a store build reads `notAsked`
+     * and is never asked.
+     */
+    private fun writeStatus(): String = Permissions.state(activity, Manifest.permission.WRITE_CALENDAR)
+
+    /** Asks Android for [permission], once at a time. */
+    private fun request(result: MethodChannel.Result, permission: String) {
+        val now = Permissions.state(activity, permission)
+        if (now == "allowed" || asking != null) {
+            result.success(now)
             return
         }
         asking = result
-        ActivityCompat.requestPermissions(
-            activity,
-            arrayOf(Manifest.permission.READ_CALENDAR),
-            REQUEST_CODE,
-        )
+        askingFor = permission
+        ActivityCompat.requestPermissions(activity, arrayOf(permission), REQUEST_CODE)
     }
 
     /** The activity passing on the answer to [request]'s question. */
@@ -349,7 +358,7 @@ class PhoneCalendar private constructor(
     fun close() {
         unwatch()
         channel.setMethodCallHandler(null)
-        asking?.success(status())
+        asking?.success(Permissions.state(activity, askingFor))
         asking = null
         worker.shutdown()
     }
