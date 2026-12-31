@@ -975,6 +975,56 @@ class _NewNotebookCard extends StatelessWidget {
   }
 }
 
+/// A cover's name, on two lines at most. The full name is in a tooltip
+/// only when two lines still cut it, the same idea as a cut tab.
+class _CoverName extends StatelessWidget {
+  const _CoverName({required this.name, required this.style});
+
+  final String name;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, box) {
+        final text = Text(
+          name,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: style,
+        );
+        if (!_coverNameCut(
+          name,
+          style,
+          box.maxWidth,
+          MediaQuery.textScalerOf(context),
+        )) {
+          return text;
+        }
+        return Tooltip(message: name, child: text);
+      },
+    );
+  }
+}
+
+bool _coverNameCut(
+  String name,
+  TextStyle style,
+  double maxWidth,
+  TextScaler scaler,
+) {
+  if (maxWidth <= 0 || !maxWidth.isFinite) return false;
+  final painter = TextPainter(
+    text: TextSpan(text: name, style: style),
+    textDirection: TextDirection.ltr,
+    textScaler: scaler,
+    maxLines: 2,
+  )..layout(maxWidth: maxWidth);
+  final cut = painter.didExceedMaxLines;
+  painter.dispose();
+  return cut;
+}
+
 /// "Notebooks" in a tab on a computer (KAP-1008): the top notebooks as a
 /// grid of covers, each with its name and its count, then a New notebook
 /// tile; as the phone's grid view, while the sidebar stays the list.
@@ -1079,12 +1129,11 @@ class NotebooksRootPage extends StatelessWidget {
                             ),
                             const SizedBox(height: AppSpace.s8),
                             Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Expanded(
-                                  child: Text(
-                                    each.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                                  child: _CoverName(
+                                    name: each.name,
                                     style: nameStyle,
                                   ),
                                 ),
