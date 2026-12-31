@@ -8,6 +8,8 @@
 //                              (its place from accessibility, else read off the picture)
 //   hand voice PICTURE         where the voice note's play button is in that picture: "X Y"
 //   hand rec FILE SECONDS      what the default input hears (BlackHole: what the Mac plays)
+//   hand note                  click the lower part of the open note, so the caret is in it
+//   hand read PICTURE          the words in that picture, one line each, top to bottom
 import AVFoundation
 import ApplicationServices
 import Cocoa
@@ -56,10 +58,28 @@ func picture(_ path: String) -> CGImage? {
 let screenWide = Double(CGDisplayBounds(CGMainDisplayID()).width)
 
 let args = Array(CommandLine.arguments.dropFirst())
-guard args.count >= 2 || args == ["play"] else { stop("usage: hand click|play|at|tray|voice|rec …") }
+guard args.count >= 2 || args == ["play"] || args == ["note"] else {
+  stop("usage: hand click|play|at|tray|voice|rec|note|read …")
+}
 
 if args[0] == "at", args.count == 3, let x = Double(args[1]), let y = Double(args[2]) {
   click(CGPoint(x: x, y: y)); print("clicked at \(args[1]),\(args[2]) with the mouse"); exit(0)
+}
+if args[0] == "read", args.count == 2 {
+  guard let img = picture(args[1]) else { stop("no picture") }
+  let req = VNRecognizeTextRequest()
+  req.recognitionLevel = .accurate
+  req.usesLanguageCorrection = false
+  try? VNImageRequestHandler(cgImage: img, options: [:]).perform([req])
+  let lines = (req.results ?? []).sorted { $0.boundingBox.maxY > $1.boundingBox.maxY }
+  var any = false
+  for o in lines {
+    guard let t = o.topCandidates(1).first?.string, !t.isEmpty else { continue }
+    any = true
+    print(t)
+  }
+  if !any { print("no words") }
+  exit(0)
 }
 if args[0] == "rec", args.count == 3, let secs = Double(args[2]) {
   let form: [String: Any] = [
@@ -207,5 +227,19 @@ case "voice":
   }
   stop("no voice note card in the note at \(say(field))")
 
-default: stop("usage: hand click|play|at|tray|voice|rec …")
+case "note":
+  let fields = all(root) { ["AXTextField", "AXTextArea"].contains(role($0)) }
+    .map(rect)
+    .filter { $0.width > 200 && $0.height > 80 }
+  if let field = fields.max(by: { $0.width * $0.height < $1.width * $1.height }) {
+    let y = min(field.maxY - 40, field.minY + field.height * 0.72)
+    let p = CGPoint(x: field.midX, y: y)
+    click(p)
+    print("clicked the note at \(Int(p.x)),\(Int(p.y)) (\(say(field)))")
+  } else {
+    click(CGPoint(x: 550, y: 480))
+    print("clicked the window at 550,480; no text area")
+  }
+
+default: stop("usage: hand click|play|at|tray|voice|rec|note|read …")
 }

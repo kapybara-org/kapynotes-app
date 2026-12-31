@@ -8,6 +8,11 @@
 # stopped in a quiet moment after the voice has been heard, so a silent
 # discard is not mistaken for the race.
 # A lost note is one with no new file in images/ by 10 s after Stop.
+# Each start clicks into the note, then the chord. If the bar is not up,
+# the microphone Allow is clicked and the wait starts again. If the chord
+# still does not start a recording, the slash menu's Voice note does.
+# The second start that still has no bar stops the job. The toast is read
+# from the screenshot, not from an accessibility miss line.
 # open --stdout does not return until the app quits, so it is started in
 # the background. The launch is judged by the process and the window.
 # Every wait is capped, so a stuck step fails within 3 minutes and the
@@ -80,6 +85,7 @@ exe="Kapy Notes"
 bad=0
 opener=
 talker=
+rm -f /tmp/race-halt
 
 line "quiet notes: speech for about 6 s, then a quiet moment, then Stop. A note that never heard a sound is thrown away on purpose, and is not this race."
 
@@ -143,13 +149,49 @@ find_voice() {
   [ -n "$f" ] || f=$(within 20 find "$C" -name 'voice-*.m4a' -type f 2>/dev/null | head -3)
   echo "$f"
 }
-said() {
-  local p hit
-  for p in "Nothing saved: the microphone was silent" "Recording stopped" "Saving voice note" "No sound coming in"; do
-    hit=$(within 8 /tmp/ax exact "$p" 2>/dev/null | head -1)
-    [ -n "$hit" ] && { echo "$hit"; return; }
+said() { # $1 picture. The words on that picture, not an accessibility miss line.
+  local text p
+  text=$(hand read "$1" 2>/dev/null)
+  for p in "Recording stopped" "Nothing saved" "Saving voice note" "Could not save" "No sound" "Starting recording"; do
+    echo "$text" | grep -q "$p" && { echo "screen: $p"; return; }
   done
-  echo "no toast text"
+  echo "screen: no toast ($(echo "$text" | tr '\n' ' ' | cut -c1-160))"
+}
+click_note() {
+  front
+  hand note >/dev/null || hand at 550 480 >/dev/null
+}
+wait_bar() { # seconds, at most 30. Prints the found line, or nothing.
+  local until i hit
+  until=$(( $(date +%s) + ${1:-15} ))
+  [ "${1:-15}" -gt 30 ] && until=$(( $(date +%s) + 30 ))
+  for i in $(seq 1 10); do
+    [ "$(date +%s)" -ge "$until" ] && return 1
+    hit=$(ax find 'Stop and keep recording' | grep '^found' | head -1)
+    [ -n "$hit" ] && { echo "$hit"; return 0; }
+    sleep 1
+  done
+  return 1
+}
+menu_start() { # $1 picture name. Note menu if it has a voice item, else the slash menu.
+  local items item
+  click_note
+  items=$(se 'get name of every menu item of menu "Note" of menu bar 1' 2>/dev/null | tr '\n' ' ')
+  echo "note menu: ${items:-unreadable}"
+  item=$(printf '%s\n' "$items" | tr ',' '\n' | sed 's/^ *//;s/ *$//' | grep -i 'voice' | head -1)
+  if [ -n "$item" ]; then
+    se "click menu item \"$item\" of menu \"Note\" of menu bar 1" >/dev/null && { echo "menu: Note / $item"; return 0; }
+  fi
+  code 53
+  sleep 0.3
+  click_note
+  osa 'tell application "System Events" to keystroke "/"' >/dev/null
+  sleep 0.6
+  osa 'tell application "System Events" to keystroke "voice"' >/dev/null
+  sleep 0.5
+  shot "$1-menu"
+  code 36
+  echo "menu: slash Voice note"
 }
 allow_mic() {
   local i w start
@@ -271,25 +313,29 @@ one_note() { # $1 tag $2 number $3 speaking|quiet
     ( say -a 'BlackHole 2ch' 'This voice note speaks first, so the microphone is heard, and then it goes quiet before Stop.' ) &
     talker=$!
   fi
-  front; keys r "command down, shift down"
-  rec=""
-  bar_until=$(( $(date +%s) + 70 ))
-  for i in $(seq 1 12); do
-    [ "$(date +%s)" -ge "$bar_until" ] && break
-    rec=$(ax find 'Stop and keep recording' | grep '^found') && break
-    sleep 1
-  done
+  click_note
+  keys r "command down, shift down"
+  rec=$(wait_bar 12)
   if [ -z "$rec" ]; then
-    allow_mic "$name"; front; keys r "command down, shift down"
-    for i in $(seq 1 10); do
-      [ "$(date +%s)" -ge "$bar_until" ] && break
-      rec=$(ax find 'Stop and keep recording' | grep '^found') && break
-      sleep 1
-    done
+    allow_mic "$name"
+    front
+    rec=$(wait_bar 12)
   fi
   if [ -z "$rec" ]; then
-    line "$name RIG the recording bar never came up"
+    click_note
+    keys r "command down, shift down"
+    rec=$(wait_bar 12)
+  fi
+  if [ -z "$rec" ]; then
+    shot "$name-chord-miss"
+    menu_start "$name"
+    rec=$(wait_bar 15)
+  fi
+  if [ -z "$rec" ]; then
+    shot "$name"
+    line "$name RIG the recording bar never came up after the chord and the menu"
     echo RIG > "/tmp/race-result-$name"
+    [ "$n" -gt 1 ] && echo 1 > /tmp/race-halt
     kill "${talker:-}" 2>/dev/null; talker=; pkill -x say
     return
   fi
@@ -323,8 +369,8 @@ one_note() { # $1 tag $2 number $3 speaking|quiet
   shot_at=$(python3 -c 'import time; print("%.3f" % time.time())')
   gap=$(python3 -c "print(int((${shot_at} - ${click_at}) * 1000))")
   [ "$kind" = speaking ] && { kill "$talker" 2>/dev/null; talker=; pkill -x say; }
-  sleep 0.4; said1=$(said)
-  sleep 1.2; shot "$name-2s"; said2=$(said)
+  sleep 0.4; said1=$(said "$O/$name.png")
+  sleep 1.2; shot "$name-2s"; said2=$(said "$O/$name-2s.png")
   waitcap "$wp" 120
   trace=$(grep '^TRACE ' "$O/$name-trace.txt" | tail -1)
   late=$(within 20 find "$C" -path '*/images/*' -newer /tmp/race-mark -type f ! -name '*.tmp' 2>/dev/null | head -3 | tr '\n' ' ')
@@ -342,20 +388,26 @@ one_note() { # $1 tag $2 number $3 speaking|quiet
 }
 
 run_version() { # $1 dmg $2 tag
-  local dmg=$1 tag=$2 n kind k=0 s=0 q=0 r=0 name
+  local dmg=$1 tag=$2 n kind k=0 s=0 q=0 r=0 name tried=0
   step "$tag"
   open_app "$dmg" "$tag" || { bad=1; return; }
   for n in $(seq 1 20); do
     if [ "$n" -le 10 ]; then kind=speaking; else kind=quiet; fi
     one_note "$tag" "$n" "$kind"
+    tried=$n
     name=$(printf '%s-%02d-%s' "$tag" "$n" "$kind")
     case $(cat "/tmp/race-result-$name" 2>/dev/null) in
       KEPT|LATE) k=$((k+1)); [ "$kind" = speaking ] && s=$((s+1)) || q=$((q+1));;
       RIG) r=$((r+1));;
     esac
+    if [ -f /tmp/race-halt ]; then
+      line "$tag stopped after $name: the next start never brought the bar up"
+      bad=1
+      break
+    fi
   done
   stop_app
-  line "$tag kept $k of 20 (speaking $s of 10, quiet $q of 10, rig misses $r)"
+  line "$tag kept $k of $tried tried (speaking $s of 10, quiet $q of 10, rig misses $r)"
   line "$tag app lines: $(grep -h 'KapyNotes:' "$O/app-$tag-out.txt" "$O/app-$tag-err.txt" 2>/dev/null | sort | uniq -c | tr '\n' ' ' | cut -c1-500)"
   [ "$r" -gt 5 ] && bad=1
 }
@@ -367,6 +419,10 @@ run_listed() { # TAG:PATH[:SHA] ...
     rest=${spec#*:}
     path=${rest%%:*}
     if [ "$rest" = "$path" ]; then sha=""; else sha=${rest#*:}; fi
+    if [ -f /tmp/race-halt ]; then
+      line "stopped; not starting $tag"
+      break
+    fi
     if [ ! -f "$path" ]; then
       line "$tag disk image missing"
       bad=1
