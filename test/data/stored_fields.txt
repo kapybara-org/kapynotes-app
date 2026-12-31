@@ -48,6 +48,7 @@ fields lib/sync/doc_store.dart: covers deleted deviceSeq doc from id offline ops
 
 keeps lib/ai/kapy_ai_store.dart: Kapy AI's settings
 keeps lib/ai/recording_translation.dart: translations of recordings, made again when asked
+keeps lib/ai/talk/call_feedback.dart: call feedback waiting to be sent
 keeps lib/billing/plan_terms.dart: the server's plan terms, read again from it
 keeps lib/billing/trial_notice.dart: when the trial notice was shown
 keeps lib/calendar/calendar_prefs.dart: calendar settings
