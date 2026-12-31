@@ -104,6 +104,27 @@ void main() {
 
   for (final ios in [true, false]) {
     final name = ios ? 'the App Store' : 'Google Play';
+    testWidgets('a low score keeps the quiet $name link and the draft', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = ios
+          ? TargetPlatform.iOS
+          : TargetPlatform.android;
+      await open(tester, 2);
+      expect(find.byType(Dialog), findsNothing);
+      expect(find.text('Rate Kapy Notes'), findsNothing);
+      await tester.enterText(find.byType(TextField), 'First word missing');
+      final link = find.widgetWithText(TextButton, 'Rate Kapy Notes on $name');
+      await tester.tap(link);
+      await tester.pumpAndSettle();
+      expect(visits, [
+        ios ? StoreUpdates.appStoreReview : StoreUpdates.playApp,
+      ]);
+      expect(find.text('First word missing'), findsOneWidget);
+      expect(find.text('Send feedback'), findsOneWidget);
+      expect(answer, isNull);
+    });
+
     testWidgets('five stars: only a tap opens $name, with no private report', (
       tester,
     ) async {
@@ -111,11 +132,23 @@ void main() {
           ? TargetPlatform.iOS
           : TargetPlatform.android;
       await open(tester, 5);
+      expect(find.text('How was your call?'), findsNothing);
+      expect(find.byType(Dialog), findsOneWidget);
+      expect(find.text('Would you rate us on $name?'), findsOneWidget);
       expect(find.text('What went wrong?'), findsNothing);
       expect(find.byType(TextField), findsNothing);
       expect(visits, isEmpty);
-      await tester.tap(find.text('Rate Kapy Notes on $name'));
+      final button = find.ancestor(
+        of: find.text('Rate Kapy Notes'),
+        matching: find.bySubtype<FilledButton>(),
+      );
+      final mark = tester.widget<KapyIcon>(
+        find.descendant(of: button, matching: find.byType(KapyIcon)),
+      );
+      expect(mark.icon, ios ? KapyIcons.appStore : KapyIcons.playStore);
+      await tester.tap(button);
       await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsNothing);
       expect(visits, [
         ios ? StoreUpdates.appStoreReview : StoreUpdates.playApp,
       ]);
@@ -135,6 +168,12 @@ void main() {
     await open(tester, 2);
     expect(find.textContaining('Rate Kapy Notes'), findsNothing);
     expect(find.byType(TextField), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('call-star-5')));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+    expect(find.text('Rate Kapy Notes'), findsNothing);
+    expect(find.text('Done'), findsOneWidget);
+    expect(visits, isEmpty);
     for (final days in [6, 7]) {
       withClock(Clock.fixed(start.add(Duration(days: days))), () {
         expect(feedback.offerReview, days == 7);
