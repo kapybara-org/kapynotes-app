@@ -400,10 +400,12 @@ class VoiceRecordingController extends ChangeNotifier {
   /// the levels heard while recording went with the app.
   ///
   /// A phone records ADTS, which a kill leaves readable up to its last few
-  /// frames, so that is rewrapped first: see [mp4FromAdts]. An `.m4a` the
-  /// app was killed too hard to close, which only a computer writes, has no
-  /// index and cannot be read. Its marker goes, and the file is left for
-  /// [sweepTempFiles], which is all that could ever be done with it.
+  /// frames, so that is rewrapped first: see [mp4FromAdts]. A readable file
+  /// is delivered however short its header, because the marker means it was
+  /// worth keeping. An `.m4a` the app was killed too hard to close, which
+  /// only a computer writes, has no index and cannot be read. Its marker
+  /// goes, and the file is left for [sweepTempFiles], which is all that
+  /// could ever be done with it.
   Future<void> recoverInterrupted({
     AudioDecoder decoder = const AudioDecoder(),
   }) async {
@@ -432,11 +434,9 @@ class VoiceRecordingController extends ChangeNotifier {
           if (!await audio.exists()) continue;
           final fromFile = mp4DurationMs(await audio.readAsBytes());
           if (fromFile == null) continue;
+          // The marker means this was worth keeping. A readable header, however
+          // short, is a closed file, so it is delivered rather than deleted.
           final duration = Duration(milliseconds: fromFile);
-          if (duration < minimumKept) {
-            await _delete(audio);
-            continue;
-          }
           final peaks = await _peaksOf(audio, decoder);
           await deliver(
             VoiceRecordingResult(file: audio, duration: duration, peaks: peaks),
@@ -703,15 +703,12 @@ class VoiceRecordingController extends ChangeNotifier {
     }
 
     final duration = durationFor(ready, elapsed);
-    // A header much shorter than the recording is not a finished file yet:
-    // a mis-tap is already excluded by [worthKeeping], because its clock
-    // never reached a second.
-    if (duration < minimumKept) {
-      if (worthKeeping) {
-        _leftUnread = true;
-        _restoreMarker(path, session.noteId);
-        return null;
-      }
+    // A readable length means the file is closed. Deliver it, however short
+    // the header, when the clock ran at least a second. Saying it will be
+    // tried again would be a lie: the next open reads the same header.
+    // Only a mis-tap, the clock under a second, is thrown away. A quiet
+    // recording the person discarded has already been deleted above.
+    if (duration < minimumKept && elapsed < minimumKept) {
       await _delete(file);
       return null;
     }
@@ -753,13 +750,6 @@ class VoiceRecordingController extends ChangeNotifier {
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
   }
-
-  /// Puts the marker back after a finished-looking file turned out not to be.
-  ///
-  /// [stop] removes the marker only once the file has been read. A header
-  /// that is far too short is not that, and the next launch needs the marker
-  /// to find the note.
-  void _restoreMarker(String path, String noteId) => _writeMarker(path, noteId);
 
   /// How long the recording actually is.
   ///
@@ -803,8 +793,9 @@ class VoiceRecordingController extends ChangeNotifier {
   /// background is not one of them: the recording carries on there.
   ///
   /// Safe to call from several places at once: the second caller awaits the
-  /// first rather than racing it, which matters because a window close and an
-  /// app exit can both fire.
+  /// first and gets the same answer, which matters because a window close and
+  /// an app exit can both fire. [stop] clears the session before the file is
+  /// read, so a close in that stretch must not clear [leftUnread].
   ///
   /// With [discardSilent], a recording from a microphone that never gave a
   /// sound is thrown away, and this resolves to true, so the person who
@@ -816,11 +807,13 @@ class VoiceRecordingController extends ChangeNotifier {
   /// A recording that could not be read is not that case. This still resolves
   /// to false, and [leftUnread] says the note was not saved.
   Future<bool> finishRecordingAndFlush({bool discardSilent = false}) {
+    final running = _finishing;
+    if (running != null) return running;
     if (_session == null) {
       _leftUnread = false;
       return Future.value(false);
     }
-    return _finishing ??= _finish(
+    return _finishing = _finish(
       discardSilent,
     ).whenComplete(() => _finishing = null);
   }
