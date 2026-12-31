@@ -147,6 +147,17 @@ class _FilterPosition extends ScrollPositionWithSingleContext {
     }
     super.goBallistic(velocity);
   }
+
+  @override
+  void dispose() {
+    final amount = filters._amount.value;
+    if (_pulling && amount > 0 && amount < 1) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (filters.mounted) filters._settle(amount >= .5);
+      });
+    }
+    super.dispose();
+  }
 }
 
 class PhoneFilterTitle extends StatelessWidget {
