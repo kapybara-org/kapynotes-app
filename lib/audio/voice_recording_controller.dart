@@ -127,6 +127,7 @@ class VoiceRecordingController extends ChangeNotifier {
     RecordingControls? controls,
     Future<void> Function(VoiceRecordingResult result, String noteId)?
     onFinished,
+    this.fileReadyLimit = const Duration(seconds: 5),
   }) : _recorder =
            recorder ??
            (AppPlatform.isLinux ? LinuxVoiceRecorder() : VoiceRecorder()),
@@ -137,6 +138,14 @@ class VoiceRecordingController extends ChangeNotifier {
        _onFinished = onFinished {
     _controls?.onCommand = _onCommand;
   }
+
+  /// How long [stop] waits for the file to be readable before it gives up.
+  ///
+  /// The Mac recorder can return a path whose file is still being closed.
+  /// Judging or deleting it in that gap is how a voice note with sound is
+  /// lost. A file that is already closed is read at once; this is only the
+  /// limit. A silence the person discarded, and a mis-tap, do not wait.
+  final Duration fileReadyLimit;
 
   final VoiceRecorderBackend _recorder;
 
@@ -191,6 +200,16 @@ class VoiceRecordingController extends ChangeNotifier {
   bool _userPaused = false;
   bool _disposed = false;
   Future<bool>? _finishing;
+
+  /// The last stop left a recording worth keeping, because its file was not
+  /// closed. The file and its marker stay, so the next launch can try again.
+  /// Whoever pressed Stop must not be told the note was saved.
+  bool get leftUnread => _leftUnread;
+
+  /// What Stop is told when the note could not be read yet.
+  static const leftUnreadSentence =
+      'This recording isn’t saved yet. Kapy Notes will try again the next time you open it.';
+  bool _leftUnread = false;
 
   /// A [start] still under way, which the next one waits for: one discarded
   /// while starting still ends the microphone it was starting, and that must
@@ -391,10 +410,12 @@ class VoiceRecordingController extends ChangeNotifier {
   /// the levels heard while recording went with the app.
   ///
   /// A phone records ADTS, which a kill leaves readable up to its last few
-  /// frames, so that is rewrapped first: see [mp4FromAdts]. An `.m4a` the
-  /// app was killed too hard to close, which only a computer writes, has no
-  /// index and cannot be read. Its marker goes, and the file is left for
-  /// [sweepTempFiles], which is all that could ever be done with it.
+  /// frames, so that is rewrapped first: see [mp4FromAdts]. A readable file
+  /// is delivered however short its header, because the marker means it was
+  /// worth keeping. An `.m4a` the app was killed too hard to close, which
+  /// only a computer writes, has no index and cannot be read. Its marker
+  /// goes, and the file is left for [sweepTempFiles], which is all that
+  /// could ever be done with it.
   Future<void> recoverInterrupted({
     AudioDecoder decoder = const AudioDecoder(),
   }) async {
@@ -423,11 +444,9 @@ class VoiceRecordingController extends ChangeNotifier {
           if (!await audio.exists()) continue;
           final fromFile = mp4DurationMs(await audio.readAsBytes());
           if (fromFile == null) continue;
+          // The marker means this was worth keeping. A readable header, however
+          // short, is a closed file, so it is delivered rather than deleted.
           final duration = Duration(milliseconds: fromFile);
-          if (duration < minimumKept) {
-            await _delete(audio);
-            continue;
-          }
           final peaks = await _peaksOf(audio, decoder);
           await deliver(
             VoiceRecordingResult(file: audio, duration: duration, peaks: peaks),
@@ -634,44 +653,84 @@ class VoiceRecordingController extends ChangeNotifier {
   /// Ends the recording and returns it, or null when there was nothing worth
   /// keeping: a mis-tap, or, with [discardSilent], a microphone that never
   /// gave a sound. Does not deliver it anywhere; see [finishRecordingAndFlush].
+  ///
+  /// A recording worth keeping is never deleted because its file was not
+  /// closed. [leftUnread] is set, and the file and its marker stay so the
+  /// next launch can try again. A quiet recording is worth keeping unless
+  /// [discardSilent] is set; a mis-tap is not.
+  ///
+  /// A silence the person discarded is deleted as soon as the recorder's
+  /// stop returns: there is nothing to wait for, and waiting would only hold
+  /// the bar. A mis-tap looks at the file once, in case it is already closed
+  /// with a length worth keeping, and does not wait out [fileReadyLimit].
   Future<VoiceRecordingResult?> stop({bool discardSilent = false}) async {
     final session = _session;
     if (session == null) return null;
+    _leftUnread = false;
+
+    // Captured before teardown stops the clock. A level stream that never
+    // arrived is not silence: the recording is kept, as it always has been.
+    // A quiet one is thrown away only when the person pressed Stop.
+    final elapsed = _clock.elapsed;
+    final silentDiscard = discardSilent && _neverHeard;
+    final misTap = elapsed < minimumKept;
+    final worthKeeping = !misTap && !silentDiscard;
 
     await _teardown();
     final path = _path;
     _path = null;
     _session = null;
     _notify();
-    if (path == null) return null;
+    if (path == null) {
+      _letGo();
+      return null;
+    }
 
     final String? written;
     try {
       written = await _backend.stop();
     } catch (error) {
       debugPrint('KapyNotes: could not stop recording: $error');
+      if (!worthKeeping) {
+        await _delete(_markerFor(path));
+      } else {
+        _leftUnread = true;
+      }
       return null;
     } finally {
       _letGo();
-      await _delete(_markerFor(path));
     }
 
     final file = File(written ?? path);
-    if (!await file.exists()) return null;
-    if (discardSilent && _neverHeard) {
+    if (silentDiscard) {
+      await _delete(file);
+      await _delete(_markerFor(path));
+      return null;
+    }
+    final ready = misTap ? await _bytesOnce(file) : await _bytesWhenReady(file);
+    if (ready == null) {
+      if (worthKeeping) {
+        _leftUnread = true;
+        return null;
+      }
+      await _delete(file);
+      await _delete(_markerFor(path));
+      return null;
+    }
+
+    await _delete(_markerFor(path));
+    if (ready.isEmpty) {
       await _delete(file);
       return null;
     }
 
-    final bytes = await file.readAsBytes();
-    if (bytes.isEmpty) {
-      await _delete(file);
-      return null;
-    }
-
-    final duration = durationFor(bytes, session.elapsed);
-
-    if (duration < minimumKept) {
+    final duration = durationFor(ready, elapsed);
+    // A readable length means the file is closed. Deliver it, however short
+    // the header, when the clock ran at least a second. Saying it will be
+    // tried again would be a lie: the next open reads the same header.
+    // Only a mis-tap, the clock under a second, is thrown away. A quiet
+    // recording the person discarded has already been deleted above.
+    if (duration < minimumKept && elapsed < minimumKept) {
       await _delete(file);
       return null;
     }
@@ -681,6 +740,51 @@ class VoiceRecordingController extends ChangeNotifier {
       duration: duration,
       peaks: bucketPeaks(_samples),
     );
+  }
+
+  /// One read, for a mis-tap. A `moov` box means the file is already closed;
+  /// without one it is still being written, and a mis-tap does not wait.
+  Future<Uint8List?> _bytesOnce(File file) async {
+    try {
+      if (!await file.exists()) return null;
+      if (await file.length() == 0) return null;
+      final bytes = await file.readAsBytes();
+      if (bytes.isNotEmpty && mp4HasMoov(bytes)) return bytes;
+    } catch (_) {
+      // Gone, or still being written. A mis-tap does not try again.
+    }
+    return null;
+  }
+
+  /// The file's bytes once it has been closed, or null when [fileReadyLimit]
+  /// runs out with no `moov` box.
+  ///
+  /// A `moov` box is written only when the file is closed. Its length may
+  /// still be unreadable; that is a finished file, and waiting will not grow
+  /// a header that is already there, so it is returned at once. No `moov`
+  /// means the file is still being written.
+  ///
+  /// Read again only when the length changes, so a file still being written
+  /// is not copied into memory on every poll.
+  Future<Uint8List?> _bytesWhenReady(File file) async {
+    final deadline = clock.now().add(fileReadyLimit);
+    var seen = -1;
+    while (true) {
+      try {
+        if (await file.exists()) {
+          final length = await file.length();
+          if (length > 0 && length != seen) {
+            seen = length;
+            final bytes = await file.readAsBytes();
+            if (bytes.isNotEmpty && mp4HasMoov(bytes)) return bytes;
+          }
+        }
+      } catch (_) {
+        // Still being written. The next poll tries again.
+      }
+      if (!clock.now().isBefore(deadline)) return null;
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
   }
 
   /// How long the recording actually is.
@@ -726,8 +830,9 @@ class VoiceRecordingController extends ChangeNotifier {
   /// background is not one of them: the recording carries on there.
   ///
   /// Safe to call from several places at once: the second caller awaits the
-  /// first rather than racing it, which matters because a window close and an
-  /// app exit can both fire.
+  /// first and gets the same answer, which matters because a window close and
+  /// an app exit can both fire. [stop] clears the session before the file is
+  /// read, so a close in that stretch must not clear [leftUnread].
   ///
   /// With [discardSilent], a recording from a microphone that never gave a
   /// sound is thrown away, and this resolves to true, so the person who
@@ -735,9 +840,17 @@ class VoiceRecordingController extends ChangeNotifier {
   /// it, because only then is someone there to tell. Every other ending keeps
   /// what was recorded, as it always has: a recording is never lost on a
   /// guess about the room it was made in.
+  ///
+  /// A recording that could not be read is not that case. This still resolves
+  /// to false, and [leftUnread] says the note was not saved.
   Future<bool> finishRecordingAndFlush({bool discardSilent = false}) {
-    if (_session == null) return Future.value(false);
-    return _finishing ??= _finish(
+    final running = _finishing;
+    if (running != null) return running;
+    if (_session == null) {
+      _leftUnread = false;
+      return Future.value(false);
+    }
+    return _finishing = _finish(
       discardSilent,
     ).whenComplete(() => _finishing = null);
   }

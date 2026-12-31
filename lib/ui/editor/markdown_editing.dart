@@ -1471,8 +1471,9 @@ String _escaped(String marker) {
 ///   typed there does the same: `- ` on the empty item Return left keeps it
 ///   one bullet at its own depth, and `1. ` makes it a numbered one.
 /// * `+ ` under a line the calculator answers adds to it rather than making a
-///   bullet: it is written `\+ `, which shows as the plus. [answered] says
-///   which lines those are, and Backspace or Undo takes the space back.
+///   bullet: it is written `\+ `, which shows as the plus. The same inside a
+///   list item, so the item keeps its plus. [answered] says which lines those
+///   are, and Backspace or Undo takes the space back.
 /// * Return at the end of a code fence the writer has just typed writes the
 ///   closing fence too, with the caret between, so the rest of the note does
 ///   not turn into code.
@@ -1581,8 +1582,7 @@ TextEditingValue? _markerTyped(
   final marker = item?[2] ?? _shortcutMarker.firstMatch(line)?[1];
   if (marker == null) return null;
   final markerStart = caret - marker.length;
-  if (item == null &&
-      marker == '+' &&
+  if (marker == '+' &&
       lineStart > 0 &&
       answered != null &&
       answered('\n'.allMatches(old.substring(0, lineStart)).length - 1)) {

@@ -16,6 +16,29 @@ import 'package:kapy_notes/audio/voice_recorder.dart';
 import 'package:kapy_notes/audio/voice_recording_controller.dart';
 import 'package:kapy_notes/core/platform.dart';
 
+/// A closed MPEG-4 file whose `mvhd` says [durationMs].
+///
+/// `0xFFFFFFFF` is the unread duration a writer leaves when it never filled
+/// the header in, which [mp4DurationMs] treats as unreadable.
+Uint8List _closedFor(int durationMs) {
+  List<int> box(String type, List<int> payload) {
+    final size = ByteData(4)..setUint32(0, 8 + payload.length);
+    return [...size.buffer.asUint8List(), ...type.codeUnits, ...payload];
+  }
+
+  final mvhd = ByteData(20);
+  mvhd.setUint32(12, 1000);
+  mvhd.setUint32(16, durationMs);
+  return Uint8List.fromList([
+    ...box('ftyp', List.filled(8, 0)),
+    ...box('mdat', List.filled(16, 7)),
+    ...box('moov', box('mvhd', mvhd.buffer.asUint8List())),
+  ]);
+}
+
+/// A closed MPEG-4 file whose `mvhd` duration was never written.
+Uint8List _closedUnreadable() => _closedFor(0xFFFFFFFF);
+
 /// A backend with no microphone in it.
 ///
 /// Writes real bytes to the real path it is given, because the controller
@@ -183,6 +206,9 @@ void main() {
     controller = VoiceRecordingController(
       recorder: recorder,
       tempDirectory: temp,
+      // A file that is already closed is read at once. This only bounds the
+      // tests where it never becomes readable.
+      fileReadyLimit: const Duration(milliseconds: 400),
     );
   });
 
@@ -219,6 +245,247 @@ void main() {
     final result = await controller.stop();
     expect(result, isNull);
     expect(await File(recorder.startedAt!).exists(), isFalse);
+  });
+
+  group('a file that is not ready when Stop returns (KAP-1114)', () {
+    final tone = File('test/fixtures/tone_5s.m4a').readAsBytesSync();
+
+    File markerOf(String audioPath) =>
+        File(audioPath.replaceFirst(RegExp(r'\.m4a$'), '.json'));
+
+    /// Replaces the file [after] Stop has already been asked, as the Mac
+    /// recorder does when it returns the path before the file is closed.
+    void finishLate(String path, List<int> bytes) {
+      unawaited(
+        Future<void>.delayed(const Duration(milliseconds: 40), () {
+          File(path).writeAsBytesSync(bytes);
+        }),
+      );
+    }
+
+    test('a file that appears after Stop is kept', () async {
+      await controller.start(noteId: 'n1');
+      // Past a second, so this is a recording worth keeping. A mis-tap does
+      // not wait for a file that is still being closed.
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      final path = recorder.startedAt!;
+      await File(path).delete();
+      finishLate(path, tone);
+
+      final result = await controller.stop();
+
+      expect(result, isNotNull);
+      expect(result!.duration.inMilliseconds, closeTo(5000, 200));
+      expect(markerOf(path).existsSync(), isFalse);
+      expect(controller.leftUnread, isFalse);
+    });
+
+    test('a file that is empty at first is kept once it has bytes', () async {
+      await controller.start(noteId: 'n1');
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      final path = recorder.startedAt!;
+      await File(path).writeAsBytes([]);
+      finishLate(path, tone);
+
+      final result = await controller.stop();
+
+      expect(result, isNotNull);
+      expect(result!.duration.inMilliseconds, closeTo(5000, 200));
+      expect(await File(path).exists(), isTrue);
+    });
+
+    test('a length that cannot be read at first is read once it can', () async {
+      await controller.start(noteId: 'n1');
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      final path = recorder.startedAt!;
+      await File(path).writeAsBytes([1, 2, 3, 4, 5]);
+      finishLate(path, tone);
+
+      final result = await controller.stop();
+
+      expect(result, isNotNull);
+      // The timer ran just over a second. Only the finished file says five.
+      expect(result!.duration.inMilliseconds, closeTo(5000, 200));
+    });
+
+    test('a closed file whose length cannot be read is kept at once', () async {
+      // A moov box means the file is closed. Its timing can still be
+      // unreadable, and waiting out the limit will not grow a header that
+      // is already there. The timer's length is what is delivered.
+      final own = FakeVoiceRecorder();
+      final slow = VoiceRecordingController(
+        recorder: own,
+        tempDirectory: temp,
+        fileReadyLimit: const Duration(seconds: 2),
+      );
+      try {
+        await slow.start(noteId: 'n1');
+        own.amplitudes.add(-20);
+        await pumpEventQueue();
+        await Future<void>.delayed(const Duration(milliseconds: 1100));
+        final path = own.startedAt!;
+        final closed = _closedUnreadable();
+        expect(mp4HasMoov(closed), isTrue);
+        expect(mp4DurationMs(closed), isNull);
+        await File(path).writeAsBytes(closed);
+
+        final started = DateTime.now();
+        final result = await slow.stop();
+        final waited = DateTime.now().difference(started);
+
+        expect(result, isNotNull);
+        expect(
+          result!.duration,
+          greaterThanOrEqualTo(VoiceRecordingController.minimumKept),
+        );
+        expect(result.duration, lessThan(const Duration(seconds: 4)));
+        expect(slow.leftUnread, isFalse);
+        expect(markerOf(path).existsSync(), isFalse);
+        expect(File(path).existsSync(), isTrue);
+        expect(waited, lessThan(const Duration(milliseconds: 500)));
+      } finally {
+        slow.dispose();
+      }
+    });
+
+    test('a closed file whose header is under a second is delivered at Stop',
+        () async {
+      // A readable length means the file is closed. Leaving it for the next
+      // open would delete it there, after the person was told it would be
+      // tried again. The header's length is what is delivered.
+      VoiceRecordingResult? delivered;
+      controller.onFinished = (result, noteId) async => delivered = result;
+      await controller.start(noteId: 'n1');
+      recorder.amplitudes.add(-20);
+      await pumpEventQueue();
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      final path = recorder.startedAt!;
+      final closed = _closedFor(500);
+      expect(mp4DurationMs(closed), 500);
+      await File(path).writeAsBytes(closed);
+
+      expect(
+        await controller.finishRecordingAndFlush(discardSilent: true),
+        isFalse,
+      );
+
+      expect(delivered, isNotNull);
+      expect(delivered!.duration, const Duration(milliseconds: 500));
+      expect(controller.leftUnread, isFalse);
+      expect(File(path).existsSync(), isTrue);
+      expect(markerOf(path).existsSync(), isFalse);
+
+      await controller.recoverInterrupted();
+      expect(delivered!.duration, const Duration(milliseconds: 500));
+      expect(File(path).existsSync(), isTrue);
+    });
+
+    test('a mis-tap whose header is under a second is still thrown away',
+        () async {
+      await controller.start(noteId: 'n1');
+      recorder.amplitudes.add(-20);
+      await pumpEventQueue();
+      final path = recorder.startedAt!;
+      await File(path).writeAsBytes(_closedFor(500));
+
+      expect(await controller.stop(), isNull);
+
+      expect(controller.leftUnread, isFalse);
+      expect(File(path).existsSync(), isFalse);
+    });
+
+    test('a second finish during the flush does not say the note was saved',
+        () async {
+      // Stop clears the session before the file is read, and the flush runs
+      // after that. Closing the window in that stretch must wait, not clear
+      // the flag and say the note was saved.
+      final release = Completer<void>();
+      final entered = Completer<void>();
+      controller.onFlush = () {
+        if (!entered.isCompleted) entered.complete();
+        return release.future;
+      };
+      await controller.start(noteId: 'n1');
+      recorder.amplitudes.add(-20);
+      await pumpEventQueue();
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      await File(recorder.startedAt!).writeAsBytes([1, 2, 3, 4, 5]);
+
+      final first = controller.finishRecordingAndFlush(discardSilent: true);
+      await entered.future;
+      expect(controller.leftUnread, isTrue);
+
+      final second = controller.finishRecordingAndFlush();
+      expect(controller.leftUnread, isTrue);
+      expect(identical(second, first), isTrue);
+
+      release.complete();
+      expect(await first, isFalse);
+      expect(await second, isFalse);
+      expect(controller.leftUnread, isTrue);
+    });
+
+    test('a quiet recording nobody discarded is kept when its file is not '
+        'closed', () async {
+      await controller.start(noteId: 'n1');
+      recorder.amplitudes.add(-160);
+      await pumpEventQueue();
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      final path = recorder.startedAt!;
+      await File(path).writeAsBytes([1, 2, 3, 4, 5]);
+
+      expect(await controller.stop(), isNull);
+
+      expect(controller.leftUnread, isTrue);
+      expect(File(path).existsSync(), isTrue);
+      expect(markerOf(path).existsSync(), isTrue);
+    });
+
+    test('a quiet recording the person discarded is still thrown away when '
+        'its file is not closed', () async {
+      await controller.start(noteId: 'n1');
+      recorder.amplitudes.add(-160);
+      await pumpEventQueue();
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      final path = recorder.startedAt!;
+      await File(path).writeAsBytes([1, 2, 3, 4, 5]);
+
+      expect(await controller.stop(discardSilent: true), isNull);
+
+      expect(controller.leftUnread, isFalse);
+      expect(File(path).existsSync(), isFalse);
+      expect(markerOf(path).existsSync(), isFalse);
+    });
+
+    test('a file that never comes is not deleted, and the next launch can '
+        'try again', () async {
+      var delivered = 0;
+      controller.onFinished = (result, noteId) async => delivered++;
+      await controller.start(noteId: 'n1');
+      recorder.amplitudes.add(-20);
+      await pumpEventQueue();
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      final path = recorder.startedAt!;
+      await File(path).delete();
+
+      expect(
+        await controller.finishRecordingAndFlush(discardSilent: true),
+        isFalse,
+      );
+
+      expect(delivered, 0);
+      expect(controller.leftUnread, isTrue);
+      expect(markerOf(path).existsSync(), isTrue);
+      expect(
+        jsonDecode(markerOf(path).readAsStringSync()),
+        {'noteId': 'n1'},
+      );
+
+      File(path).writeAsBytesSync(tone);
+      await controller.recoverInterrupted();
+      expect(delivered, 1);
+      expect(markerOf(path).existsSync(), isFalse);
+    });
   });
 
   test('cancel deletes the file and keeps nothing', () async {
@@ -299,6 +566,40 @@ void main() {
       expect(delivered, 0);
       expect(await File(path).exists(), isFalse);
       expect(controller.session, isNull);
+    });
+
+    test('a silent Stop answers without a file, inside a second', () async {
+      // The menu bar's recorder fake writes no file. A person who pressed
+      // Stop on a silent microphone must not wait out the file limit.
+      final own = FakeVoiceRecorder(writesFile: false);
+      final slow = VoiceRecordingController(
+        recorder: own,
+        tempDirectory: temp,
+        fileReadyLimit: const Duration(seconds: 5),
+      );
+      try {
+        await slow.start(noteId: 'n1');
+        own.amplitudes.add(silence);
+        await pumpEventQueue();
+        await Future<void>.delayed(const Duration(milliseconds: 1100));
+        final path = own.startedAt!;
+        final marker = File(path.replaceFirst(RegExp(r'\.m4a$'), '.json'));
+        expect(marker.existsSync(), isTrue);
+        expect(File(path).existsSync(), isFalse);
+
+        final started = DateTime.now();
+        final answered = await slow.finishRecordingAndFlush(
+          discardSilent: true,
+        );
+        final waited = DateTime.now().difference(started);
+
+        expect(answered, isTrue);
+        expect(slow.leftUnread, isFalse);
+        expect(marker.existsSync(), isFalse);
+        expect(waited, lessThan(const Duration(seconds: 1)));
+      } finally {
+        slow.dispose();
+      }
     });
 
     test('nor is one whose only noise is a step or two of dither', () async {
@@ -611,6 +912,8 @@ void main() {
         final controller = VoiceRecordingController(
           recorder: recorder,
           tempDirectory: temp,
+          // No file is written here, and a real wait cannot run on this clock.
+          fileReadyLimit: Duration.zero,
         );
         controller.start(noteId: 'n1');
         async.flushMicrotasks();
@@ -1089,6 +1392,20 @@ void main() {
       }
 
       final tone = File('test/fixtures/tone_5s.m4a').readAsBytesSync();
+
+      test('delivers a closed file however short its header', () async {
+        // The marker means the recording was worth keeping. A readable
+        // header, however short, is a closed file, and is delivered.
+        final audio = leftBehind('voice-17-18', 'n7', _closedFor(500));
+
+        await controller.recoverInterrupted();
+
+        expect(delivered.keys, ['n7']);
+        expect(delivered['n7']!.duration, const Duration(milliseconds: 500));
+        expect(audio.existsSync(), isTrue);
+        expect(markerOf(audio.path).existsSync(), isFalse);
+        expect(flushes, 1);
+      });
 
       test('delivers what the last run never finished', () async {
         final audio = leftBehind('voice-1-2', 'n7', tone);

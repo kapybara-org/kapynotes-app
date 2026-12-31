@@ -765,8 +765,8 @@ void main() {
         // The other bullets, under an amount too.
         (above, '- 500', '- 500'),
         (above, '* 12', '* 12'),
-        // Inside an item, a plus is still the item's own marker.
-        ('$above- ', '+ milk', 'milk'),
+        // Inside an item that nothing above answers, a plus is still its marker.
+        ('T\nGroceries\n- ', '+ milk', 'milk'),
       ]) {
         await openAtEnd(tester, body);
 
@@ -781,6 +781,18 @@ void main() {
           reason: '$body$typed',
         );
       }
+    });
+
+    testWidgets('keeps a plus typed inside an item under an answer', (
+      tester,
+    ) async {
+      await openAtEnd(tester, 'T\n- Coffee: 20\n- ');
+
+      await typeKeys(tester, '+ 50');
+      await tester.pumpAndSettle();
+
+      expect(controllerOf(tester).text, 'T\n- Coffee: 20\n- \\+ 50');
+      expect(chipWithText('70'), findsOneWidget);
     });
 
     testWidgets('makes a bullet while the answers are hidden', (tester) async {

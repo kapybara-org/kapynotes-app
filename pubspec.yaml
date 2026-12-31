@@ -1,7 +1,7 @@
 name: kapy_notes
 description: "Notes where every line is a live calculator."
 publish_to: 'none'
-version: 1.43.0+122
+version: 1.43.1+123
 
 environment:
   sdk: ^3.10.0
@@ -260,6 +260,11 @@ dependency_overrides:
   # packages/hotkey_manager_linux/README.md.
   hotkey_manager_linux:
     path: packages/hotkey_manager_linux
+  # The published macOS recorder returns the path before the file is finished,
+  # so a Stop can delete a voice note that had sound. This copy waits for the
+  # file. See packages/record_macos/README.md.
+  record_macos:
+    path: packages/record_macos
 
 dev_dependencies:
   # Virtual timers, so the thirty-minute recording cap can be tested in a

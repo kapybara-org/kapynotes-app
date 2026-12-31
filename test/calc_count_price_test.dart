@@ -543,6 +543,10 @@ const charges = <Note>[
     was: ['1,200', '300', null, null, '1,500'],
   ),
   Note(
+    'Rent 1200\nFood 300\nSubtotal Rent + Food\nTax 10% of Subtotal',
+    ['1,200', '300', '1,500', '150', '1,650'],
+  ),
+  Note(
     'Rent: 1200\nFood: 300\nSubtotal: Rent + Food\nTax 10% of Subtotal',
     ['1,200', '300', '1,500', '150', '1,650'],
     was: ['1,200', '300', '1,500', '150', '1,500'],
@@ -741,6 +745,18 @@ const plainNames = <Note>[
     ['1,200', '1,300', '1,301', '2,500'],
     was: ['1,200', '1,300', null, '2,500'],
   ),
+  Note('Rent 1200\nFood 300\nPay the Rent + Food', [
+    '1,200',
+    '300',
+    null,
+    '1,500',
+  ]),
+  Note('Rent 1200\nFood 300\nbought Rent and Food', [
+    '1,200',
+    '300',
+    null,
+    '1,500',
+  ]),
   Note('Rent 1200\nFood 300\nRent + Food is too much', [
     '1,200',
     '300',
