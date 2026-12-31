@@ -6,7 +6,7 @@
 //
 // At the phone's own size, safe areas and keyboard, in light and dark, at 1×
 // and 2× text, with what the page suggests and with typing, it checks that
-// nothing overflows, that Chats, View and each suggestion are 44 × 44 pt to a
+// nothing overflows, that Chats, Filter and each suggestion are 44 × 44 pt to a
 // finger, and that a
 // suggestion and a question each close the box with what to ask. Each state
 // is a screenshot in build/screenshots, for a person to look at.
@@ -71,7 +71,7 @@ void main() {
                     body: KapyAskBox(
                       kapyAi: ai,
                       suggestions: suggestions,
-                      viewLabel: 'View',
+                      taskFilter: true,
                       matches: (context, field, matches, pick) => ListView(
                         reverse: true,
                         shrinkWrap: true,
@@ -103,7 +103,7 @@ void main() {
           if (!typing) {
             final targets = [
               find.byKey(const ValueKey('kapy-ask-chats')),
-              find.byKey(const ValueKey('kapy-ask-view')),
+              find.byKey(const ValueKey('kapy-ask-task-filter')),
               for (final suggestion in suggestions)
                 find.byKey(ValueKey('kapy-ask-suggestion-${suggestion.text}')),
             ];

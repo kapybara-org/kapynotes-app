@@ -3880,7 +3880,7 @@ void main() {
     });
 
     testWidgets('Drawings has no search well: the box finds a drawing by its '
-        'name and opens it, and its View opens the filters', (tester) async {
+        'name and opens it without filter controls', (tester) async {
       final drawing = notes.create(drawing: true);
       notes.updateDrawing(drawing.id, NoteDrawing.empty, title: 'Sintra map');
       await pumpPhone(tester, folders: FolderStore(store));
@@ -3888,13 +3888,16 @@ void main() {
       await tap(tester, find.byKey(const ValueKey('sidebar-place-drawings')));
       expect(find.byType(SidebarSearchField), findsNothing);
       expect(bar, findsOneWidget);
+      await tester.drag(find.text('Sintra map').first, const Offset(0, 140));
+      await tester.pumpAndSettle();
+      await tap(tester, find.byKey(const ValueKey('sidebar-notes-filter')));
+      expect(find.text('All drawings'), findsWidgets);
+      expect(find.text('Media'), findsNothing);
+      await tap(tester, find.byKey(const ValueKey('notes-filter-done')));
 
       await tap(tester, bar);
-      await tap(tester, find.byKey(const ValueKey('kapy-ask-view')));
-      expect(box, findsNothing);
-      expect(find.byKey(const ValueKey('phone-filter-row')), findsOneWidget);
-
-      await tap(tester, bar);
+      expect(find.text('View'), findsNothing);
+      expect(find.text('Filter'), findsNothing);
       await tester.enterText(field, 'sintra');
       await tester.pumpAndSettle();
       final row = find.descendant(

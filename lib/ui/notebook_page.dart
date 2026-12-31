@@ -17,6 +17,7 @@ import 'notebook_cover.dart';
 import 'notebook_tree.dart' show NoteFileDrop, NotebookRowMenu, notebookCounts;
 import 'notes_grouping.dart' show NoteGroup;
 import 'notes_list.dart' show NotesFilterChip, NotesGroupHeading;
+import 'phone_note_filters.dart';
 import 'tonal_button.dart';
 
 /// What the pages about notebooks share: the 680 column, as wide as a
@@ -190,6 +191,7 @@ class NotebookPage extends StatelessWidget {
     required this.notes,
     required this.filterChip,
     required this.view,
+    this.pullFilters,
     required this.group,
     required this.noteTile,
     required this.onOpen,
@@ -220,6 +222,7 @@ class NotebookPage extends StatelessWidget {
 
   /// The notes list's View menu.
   final Widget view;
+  final Widget? pullFilters;
 
   /// [notes] under the notes list's headings, with [context] the page's
   /// own, where the notes' tags are known.
@@ -430,7 +433,7 @@ class NotebookPage extends StatelessWidget {
         '${inside.length == 1 ? '1 notebook' : '${inside.length} notebooks'} '
             'inside',
     ].join(' · ');
-    return NotebookPageLayout.column(
+    final list = NotebookPageLayout.column(
       key: const ValueKey('notebook-page'),
       pathFirst: true,
       rows: [
@@ -532,6 +535,23 @@ class NotebookPage extends StatelessWidget {
         },
       ),
     );
+    final controls = pullFilters;
+    if (controls == null) return list;
+    return PhoneNoteFilters(
+      titleButton: false,
+      builder: (filters) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          filters.reveal(controls),
+          if (filterChip case final chip?)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpace.s24),
+              child: chip,
+            ),
+          Expanded(child: list),
+        ],
+      ),
+    );
   }
 
   /// What a row says of each notebook inside [folderId], at any depth: its
@@ -596,6 +616,7 @@ class NotebookPage extends StatelessWidget {
     final nameWidth = name.width.ceilToDouble();
     name.dispose();
     final full = TonalButton.widthOf(context, 'Add notes');
+    final filterChip = pullFilters == null ? this.filterChip : null;
     final controlsLeast =
         _viewWidth +
         (filterChip == null ? 0 : AppSpace.s8 + NotesFilterChip.least);

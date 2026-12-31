@@ -2127,13 +2127,14 @@ class PhoneFilteredChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final notes = list == 'notes';
     return Container(
       key: ValueKey('$list-filter-chip'),
-      height: 32,
+      height: notes ? null : 32,
       decoration: BoxDecoration(
         color: palette.tonalBackground,
         border: Border.all(color: palette.tonalKeyBackground),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(999),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -2148,17 +2149,24 @@ class PhoneFilteredChip extends StatelessWidget {
                 key: ValueKey('$list-filter-chip-open'),
                 behavior: HitTestBehavior.opaque,
                 onTap: onOpen,
-                child: Padding(
+                child: Container(
+                  constraints: notes
+                      ? const BoxConstraints(minHeight: 44)
+                      : null,
                   padding: const EdgeInsets.only(left: 12, right: 4),
-                  child: Text(
-                    'Filtered: $label',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: uiStyle(
-                      AppTypeScale.small,
-                      16,
-                      FontWeight.w400,
-                      palette.tonalForeground,
+                  child: Center(
+                    widthFactor: 1,
+                    heightFactor: 1,
+                    child: Text(
+                      'Filtered: $label',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: uiStyle(
+                        AppTypeScale.small,
+                        16,
+                        FontWeight.w400,
+                        palette.tonalForeground,
+                      ),
                     ),
                   ),
                 ),
@@ -2175,8 +2183,8 @@ class PhoneFilteredChip extends StatelessWidget {
               behavior: HitTestBehavior.opaque,
               onTap: onClear,
               child: SizedBox(
-                width: 32,
-                height: 32,
+                width: notes ? 44 : 32,
+                height: notes ? 44 : 32,
                 child: Center(
                   child: KapyIcon(
                     KapyIcons.closeRounded,
@@ -2440,15 +2448,19 @@ class _NotesFilterState extends State<_NotesFilter> {
       pageBuilder: (context, _, _) {
         final screen = MediaQuery.sizeOf(context);
         final top = origin.dy + button.size.height + 4;
+        final width = math.min(
+          screen.width - 24,
+          _FilterPopover.largeText(context) ? 380.0 : 262.0,
+        );
         return Stack(
           children: [
             Positioned(
               left: math.max(
                 12,
-                math.min(origin.dx, screen.width - _FilterPopover.width - 12),
+                math.min(origin.dx, screen.width - width - 12),
               ),
               top: top,
-              width: _FilterPopover.width,
+              width: width,
               child: ConstrainedBox(
                 constraints: BoxConstraints(
                   maxHeight: math.max(
@@ -2474,7 +2486,6 @@ class _NotesFilterState extends State<_NotesFilter> {
                   grouping: widget.grouping,
                   onGroupingChanged: widget.onGroupingChanged,
                   shelf: shelf,
-                  title: widget.phone ? 'View' : 'Filter',
                 ),
               ),
             ),
@@ -2510,46 +2521,14 @@ class _NotesFilterState extends State<_NotesFilter> {
     if (ticked != null) widget.onMediaChanged!(ticked);
   }
 
-  /// What a phone's pill says: one narrowed group names itself ("Archive",
-  /// "Voice, Image", "● Work"); combined, each gives its first choice and
-  /// how many more ("Archive · Voice +1 · Work +2"). The dot is the first
-  /// tag's, while tags alone narrow.
-  ({String text, Tag? dot}) _label() {
-    final show = widget.show == NotesShow.all ? null : widget.show.label;
-    final kinds = [
-      for (final media in NoteMedia.values)
-        if (widget.media?.contains(media) ?? false) media.label,
-    ];
-    final tags = widget.tags ?? const TagFilter();
-    final ticked = [
-      for (final entry in TagShelf.maybeOf(context)?.listed() ?? <TagEntry>[])
-        if (tags.ids.contains(entry.tag.id)) entry.tag,
-    ];
-    final groups = [
-      if (show != null) [show],
-      if (widget.media != null && kinds.length < NoteMedia.values.length) kinds,
-      if (tags.narrowed)
-        [for (final tag in ticked) tag.name.v, if (tags.none) 'No tag'],
-    ];
-    if (groups.isEmpty) return (text: widget.everything, dot: null);
-    if (groups.length == 1) {
-      final tagsAlone = tags.narrowed;
-      return (
-        text: groups.single.join(', '),
-        dot: tagsAlone ? ticked.firstOrNull : null,
-      );
-    }
-    String part(List<String> group) =>
-        group.length == 1 ? group.first : '${group.first} +${group.length - 1}';
-    return (text: groups.map(part).join(' · '), dot: null);
-  }
-
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     if (widget.phone) {
       final pill = TextRole.body.inColor(palette.paperColor, touch: true);
-      final (:text, :dot) = _label();
+      final text = widget.show == NotesShow.all
+          ? widget.everything
+          : widget.show.label;
       return Semantics(
         button: true,
         label: 'Notes filter, $text',
@@ -2576,10 +2555,6 @@ class _NotesFilterState extends State<_NotesFilter> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (dot != null) ...[
-                      TagDot(tagColourOf(dot.colour.v), size: 8),
-                      const SizedBox(width: 6),
-                    ],
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 200),
                       child: Text(
@@ -3640,14 +3615,10 @@ class _FilterPopover extends StatefulWidget {
     required this.grouping,
     required this.onGroupingChanged,
     required this.shelf,
-    required this.title,
   });
 
-  static const double width = 262;
-
-  /// "View" on a phone, as the ask box's button that opens it says; else
-  /// "Filter".
-  final String title;
+  static bool largeText(BuildContext context) =>
+      MediaQuery.textScalerOf(context).scale(16) > 20;
 
   final NotesShow show;
   final bool offersShow;
@@ -3735,7 +3706,7 @@ class _FilterPopoverState extends State<_FilterPopover> {
         onTap: onTap,
         behavior: HitTestBehavior.opaque,
         child: Container(
-          height: 46,
+          constraints: const BoxConstraints(minHeight: 46),
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
             color: chosen ? palette.separator : null,
@@ -3816,7 +3787,7 @@ class _FilterPopoverState extends State<_FilterPopover> {
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: Container(
-        height: 36,
+        constraints: const BoxConstraints(minHeight: 36),
         padding: const EdgeInsets.symmetric(horizontal: 14),
         decoration: BoxDecoration(
           color: on ? palette.menuHighlight : null,
@@ -3965,7 +3936,7 @@ class _FilterPopoverState extends State<_FilterPopover> {
         onTap: () => _setTags(filter.copyWith(all: all)),
         behavior: HitTestBehavior.opaque,
         child: Container(
-          height: 32,
+          constraints: const BoxConstraints(minHeight: 32),
           padding: const EdgeInsets.symmetric(horizontal: 16),
           alignment: Alignment.center,
           decoration: BoxDecoration(
@@ -4013,8 +3984,10 @@ class _FilterPopoverState extends State<_FilterPopover> {
         if (filter.ticked >= 2)
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
-            child: Row(
+            child: Wrap(
               spacing: 12,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 _quiet('Match'),
                 Container(
@@ -4079,6 +4052,7 @@ class _FilterPopoverState extends State<_FilterPopover> {
       palette.accentText,
     );
     final pointer = AppPlatform.hasPointer;
+    final large = _FilterPopover.largeText(context);
     final corners = BorderRadius.circular(pointer ? AppRadii.menu : 14);
     final popover = Material(
       key: const ValueKey('notes-filter-popover'),
@@ -4099,7 +4073,7 @@ class _FilterPopoverState extends State<_FilterPopover> {
             child: Stack(
               alignment: Alignment.center,
               children: [
-                Text(_tagsPage ? 'Tags' : widget.title, style: title),
+                Text(_tagsPage ? 'Tags' : 'Filter', style: title),
                 if (_tagsPage)
                   Align(
                     alignment: Alignment.centerLeft,
@@ -4107,7 +4081,8 @@ class _FilterPopoverState extends State<_FilterPopover> {
                       key: const ValueKey('notes-filter-back'),
                       onTap: () => setState(() => _tagsPage = false),
                       behavior: HitTestBehavior.opaque,
-                      child: Padding(
+                      child: Container(
+                        height: 48,
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -4115,19 +4090,21 @@ class _FilterPopoverState extends State<_FilterPopover> {
                           children: [
                             KapyIcon(
                               KapyIcons.arrowBackRounded,
-                              size: 14,
+                              size: large ? 20 : 14,
                               color: palette.textSecondary,
+                              semanticLabel: large ? 'Back to Filter' : null,
                             ),
-                            Text(
-                              'Filter',
-                              style: link.copyWith(
-                                color: palette.textSecondary,
-                                fontWeight: AppWeight.font(AppWeight.regular),
-                                fontVariations: AppWeight.wght(
-                                  AppWeight.regular,
+                            if (!large)
+                              Text(
+                                'Filter',
+                                style: link.copyWith(
+                                  color: palette.textSecondary,
+                                  fontWeight: AppWeight.font(AppWeight.regular),
+                                  fontVariations: AppWeight.wght(
+                                    AppWeight.regular,
+                                  ),
                                 ),
                               ),
-                            ),
                           ],
                         ),
                       ),
@@ -4141,7 +4118,10 @@ class _FilterPopoverState extends State<_FilterPopover> {
                     behavior: HitTestBehavior.opaque,
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Text('Done', style: link),
+                      child: Center(
+                        widthFactor: 1,
+                        child: Text('Done', style: link),
+                      ),
                     ),
                   ),
                 ),

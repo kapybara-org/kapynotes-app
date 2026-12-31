@@ -5,6 +5,7 @@ import '../core/theme.dart';
 import '../data/writing_streak.dart';
 import '../sync/auth_api.dart';
 import 'notebooks_sidebar.dart' show SidebarMenuButton;
+import 'phone_note_filters.dart';
 import 'spaces_rail.dart' show AccountAvatar, StreakMark;
 
 /// Which of a phone's headers is on screen: Notes' tab or Tasks'.
@@ -129,13 +130,15 @@ class PhoneHomeHeader extends StatelessWidget {
               : SidebarMenuButton(onPressed: onMenu, dot: menuDot),
           // The title shrinks only past the count, at the largest text on
           // the narrowest phone.
-          title: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: _Title(
-              key: ValueKey('home-title-${heading.name}'),
-              label: _label,
-              count: counts ? _count : null,
+          title: PhoneFilterTitle(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: _Title(
+                key: ValueKey('home-title-${heading.name}'),
+                label: _label,
+                count: counts ? _count : null,
+              ),
             ),
           ),
           trailing: [

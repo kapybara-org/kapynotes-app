@@ -55,6 +55,7 @@ import 'notebook_actions.dart' show NotebookNameField, phonePinsShown;
 import 'notebook_cover.dart' show lookOf;
 import 'notebooks_sidebar.dart' show NotebooksSidebar, SidebarMenuButton;
 import 'phone_home_header.dart' show PhoneTitleBar;
+import 'phone_note_filters.dart';
 import 'recaps/recap_rail.dart';
 import 'regular_width.dart';
 import 'safety_dialogs.dart';
@@ -235,9 +236,7 @@ class Sidebar extends StatelessWidget {
     this.phoneTiles,
     this.notice,
     this.folderBelow,
-    this.filtersOpen = true,
     this.filtersActive = false,
-    this.onFiltersToggled,
     this.controls,
     this.filterChip,
     this.waitingLine,
@@ -457,13 +456,11 @@ class Sidebar extends StatelessWidget {
   /// Folders tab shows under it: see [FoldersTab.below].
   final ({Folder? folder, List<Note> notes})? folderBelow;
 
-  /// A phone's filter row under its search: see [NotesListControls]. Beside
-  /// the rail the View menu's icon is in the [windowBar] instead. Null leaves
-  /// them out, as the compact list does.
+  /// The filter row a touch screen can pull into sight.
   final Widget? controls;
 
   /// What narrows the list, as one chip under the title beside the rail,
-  /// or on a phone's list with no search well, under its title: see
+  /// or above the scrolling list on a phone: see
   /// [NotesFilterChip]. Null while nothing does.
   final Widget? filterChip;
 
@@ -474,24 +471,15 @@ class Sidebar extends StatelessWidget {
   final Widget? waitingLine;
 
   /// Whether a phone's list has its search well. A phone's pages have none:
-  /// the ask bar over the tabs finds and asks (KAP-1000), and the filter row
-  /// opens from it; only the regular layout, which has no such bar, keeps
+  /// the ask bar over the tabs finds and asks (KAP-1000);
+  /// only the regular layout, which has no such bar, keeps
   /// it. Beside the rail there is never one: the bar at the page's foot
   /// finds and asks (KAP-1008).
   final bool searchField;
 
-  /// Whether a phone's filter row is showing. The row is put away by default
-  /// so the list keeps the room, and the button beside the search brings it
-  /// back. Wide layouts always draw it.
-  final bool filtersOpen;
-
   /// Whether a filter narrows the list while the row is put away, so the
   /// button can say so rather than leave a hidden filter a surprise.
   final bool filtersActive;
-
-  /// Puts a phone's filter row away and brings it back. Null on a wide
-  /// layout, where the row is always there and there is no button.
-  final VoidCallback? onFiltersToggled;
 
   /// The list's width, which sets where a desktop's dates go and how many
   /// pinned cards and drawings show before View all.
@@ -563,6 +551,23 @@ class Sidebar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (controls == null) return _build(context, null);
+    return PhoneNoteFilters(
+      key: ValueKey((
+        drawings,
+        tab,
+        pinnedOnly,
+        archiveMode,
+        hiddenMode,
+        trashMode,
+        folderBelow?.folder?.id,
+      )),
+      titleButton: phone && !searchField,
+      builder: (filters) => _build(context, filters),
+    );
+  }
+
+  Widget _build(BuildContext context, PhoneNoteFiltersState? filters) {
     final palette = context.palette;
     final controls = this.controls;
     Widget searchButton(
@@ -617,15 +622,6 @@ class Sidebar extends StatelessWidget {
                       onClear: onClearQuery!,
                       phone: true,
                     ),
-                  if ([?waitingLine, if (!filtersOpen) ?filterChip]
-                      case final under when under.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Wrap(spacing: 8, runSpacing: 8, children: under),
-                      ),
-                    ),
                 ] else
                   SidebarSearchField(
                     onSearch: onSearch,
@@ -635,11 +631,11 @@ class Sidebar extends StatelessWidget {
                         ? 'Search'
                         : searchPlaceholder,
                     trailing: switch ([
-                      if (controls != null && onFiltersToggled != null)
+                      if (controls != null && filters != null)
                         PhoneFiltersButton(
                           key: const ValueKey('phone-filters'),
                           active: filtersActive,
-                          onPressed: onFiltersToggled!,
+                          onPressed: filters.toggle,
                         ),
                       if (folders?.newFolder case final newFolder?
                           when _foldersTab)
@@ -658,39 +654,26 @@ class Sidebar extends StatelessWidget {
                       ),
                     },
                   ),
-                if (waitingLine case final line?
-                    when (searchField || !phone) && !_foldersTab)
-                  Padding(
-                    padding: phone
-                        ? const EdgeInsets.fromLTRB(20, 0, 20, 8)
-                        : const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                    child: Align(alignment: Alignment.centerLeft, child: line),
-                  ),
-                if (filterChip case final chip? when !phone && !_foldersTab)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                    child: Align(alignment: Alignment.centerLeft, child: chip),
-                  ),
-                if (controls != null && phone && !_foldersTab)
-                  if (onFiltersToggled != null)
-                    // A phone keeps the filter row out of the way until the
-                    // button asks for it, and the list slides up to take its
-                    // room while it is put away.
-                    AnimatedSize(
-                      duration: const Duration(milliseconds: 160),
-                      curve: Curves.easeOutCubic,
-                      alignment: Alignment.topCenter,
-                      child: filtersOpen
-                          ? Padding(
-                              padding: const EdgeInsets.only(bottom: 2),
-                              child: controls,
-                            )
-                          : const SizedBox(width: double.infinity),
-                    )
-                  else
+                if (controls != null && filters != null)
+                  filters.reveal(controls),
+                if (phone) ...[
+                  if ([?waitingLine, ?filterChip] case final under
+                      when under.isNotEmpty)
                     Padding(
-                      padding: const EdgeInsets.only(bottom: 2),
-                      child: controls,
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Wrap(spacing: 8, runSpacing: 8, children: under),
+                      ),
+                    ),
+                ] else if (!_foldersTab)
+                  for (final line in [?waitingLine, ?filterChip])
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: line,
+                      ),
                     ),
                 if (notice case final notice? when !_picking) notice,
                 if (_picking ||
@@ -741,7 +724,17 @@ class Sidebar extends StatelessWidget {
                             // A notebook that holds only notebooks shows
                             // their cards, and the one being named.
                             : notes.isEmpty && notebookCards.isEmpty
-                            ? _buildEmpty(context)
+                            ? filters == null
+                                  ? _buildEmpty(context)
+                                  : CustomScrollView(
+                                      primary: true,
+                                      slivers: [
+                                        SliverFillRemaining(
+                                          hasScrollBody: false,
+                                          child: _buildEmpty(context),
+                                        ),
+                                      ],
+                                    )
                             : _sweeps(switch (_timeline) {
                                 final timeline? => ListenableBuilder(
                                   listenable: timeline.folds,
@@ -871,24 +864,14 @@ extension on Sidebar {
       );
     }
     if (onAddNotes case final onAddNotes? when !searching && !filtersActive) {
-      // Scrolls where the keyboard or a large text size leaves it too little
-      // room, so its Add notes is never cut off.
-      return CustomScrollView(
-        primary: false,
-        slivers: [
-          SliverFillRemaining(
-            hasScrollBody: false,
-            child: EmptyState.list(
-              title: 'Nothing in this notebook yet',
-              action: EmptyAction(
-                key: const ValueKey('phone-folder-empty-add'),
-                icon: KapyIcons.noteAddRounded,
-                label: 'Add notes',
-                onPressed: onAddNotes,
-              ),
-            ),
-          ),
-        ],
+      return EmptyState.list(
+        title: 'Nothing in this notebook yet',
+        action: EmptyAction(
+          key: const ValueKey('phone-folder-empty-add'),
+          icon: KapyIcons.noteAddRounded,
+          label: 'Add notes',
+          onPressed: onAddNotes,
+        ),
       );
     }
     if (pinned) return EmptyState.list(title: 'No matching pinned notes');
@@ -6198,6 +6181,7 @@ class PhoneListTitle extends StatelessWidget {
       label: count == null ? title : '$title, $count',
       excludeSemantics: true,
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.baseline,
         textBaseline: TextBaseline.alphabetic,
         children: [
@@ -6225,7 +6209,7 @@ class PhoneListTitle extends StatelessWidget {
         ],
       ),
     );
-    return _bar(palette, heading);
+    return _bar(palette, PhoneFilterTitle(child: heading));
   }
 
   Widget _bar(CalcPalette palette, Widget heading) {

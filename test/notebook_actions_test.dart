@@ -21,7 +21,7 @@ import 'package:kapy_notes/ui/notes_list.dart' show NotesShow;
 import 'package:kapy_notes/ui/sidebar.dart' show PhonePinnedCards;
 import 'package:material_ui/material_ui.dart';
 
-import 'app_test.dart' show MemoryStore, showInFilter;
+import 'app_test.dart' show MemoryStore, openPhoneFilters, showInFilter;
 import 'support/haptics.dart';
 import 'test_fonts.dart';
 
@@ -730,22 +730,20 @@ void main() {
       expect(chip, findsNothing, reason: 'Archive is the page, not a filter');
     });
 
-    testWidgets("in a notebook the box's View opens the filters; a filter "
+    testWidgets("in a notebook the title opens the filters; a filter "
         'shows the Filtered chip under the title, which opens them again, '
         'and its × clears it there', (tester) async {
       await _pump(tester);
       await _openPage(tester, work);
       expect(row, findsNothing);
-      await _tap(tester, bar);
-      await _tap(tester, find.byKey(const ValueKey('kapy-ask-view')));
+      await _tap(tester, find.byKey(const ValueKey('phone-filter-title')));
       expect(box, findsNothing);
       expect(row, findsOneWidget);
       await _tap(tester, find.byKey(const ValueKey('sidebar-notes-filter')));
       await _tap(tester, find.byKey(const ValueKey('media-filter-Voice')));
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      await _tap(tester, bar);
-      await _tap(tester, find.byKey(const ValueKey('kapy-ask-view')));
+      await _tap(tester, find.byKey(const ValueKey('phone-filter-title')));
       expect(row, findsNothing);
       expect(chip, findsOneWidget);
       final title = tester.getRect(
@@ -757,8 +755,7 @@ void main() {
 
       await _tap(tester, find.byKey(const ValueKey('notes-filter-chip-open')));
       expect(row, findsOneWidget);
-      await _tap(tester, bar);
-      await _tap(tester, find.byKey(const ValueKey('kapy-ask-view')));
+      await _tap(tester, find.byKey(const ValueKey('phone-filter-title')));
       await _tap(tester, find.byKey(const ValueKey('notes-filter-chip-clear')));
       expect(chip, findsNothing);
       expect(_page(work), findsOneWidget);
@@ -775,12 +772,12 @@ void main() {
       await showInFilter(tester, NotesShow.archive);
       expect(find.text('Old plans'), findsWidgets);
       expect(chip, findsNothing, reason: 'Archive is the page, not a filter');
+      await openPhoneFilters(tester);
       await _tap(tester, find.byKey(const ValueKey('sidebar-notes-filter')));
       await _tap(tester, find.byKey(const ValueKey('media-filter-Voice')));
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      await _tap(tester, bar);
-      await _tap(tester, find.byKey(const ValueKey('kapy-ask-view')));
+      await _tap(tester, find.byKey(const ValueKey('phone-filter-title')));
       expect(row, findsNothing);
       expect(chip, findsOneWidget);
       expect(

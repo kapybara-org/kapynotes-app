@@ -65,9 +65,9 @@ class KapyAskTalk extends KapyAskOutcome {
   final String? noteId;
 }
 
-/// View on Notes, Filter on Tasks: the page's own filters.
-class KapyAskView extends KapyAskOutcome {
-  const KapyAskView();
+/// Filter on Tasks.
+class KapyAskTaskFilter extends KapyAskOutcome {
+  const KapyAskTaskFilter();
 }
 
 /// A match picked from what typing found, as the page's matches named it,
@@ -901,8 +901,8 @@ typedef KapyAskPeriod = ({RecapPeriod period, String label});
 ///
 /// With [kapyAi] null or off the box only searches: no suggestions, no
 /// Chats, no model or attaching, and return opens the first match. [listen]
-/// starts the mic as it opens. [viewLabel] names the page's filters, View or
-/// Filter, with none where it has none. From a note, [note] is the note open
+/// starts the mic as it opens. [taskFilter] offers Tasks’ filters.
+/// From a note, [note] is the note open
 /// behind it, which nothing tags: a question reads it first when it is about
 /// it, and a change goes to it. From a recap, its [period]: the box asks
 /// about it, and finds nothing until its chip is taken off. [words] are what
@@ -912,7 +912,7 @@ Future<KapyAskOutcome?> showKapyAskBox(
   required KapyAi? kapyAi,
   required KapyAskMatchesBuilder matches,
   List<KapyPageSuggestion> suggestions = const [],
-  String? viewLabel,
+  bool taskFilter = false,
   DictationController? dictation,
   bool listen = false,
   KapyNamedNote? note,
@@ -937,7 +937,7 @@ Future<KapyAskOutcome?> showKapyAskBox(
         kapyAi: kapyAi,
         matches: matches,
         suggestions: suggestions,
-        viewLabel: viewLabel,
+        taskFilter: taskFilter,
         dictation: dictation,
         listen: listen,
         note: note,
@@ -1008,7 +1008,7 @@ class _KapyAskMotion extends InheritedWidget {
   bool updateShouldNotify(_KapyAskMotion old) => old.animation != animation;
 }
 
-/// The box: [suggestions] or what typing finds, View or Filter beside
+/// The box: [suggestions] or what typing finds, Tasks’ Filter beside
 /// Chats, and the field with the attach, the model, the mic and send.
 class KapyAskBox extends StatefulWidget {
   const KapyAskBox({
@@ -1017,7 +1017,7 @@ class KapyAskBox extends StatefulWidget {
     required this.matches,
     required this.onDone,
     this.suggestions = const [],
-    this.viewLabel,
+    this.taskFilter = false,
     this.dictation,
     this.listen = false,
     this.note,
@@ -1038,7 +1038,7 @@ class KapyAskBox extends StatefulWidget {
   /// Talk takes Ask's slot while nothing is typed: this device can talk.
   final bool talks;
   final List<KapyPageSuggestion> suggestions;
-  final String? viewLabel;
+  final bool taskFilter;
   final DictationController? dictation;
   final bool listen;
 
@@ -1284,7 +1284,7 @@ class _KapyAskBoxState extends State<KapyAskBox> {
     );
   }
 
-  /// Above the field: before typing, Chats and View with what the page
+  /// Above the field: before typing, Chats with what the page
   /// suggests; typing, the matches with Ask last. The model picker or the
   /// quick options for attached files, while they are up, in their place.
   Widget _above(CalcPalette palette, KapyAi? ai) {
@@ -1365,7 +1365,6 @@ class _KapyAskBoxState extends State<KapyAskBox> {
         ai == null || (_cloudOffline(ai) && _deviceModel(ai) == null)
         ? const <KapyPageSuggestion>[]
         : widget.suggestions;
-    final view = widget.viewLabel;
     final chips = [
       if (ai != null)
         _Chip(
@@ -1374,12 +1373,12 @@ class _KapyAskBoxState extends State<KapyAskBox> {
           label: 'Chats',
           onPressed: () => _close(const KapyAskChats()),
         ),
-      if (view != null)
+      if (widget.taskFilter)
         _Chip(
-          key: const ValueKey('kapy-ask-view'),
+          key: const ValueKey('kapy-ask-task-filter'),
           icon: KapyIcons.slidersRounded,
-          label: view,
-          onPressed: () => _close(const KapyAskView()),
+          label: 'Filter',
+          onPressed: () => _close(const KapyAskTaskFilter()),
         ),
     ];
     return Column(
@@ -1718,7 +1717,7 @@ class _PeriodChip extends StatelessWidget {
   }
 }
 
-/// Chats, View or Filter, over the box's left edge.
+/// Chats or Filter, over the box's left edge.
 class _Chip extends StatelessWidget {
   const _Chip({
     super.key,
