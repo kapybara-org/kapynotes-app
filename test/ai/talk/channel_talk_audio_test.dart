@@ -73,27 +73,26 @@ void main() {
     ]);
   });
 
-  test('Android shows a talk from the moment its sound starts; the iPhone '
-      'once the server is ready', () async {
-    final states = <Object?>[];
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'showOutside') {
-        states.add((call.arguments as Map)['state']);
+  test(
+    'Android and iPhone show a talk from the moment its sound starts',
+    () async {
+      final states = <Object?>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'showOutside') {
+          states.add((call.arguments as Map)['state']);
+        }
+        return null;
+      });
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        states.clear();
+        final audio = ChannelTalkAudio(showsOutside: true);
+        audio.showOutside(TalkOutside.starting, began: DateTime(2026, 12, 28));
+        audio.showOutside(TalkOutside.listening, began: DateTime(2026, 12, 28));
+        await pumpEventQueue();
+        expect(states, ['starting', 'listening'], reason: '$platform');
       }
-      return null;
-    });
-    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
-    for (final (platform, shown) in [
-      (TargetPlatform.android, ['starting', 'listening']),
-      (TargetPlatform.iOS, ['listening']),
-    ]) {
-      AppPlatform.debugTargetPlatformOverride = platform;
-      states.clear();
-      final audio = ChannelTalkAudio(showsOutside: true);
-      audio.showOutside(TalkOutside.starting, began: DateTime(2026, 12, 28));
-      audio.showOutside(TalkOutside.listening, began: DateTime(2026, 12, 28));
-      await pumpEventQueue();
-      expect(states, shown, reason: '$platform');
-    }
-  });
+    },
+  );
 }
