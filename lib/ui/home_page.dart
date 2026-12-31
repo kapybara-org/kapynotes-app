@@ -9171,6 +9171,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       tasks: _taskController?.read(),
       meetings: _foundMeetings(),
       folders: widget.folders?.tree,
+      canMakeNotebook: _canMakeNotebook,
       showHidden: _hiddenReachable,
       hiddenUnlocked: _hiddenMode,
       askKapyAi: _kapyAiOn,
@@ -9229,6 +9230,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     hiddenNotes: widget.hiddenNotesGate,
   );
 
+  /// Whether a typed name can become a notebook, the same check Move uses.
+  /// Null where there are no notebooks, so Quick find offers nothing.
+  bool Function(String name)? get _canMakeNotebook {
+    final folders = widget.folders;
+    if (folders == null) return null;
+    return (name) => folders.checkCreate(name) == null;
+  }
+
   /// Carries out what ⌘K, or the ask bar's box, chose.
   void _doCommandChoice(CommandChoice choice) {
     _dismissListOverlay();
@@ -9267,6 +9276,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       case OpenFolderChoice(:final folderId):
         _showNotes(NotesShow.all);
         _openFolder(folderId, behind: false);
+      case NewNotebookChoice(:final name):
+        final made = widget.folders?.create(name);
+        if (made != null) _doCommandChoice(OpenFolderChoice(made.id));
       case MoveToFolderChoice(:final note):
         final window = MediaQuery.sizeOf(context);
         unawaited(
@@ -13298,6 +13310,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       tasks: _taskController?.read(),
       meetings: _foundMeetings(),
       folders: widget.folders?.tree,
+      canMakeNotebook: _canMakeNotebook,
       showHidden: _hiddenReachable,
       hiddenUnlocked: _hiddenMode,
       askKapyAi: _kapyAiOn,

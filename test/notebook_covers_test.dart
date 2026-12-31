@@ -1,4 +1,5 @@
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -12,6 +13,7 @@ import 'package:kapy_notes/ui/notebook_page.dart';
 import 'package:kapy_notes/ui/sidebar.dart' show NoteRow;
 import 'package:material_ui/material_ui.dart';
 
+import 'calendar/calendar_fakes.dart';
 import 'golden_test.dart';
 import 'test_fonts.dart';
 
@@ -771,5 +773,78 @@ void main() {
       );
       expect(find.byType(NotebookPage), findsNothing);
     });
+  });
+
+  testWidgets('a cover name takes two lines, and a tooltip only when two '
+      'lines still cut it (KAP-1115)', (tester) async {
+    const sample = 'Sample notebook long name';
+    const huge =
+        'A notebook whose name still will not fit two short cover lines';
+    final folders = FolderStore(MemoryLocalStore());
+    addTearDown(folders.dispose);
+    final named = folders.create(sample)!;
+    final cut = folders.create(huge)!;
+    final work = folders.create('Work')!;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.light(),
+        home: Scaffold(
+          body: NotebooksRootPage(
+            tree: folders.tree,
+            notes: const [],
+            onOpen: (_, {required bool behind}) {},
+            onMenu: (_, _, _) {},
+            onNewTop: () {},
+            onFile: (_, _) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final title = tester.widget<Text>(
+      find.byKey(const ValueKey('notebook-page-title')),
+    );
+    expect(title.data, 'Notebooks');
+    expect(title.maxLines, isNull);
+
+    Text nameOf(String id, String name) => tester.widget<Text>(
+      find.descendant(
+        of: find.byKey(ValueKey('notebook-cover-$id')),
+        matching: find.text(name),
+      ),
+    );
+
+    for (final (id, name) in [(named.id, sample), (cut.id, huge)]) {
+      final text = nameOf(id, name);
+      expect(text.maxLines, 2);
+      expect(text.overflow, TextOverflow.ellipsis);
+    }
+    expect(nameOf(work.id, 'Work').maxLines, 2);
+    expect(find.byTooltip('Work'), findsNothing);
+    expect(find.byTooltip(huge), findsOneWidget);
+
+    final sampleText = tester.renderObject<RenderParagraph>(
+      find.descendant(
+        of: find.byKey(ValueKey('notebook-cover-${named.id}')),
+        matching: find.text(sample),
+      ),
+    );
+    expect(
+      find.byTooltip(sample),
+      sampleText.didExceedMaxLines ? findsOneWidget : findsNothing,
+      reason: 'the full name, only when two lines still cut it',
+    );
+
+    final cover = find.byKey(ValueKey('notebook-cover-${cut.id}'));
+    final name = tester.getRect(
+      find.descendant(of: cover, matching: find.text(huge)),
+    );
+    final count = tester.getRect(
+      find.descendant(of: cover, matching: find.text('0')),
+    );
+    expect(name.height, greaterThan(count.height + 4));
+    expect(count.top, moreOrLessEquals(name.top, epsilon: 2));
+    expect(tester.takeException(), isNull);
   });
 }
