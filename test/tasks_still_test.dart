@@ -4,8 +4,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/core/window_chrome.dart';
-import 'package:kapy_notes/ui/kapy_ai/kapy_ask_bar.dart' show KapyBarEdge;
-import 'package:kapy_notes/ui/side_panel.dart' show RightCut;
 import 'package:material_ui/material_ui.dart';
 
 import 'golden_test.dart' show pumpForGolden, goldenNotes;
@@ -129,13 +127,26 @@ void main() {
           );
           expect(_pair, findsOneWidget);
           final before = places(tester);
+          void expectLeft(String when) {
+            if (_taken()) return;
+            final now = places(tester);
+            for (final words in before.keys) {
+              expect(
+                now[words]!.left,
+                closeTo(before[words]!.left, 0.5),
+                reason: '$words $when',
+              );
+            }
+          }
+
           await tester.tap(find.text('Water the plants').first);
           await tester.pump();
           expect(_panel, findsOneWidget, reason: 'a click opens it at once');
-          // Where the pane takes the page, the tasks wait under it.
-          if (!_taken()) expect(places(tester), before);
+          // Where the pane takes the page, the tasks wait under it. Where
+          // the panel pushes the list, only its right end comes in.
+          expectLeft('as it opens');
           await tester.pumpAndSettle();
-          if (!_taken()) expect(places(tester), before);
+          expectLeft('once open');
 
           // Past a double-click's time, so the click is a click of its own.
           await tester.pump(kDoubleTapTimeout);
@@ -152,7 +163,7 @@ void main() {
           await tester.tap(find.text('Call the bank').first);
           await tester.pumpAndSettle();
           expect(_panel, findsOneWidget);
-          if (!_taken()) expect(places(tester), before);
+          expectLeft('on the next task');
           await tester.sendKeyEvent(LogicalKeyboardKey.escape);
           await tester.pumpAndSettle();
           expect(_panel, findsNothing);
@@ -223,6 +234,9 @@ void main() {
           await tester.tapAt(at);
           await tester.pump(const Duration(milliseconds: 60));
           expect(_panel, findsOneWidget);
+          // Where the page was taken, the panel goes so the words change
+          // in view. Beside the list, it stays.
+          final took = _taken();
           await tester.tapAt(at);
           await tester.pumpAndSettle();
           expect(_field, findsOneWidget);
@@ -230,11 +244,7 @@ void main() {
             tester.widget<TextField>(_field).controller!.text,
             'Water the plants',
           );
-          // Only a 760 window with its list open leaves too little of the
-          // page beside the panel, which then takes it all: the panel goes,
-          // so the words change in view.
-          final fills = width == 760 && list;
-          expect(_panel, fills ? findsNothing : findsOneWidget);
+          expect(_panel, took ? findsNothing : findsOneWidget);
           expect(covered(tester, tester.getCenter(_field)), isFalse);
           await settle(tester);
         });
@@ -348,134 +358,48 @@ void main() {
   }
 
   for (final brightness in Brightness.values) {
-    // At 400 the pane takes the page, as Calendar's does (KAP-1076).
-    for (final width in [600.0]) {
-      testWidgets('under the bar at the page\'s foot, the pane over Tasks '
-          'keeps its rounded foot and the margin under it, '
-          '${width.toInt()} wide, ${brightness.name}', (tester) async {
-        await openTasks(
-          tester,
-          size: Size(width, 720),
-          platform: TargetPlatform.linux,
-          list: false,
-          clearOfBar: false,
-          brightness: brightness,
-        );
-        await tester.tap(find.text('Call the bank').first);
-        await tester.pumpAndSettle();
-        final overlay = find.byKey(const ValueKey('task-panel-overlay'));
-        final pane = tester.getRect(overlay);
-        final palette = tester.element(overlay).palette;
-        expect(palette.sidebarColor, isNot(palette.paperColor));
-        final edge = find.byType(KapyBarEdge);
-        final origin = tester.getTopLeft(edge);
-        Offset local(double x, double y) => Offset(x, y) - origin;
-        // The pane's colour fills its own shape, rounded foot and all, and
-        // the page's colour the rest: the margins under and beside it.
-        expect(
-          tester.renderObject(edge),
-          paints
-            ..clipPath(
-              pathMatcher: isPathThat(
-                includes: [
-                  local(pane.center.dx, pane.bottom - 2),
-                  local(pane.left + 2, pane.bottom - 30),
-                ],
-                excludes: [
-                  local(pane.left + 1, pane.bottom - 1),
-                  local(pane.right - 1, pane.bottom - 1),
-                  local(pane.center.dx, pane.bottom + 4),
-                  local(pane.right + 4, pane.bottom - 30),
-                ],
-              ),
-            )
-            ..rect(),
-        );
-        await settle(tester);
-      });
-    }
+    testWidgets('at 600 wide with the list hidden, the details take the '
+        'page, ${brightness.name}', (tester) async {
+      await openTasks(
+        tester,
+        size: const Size(600, 720),
+        platform: TargetPlatform.linux,
+        list: false,
+        clearOfBar: false,
+        brightness: brightness,
+      );
+      await tester.tap(find.text('Call the bank').first);
+      await tester.pumpAndSettle();
+      expect(_taken(), isTrue);
+      expect(find.byKey(const ValueKey('task-panel-overlay')), findsNothing);
+      expect(find.text('Water the plants'), findsNothing);
+      await settle(tester);
+    });
   }
 
   for (final width in [600.0, 760.0, 1000.0]) {
-    testWidgets('none of the page shows around the pane over it, '
-        '${width.toInt()} wide', (tester) async {
+    testWidgets('at ${width.toInt()} wide with the list open, the details '
+        'take the page and nothing lies over the list', (tester) async {
       await openTasks(
         tester,
         size: Size(width, 720),
         platform: TargetPlatform.macOS,
         clearOfBar: false,
       );
-      // The first row, which the bar at the page's foot never covers.
       await tester.tap(find.text('Call the bank').first);
       await tester.pumpAndSettle();
-      // A 760 window with its list open is a page of one column, which the
-      // pane takes whole, the tasks kept out of sight under it (KAP-1076).
-      if (width == 760) {
-        expect(_taken(), isTrue);
-        expect(find.text('Water the plants'), findsNothing);
-        await settle(tester);
-        return;
-      }
-      final pane = tester.getRect(
-        find.byKey(const ValueKey('task-panel-overlay')),
-      );
-      final window =
-          Offset.zero & tester.view.physicalSize / tester.view.devicePixelRatio;
-      // The margins under and beside the pane, down to the window's foot.
-      final margins = [
-        Rect.fromLTRB(pane.left, pane.bottom, window.right, window.bottom),
-        Rect.fromLTRB(pane.right, pane.top, window.right, window.bottom),
-      ];
-      final panel = find.byKey(const ValueKey('task-panel-overlay'));
-      for (final element in find.byType(RichText).evaluate()) {
-        if (find
-            .ancestor(of: find.byWidget(element.widget), matching: panel)
-            .evaluate()
-            .isNotEmpty) {
-          continue;
-        }
-        final box = element.renderObject! as RenderBox;
-        if (!box.attached || !box.hasSize) continue;
-        final rect = box.localToGlobal(Offset.zero) & box.size;
-        for (final margin in margins) {
-          final under = rect.intersect(margin);
-          if (under.width < 1 || under.height < 1) continue;
-          final hits = tester
-              .hitTestOnBinding(under.center)
-              .path
-              .map((entry) => entry.target);
-          expect(hits, isNot(contains(box)), reason: '$rect shows by the pane');
-        }
-      }
-      final cut = find.byWidgetPredicate(
-        (widget) => widget is ClipRect && widget.clipper is RightCut,
-      );
-      final cuts = [
-        for (final element in cut.evaluate())
-          if (tester.getRect(find.byWidget(element.widget)).right ==
-              window.right)
-            element,
-      ];
-      expect(cuts, isNotEmpty);
-      for (final element in cuts) {
-        final clip = element.widget as ClipRect;
-        final box = element.renderObject! as RenderBox;
-        final kept = clip.clipper!.getClip(box.size);
-        expect(
-          box.localToGlobal(Offset.zero).dx + kept.right,
-          lessThanOrEqualTo(pane.left),
-          reason: 'the page stops at the pane',
-        );
-      }
+      expect(_taken(), isTrue, reason: 'at $width');
+      expect(find.byKey(const ValueKey('task-panel-overlay')), findsNothing);
+      expect(find.text('Water the plants'), findsNothing);
       await settle(tester);
     });
   }
 
-  testWidgets('a click on another task still in view opens that one, with '
-      'the tasks where they were', (tester) async {
+  testWidgets('a click on another task still in view opens that one, the '
+      'list\'s left edge unmoved', (tester) async {
     await openTasks(
       tester,
-      size: const Size(1000, 720),
+      size: const Size(1600, 720),
       platform: TargetPlatform.macOS,
     );
     final before = places(tester);
@@ -487,7 +411,14 @@ void main() {
       find.descendant(of: _panel, matching: find.text('Book flights')),
       findsOneWidget,
     );
-    expect(places(tester), before);
+    final now = places(tester);
+    for (final words in before.keys) {
+      expect(
+        now[words]!.left,
+        closeTo(before[words]!.left, 0.5),
+        reason: words,
+      );
+    }
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
     await tester.pumpAndSettle();
     expect(
@@ -495,17 +426,24 @@ void main() {
       findsOneWidget,
       reason: 'the arrows still go from task to task with the panel open',
     );
-    expect(places(tester), before);
+    final again = places(tester);
+    for (final words in before.keys) {
+      expect(
+        again[words]!.left,
+        closeTo(before[words]!.left, 0.5),
+        reason: words,
+      );
+    }
     await settle(tester);
   });
 
-  testWidgets('a screen reader reads the page, then the panel over it', (
+  testWidgets('a screen reader reads the page, then the panel beside it', (
     tester,
   ) async {
     final semantics = tester.ensureSemantics();
     await openTasks(
       tester,
-      size: const Size(1000, 720),
+      size: const Size(1600, 720),
       platform: TargetPlatform.macOS,
     );
     await tester.tap(find.text('Water the plants').first);

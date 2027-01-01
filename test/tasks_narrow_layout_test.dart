@@ -705,13 +705,21 @@ void main() {
       );
     }
 
-    testWidgets('until the list and the details both fit, the details take '
-        'the page, from 400 wide to 1100', (tester) async {
+    testWidgets('from 400 wide to 1400, the details push the list aside or '
+        'take the page, and never lie over it', (tester) async {
       await setUpTasks(tester, 'Errands\n☐ Hide the menu\n☐ Two');
+      // Two open tasks are a pair card, not a row. Do now leaves the second
+      // as a row the sweep can open.
       tasks.doNow(tasks.read().open.first);
+      final row = find.byKey(ValueKey(tasks.read().open[1].id));
+      final list = find.byKey(const ValueKey('task-list'));
+      final panel = find.byKey(const ValueKey('task-panel'));
       final pane = find.byKey(const ValueKey('task-page-pane'));
       final overlay = find.byKey(const ValueKey('task-panel-overlay'));
-      for (var width = 400; width <= 1100; width += 50) {
+      for (var width = 400; width <= 1400; width += 50) {
+        // The screen keeps its open details across a pump, so a page taken
+        // at the last width would hide the list at this one.
+        await tester.pumpWidget(const SizedBox.shrink());
         await pumpTasks(
           tester,
           size: Size(width.toDouble(), 700),
@@ -719,23 +727,74 @@ void main() {
           label: 'Errands',
           scroll: false,
         );
+        expect(tester.takeException(), isNull, reason: 'at $width');
+        expect(list, findsOneWidget, reason: 'no list at $width');
+        final before = tester.getRect(list);
         await tester.tap(
-          find
-              .descendant(
-                of: find.byKey(ValueKey(tasks.read().open[1].id)),
-                matching: find.text('Two'),
-              )
-              .first,
+          find.descendant(of: row, matching: find.text('Two')).first,
         );
         await tester.pumpAndSettle();
-        expect(pane, findsOneWidget, reason: 'the page taken at $width');
-        expect(overlay, findsNothing, reason: 'no panel over a sliver at $width');
         expect(
-          find.descendant(of: pane, matching: find.byType(TaskEditor)),
-          findsOneWidget,
-          reason: 'the details fill the page at $width',
+          overlay,
+          findsNothing,
+          reason: 'a panel over the list at $width',
         );
         expect(tester.takeException(), isNull, reason: 'at $width');
+        if (pane.evaluate().isNotEmpty) {
+          expect(
+            find.descendant(of: pane, matching: find.byType(TaskEditor)),
+            findsOneWidget,
+            reason: 'the details fill the page at $width',
+          );
+          continue;
+        }
+        final now = tester.getRect(list);
+        final at = tester.getRect(panel);
+        expect(
+          now.left,
+          closeTo(before.left, 0.5),
+          reason: 'the list moved sideways at $width',
+        );
+        expect(
+          now.right,
+          lessThanOrEqualTo(at.left - 24 + 0.5),
+          reason: 'the list runs under the panel at $width',
+        );
+        expect(
+          now.width,
+          greaterThanOrEqualTo(420 - 0.5),
+          reason: 'the list gave up too much at $width',
+        );
+      }
+    });
+
+    testWidgets('at larger text the list keeps 420 scaled, or the page '
+        'is taken', (tester) async {
+      await setUpTasks(tester, 'Errands\n☐ Hide the menu\n☐ Two');
+      tasks.doNow(tasks.read().open.first);
+      final row = find.byKey(ValueKey(tasks.read().open[1].id));
+      final list = find.byKey(const ValueKey('task-list'));
+      final pane = find.byKey(const ValueKey('task-page-pane'));
+      for (final (width, taken) in [(900.0, true), (1300.0, false)]) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await pumpTasks(
+          tester,
+          size: Size(width, 700),
+          phone: false,
+          label: 'Errands',
+          scale: 1.5,
+          scroll: false,
+        );
+        final before = tester.getRect(list);
+        await tester.tap(
+          find.descendant(of: row, matching: find.text('Two')).first,
+        );
+        await tester.pumpAndSettle();
+        expect(pane.evaluate().isNotEmpty, taken, reason: 'at $width and 1.5×');
+        if (taken) continue;
+        final now = tester.getRect(list);
+        expect(now.left, closeTo(before.left, 0.5));
+        expect(now.width, greaterThanOrEqualTo(630 - 0.5));
       }
     });
 

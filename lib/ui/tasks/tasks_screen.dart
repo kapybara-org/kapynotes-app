@@ -42,7 +42,6 @@ import '../reminders/when_route.dart';
 import '../side_panel.dart';
 import '../split_view.dart' show PageStart, PastPane;
 import '../sidebar_timestamp.dart';
-import '../window_pane.dart';
 import 'task_choice.dart';
 import 'task_composer.dart';
 import 'task_choice_cards.dart';
@@ -236,6 +235,10 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
 
   /// Whether, as last laid out, an open task takes the page.
   bool _taken = false;
+
+  /// The list's width when Details have pushed its right end in, its left
+  /// edge unmoved. Null while the list keeps its centred column.
+  double? _listBeside;
 
   /// Running from the click on a row that opened its task's Details over
   /// the page, as long as a second click would make it a double-click. One
@@ -925,9 +928,14 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       final page = LayoutBuilder(
         builder: (context, constraints) {
           final phone = widget.phone;
+          // Details push only the right end in. The left edge stays where
+          // the centred column's was, so nothing under the pointer moves
+          // sideways.
+          final column = _columnIn(constraints.maxWidth);
+          final pushed = phone ? null : _listBeside;
           final width = phone
               ? math.max(0.0, constraints.maxWidth - 42)
-              : _columnIn(constraints.maxWidth);
+              : pushed ?? column;
           final list = SingleChildScrollView(
             controller: widget.scrollController,
             padding: EdgeInsets.only(
@@ -943,9 +951,13 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                   alignment: Alignment.topLeft,
                   child: Padding(
                     padding: EdgeInsets.only(
-                      left: (constraints.maxWidth - width) / 2,
+                      left:
+                          (constraints.maxWidth -
+                              (pushed == null ? width : column)) /
+                          2,
                     ),
                     child: SizedBox(
+                      key: const ValueKey('task-list'),
                       width: width,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1070,14 +1082,31 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                 panel != null &&
                 noteAsked &&
                 room - panel.width >= _listBesideNote;
-            // Until the list and the panel both fit with nothing cut, the
-            // details take the page, as they do below one column. A sliver
-            // beside them, or a panel over the list, cuts one or the other.
-            final detailsBeside =
-                noteBeside || _pageRoomBeside(room, _detailsWidth);
+            // The list's centred column. Where Details push it, only its
+            // right end comes in, 24 clear of the panel, and its left edge
+            // stays. That holds while it keeps at least 420 at normal text,
+            // more at larger text by the same measure a page uses for one
+            // column. Narrower, the details take the page. Where the panel
+            // already stands clear of the column, and with a note open
+            // beside the list, the list stays as it is. No panel lies over
+            // the list.
+            final listColumn = _columnIn(room);
+            final pushed = room - _detailsWidth - 24 - (room - listColumn) / 2;
+            final clear =
+                details != null && _pageRoomBeside(room, _detailsWidth);
+            final noteHolds = details != null && noteBeside;
+            final canKeep =
+                details != null &&
+                !noteHolds &&
+                !clear &&
+                pushed >= _listLeast(context);
             final taken =
                 box.hasBoundedHeight &&
-                (_onePage || (details != null && !detailsBeside));
+                (_onePage ||
+                    (details != null && !noteHolds && !clear && !canKeep));
+            // Under a taken page the list stays at its centred width, so
+            // the way back finds it where it was.
+            _listBeside = !taken && canKeep ? pushed : null;
             final keysTaken = taken && details != null;
             if (keysTaken != _taken) {
               _taken = keysTaken;
@@ -1093,15 +1122,13 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
             // AI, opened over the note, take it while they are open, and the
             // note comes back as they close.
             final noteShown = noteAsked && details == null;
-            // A task opened never moves the list. Its Details stand in a column
-            // at the right edge in the note's place, as wide, or where the
-            // page's column ends short of them, over the page's empty side;
-            // until both fit with nothing cut, they take the page.
+            // A task's Details stand in a column at the right edge: in the
+            // note's place, clear of the list's column, or having pushed the
+            // list's right end in. Narrower than the list can keep, they
+            // take the page.
             final inNotesPlace = !taken && details != null && noteBeside;
             final column =
-                !taken &&
-                (inNotesPlace ||
-                    details != null && _pageRoomBeside(room, _detailsWidth));
+                !taken && details != null && (inNotesPlace || clear || canKeep);
             final columnWidth = panel != null && inNotesPlace
                 ? panel.width
                 : _detailsWidth;
@@ -1187,53 +1214,43 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                     child: main,
                   )
                 : main;
-            // Over the page, nothing dims it: a click on a task still in view
-            // opens that one, and a second click on it changes its words.
-            // Where only a sliver would show beside them, they take it all.
-            // Given all the height it asks for, as inside a scroll view, the
-            // page has no edge to hold a panel at, and stands alone.
+            // A click on a task still in view opens that one, and a second
+            // click on it changes its words, including one that lands on the
+            // panel as it takes the row's right end. Given all the height it
+            // asks for, as inside a scroll view, the page has no edge to
+            // hold a panel at, and stands alone.
             if (!box.hasBoundedHeight) {
               _detailsFill = false;
+              _listBeside = null;
               return listed;
             }
-            final fill =
-                room - _detailsWidth - 2 * WindowPane.inset <
-                _leastBesideDetails;
-            _detailsFill = details != null && (taken || !column && fill);
-            final body = SidePanelDock(
-              beside: false,
-              width: fill ? room : _detailsWidth + WindowPane.inset,
-              overlayKey: const ValueKey('task-panel-overlay'),
-              hidesUnder: true,
-              panel: column ? null : _takesSecondClick(editor),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Semantics(
-                    container: true,
-                    sortKey: const OrdinalSortKey(0),
-                    child: !column
-                        ? listed
-                        : inNotesPlace
-                        ? Padding(
-                            padding: EdgeInsets.only(right: columnWidth),
-                            child: listed,
-                          )
-                        : ClipRect(
-                            clipper: RightCut(columnWidth),
-                            child: listed,
-                          ),
+            _detailsFill = details != null && taken;
+            final body = Stack(
+              fit: StackFit.expand,
+              children: [
+                Semantics(
+                  container: true,
+                  sortKey: const OrdinalSortKey(0),
+                  child: !column
+                      ? listed
+                      : inNotesPlace
+                      ? Padding(
+                          padding: EdgeInsets.only(right: columnWidth),
+                          child: listed,
+                        )
+                      : clear
+                      ? ClipRect(clipper: RightCut(columnWidth), child: listed)
+                      : listed,
+                ),
+                if (column && editor != null)
+                  Positioned(
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                    width: columnWidth,
+                    child: _takesSecondClick(editor)!,
                   ),
-                  if (column && editor != null)
-                    Positioned(
-                      top: 0,
-                      right: 0,
-                      bottom: 0,
-                      width: columnWidth,
-                      child: editor,
-                    ),
-                ],
-              ),
+              ],
             );
             // Escape anywhere in the page or the note puts the note away, once
             // whatever had the key first, a menu or Details, has let it go.
@@ -1541,9 +1558,10 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     });
   }
 
-  /// [editor] over the page, where a click that lands on it as it slides in
-  /// is a double-click's second on the row that opened it. Unless it is
-  /// [over] the page, clicks reach what's under as ever.
+  /// [editor] over the page, or in the column that has pushed the list's
+  /// right end in, where a click that lands on it as it opens is a
+  /// double-click's second on the row that opened it. Unless it is [over]
+  /// the page, clicks reach what's under as ever.
   Widget? _takesSecondClick(Widget? editor, {bool over = true}) {
     if (editor == null) return null;
     final opening = over && (_opening?.isActive ?? false);
@@ -4256,9 +4274,11 @@ const double _listBesideNote = 560;
 /// How wide a task's Details are at the window's right edge.
 const double _detailsWidth = 300;
 
-/// The least of the page left in view beside Details over it; narrower,
-/// they take the page's whole width.
-const double _leastBesideDetails = 120;
+/// The least the list keeps when Details push its right end in: 420 at
+/// normal text, more at larger text by the same measure a page uses to
+/// become one column.
+double _listLeast(BuildContext context) =>
+    420 * math.max(1, MediaQuery.textScalerOf(context).scale(13) / 13);
 
 /// The width of a computer's page column, centred in a page [width] wide.
 double _columnIn(double width) => math.max(0.0, math.min(680.0, width - 48));

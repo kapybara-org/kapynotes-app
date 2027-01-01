@@ -422,13 +422,8 @@ class _RenderGlassMorph extends RenderBox
     // Never past the room it is given, so glass drawing in after that room
     // has gone is held to its edge rather than lying under what is next.
     if (_splitting == null) {
-      // Reaching left only while something is still coming out of this one.
-      // A glass drawing back after the day has left for the row's start
-      // stays in its place, so it never lies under the tabs.
-      final reaching = _shares != null && _shares!._out > 0;
-      final limit = reaching ? _room : math.min(_room, size.width);
       return _anchor.inscribe(
-        Size(math.min(shown.width, limit), shown.height),
+        Size(math.min(shown.width, _room), shown.height),
         bounds,
       );
     }
@@ -480,23 +475,9 @@ class _RenderGlassMorph extends RenderBox
   /// The glass's size as it is drawn now.
   Size get shown => Size(_width.value, _height.value);
 
-  /// [split] is what this capsule is coming out of, or null once it has.
-  void _comeOutOf(CapsuleSplit? split) {
-    if (split == _splitting) return;
-    final was = _splitting;
-    if (was != null && was._out > 0) {
-      was._out--;
-      was._source?._glass?.markNeedsLayout();
-    }
-    _splitting = split;
-    if (split == null) return;
-    split._out++;
-    split._source?._glass?.markNeedsLayout();
-  }
-
   void _tick(double seconds) {
     if (_splitting != null && _width.settled && _drawingBack == 0) {
-      _comeOutOf(null);
+      _splitting = null;
     }
     if (_fade < 1) {
       _fade = math.min(
@@ -514,7 +495,7 @@ class _RenderGlassMorph extends RenderBox
     _scroll?.addListener(_scrolled);
     _light?.addListener(_pressed);
     _shares?._source = this;
-    _comeOutOf(splitsFrom);
+    _splitting = splitsFrom;
     if (_splitting != null) {
       _settling = false;
       _width.snap(0);
@@ -531,7 +512,7 @@ class _RenderGlassMorph extends RenderBox
   @override
   void detach() {
     if (_shares?._source == this) _shares?._source = null;
-    _comeOutOf(null);
+    _splitting = null;
     _scroll?.removeListener(_scrolled);
     _light?.removeListener(_pressed);
     _springs.stop();
@@ -571,7 +552,7 @@ class _RenderGlassMorph extends RenderBox
             (size.height - _height.value).abs() > 1;
         _width.snap(size.width);
         _height.snap(size.height);
-        _comeOutOf(null);
+        _splitting = null;
         if (changed) {
           _fade = 0;
           _springs.wake();
@@ -911,12 +892,6 @@ class CapsuleDivider extends StatelessWidget {
 /// ([ChromeCapsule.shares], [ChromeCapsule.splitsFrom]).
 class CapsuleSplit {
   _RenderGlassMorph? _source;
-
-  /// How many capsules are still coming out of [_source]. While one is, the
-  /// source's glass may reach left of its place, so the one coming out can
-  /// hold its right end to that left end. Otherwise the glass stays in its
-  /// place, and a capsule drawing back never lies under what is next.
-  int _out = 0;
 }
 
 /// Whether the toolbar row is folded for a page scrolled down (Final M1,

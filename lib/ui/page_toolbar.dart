@@ -310,49 +310,18 @@ class PageToolbar extends StatelessWidget {
   /// settled, so it keeps its place and its form while the list slides, or
   /// in its shortest where none does. On a computer the day always stands
   /// at the row's start, and the tabs give way to it (Sanjay, 28 Dec).
-  /// Below [_arrowsWidth], a chip with no previous or next is not that
-  /// shortest: the day keeps those, in the row, rather than lose them.
-  /// In a wide window the chip still leads past the note (KAP-1058).
-  /// What the list's pane leaves the day, after the way to the list and New.
-  static double _dayRoomOverList(
+  static DayRest _dayOverList(
     BuildContext context, {
     required bool offersNew,
   }) =>
-      _overList(context, listVisible: true, settled: true) -
-      _left(context) -
-      _listButtonsWidth(offersNew: offersNew) -
-      8;
-
-  static DayRest? _dayOverList(
-    BuildContext context, {
-    required bool offersNew,
-  }) {
-    final room = _dayRoomOverList(context, offersNew: offersNew);
-    return _dayLeads(context, room, allowChip: false) ??
-        (_arrowsStay(context) && room + 0.5 >= _arrowsLeast
-            ? DayRest.short
-            : _arrowsStay(context)
-            ? null
-            : DayRest.day);
-  }
-
-  /// How wide the day over the list is drawn: its own width, or the pane's
-  /// room where that is less and the label gives way.
-  static double _dayOverWidth(
-    BuildContext context,
-    DayRest rest,
-    Widget? date, {
-    required bool offersNew,
-  }) {
-    final natural = date is DayNavigator
-        ? date.shownWidth(context, rest)
-        : DayNavigator.restWidth(context, rest);
-    if (rest != DayRest.short || !_arrowsStay(context)) return natural;
-    return math.min(
-      natural,
-      math.max(0, _dayRoomOverList(context, offersNew: offersNew)),
-    );
-  }
+      _dayLeads(
+        context,
+        _overList(context, listVisible: true, settled: true) -
+            _left(context) -
+            _listButtonsWidth(offersNew: offersNew) -
+            8,
+      ) ??
+      DayRest.day;
 
   /// Where the page's part of a row over the list's pane starts: the
   /// page's start ([_overList]) as the list slides, but never short of the
@@ -385,15 +354,14 @@ class PageToolbar extends StatelessWidget {
     );
     if (!dated) return sliding;
     final rest = _dayOverList(context, offersNew: offersNew);
-    // No form over the list: the day keeps previous and next in the row,
-    // and the page's part starts where it would with no day before it.
-    if (rest == null) return sliding;
     return math.max(
       sliding,
       _left(context) +
           _listButtonsWidth(offersNew: offersNew) +
           8 +
-          _dayOverWidth(context, rest, date, offersNew: offersNew) +
+          (date is DayNavigator
+              ? date.shownWidth(context, rest)
+              : DayNavigator.restWidth(context, rest)) +
           8 -
           inset,
     );
@@ -408,18 +376,6 @@ class PageToolbar extends StatelessWidget {
   /// has nothing to fold, so it stays whole down to [_shortWidth].
   static const double _fullWidth = 720;
   static const double _shortWidth = 560;
-
-  /// Below this, on a computer, the day never stands as a chip with no
-  /// previous or next. A wide window still may, where even that chip leads
-  /// past the note (KAP-1058).
-  static const double _arrowsWidth = 1210;
-
-  static bool _arrowsStay(BuildContext context) =>
-      AppPlatform.isDesktop && MediaQuery.sizeOf(context).width < _arrowsWidth;
-
-  /// Previous, next, and the least of the date between them.
-  static double get _arrowsLeast =>
-      2 * ChromeCapsule.side + 2 * CapsuleButton.width + 4;
 
   /// The least of the row a page with a [crumb] and no tabs keeps at the
   /// left for it, at the text's size, or more where a [ToolbarCrumb] needs
@@ -730,34 +686,23 @@ class PageToolbar extends StatelessWidget {
       5 +
       CapsuleButton.width;
 
-  /// That capsule once an update is ready and the day already leads the
-  /// line: the update, [compact] tool buttons, and More, with no hairline.
-  /// The hairline is the wider stage, which then does not fit, so the line
-  /// takes this one and the update stays out of More.
-  static double _updateBeside(int compact) =>
-      2 * ChromeCapsule.side +
-      CapsuleButton.width +
-      (compact > 0 ? 2 : 0) +
-      compact * ChromeCapsule.inner +
-      math.max(0, compact - 1) * 2 +
-      CapsuleButton.width;
-
   /// The page's day at the row's start, after the way to the list and New
   /// (Sanjay, 27 Dec): the first of its forms ([DayRest]) that, with the gap
   /// after it, fits [room]; null where none does, and it stands at the
   /// right end as before.
-  ///
-  /// [allowChip] false, below [_arrowsWidth], does not count the chip with
-  /// no previous or next as a form that can be placed. The row split still
-  /// counts it ([allowChip] true): a window that held the chip on one row
-  /// does not grow a second row just because the arrows do not fit there.
   static DayRest? _dayLeads(
     BuildContext context,
     double room, {
-    bool allowChip = true,
+    double givenUp = 0,
   }) {
+    bool fits(DayRest rest, double room) =>
+        DayNavigator.restWidth(context, rest) + 8 <= room + 0.5;
+    if (givenUp > 0 &&
+        !DayRest.values.any((rest) => rest.arrows && fits(rest, room)) &&
+        fits(DayRest.short, room + givenUp)) {
+      return DayRest.short;
+    }
     for (final rest in DayRest.values) {
-      if (!allowChip && rest == DayRest.day && _arrowsStay(context)) continue;
       // Within half a pixel, as a page springing narrower lands on its
       // settled width a hair either side of it.
       if (DayNavigator.restWidth(context, rest) + 8 <= room + 0.5) return rest;
@@ -777,7 +722,6 @@ class PageToolbar extends StatelessWidget {
     required bool tabs,
     bool others = true,
     int tools = 2,
-    bool allowChip = true,
   }) => !AppPlatform.isDesktop
       ? null
       : _dayLeads(
@@ -792,7 +736,7 @@ class PageToolbar extends StatelessWidget {
               (tabs
                   ? NoteTabRow.leastWidth(folded: false, others: others)
                   : MediaQuery.textScalerOf(context).scale(_leastCrumb)),
-          allowChip: allowChip,
+          givenUp: _rightEndBeside(tools) - _rightEndBeside(-1) + 5,
         );
 
   /// On a computer, the day's form leading a row of its own where it finds
@@ -823,7 +767,7 @@ class PageToolbar extends StatelessWidget {
               ) +
               16 -
               _rightEndBeside(tools),
-          allowChip: false,
+          givenUp: _rightEndBeside(tools) - _rightEndBeside(-1) + 5,
         );
 
   @override
@@ -917,20 +861,7 @@ class PageToolbar extends StatelessWidget {
                             ),
                             if (date != null && dayOver != null) ...[
                               const SizedBox(width: 8),
-                              _LeadingDay(
-                                rest: dayOver,
-                                // A short label gives way so previous and next
-                                // stay inside the pane. A chip that already
-                                // fits, or that leads past the note, keeps its
-                                // own width (KAP-1058).
-                                maxWidth: dayOver == DayRest.short
-                                    ? _dayRoomOverList(
-                                        context,
-                                        offersNew: create != null,
-                                      )
-                                    : null,
-                                child: date,
-                              ),
+                              _LeadingDay(rest: dayOver, child: date),
                             ],
                             const Spacer(),
                           ],
@@ -974,36 +905,11 @@ class PageToolbar extends StatelessWidget {
                 tabs: tabs != null,
                 others: openTabs > 1,
                 tools: tools,
-                // Not placed as a chip below [_arrowsWidth].
-                allowChip: false,
               )
             : null;
-        // The chip would have led this row. Growing a second row just so
-        // the arrows can lead it is the fold the window already refused:
-        // the day stands in the actions' capsule, and the row stays one.
-        final heldTheChip =
-            shares == null &&
-            ownRow &&
-            date != null &&
-            _arrowsStay(context) &&
-            _dayLeadsRow(
-                  context,
-                  constraints.maxWidth,
-                  listVisible: listVisible,
-                  offersNew: create != null,
-                  tabs: tabs != null,
-                  others: openTabs > 1,
-                  tools: tools,
-                ) !=
-                null;
         // Where it has no room beside the tabs or the path, they take the
         // row under it, and it still leads its own.
-        final above =
-            shares == null &&
-                !heldTheChip &&
-                ownRow &&
-                date != null &&
-                crumb == null
+        final above = shares == null && ownRow && date != null && crumb == null
             ? _dayLeadsAbove(
                 context,
                 constraints.maxWidth,
@@ -1012,8 +918,8 @@ class PageToolbar extends StatelessWidget {
                 tools: tools,
               )
             : null;
-        var leads = shares ?? above;
-        var leadWidth = leads == null
+        final leads = shares ?? above;
+        final leadWidth = leads == null
             ? 0.0
             : DayNavigator.restWidth(context, leads) + 8;
         final below = above != null
@@ -1088,104 +994,6 @@ class PageToolbar extends StatelessWidget {
                                   : [calculations, assistant].nonNulls.length *
                                         (CapsuleButton.width + 2)),
                 ));
-        // The list buttons have already left the first line, and the day
-        // would otherwise fall into the actions' capsule and grow a second
-        // row just to lose previous and next. That line holds the arrows
-        // beside the tools: the day leads it, and the label gives way.
-        double? leadCap;
-        var dayGap = 8.0;
-        var rightPad = _right(context);
-        // Set once the update fits that line, so the right end is given
-        // the room the row actually has, not the inset it usually keeps.
-        double? updateLine;
-        if (below &&
-            leads == null &&
-            !listStays &&
-            !listVisible &&
-            ownRow &&
-            date != null &&
-            crumb == null &&
-            actions == null &&
-            members.isEmpty &&
-            unloadedPictures == 0 &&
-            _arrowsStay(context)) {
-          final clearRoom =
-              width - inset - _right(context) - _rightEndBeside(tools);
-          if (clearRoom + 0.5 >= _arrowsLeast + 8) {
-            final clear =
-                _dayLeads(context, clearRoom, allowChip: false) ??
-                DayRest.short;
-            final natural = DayNavigator.restWidth(context, clear) + 8;
-            leads = clear;
-            leadWidth = math.min(natural, clearRoom);
-            if (natural > clearRoom + 0.5) leadCap = clearRoom - 8;
-            final updates = this.updates;
-            if (updates != null && UpdateRestartButton.ready(updates)) {
-              final leftPad = ownRow ? _left(context) : inset;
-              final caption = WindowChrome.captionWidth;
-              final flush = caption > 0 ? caption : rightPad;
-              final ordinary = width - leftPad - rightPad;
-              final budget = width - leftPad - flush;
-              final capsule = _updateBeside(
-                tools + (calendar != null ? 1 : 0),
-              );
-              final dayOuter = leadWidth - dayGap;
-              // The label gives way down to the arrows. Past that, the
-              // empty inset before the caption buttons, then the gap, so
-              // the update stays in the row without a second line.
-              if (_arrowsLeast + dayGap + capsule <= ordinary + 0.5) {
-                final day = math.min(dayOuter, ordinary - dayGap - capsule);
-                if (day + 0.5 < dayOuter) leadCap = day;
-                leadWidth = day + dayGap;
-                updateLine = ordinary - leadWidth;
-              } else if (dayOuter + capsule <= budget + 0.5) {
-                dayGap = math.min(dayGap, budget - dayOuter - capsule);
-                leadWidth = dayOuter + dayGap;
-                rightPad = flush;
-                updateLine = budget - leadWidth;
-              } else if (_arrowsLeast + capsule <= budget + 0.5) {
-                final day = math.min(
-                  dayOuter,
-                  math.max(_arrowsLeast, budget - dayGap - capsule),
-                );
-                dayGap = math.min(dayGap, budget - day - capsule);
-                if (day + 0.5 < dayOuter) leadCap = day;
-                leadWidth = day + dayGap;
-                rightPad = flush;
-                updateLine = budget - leadWidth;
-              }
-            }
-          }
-        }
-        // The tabs already have their own row, and no arrowed form fits the
-        // first line beside the tools. The day leads theirs where that row
-        // still holds an unfolded tab, its name and ×, so previous and next
-        // stay without widening that capsule into More. The label gives way
-        // before the tab does.
-        final listOnSecond = below && !listVisible && !listStays;
-        final secondInner = math.max(
-          0.0,
-          constraints.maxWidth -
-              (inset + (ownRow ? _pastPane(context) : 0)) -
-              inset -
-              (listOnSecond
-                  ? _listButtonsWidth(offersNew: create != null) + 8
-                  : 0),
-        );
-        final kept = tabs != null
-            ? NoteTabRow.leastWidth(
-                folded: false,
-                title: NoteTabRow.minLabelWidth,
-                others: openTabs > 1,
-              )
-            : MediaQuery.textScalerOf(context).scale(_leastCrumb);
-        final dayRoom = secondInner - 8 - kept;
-        final dayOnTabs =
-            below &&
-            leads == null &&
-            date != null &&
-            _arrowsStay(context) &&
-            dayRoom + 0.5 >= _arrowsLeast;
         if (ownRow) {
           SidePanelDock.keepRowClear(
             context,
@@ -1194,25 +1002,24 @@ class PageToolbar extends StatelessWidget {
                 : 0,
           );
         }
-        final trailingRoom = updateLine ??
-            (below
-                ? math.max(
-                    0.0,
-                    width -
-                        inset -
-                        _right(context) -
-                        (listStays
-                            ? _listButtonsWidth(offersNew: create != null) + 8
-                            : 0) -
-                        leadWidth,
-                  )
-                : _shared(
+        final trailingRoom = below
+            ? math.max(
+                0.0,
+                width -
+                    inset -
+                    _right(context) -
+                    (listStays
+                        ? _listButtonsWidth(offersNew: create != null) + 8
+                        : 0) -
+                    leadWidth,
+              )
+            : _shared(
                     context,
                     settledWidth,
                     listVisible: listVisible,
                     offersNew: create != null,
                   ) -
-                  leadWidth);
+                  leadWidth;
         Widget unfolds(Widget child) => MouseRegion(
           hitTestBehavior: HitTestBehavior.translucent,
           onEnter: folded ? (_) => RowFold.pointed(context) : null,
@@ -1250,15 +1057,9 @@ class PageToolbar extends StatelessWidget {
                             (ownRow ? _left(context) : inset) -
                             _listButtonsWidth(offersNew: true),
                         unfolds: unfolds,
-                        date: dayOnTabs ? null : date,
+                        date: date,
                         leads: leads,
-                        leadCap: leadCap,
-                        dayGap: dayGap,
-                        rightPad: rightPad,
                         ownRow: ownRow,
-                        holdDay: dayOnTabs
-                            ? (stage) => _dayHeld(context, stage)
-                            : null,
                       ),
                     ),
                     if (below)
@@ -1287,17 +1088,6 @@ class PageToolbar extends StatelessWidget {
                                       inset -
                                       (ownRow ? _pastPane(context) : 0) -
                                       _listButtonsWidth(offersNew: true),
-                                ),
-                                const SizedBox(width: 8),
-                              ],
-                              // Previous and next lead this row when the
-                              // first line cannot hold them beside the tools,
-                              // and this row still holds an unfolded tab.
-                              if (dayOnTabs) ...[
-                                _LeadingDay(
-                                  rest: DayRest.short,
-                                  maxWidth: dayRoom,
-                                  child: date,
                                 ),
                                 const SizedBox(width: 8),
                               ],
@@ -1347,11 +1137,7 @@ class PageToolbar extends StatelessWidget {
     required Widget Function(Widget child) unfolds,
     required Widget? date,
     required DayRest? leads,
-    double? leadCap,
-    required double dayGap,
-    required double rightPad,
     required bool ownRow,
-    double Function(int stage)? holdDay,
   }) {
     final crumb = this.crumb;
     final tabs = below ? null : this.tabs;
@@ -1372,6 +1158,7 @@ class PageToolbar extends StatelessWidget {
     };
     final updates = this.updates;
     final folded = RowFold.of(context);
+    final right = _right(context);
     final whole = _RowWhole();
     final crumbLarge = switch (crumb) {
       final ToolbarCrumb measured when tabs == null => measured.largeWidth(
@@ -1383,7 +1170,7 @@ class PageToolbar extends StatelessWidget {
       padding: EdgeInsets.only(
         // Past the list's pane, the row starts at the page's edge.
         left: ownRow ? _left(context) : inset,
-        right: rightPad,
+        right: right,
       ),
       child: RowStart(
         child: Row(
@@ -1394,8 +1181,8 @@ class PageToolbar extends StatelessWidget {
             ],
             // The day follows them, and the tabs or the path follow it.
             if (date != null && leads != null) ...[
-              _LeadingDay(rest: leads, maxWidth: leadCap, child: date),
-              SizedBox(width: dayGap),
+              _LeadingDay(rest: leads, child: date),
+              const SizedBox(width: 8),
             ],
             // A pointer on the left of a folded row unfolds it;
             // the day keeps it folded, to grow in its capsule.
@@ -1451,11 +1238,9 @@ class PageToolbar extends StatelessWidget {
                   // while the date and the buttons give way; then
                   // the tabs fold to the open note's name and the
                   // count, and only then does the calendar.
-                  reserve: (stage) {
-                    final held = holdDay?.call(stage) ?? 0;
-                    if (below) return held;
-                    return held +
-                        (tabs == null && crumb != null
+                  reserve: (stage) => below
+                      ? 0
+                      : tabs == null && crumb != null
                       ? stage >= _TrailingStage.crumbShort.index
                             ? crumbShortRoom
                             : crumbRoom
@@ -1473,8 +1258,7 @@ class PageToolbar extends StatelessWidget {
                           others:
                               openTabs > 1 &&
                               stage > _TrailingStage.whole.index,
-                        ));
-                  },
+                        ),
                   // The date moves into the capsule at dayInCapsule; with no
                   // date at the right end, no key moves, and a stage past it
                   // is taken in the frame it is needed.
@@ -1572,22 +1356,6 @@ class PageToolbar extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  /// How wide the day would be in the trailing row at [stage], so moving it
-  /// onto the tabs' row leaves More where it was.
-  double _dayHeld(BuildContext context, int stage) {
-    final date = this.date;
-    if (date is! DayNavigator) return 0;
-    if (stage < _TrailingStage.dayInCapsule.index) {
-      return date.shownWidth(context, DayRest.whole) + 8;
-    }
-    final scale = switch (_TrailingStage.values[stage]) {
-      _TrailingStage.dayAt175 => 1.75,
-      _ when stage >= _TrailingStage.dayAt150.index => 1.5,
-      _ => null,
-    };
-    return date.chipWidth(context, maxScale: scale) + 5;
   }
 
   /// The count of pictures that didn't load, the collaborators, giving way
@@ -2602,12 +2370,9 @@ class _RenderCrumbRoom extends RenderProxyBox {
 /// two never hold it at once. From another leading place the row has just
 /// let go of, as the list opens or shuts, it takes the day at once.
 class _LeadingDay extends StatefulWidget {
-  const _LeadingDay({required this.rest, this.maxWidth, required this.child});
+  const _LeadingDay({required this.rest, required this.child});
 
   final DayRest rest;
-
-  /// The most the day's capsule may take. The label gives way past it.
-  final double? maxWidth;
   final Widget child;
 
   @override
@@ -2658,10 +2423,7 @@ class _LeadingDayState extends State<_LeadingDay> {
         });
       }
       return SizedBox(
-        width: math.min(
-          DayNavigator.restWidth(context, widget.rest),
-          widget.maxWidth ?? double.infinity,
-        ),
+        width: DayNavigator.restWidth(context, widget.rest),
         height: ChromeCapsule.outer,
       );
     }
@@ -2671,11 +2433,7 @@ class _LeadingDayState extends State<_LeadingDay> {
         if (mounted) _held = key.currentContext;
       });
     }
-    return DayLeads(
-      rest: widget.rest,
-      maxWidth: widget.maxWidth,
-      child: widget.child,
-    );
+    return DayLeads(rest: widget.rest, child: widget.child);
   }
 }
 
