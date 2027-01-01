@@ -194,7 +194,7 @@ void main() {
     required bool phone,
   }) async {
     final keys = switch ((phone, tab)) {
-      (true, SidebarTab.mine) => ['bar-notes', 'home-title-notes'],
+      (true, SidebarTab.mine) => ['bar-notes'],
       (true, SidebarTab.shared) => ['sidebar-menu', 'sidebar-place-shared'],
       (false, SidebarTab.mine) => ['rail-notes'],
       (false, SidebarTab.shared) => ['rail-shared'],
@@ -279,6 +279,26 @@ void main() {
       tester.element(find.byType(Sidebar)).palette.textTertiary,
     );
     expect(tester.getRect(heading).bottom, lessThanOrEqualTo(first.top));
+  });
+
+  testWidgets("pull filters on Shared does not offer private lists", (
+    tester,
+  ) async {
+    await signIn(tester);
+    await shareWithPriya(tester);
+    await pumpApp(tester, phone: true);
+    await showList(tester, phone: true);
+    await openTab(tester, SidebarTab.shared, phone: true);
+    await tester.drag(
+      find.widgetWithText(NoteRow, 'Trip budget'),
+      const Offset(0, 120),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('sidebar-notes-filter')));
+    await tester.pumpAndSettle();
+    expect(find.text('Media'), findsOneWidget);
+    expect(find.byKey(const ValueKey('notes-filter-archive')), findsNothing);
+    expect(find.byKey(const ValueKey('notes-filter-hidden')), findsNothing);
   });
 
   testWidgets("a phone's Shared puts each person's notes in a card, as "

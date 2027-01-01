@@ -3909,7 +3909,7 @@ void main() {
           final trip = goldenNotes.notes.firstWhere(
             (note) => note.title == 'Lisbon trip',
           );
-          await openPageFilters(tester);
+          await openTaskFilters(tester);
           await tapAndSettle(tester, 'tasks-filter-menu-${trip.id}');
         }
 
