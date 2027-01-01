@@ -34,6 +34,8 @@ KEYS = {
     "OTHER_USER_CONTENT": "NSPrivacyCollectedDataTypeOtherUserContent",
     "PHOTOS_OR_VIDEOS": "NSPrivacyCollectedDataTypePhotosorVideos",
     "AUDIO": "NSPrivacyCollectedDataTypeAudioData",
+    # App Store Connect's category id, from its privacy catalog.
+    "CUSTOMER_SUPPORT": "NSPrivacyCollectedDataTypeCustomerSupport",
     # Token read from asc's own privacy tests: the web catalog it names above
     # was unreachable the day this was added.
     "PURCHASE_HISTORY": "NSPrivacyCollectedDataTypePurchaseHistory",
