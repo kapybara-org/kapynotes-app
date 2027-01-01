@@ -28,6 +28,9 @@ class FakeHost implements TalkHost {
   final asked = <String>[];
   final answers = <(String, TalkDone)>[];
 
+  /// While set, the next context includes one hidden note.
+  bool hiddenOpen = false;
+
   @override
   String? lang = 'en';
 
@@ -41,6 +44,13 @@ class FakeHost implements TalkHost {
             'title': 'Groceries',
             'text': '- [ ] milk',
             'edited': '2026-12-20T10:00:00.000Z',
+          },
+        if (hiddenOpen)
+          {
+            'title': 'Private',
+            'text': 'a hidden note',
+            'edited': '2026-12-20T10:00:00.000Z',
+            'hidden': true,
           },
       ],
       'target': null,
@@ -808,12 +818,34 @@ void main() {
   });
 
   test(
-    'Hidden Notes closing tells the server to forget what read them',
+    'Hidden Notes closing tells the server once, and the next context has no hidden note',
     () async {
+      host.hiddenOpen = true;
       final it = talk();
       await it.start();
+      final started = connection.sent.first['context']! as Map;
+      expect(
+        (started['notes']! as List).any((note) => note['hidden'] == true),
+        isTrue,
+      );
+
+      host.hiddenOpen = false;
       it.hiddenClosed();
-      expect(connection.sent.last, {'t': 'scope', 'hidden': false});
+
+      expect(
+        [
+          for (final message in connection.sent)
+            if (message['t'] == 'scope') message,
+        ],
+        [
+          {'t': 'scope', 'hidden': false},
+        ],
+      );
+      final sent = connection.sent.last;
+      expect(sent['t'], 'context');
+      final notes = (sent['context']! as Map)['notes']! as List;
+      expect(notes.any((note) => note['hidden'] == true), isFalse);
+      expect(notes.any((note) => note['title'] == 'Private'), isFalse);
     },
   );
 
@@ -1289,6 +1321,87 @@ void main() {
       expect(again.sound, hasLength(1));
       await it.end();
     });
+
+    test(
+      'Hidden Notes closing while the talk rejoins is said once, right after '
+      'rejoin, and not if the talk is over',
+      () async {
+        host.hiddenOpen = true;
+        final later = [FakeConnection(), FakeConnection()];
+        final gates = [
+          Completer<TalkConnection>(),
+          Completer<TalkConnection>(),
+        ];
+        var opened = 0;
+        final it = talk(
+          connect: () {
+            final n = opened++;
+            if (n == 0) return Future.value(connection);
+            return gates[n - 1].future;
+          },
+        );
+        await it.start();
+        connection.say({'t': 'ready', 'usage': usage, 'talk': talkId, 'n': 1});
+        connection.drop();
+        await pumpEventQueue();
+        expect(it.reconnecting, isTrue);
+
+        host.hiddenOpen = false;
+        it.hiddenClosed();
+        it.hiddenClosed();
+        expect(later[0].sent, isEmpty);
+
+        gates[0].complete(later[0]);
+        await pumpEventQueue();
+        expect(later[0].sent.take(4).toList(), [
+          {'t': 'rejoin', 'talk': talkId, 'n': 1, 'heard': null},
+          {'t': 'scope', 'hidden': false},
+          {'t': 'context', 'context': host.context('')},
+          {'t': 'mute', 'muted': false},
+        ]);
+        final notes = (later[0].sent[2]['context']! as Map)['notes']! as List;
+        expect(notes.any((note) => note['hidden'] == true), isFalse);
+        expect(notes.any((note) => note['title'] == 'Private'), isFalse);
+        expect(later[0].kinds.where((kind) => kind == 'scope'), hasLength(1));
+
+        later[0].drop();
+        await pumpEventQueue();
+        gates[1].complete(later[1]);
+        await pumpEventQueue();
+        expect(later[1].sent.first['t'], 'rejoin');
+        expect(later[1].sent[1]['t'], 'mute');
+        expect(later[1].kinds, isNot(contains('scope')));
+        await it.end();
+
+        connection = FakeConnection();
+        final ender = FakeConnection();
+        final held = Completer<TalkConnection>();
+        var calls = 0;
+        var ending = false;
+        final over = talk(
+          connect: () async {
+            if (calls++ == 0) return connection;
+            if (ending) return ender;
+            return held.future;
+          },
+        );
+        await over.start();
+        connection.say({'t': 'ready', 'usage': usage, 'talk': talkId, 'n': 1});
+        connection.drop();
+        await pumpEventQueue();
+        over.hiddenClosed();
+        ending = true;
+        await over.end();
+        await pumpEventQueue();
+        expect(ender.kinds, ['rejoin', 'end']);
+        final late = FakeConnection();
+        held.complete(late);
+        await pumpEventQueue();
+        expect(late.kinds, isNot(contains('scope')));
+        over.hiddenClosed();
+        expect(late.kinds, isNot(contains('scope')));
+      },
+    );
 
     test('unmuted while it rejoins, the talk tells the server once it has, '
         'so what is said is heard again', () async {
