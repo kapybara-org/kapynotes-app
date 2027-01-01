@@ -22,7 +22,10 @@ void main() {
     if (key(button).hitTestable().evaluate().isEmpty) {
       await tester.tap(key('page-more'));
       await tester.pumpAndSettle();
-      button = button.replaceFirst('page-', 'page-more-');
+      button = switch (button) {
+        'page-calendar' => 'page-more-show-calendar',
+        _ => button.replaceFirst('page-', 'page-more-'),
+      };
     }
     await tester.tap(key(button).first);
     await tester.pumpAndSettle();

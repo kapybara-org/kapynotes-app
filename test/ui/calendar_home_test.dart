@@ -375,7 +375,9 @@ void main() {
 
     testWidgets('on Linux the way to the list and New lead the first line, '
         'in the corner over the rail, as in a wide window, with the tabs '
-        'in a row of their own and nothing gone into More', (tester) async {
+        'in a row of their own; Kapy AI or the calendar may be in More', (
+      tester,
+    ) async {
       await narrow(tester);
       expect(ownRow, findsOneWidget);
       final list = tester.getRect(key('page-show-list'));
@@ -386,12 +388,22 @@ void main() {
         tester.getRect(key('page-new')).right,
         lessThanOrEqualTo(tester.getRect(find.byType(SpacesRail)).right + 16),
       );
-      for (final shown in [
-        'note-calculations',
-        'page-calendar',
-        'page-kapy-ai',
+      expect(key('note-calculations'), findsOneWidget);
+      // The arrows keep the row. Only Kapy AI or the calendar may have
+      // stepped into More so they can.
+      for (final (shown, inMore) in [
+        ('page-calendar', 'page-more-show-calendar'),
+        ('page-kapy-ai', 'page-more-kapy-ai'),
       ]) {
-        expect(key(shown), findsOneWidget, reason: shown);
+        if (key(shown).evaluate().isNotEmpty) continue;
+        await openMore(tester);
+        expect(
+          key(inMore),
+          findsOneWidget,
+          reason: '$shown is neither in the row nor in More',
+        );
+        await tester.tapAt(Offset.zero);
+        await tester.pumpAndSettle();
       }
     }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
