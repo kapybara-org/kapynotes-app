@@ -3,6 +3,7 @@ import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/calc/highlight.dart';
 import 'package:kapy_notes/core/editor_font.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/system_transparency.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/core/toast.dart';
 import 'package:kapy_notes/data/blob_store.dart';
@@ -11,6 +12,7 @@ import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/ui/editor/editor_formatting.dart' show bulletPrefix;
 import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
+import 'package:kapy_notes/ui/floating_glass.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/note_driver.dart';
@@ -41,6 +43,7 @@ final _activeFill = KapyTheme.dark().extension<CalcPalette>()!.tonalBackground;
 /// up.
 Widget _harness(
   String body, {
+  VoidCallback? onAskKapy,
   bool markdown = true,
   bool readOnly = false,
   ValueChanged<bool>? onMarkdownEnabledChanged,
@@ -66,6 +69,7 @@ Widget _harness(
             onMarkdownEnabledChanged: onMarkdownEnabledChanged,
             images: images,
             onRecordVoice: onRecordVoice,
+            onAskKapy: onAskKapy,
             voiceActionBusy: voiceActionBusy,
             autofocus: true,
             onDocumentChanged: (_, _, _, _) {},
@@ -93,6 +97,7 @@ Future<void> _open(
   TargetPlatform platform,
   String body,
   TextSelection selection, {
+  VoidCallback? onAskKapy,
   bool markdown = true,
   bool readOnly = false,
   bool keyboard = true,
@@ -109,6 +114,7 @@ Future<void> _open(
   await tester.pumpWidget(
     _harness(
       body,
+      onAskKapy: onAskKapy,
       markdown: markdown,
       readOnly: readOnly,
       onMarkdownEnabledChanged: onMarkdownEnabledChanged,
@@ -172,17 +178,71 @@ void main() {
     shortcutPrefs = ShortcutPrefs(_MemoryStore())..load();
   });
 
+  testWidgets('the scrolling row survives switching Reduce Transparency '
+      'while writing', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+    AppPlatform.debugAppleVersionOverride = 26;
+    final transparency = SystemTransparency();
+    addTearDown(() {
+      transparency.dispose();
+      AppPlatform.debugTargetPlatformOverride = null;
+      AppPlatform.debugAppleVersionOverride = null;
+      tester.view.reset();
+    });
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 760);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pumpWidget(
+      SystemTransparencyScope(
+        notifier: transparency,
+        child: _harness('Trip budget'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final reduced in [true, false]) {
+      transparency.value = reduced;
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<FloatingGlass>(find.byKey(_bar)).look,
+        reduced ? GlassLook.solid : GlassLook.glass,
+      );
+      await tester.drag(
+        find.byKey(const ValueKey('phone-format-scroll')),
+        const Offset(-120, 0),
+      );
+      await tester.pumpAndSettle();
+      _expectStillWriting(tester);
+    }
+  });
+
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     group('on ${platform.name}', () {
       TextSelection word(int start, int end) =>
           TextSelection(baseOffset: start, extentOffset: end);
 
-      testWidgets('sits on the keyboard and goes with it', (tester) async {
+      testWidgets('floats above the keyboard and goes with it', (tester) async {
+        AppPlatform.debugAppleVersionOverride = 26;
+        addTearDown(() => AppPlatform.debugAppleVersionOverride = null);
         await _open(tester, platform, 'Trip budget', word(0, 4));
         final bar = tester.getRect(find.byKey(_bar));
         expect(bar.height, 44);
-        expect(bar.bottom, closeTo(760 - 300, 0.01));
-        expect(bar.width, 390);
+        expect(bar.bottom, closeTo(760 - 300 - 6, 0.01));
+        expect(bar.left, 10);
+        expect(bar.right, 380);
+        final glass = tester.widget<FloatingGlass>(find.byKey(_bar));
+        expect(glass.role, GlassRole.bar);
+        expect(glass.radius, isNull);
+        expect(
+          glass.look,
+          platform == TargetPlatform.iOS ? GlassLook.glass : GlassLook.solid,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(_bar),
+            matching: find.byType(ShaderMask),
+          ),
+          findsOneWidget,
+        );
 
         await tester.tap(find.byKey(const ValueKey('dismiss-keyboard')));
         await tester.pumpAndSettle();
@@ -748,10 +808,27 @@ void main() {
           platform,
           'Trip\n```\ntrip\n```',
           const TextSelection.collapsed(offset: 0),
+          onAskKapy: () {},
         );
-        final row = tester.getRect(
-          find.byKey(const ValueKey('phone-format-scroll')),
-        );
+        final viewport = find.byKey(const ValueKey('phone-format-scroll'));
+        final attach = find.byKey(const ValueKey('format-attach'));
+        for (final (width, next) in const [
+          (320.0, 'format-checklist'),
+          (375.0, 'format-bullets'),
+          (412.0, 'format-numbered'),
+          (430.0, 'format-numbered'),
+        ]) {
+          tester.view.physicalSize = Size(width, 760);
+          await tester.pumpAndSettle();
+          final button = find.byKey(ValueKey(next));
+          expect(
+            tester.getCenter(button).dx,
+            closeTo(tester.getRect(viewport).right, 0.01),
+          );
+          expect(tester.getSize(button).width, greaterThanOrEqualTo(44));
+          expect(tester.getSize(attach), tester.getSize(button));
+        }
+        final row = tester.getRect(viewport);
         final code = find.byKey(const ValueKey('format-code'));
         expect(tester.getRect(code).left, greaterThan(row.right));
 
@@ -762,6 +839,13 @@ void main() {
         expect(_lit(tester, 'format-code'), isTrue);
         expect(tester.getRect(code).left, greaterThanOrEqualTo(row.left));
         expect(tester.getRect(code).right, lessThanOrEqualTo(row.right + 0.01));
+        tester.view.physicalSize = const Size(932, 760);
+        await tester.pumpAndSettle();
+        expect(tester.getSize(attach).width, 44);
+        expect(
+          tester.getRect(code).right,
+          lessThan(tester.getRect(viewport).right),
+        );
       });
 
       testWidgets('the attach button is dimmed without a place to keep one', (
@@ -859,7 +943,7 @@ void main() {
       tester.view.viewInsets = const FakeViewPadding(bottom: 340);
       await tester.pumpAndSettle();
       final bar = tester.getRect(find.byKey(_bar));
-      expect(bar.bottom, closeTo(760 - 340, 0.01));
+      expect(bar.bottom, closeTo(760 - 340 - 6, 0.01));
       expect(tester.getRect(find.byKey(card)).bottom, bar.top - 16);
     });
 

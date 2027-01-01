@@ -22,6 +22,8 @@ class FieldScrollController extends ScrollController {
   _FieldScrollPosition? get _only =>
       hasClients ? position as _FieldScrollPosition : null;
 
+  bool get flinging => _only?.flinging ?? false;
+
   /// Stops whatever is scrolling the note, a finger's drag included, for two
   /// fingers to carry it with [carryTo] until [letGo].
   void hold() => _only?.hold(() {});
@@ -59,6 +61,8 @@ class _FieldScrollPosition extends ScrollPositionWithSingleContext {
 
   bool _telling = false;
   bool _disposed = false;
+
+  bool get flinging => activity is BallisticScrollActivity;
 
   void carryTo(double offset) {
     if (offset != pixels) forcePixels(offset);

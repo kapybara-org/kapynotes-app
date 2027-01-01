@@ -26,6 +26,7 @@ import 'focus_ring.dart';
 import 'installed_version.dart';
 import 'notebook_tree.dart' show NoteDragHold;
 import 'page_turn.dart' show SidePull, TabPages, TabSwipe, TabSwipeArea;
+import 'phone_bar_edge.dart';
 import 'phone_home_header.dart' show PhoneTitleBar;
 import 'pro_crown.dart';
 import 'profile_avatar.dart';
@@ -2001,6 +2002,11 @@ class _PhoneSpacesState extends State<PhoneSpaces>
     final items = _tabs;
     final look = GlassLook.of(context);
     final padding = MediaQuery.paddingOf(context);
+    final lift = PhoneSpaces._lift(context);
+    final fullHeight =
+        PhoneSpaces._barHeight +
+        (widget.ask == null ? 0 : PhoneSpaces.askHeight + PhoneSpaces._askGap);
+    const shrunkHeight = PhoneSpaces._shrunkHeight + PhoneSpaces._shrunkRise;
     return BackdropGroup(
       child: Scaffold(
         backgroundColor: Colors.transparent,
@@ -2014,16 +2020,19 @@ class _PhoneSpacesState extends State<PhoneSpaces>
                 onNotification: _onScroll,
                 child: RepaintBoundary(
                   key: _page,
-                  child: TabPages<PhoneTab>(
-                    tabs: [for (final item in items) item.to],
-                    open: widget.tab,
-                    kept: PhoneTab.notes,
-                    builder: widget.page,
-                    onTurn: _turned,
-                    canStart: widget.canSwipe,
-                    travel: _travel,
-                    swipe: _swipe,
-                    pullBefore: widget.pullBefore,
+                  child: PhoneBarRoom(
+                    height: fullHeight + lift,
+                    child: TabPages<PhoneTab>(
+                      tabs: [for (final item in items) item.to],
+                      open: widget.tab,
+                      kept: PhoneTab.notes,
+                      builder: widget.page,
+                      onTurn: _turned,
+                      canStart: widget.canSwipe,
+                      travel: _travel,
+                      swipe: _swipe,
+                      pullBefore: widget.pullBefore,
+                    ),
                   ),
                 ),
               ),
@@ -2046,39 +2055,58 @@ class _PhoneSpacesState extends State<PhoneSpaces>
               ),
           ],
         ),
-        bottomNavigationBar: Padding(
-          padding: EdgeInsets.fromLTRB(
-            PhoneSpaces._sideMargin(padding.left),
-            0,
-            PhoneSpaces._sideMargin(padding.right),
-            PhoneSpaces._lift(context),
-          ),
-          child: SizedBox(
-            height:
-                PhoneSpaces._barHeight +
-                (widget.ask == null
-                    ? 0
-                    : PhoneSpaces.askHeight + PhoneSpaces._askGap),
-            child: LayoutBuilder(
-              builder: (context, constraints) => AnimatedBuilder(
-                animation: Listenable.merge([
-                  _shrink,
-                  _plusShrink,
-                  _reveal,
-                  _selectionFade,
-                  _moved,
-                ]),
-                builder: (context, _) => _buildBar(
-                  look,
-                  items,
-                  constraints.maxWidth -
-                      PhoneSpaces._plusExtent -
-                      PhoneSpaces._plusGap,
-                  constraints.maxWidth,
+        bottomNavigationBar: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            AnimatedBuilder(
+              animation: _shrink,
+              builder: (context, edge) => Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height:
+                    PhoneBarEdge.shoulder +
+                    lift +
+                    fullHeight +
+                    (shrunkHeight - fullHeight) * _shrink.value,
+                child: edge!,
+              ),
+              child: PhoneBarEdge(
+                ground: context.palette.sidebarColor,
+                navigation: true,
+              ),
+            ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                PhoneSpaces._sideMargin(padding.left),
+                0,
+                PhoneSpaces._sideMargin(padding.right),
+                lift,
+              ),
+              child: SizedBox(
+                height: fullHeight,
+                child: LayoutBuilder(
+                  builder: (context, constraints) => AnimatedBuilder(
+                    animation: Listenable.merge([
+                      _shrink,
+                      _plusShrink,
+                      _reveal,
+                      _selectionFade,
+                      _moved,
+                    ]),
+                    builder: (context, _) => _buildBar(
+                      look,
+                      items,
+                      constraints.maxWidth -
+                          PhoneSpaces._plusExtent -
+                          PhoneSpaces._plusGap,
+                      constraints.maxWidth,
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
+          ],
         ),
       ),
     );
