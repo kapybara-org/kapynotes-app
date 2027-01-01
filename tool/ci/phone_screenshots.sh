@@ -162,35 +162,6 @@ if [[ $device == --check ]]; then
   done
   exit 0
 fi
-if [[ ${PHONE_APP:-} == *.app && $PHONE_TESTS == " phone_link" ]]; then
-  python3 - <<'PY' || echo "::warning::Could not measure the native reader"
-import json, subprocess, tempfile
-from pathlib import Path
-with tempfile.TemporaryDirectory() as tmp:
-    out = Path(tmp)
-    hook = next(p for p in Path('.dart_tool/hooks_runner/flutter_zxing').glob('*/input.json')
-                if 'iphonesimulator' in p.read_text() and 'arm64' in p.read_text())
-    config = json.loads(hook.read_text())
-    code = config['config']['extensions']['code_assets']
-    def measure(sdk, metadata):
-        binary = json.loads(metadata.read_text())['assets'][0]['encoding']['file']
-        stripped = out / sdk
-        subprocess.run(['xcrun', 'strip', '-S', '-x', '-o', stripped, binary], check=True)
-        subprocess.run(['file', stripped], check=True)
-        print('Stripped fzx', sdk, stripped.stat().st_size, 'bytes', flush=True)
-    measure('iphonesimulator', hook.with_name('output.json'))
-    code['ios']['target_sdk'] = 'iphoneos'
-    code['target_architecture'] = 'arm64'
-    config['config']['linking_enabled'] = True
-    config['out_dir_shared'] = str(out / 'shared') + '/'
-    config['out_file'] = str(out / 'output.json')
-    (out / 'input.json').write_text(json.dumps(config))
-    with (out / 'measure.log').open('w') as log:
-        subprocess.run(['dart', hook.with_name('hook.dill'), f'--config={out}/input.json'],
-                       stdout=log, stderr=log, check=True)
-    measure('iphoneos', out / 'output.json')
-PY
-fi
 mkdir -p build/screenshots
 : > "$progress"
 
