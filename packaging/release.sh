@@ -91,17 +91,7 @@ dart_size_flags() {
   mkdir -p "$SYMBOLS/$target"
   # Kapy AI ships on from 1.35.0. A local debug build and the tests stay off
   # unless they pass the same define, so the suite still covers the off path.
-  echo "--obfuscate --split-debug-info=$SYMBOLS/$target --dart-define=KAPYNOTES_KAPY_AI=true$(calendar_defines "$target")$(talk_define "$target")"
-}
-
-# Talking with Kapy and talk time leave a phone's store build out (App Review
-# 2.3.1: no switched-off features), unless KAPYNOTES_TALK=true asks for them,
-# as a TestFlight build for trying calls does (store-release.yml's
-# ios_testflight_talk). Computers keep them.
-talk_define() {
-  case "$1" in
-    ios | android) echo " --dart-define=KAPYNOTES_TALK=${KAPYNOTES_TALK:-false}" ;;
-  esac
+  echo "--obfuscate --split-debug-info=$SYMBOLS/$target --dart-define=KAPYNOTES_KAPY_AI=true$(calendar_defines "$target")"
 }
 
 # The sign-in and calendar client IDs, from the environment, where CI puts the

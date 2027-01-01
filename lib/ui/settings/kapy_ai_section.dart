@@ -120,7 +120,7 @@ extension _KapyAiSection on _SettingsDialogState {
             ),
           ),
         ], note: 'Answers stay on $device.'),
-      if (talkInBuild && ai.talkOffered) _voiceGroup(ai),
+      if (ai.talkOffered) _voiceGroup(ai),
       if (memories != null) _memoryGroup(memories),
       _Group(
         AppPlatform.isMobile

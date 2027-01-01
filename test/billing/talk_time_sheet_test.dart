@@ -6,7 +6,6 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
-import 'package:kapy_notes/core/talk_in_build.dart';
 import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/billing/entitlements.dart';
 import 'package:kapy_notes/billing/plan_terms.dart';
@@ -1134,23 +1133,6 @@ void main() {
       await tester.tap(choose);
       await tester.pumpAndSettle();
       expect(find.byType(TalkTimeSheet), findsOneWidget);
-    }, variant: _phone);
-
-    testWidgets('in a phone store build without talking, on sale or not, it '
-        'isn’t there', (tester) async {
-      talkInBuild = false;
-      addTearDown(() => talkInBuild = true);
-      await pumpPage(tester, open: false);
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: KapyTheme.light(),
-          home: Scaffold(body: ProSheet(billing: billing)),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('pro-pack-talk')), findsNothing);
-      expect(find.text('Talk time'), findsNothing);
-      expect(billing.canBuyTalkTime, isFalse);
     }, variant: _phone);
 
     testWidgets('not on sale, it isn’t there', (tester) async {

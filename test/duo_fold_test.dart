@@ -1,6 +1,5 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kapy_notes/core/talk_in_build.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -380,20 +379,6 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     });
   }
-
-  testWidgets('a build without talking has no Talk in the panel, even with '
-      'the server letting the account talk', (tester) async {
-    talkInBuild = false;
-    addTearDown(() => talkInBuild = true);
-    ai.talkShows = true;
-    await _pump(tester, _sideways);
-    await tester.tap(find.byKey(const ValueKey('page-kapy-ai')));
-    await tester.pumpAndSettle();
-    expect(_panel, findsOneWidget);
-    expect(find.byKey(const ValueKey('kapy-talk')), findsNothing);
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(seconds: 1));
-  });
 
   testWidgets("the rail's Kapy AI makes the panel's chat the large view, in "
       'place of the list and the note', (tester) async {

@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
-import '../core/talk_in_build.dart';
 import '../data/attachment_limits.dart';
 
 /// What the server says this account may do.
@@ -118,8 +117,7 @@ class Entitlements {
     final devices = DevicePlaces.tryParse(raw['devices']);
     final trial = raw['trialEndsAt'];
     final plan = raw['plan'] == 'pro' ? 'pro' : 'free';
-    // A build without talking knows of no talk time, so none shows or sells.
-    final talkTime = talkInBuild ? TalkTime.tryParse(raw['talkTime']) : null;
+    final talkTime = TalkTime.tryParse(raw['talkTime']);
     final summaryLimit = raw.containsKey('summaryGenerationsPerMonth')
         ? count('summaryGenerationsPerMonth')
         : plan == 'pro'

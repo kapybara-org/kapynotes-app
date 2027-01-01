@@ -145,6 +145,7 @@ import 'recaps/recap_rail.dart';
 import '../sync/aead.dart';
 import '../sync/sync_api.dart';
 import '../sync/account.dart';
+import '../sync/contact.dart';
 import '../sync/key_bundle.dart';
 import 'account/device_places.dart';
 import 'account/encryption_pane.dart';
@@ -241,6 +242,7 @@ import 'sidebar.dart';
 import 'sidebar_timestamp.dart';
 import 'trashed_note_bar.dart';
 import 'settings_dialog.dart';
+import 'contact_form.dart';
 import 'side_panel.dart';
 import 'calendars_pane.dart' show CalendarScope;
 import 'caption_buttons.dart';
@@ -9611,7 +9613,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       case OpenSettingsChoice():
         _showSettings();
       case RevealSettingChoice(:final section, :final reveal, :final page):
-        _showSettings(section: section, reveal: reveal, page: page);
+        if (reveal == contactUsTarget) {
+          unawaited(showContactForm(context, account: widget.account));
+        } else {
+          _showSettings(section: section, reveal: reveal, page: page);
+        }
       case SearchArchiveChoice(:final query):
         // Archive holds notes no notebook does, so a phone finds there from
         // Notes rather than from the notebook it was asked in.
