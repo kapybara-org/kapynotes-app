@@ -92,13 +92,13 @@ int main(int argc, char**) {
             8000 * std::sin(hz * i / TalkPcm::kOutputRate));
         std::memcpy(probe.data() + 2 * i, &value, sizeof(value));
       }
-      uint64_t blocks = 0;
+      uint64_t probeBlocks = 0;
       double peak = 0;
       const auto start = ::GetTickCount64();
       while (::GetTickCount64() - start < 3000) {
-        if (::GetTickCount64() - start >= blocks * 40) {
+        if (::GetTickCount64() - start >= probeBlocks * 40) {
           device.pcm.Play(1, probe);
-          ++blocks;
+          ++probeBlocks;
         }
         device.Pump([&](TalkPcm::Bytes frame) {
           Check(frame.size() == 640, "device frame length");
