@@ -18,10 +18,11 @@ import '../editor/editor_context_menu.dart';
 import '../fading_scroll.dart';
 import '../floating_glass.dart';
 import '../keycap.dart';
-import '../touch_reach.dart';
 import 'kapy_ai_attach.dart';
 import 'kapy_ai_parts.dart';
 import 'kapy_ai_picker.dart';
+import 'kapy_ai_mentions.dart';
+import 'kapy_phone_controls.dart';
 import 'kapy_ai_quick.dart';
 import 'kapy_ai_talk.dart';
 
@@ -39,6 +40,7 @@ class KapyAskQuestion extends KapyAskOutcome {
     this.pick,
     this.period,
     this.attached = const [],
+    this.mentions = const [],
   });
 
   final String text;
@@ -50,6 +52,7 @@ class KapyAskQuestion extends KapyAskOutcome {
   final String? pick;
   final RecapPeriod? period;
   final List<KapyAttachment> attached;
+  final List<KapyMention> mentions;
 }
 
 /// Chats, above the open bar.
@@ -102,28 +105,24 @@ String kapyAskWords({required bool asks, required bool short}) => asks
     ? (short ? 'Search or ask' : 'Search or ask Kapy')
     : (short ? 'Search' : 'Search notes, tasks and events');
 
-/// The bar on every phone tab, over the tabs (KAP-1000, B1): quiet glass with
-/// the magnifier, its words, and [end], the mic, at the end. A tap anywhere
-/// but [end] opens the box.
 class KapyAskBar extends StatelessWidget {
   const KapyAskBar({
     super.key,
     required this.asks,
     required this.onOpen,
-    this.end,
+    this.onDictate,
+    this.onCall,
     this.unread = false,
   });
 
   /// Whether Kapy AI can be asked; without it the bar only searches.
   final bool asks;
 
-  /// Whether an answer was put away before it was read: a dot on the
-  /// magnifier until it is opened again.
   final bool unread;
   final VoidCallback onOpen;
 
-  /// What ends the bar, the mic, kept as one slot so it can change alone.
-  final Widget? end;
+  final VoidCallback? onDictate;
+  final VoidCallback? onCall;
 
   static const double height = 48;
 
@@ -137,7 +136,17 @@ class KapyAskBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final end = this.end;
+    final dictate = onDictate;
+    final call = dictate != null ? onCall : null;
+    final unreadDot = Container(
+      key: const ValueKey('kapy-ask-bar-dot'),
+      width: 7,
+      height: 7,
+      decoration: BoxDecoration(
+        color: palette.textPrimary,
+        shape: BoxShape.circle,
+      ),
+    );
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.3,
       child: FloatingGlass(
@@ -148,6 +157,11 @@ class KapyAskBar extends StatelessWidget {
           type: MaterialType.transparency,
           child: Row(
             children: [
+              if (call != null)
+                Padding(
+                  padding: const EdgeInsets.only(left: 4),
+                  child: _BarButton(onPressed: dictate!, plain: true),
+                ),
               Expanded(
                 child: Semantics(
                   button: true,
@@ -166,36 +180,31 @@ class KapyAskBar extends StatelessWidget {
                       constraints: const BoxConstraints(minHeight: height),
                       alignment: Alignment.centerLeft,
                       padding: EdgeInsets.only(
-                        left: 16,
-                        right: end == null ? 16 : 10,
+                        left: call == null ? 16 : 4,
+                        right: dictate == null ? 16 : 6,
                       ),
                       child: Row(
                         spacing: 10,
                         children: [
-                          Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              KapyIcon(
-                                KapyIcons.searchRounded,
-                                size: 18,
-                                color: palette.textSecondary,
-                              ),
-                              if (unread)
-                                Positioned(
-                                  top: -2,
-                                  right: -3,
-                                  child: Container(
-                                    key: const ValueKey('kapy-ask-bar-dot'),
-                                    width: 7,
-                                    height: 7,
-                                    decoration: BoxDecoration(
-                                      color: palette.textPrimary,
-                                      shape: BoxShape.circle,
-                                    ),
-                                  ),
+                          if (call == null)
+                            Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                KapyIcon(
+                                  KapyIcons.searchRounded,
+                                  size: 18,
+                                  color: palette.textSecondary,
                                 ),
-                            ],
-                          ),
+                                if (unread)
+                                  Positioned(
+                                    top: -2,
+                                    right: -3,
+                                    child: unreadDot,
+                                  ),
+                              ],
+                            )
+                          else if (unread)
+                            unreadDot,
                           Expanded(
                             child: _Words(
                               asks: asks,
@@ -208,8 +217,14 @@ class KapyAskBar extends StatelessWidget {
                   ),
                 ),
               ),
-              if (end != null)
-                Padding(padding: const EdgeInsets.only(right: 6), child: end),
+              if (dictate != null)
+                Padding(
+                  padding: const EdgeInsets.only(right: 2),
+                  child: _BarButton(
+                    onPressed: call ?? dictate,
+                    call: call != null,
+                  ),
+                ),
             ],
           ),
         ),
@@ -802,86 +817,42 @@ class KapyNotePill extends StatelessWidget {
   }
 }
 
-/// What ends the resting bar: the mic, and Call Kapy beside it when a call
-/// is offered. Nothing when there is no mic: the call sits beside it.
-Widget? kapyAskBarEnd({
-  required bool dictate,
-  required bool call,
-  required VoidCallback onDictate,
-  required VoidCallback onCall,
-}) {
-  if (!dictate) return null;
-  final mic = KapyAskMic(onPressed: onDictate);
-  if (!call) return mic;
-  return Row(
-    mainAxisSize: MainAxisSize.min,
-    spacing: 4,
-    children: [
-      KapyAskCall(onPressed: onCall),
-      mic,
-    ],
-  );
-}
-
-/// Call Kapy, beside the mic. One tap starts the call the opened bar starts.
-class KapyAskCall extends StatelessWidget {
-  const KapyAskCall({super.key, required this.onPressed});
+class _BarButton extends StatelessWidget {
+  const _BarButton({
+    required this.onPressed,
+    this.call = false,
+    this.plain = false,
+  });
 
   final VoidCallback onPressed;
+  final bool call;
+  final bool plain;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     return Tooltip(
-      message: 'Call Kapy',
-      child: Material(
-        color: palette.controlBackground,
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          key: const ValueKey('kapy-ask-bar-call'),
-          onTap: onPressed,
-          child: SizedBox.square(
-            dimension: 36,
-            child: Center(
-              child: KapyIcon(
-                KapyIcons.callOutlined,
-                size: 18,
-                color: palette.textPrimary,
+      message: call ? 'Call Kapy' : 'Speak',
+      child: InkWell(
+        key: ValueKey(call ? 'kapy-ask-bar-call' : 'kapy-ask-bar-mic'),
+        onTap: onPressed,
+        customBorder: const CircleBorder(),
+        child: SizedBox.square(
+          dimension: 44,
+          child: Center(
+            child: Ink(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: plain ? null : palette.controlBackground,
+                shape: BoxShape.circle,
               ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The mic at the end of the bar: one tap opens the box listening.
-class KapyAskMic extends StatelessWidget {
-  const KapyAskMic({super.key, required this.onPressed});
-
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Tooltip(
-      message: 'Speak',
-      child: Material(
-        color: palette.controlBackground,
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          key: const ValueKey('kapy-ask-bar-mic'),
-          onTap: onPressed,
-          child: SizedBox.square(
-            dimension: 36,
-            child: Center(
-              child: KapyIcon(
-                KapyIcons.micRounded,
-                size: 18,
-                color: palette.textPrimary,
+              child: Center(
+                child: KapyIcon(
+                  call ? KapyIcons.callOutlined : KapyIcons.micRounded,
+                  size: 18,
+                  color: plain ? palette.textSecondary : palette.textPrimary,
+                ),
               ),
             ),
           ),
@@ -917,6 +888,7 @@ Future<KapyAskOutcome?> showKapyAskBox(
   bool listen = false,
   KapyNamedNote? note,
   KapyAskPeriod? period,
+  KapyMentionPlace Function()? mentionPlace,
   String words = '',
   Future<bool> Function()? isOffline,
   VoidCallback? onManageAccounts,
@@ -942,6 +914,7 @@ Future<KapyAskOutcome?> showKapyAskBox(
         listen: listen,
         note: note,
         period: period,
+        mentionPlace: mentionPlace,
         words: words,
         isOffline: isOffline,
         onManageAccounts: onManageAccounts,
@@ -1022,6 +995,7 @@ class KapyAskBox extends StatefulWidget {
     this.listen = false,
     this.note,
     this.period,
+    this.mentionPlace,
     this.words = '',
     this.isOffline,
     this.onManageAccounts,
@@ -1049,6 +1023,7 @@ class KapyAskBox extends StatefulWidget {
   /// From a recap's Ask Kapy AI, the period questions are about until its
   /// chip's × takes it off (B9).
   final KapyAskPeriod? period;
+  final KapyMentionPlace Function()? mentionPlace;
 
   /// What the field opens with: the words of a search come back to.
   final String words;
@@ -1077,6 +1052,7 @@ class _KapyAskBoxState extends State<KapyAskBox> {
   late final _field = TextEditingController(text: widget.words);
   final _focus = FocusNode(debugLabel: 'kapy-ask-box');
   final _attachments = KapyAttachDraft();
+  final _mentions = <KapyMention>[];
   final _matches = KapyAskMatches();
   bool _picking = false;
   bool _done = false;
@@ -1106,6 +1082,7 @@ class _KapyAskBoxState extends State<KapyAskBox> {
     super.initState();
     _field.addListener(_changed);
     _attachments.addListener(_changed);
+    widget.kapyAi?.addListener(_changed);
     _matches.ask = () => _ask(_field.text);
     // Listening, the keyboard stays down: the words come from the mic.
     if (!widget.listen) _focus.requestFocus();
@@ -1133,6 +1110,7 @@ class _KapyAskBoxState extends State<KapyAskBox> {
     widget.onWordsLeft?.call(_used ? '' : _field.text);
     _field.dispose();
     _focus.dispose();
+    widget.kapyAi?.removeListener(_changed);
     _attachments.dispose();
     super.dispose();
   }
@@ -1173,6 +1151,7 @@ class _KapyAskBoxState extends State<KapyAskBox> {
         onScreen: _period == null ? _note?.id : null,
         period: _period?.period,
         attached: _attachments.take(),
+        mentions: List.of(_mentions),
       ),
     );
   }
@@ -1352,7 +1331,7 @@ class _KapyAskBoxState extends State<KapyAskBox> {
       );
     }
     // About a note, the box only asks.
-    final Widget matches = _about
+    final Widget matches = _about || _mentions.isNotEmpty
         ? const SizedBox.shrink()
         : widget.matches(
             context,
@@ -1360,7 +1339,7 @@ class _KapyAskBoxState extends State<KapyAskBox> {
             _matches,
             (choice) => _close(KapyAskPicked(choice, typed: _field.text)),
           );
-    if (_typing) return matches;
+    if (_typing || _mentions.isNotEmpty) return matches;
     final suggestions =
         ai == null || (_cloudOffline(ai) && _deviceModel(ai) == null)
         ? const <KapyPageSuggestion>[]
@@ -1438,51 +1417,22 @@ class _KapyAskBoxState extends State<KapyAskBox> {
     );
   }
 
-  Widget _modelButton(KapyAi ai) => KapyAiModelButton(
-    kapyAi: ai,
-    open: _picking,
-    fontSize: _modelFont,
-    whole: true,
-    onPressed: () => setState(() => _picking = !_picking),
-  );
-
-  static const double _modelFont = 13;
-
-  /// Whether the model's name takes a line of its own: even without its icon
-  /// and arrow it does not fit in what the attach button and the mic and
-  /// Send, or the call button, leave the row of the box.
-  bool _nameAlone(KapyAi ai, {required bool canSend}) {
-    final media = MediaQuery.of(context);
-    const attach = 28 + 4;
-    final talks = widget.talks && !canSend && _period == null;
-    final beside =
-        (widget.dictation != null ? 36 + (canSend || talks ? 8 : 0) : 0) +
-        (canSend || talks || widget.dictation == null ? 36 : 0);
-    // The box's margins and padding, and a gap before the buttons it leaves.
-    final room =
-        media.size.width -
-        (12 + media.padding.left) -
-        (12 + media.padding.right) -
-        (16 + 8) -
-        attach -
-        beside -
-        8;
-    return !KapyAiModelButton.nameFits(
-      context,
-      ai,
-      room: room,
-      fontSize: _modelFont,
-    );
-  }
-
-  /// The field, then the attach, the model, the mic and send.
   Widget _box(CalcPalette palette, KapyAi? ai) {
     final canSend =
         ai != null &&
         (_typing || _attachments.files.isNotEmpty) &&
         !_attachments.adding;
     final dictation = widget.dictation;
-    final nameAlone = ai != null && _nameAlone(ai, canSend: canSend);
+    final mic = dictation == null
+        ? null
+        : DictationButton(
+            dictation: dictation,
+            field: _field,
+            focus: _focus,
+            round: true,
+            extent: 36,
+            listenAtOnce: widget.listen,
+          );
     return GestureDetector(
       key: const ValueKey('kapy-ask-composer'),
       behavior: HitTestBehavior.opaque,
@@ -1491,7 +1441,7 @@ class _KapyAskBoxState extends State<KapyAskBox> {
       child: DictationArea(
         decoration: kapyCard(palette, radius: 20),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+          padding: const EdgeInsets.fromLTRB(8, 12, 8, 4),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -1513,9 +1463,33 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                     ),
                   ),
                 ),
+              if (ai != null && _mentions.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(left: 8, bottom: 8),
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final mention in _mentions)
+                        KapyScopeChip(
+                          key: ValueKey(
+                            'kapy-ai-picked-${mention.kind.name}-${mention.id}',
+                          ),
+                          removeKey: ValueKey(
+                            'kapy-ai-picked-${mention.kind.name}-${mention.id}-remove',
+                          ),
+                          icon: kapyMentionIcon(mention.kind),
+                          label: mention.label,
+                          removeTip: 'Remove',
+                          onRemove: () =>
+                              setState(() => _mentions.remove(mention)),
+                        ),
+                    ],
+                  ),
+                ),
               if (ai != null) KapyAttachChips(kapyAi: ai, draft: _attachments),
               Padding(
-                padding: const EdgeInsets.only(right: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
                 child: DictationKeys(
                   dictation: dictation,
                   field: _field,
@@ -1555,94 +1529,68 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                   ),
                 ),
               ),
-              const SizedBox(height: 10),
-              if (ai != null && nameAlone) ...[
-                Align(alignment: Alignment.centerLeft, child: _modelButton(ai)),
-                const SizedBox(height: 4),
-              ],
-              SizedBox(
-                height: 36,
-                child: Row(
-                  children: [
-                    if (ai != null) ...[
-                      TouchReach(
-                        reach: const EdgeInsets.all(4),
-                        child: KapyAttachButton(
-                          kapyAi: ai,
-                          draft: _attachments,
-                          iconSize: 17,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      if (nameAlone)
-                        const Spacer()
-                      else
-                        Expanded(
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: _modelButton(ai),
-                          ),
-                        ),
-                    ] else
-                      const Spacer(),
-                    if (dictation != null) ...[
-                      DictationButton(
-                        dictation: dictation,
-                        field: _field,
-                        focus: _focus,
-                        round: true,
-                        extent: 36,
-                        listenAtOnce: widget.listen,
-                      ),
-                      if (ai != null && canSend) const SizedBox(width: 8),
-                    ],
-                    if (ai != null &&
-                        widget.talks &&
-                        !canSend &&
-                        _period == null) ...[
-                      if (dictation != null) const SizedBox(width: 8),
-                      KapyTalkButton(
-                        round: true,
-                        extent: 36,
-                        iconSize: 18,
-                        onPressed: () {
-                          if (!ai.inCall && recordingHoldsTalk(context)) return;
-                          _close(KapyAskTalk(noteId: _note?.id));
-                        },
-                      ),
-                    ] else if (ai != null && (canSend || dictation == null))
-                      KeepsKeyboard(
-                        child: Tooltip(
-                          message: 'Ask',
-                          child: Material(
-                            // Send is ink: + stays the only orange (B1).
-                            color: canSend
-                                ? palette.textPrimary
-                                : palette.controlBackground,
-                            shape: const CircleBorder(),
-                            clipBehavior: Clip.antiAlias,
-                            child: InkWell(
-                              key: const ValueKey('kapy-ask-send'),
-                              onTap: canSend ? () => _ask(_field.text) : null,
-                              child: SizedBox.square(
-                                dimension: 36,
-                                child: Center(
-                                  child: KapyIcon(
-                                    KapyIcons.arrowUpRounded,
-                                    size: 18,
-                                    color: canSend
-                                        ? palette.editorBackground
-                                        : palette.textTertiary,
+              const SizedBox(height: 6),
+              if (ai != null)
+                KeepsKeyboard(
+                  child: KapyPhoneControls(
+                    ai: ai,
+                    draft: _attachments,
+                    mentionPlace: _period == null ? widget.mentionPlace : null,
+                    mentions: _mentions,
+                    onMention: (pick) => setState(() => _mentions.add(pick)),
+                    onModel: () => setState(() => _picking = !_picking),
+                    onPlan: widget.onUpgrade,
+                    mic: mic,
+                    offersCall: widget.talks && _period == null,
+                    action: widget.talks && !canSend && _period == null
+                        ? KapyTalkButton(
+                            round: true,
+                            extent: 36,
+                            iconSize: 18,
+                            onPressed: () {
+                              if (!ai.inCall && recordingHoldsTalk(context)) {
+                                return;
+                              }
+                              _close(KapyAskTalk(noteId: _note?.id));
+                            },
+                          )
+                        : canSend || dictation == null
+                        ? KeepsKeyboard(
+                            child: Tooltip(
+                              message: 'Ask',
+                              child: Material(
+                                // Send is ink: + stays the only orange (B1).
+                                color: canSend
+                                    ? palette.textPrimary
+                                    : palette.controlBackground,
+                                shape: const CircleBorder(),
+                                clipBehavior: Clip.antiAlias,
+                                child: InkWell(
+                                  key: const ValueKey('kapy-ask-send'),
+                                  onTap: canSend
+                                      ? () => _ask(_field.text)
+                                      : null,
+                                  child: SizedBox.square(
+                                    dimension: 36,
+                                    child: Center(
+                                      child: KapyIcon(
+                                        KapyIcons.arrowUpRounded,
+                                        size: 18,
+                                        color: canSend
+                                            ? palette.editorBackground
+                                            : palette.textTertiary,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
+                          )
+                        : null,
+                  ),
+                )
+              else if (mic != null)
+                Align(alignment: Alignment.centerRight, child: mic),
             ],
           ),
         ),

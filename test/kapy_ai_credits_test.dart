@@ -1,8 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/core/theme.dart';
-import 'package:kapy_notes/ui/checklist_pie.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_credits.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
 import 'package:material_ui/material_ui.dart';
@@ -22,9 +23,29 @@ CloudUsage _usage(int remaining, {int limit = 500}) => CloudUsage(
   resetsAt: DateTime(2026, 12),
 );
 
-ClockPie _pie(WidgetTester tester) => tester.widget<ClockPie>(
-  find.descendant(of: _ring, matching: find.byType(ClockPie)),
-);
+void _expectArc(double share, {Color? color}) {
+  final arc = find.descendant(of: _ring, matching: find.byType(CustomPaint));
+  final pattern = paints..arc(useCenter: false, style: PaintingStyle.stroke);
+  if (share > 0) {
+    pattern.arc(
+      sweepAngle: 1.8 * math.pi * share,
+      useCenter: false,
+      style: PaintingStyle.stroke,
+      color: color,
+    );
+  } else {
+    expect(
+      arc,
+      isNot(
+        paints
+          ..arc()
+          ..arc(),
+      ),
+    );
+  }
+  expect(arc, pattern);
+  expect(arc, isNot(paints..circle()));
+}
 
 Future<void> _pumpRing(
   WidgetTester tester, {
@@ -32,22 +53,25 @@ Future<void> _pumpRing(
   int limit = 500,
   DateTime? resetsAt,
   VoidCallback? onPlan,
-}) => tester.pumpWidget(
-  MaterialApp(
-    theme: KapyTheme.light(),
-    home: Scaffold(
-      body: Align(
-        alignment: Alignment.bottomRight,
-        child: KapyAiCredits(
-          remaining: remaining,
-          limit: limit,
-          resetsAt: resetsAt,
-          onPlan: onPlan,
+}) async {
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: KapyTheme.light(),
+      home: Scaffold(
+        body: Align(
+          alignment: Alignment.bottomRight,
+          child: KapyAiCredits(
+            remaining: remaining,
+            limit: limit,
+            resetsAt: resetsAt,
+            onPlan: onPlan,
+          ),
         ),
       ),
     ),
-  ),
-);
+  );
+  await tester.pumpAndSettle();
+}
 
 Future<(FakeKapyAi, List<String>)> _openPanel(
   WidgetTester tester, {
@@ -117,10 +141,10 @@ void main() {
       tester,
     ) async {
       final (ai, _) = await _openPanel(tester);
-      expect(_pie(tester).share, closeTo(0.9, 1e-9));
+      _expectArc(0.9);
       ai.set(cloudUsage: _usage(449));
-      await tester.pump();
-      expect(_pie(tester).share, closeTo(0.898, 1e-9));
+      await tester.pumpAndSettle();
+      _expectArc(0.898);
       ai.set(model: FakeKapyAi.gpt);
       await tester.pump();
       expect(_ring, findsNothing);
@@ -134,7 +158,7 @@ void main() {
         ..set(model: KapyModel.cloud);
       await _openPanel(tester, ai: ai);
       expect(_ring, findsOneWidget);
-      expect(_pie(tester).share, 0);
+      _expectArc(0);
       expect(find.byKey(const ValueKey('kapy-ai-credits')), findsNothing);
     });
 
@@ -176,28 +200,32 @@ void main() {
   group('the ring', () {
     testWidgets('fills with the share that is left', (tester) async {
       await _pumpRing(tester, remaining: 125);
-      expect(_pie(tester).share, 0.25);
+      _expectArc(0.25);
       await _pumpRing(tester, remaining: 500);
-      expect(_pie(tester).share, 1);
+      _expectArc(1);
       await _pumpRing(tester, remaining: 600);
-      expect(_pie(tester).share, 1, reason: 'never past full');
+      _expectArc(1);
     });
 
     testWidgets('turns to the warm colour in the last tenth', (tester) async {
       final palette = KapyTheme.light().extension<CalcPalette>()!;
       await _pumpRing(tester, remaining: 51);
-      expect(_pie(tester).fill, palette.textSecondary);
+      _expectArc(51 / 500, color: palette.textSecondary);
       await _pumpRing(tester, remaining: 50);
-      expect(_pie(tester).fill, palette.clay);
+      _expectArc(0.1, color: palette.clay);
       await _pumpRing(tester, remaining: 1);
-      expect(_pie(tester).fill, palette.clay);
+      _expectArc(1 / 500, color: palette.clay);
     });
 
     testWidgets('empty at none, and not warm', (tester) async {
-      final palette = KapyTheme.light().extension<CalcPalette>()!;
       await _pumpRing(tester, remaining: 0);
-      expect(_pie(tester).share, 0);
-      expect(_pie(tester).fill, isNot(palette.clay));
+      _expectArc(0);
+      expect(
+        _ring,
+        isNot(
+          paints..arc(color: KapyTheme.light().extension<CalcPalette>()!.clay),
+        ),
+      );
     });
 
     testWidgets('is 14 px', (tester) async {

@@ -185,9 +185,12 @@ void main() {
           tester,
           find.descendant(
             of: find.byKey(const ValueKey('kapy-ai-sheet')),
-            matching: find.byKey(const ValueKey('kapy-ai-model-button')),
+            matching: find.byKey(const ValueKey('kapy-ai-add')),
           ),
         );
+        expect(_typing(tester, field), isTrue, reason: 'opening Add');
+        await _tap(tester, find.byKey(const ValueKey('kapy-ai-add-model')));
+        expect(_typing(tester, field), isTrue, reason: 'opening the picker');
         await _tap(
           tester,
           find.byKey(const ValueKey('kapy-ai-model-cloud-cloud')),

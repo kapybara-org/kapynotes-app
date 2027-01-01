@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../ai/kapy_ai.dart';
+import '../../core/popup_keyboard.dart';
 import '../../core/theme.dart';
 import '../../data/folders.dart';
 import '../../data/note.dart';
@@ -52,11 +53,13 @@ List<KapyMentionOffer> kapyMentionOffers(
   KapyMentionPlace place, {
   Set<KapyMention> taken = const {},
   int max = kapyMentionRowsMax,
+  KapyMentionKind? kind,
 }) {
   final byId = {for (final note in place.notes) note.id: note};
   final wanted = query.trim().toLowerCase();
   final out = <KapyMentionOffer>[];
   bool add(KapyMention mention, String detail) {
+    if (kind != null && kind != mention.kind) return true;
     if (taken.contains(mention) || out.any((o) => o.mention == mention)) {
       return out.length < max;
     }
@@ -80,7 +83,7 @@ List<KapyMentionOffer> kapyMentionOffers(
   ].where(byId.containsKey).toList();
 
   final days = _days(wanted, place.today);
-  if (wanted.isEmpty) {
+  if (wanted.isEmpty && kind != KapyMentionKind.folder) {
     for (final id in near) {
       if (!add(noteMention(byId[id]!), placeOf(id))) return out;
     }
@@ -107,7 +110,8 @@ List<KapyMentionOffer> kapyMentionOffers(
   final titled =
       [
         for (final note in place.notes)
-          if (rank(note) > 0) note,
+          if ((kind == null || kind == KapyMentionKind.note) && rank(note) > 0)
+            note,
       ]..sort((a, b) {
         final by = rank(b).compareTo(rank(a));
         return by != 0 ? by : b.updatedAt.compareTo(a.updatedAt);
@@ -121,11 +125,11 @@ List<KapyMentionOffer> kapyMentionOffers(
     }
   }
   final inFolder = place.notesInFolder;
-  if (inFolder != null) {
-    final kind = namesNotebooks(wanted) ? 100 : 0;
+  if (inFolder != null && (kind == null || kind == KapyMentionKind.folder)) {
+    final notebook = wanted.isEmpty || namesNotebooks(wanted) ? 100 : 0;
     int fit(Folder folder) {
       final byName = _fit(folder.name, wanted);
-      return byName > kind ? byName : kind;
+      return byName > notebook ? byName : notebook;
     }
 
     final named =
@@ -148,6 +152,7 @@ List<KapyMentionOffer> kapyMentionOffers(
       if (!add(mention, 'Notebook · ${_count(notes)}')) return out;
     }
   }
+  if (kind != null && kind != KapyMentionKind.note) return out;
   for (final note in place.notes) {
     if (rank(note) > 0) continue;
     if (!note.searchText.toLowerCase().contains(wanted)) continue;
@@ -353,18 +358,21 @@ class KapyMentionList extends StatelessWidget {
 /// A phone's Add: a sheet with a search field over the same rows.
 Future<KapyMention?> showKapyMentionSheet(
   BuildContext context,
-  KapyMentionSource source,
-) => showModalBottomSheet<KapyMention>(
+  KapyMentionSource source, {
+  required KapyMentionKind kind,
+}) => showModalBottomSheet<KapyMention>(
   context: context,
+  routeSettings: const TypingPopupSettings(),
   isScrollControlled: true,
   showDragHandle: true,
-  builder: (context) => _MentionSheet(source: source),
+  builder: (context) => _MentionSheet(source: source, kind: kind),
 );
 
 class _MentionSheet extends StatefulWidget {
-  const _MentionSheet({required this.source});
+  const _MentionSheet({required this.source, required this.kind});
 
   final KapyMentionSource source;
+  final KapyMentionKind kind;
 
   @override
   State<_MentionSheet> createState() => _MentionSheetState();
@@ -383,28 +391,108 @@ class _MentionSheetState extends State<_MentionSheet> {
         16,
         16 + MediaQuery.viewInsetsOf(context).bottom,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'Add to your question',
-            style: TextRole.title.inColor(palette.textPrimary, touch: false),
-          ),
-          const SizedBox(height: 10),
-          KapyAiSearchField(
-            fieldKey: const ValueKey('kapy-ai-mention-search'),
-            hint: 'A note, a day or a notebook',
-            autofocus: true,
-            onChanged: (value) => setState(() => _query = value),
-          ),
-          const SizedBox(height: 8),
-          KapyMentionList(
-            offers: widget.source(_query),
-            highlighted: -1,
-            onPick: (mention) => Navigator.of(context).pop(mention),
-          ),
-        ],
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Add to your question',
+              style: TextRole.title.inColor(palette.textPrimary, touch: false),
+            ),
+            const SizedBox(height: 10),
+            KapyAiSearchField(
+              fieldKey: const ValueKey('kapy-ai-mention-search'),
+              hint: switch (widget.kind) {
+                KapyMentionKind.note => 'Find a note',
+                KapyMentionKind.day => 'A day or date',
+                KapyMentionKind.folder => 'Find a notebook',
+              },
+              autofocus: true,
+              onChanged: (value) => setState(() => _query = value),
+            ),
+            const SizedBox(height: 8),
+            KapyMentionList(
+              offers: widget.source(_query),
+              empty: switch (widget.kind) {
+                KapyMentionKind.note => 'No notes match',
+                KapyMentionKind.day => 'No days match',
+                KapyMentionKind.folder => 'No notebooks match',
+              },
+              highlighted: -1,
+              onPick: (mention) => Navigator.of(context).pop(mention),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// What the next question reads, a note picked with @ or "17–23 Nov", and
+/// its ✕.
+class KapyScopeChip extends StatelessWidget {
+  const KapyScopeChip({
+    required super.key,
+    required this.removeKey,
+    required this.icon,
+    required this.label,
+    required this.onRemove,
+    this.removeTip = 'Search all notes',
+  });
+
+  final String removeTip;
+  final Key removeKey;
+  final KapyIconData icon;
+  final String label;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      height: 24,
+      padding: const EdgeInsets.only(left: 7, right: 3),
+      decoration: BoxDecoration(
+        color: palette.controlBackground,
+        borderRadius: BorderRadius.circular(AppRadii.control),
+      ),
+      child: InkLayer(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            KapyIcon(icon, size: 13, color: palette.textSecondary),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextRole.secondary.inColor(
+                  palette.textSubheading,
+                  touch: false,
+                ),
+              ),
+            ),
+            const SizedBox(width: 3),
+            Tooltip(
+              message: removeTip,
+              child: InkWell(
+                key: removeKey,
+                borderRadius: BorderRadius.circular(AppRadii.small),
+                onTap: onRemove,
+                child: Padding(
+                  padding: const EdgeInsets.all(2),
+                  child: KapyIcon(
+                    KapyIcons.closeRounded,
+                    size: 12,
+                    color: palette.textTertiary,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -529,7 +529,7 @@ void main() {
     testWidgets('Add opens a sheet with a search over the same offers', (
       tester,
     ) async {
-      final ai = FakeKapyAi();
+      final ai = FakeKapyAi()..set(model: KapyModel.cloud);
       final controller = KapyAiPanelController()..open(noteId: 'trip');
       addTearDown(controller.dispose);
       await tester.pumpWidget(
@@ -539,6 +539,19 @@ void main() {
         ),
       );
       await tester.tap(find.byKey(const ValueKey('kapy-ai-add')));
+      await tester.pumpAndSettle();
+      for (final item in [
+        'Camera',
+        'Photos',
+        'File',
+        'Note',
+        'Day',
+        'Notebook',
+        'Kapy AI Cloud',
+      ]) {
+        expect(find.text(item), findsOneWidget);
+      }
+      await tester.tap(find.text('Note'));
       await tester.pumpAndSettle();
       expect(find.text('Add to your question'), findsOneWidget);
 
