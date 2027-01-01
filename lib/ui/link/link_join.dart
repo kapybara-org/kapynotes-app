@@ -311,18 +311,16 @@ class _JoinLinkScreenState extends State<JoinLinkScreen> {
                                     : _back,
                                 phone: true,
                               ),
-                            const Spacer(),
                             if (_cameraProblemSeen == LinkCameraProblem.off &&
                                 page == _Page.code &&
                                 _view.phase == LinkPhase.showing)
-                              LinkQuietButton(
+                              _topAction(
                                 key: const ValueKey('link-open-settings'),
                                 label: 'Allow camera',
                                 onPressed: () {
                                   _openingSettings = true;
                                   unawaited(const CameraPhone().openSettings());
                                 },
-                                phone: true,
                               ),
                           ],
                         ),
@@ -335,6 +333,25 @@ class _JoinLinkScreenState extends State<JoinLinkScreen> {
       ),
     );
   }
+
+  Widget _topAction({
+    required Key key,
+    required String label,
+    required VoidCallback onPressed,
+    bool onCamera = false,
+  }) => Expanded(
+    child: Align(
+      alignment: AlignmentDirectional.centerEnd,
+      child: LinkQuietButton(
+        key: key,
+        label: label,
+        onPressed: onPressed,
+        phone: true,
+        onCamera: onCamera,
+        fitLabel: true,
+      ),
+    ),
+  );
 
   Widget _body(BuildContext context, _Page page, {required bool phone}) =>
       switch (page) {
@@ -526,13 +543,11 @@ class _JoinLinkScreenState extends State<JoinLinkScreen> {
               children: [
                 const SizedBox(width: 12),
                 LinkRoundBack(onPressed: _back),
-                const Spacer(),
                 if (!checking)
-                  LinkQuietButton(
+                  _topAction(
                     key: const ValueKey('link-show-code'),
                     label: 'Show a code',
                     onPressed: _showCode,
-                    phone: true,
                     onCamera: true,
                   ),
                 const SizedBox(width: 12),

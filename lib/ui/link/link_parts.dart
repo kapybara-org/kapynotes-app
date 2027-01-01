@@ -305,6 +305,7 @@ class LinkQuietButton extends StatelessWidget {
     required this.onPressed,
     required this.phone,
     this.onCamera = false,
+    this.fitLabel = false,
   });
 
   final String label;
@@ -313,6 +314,7 @@ class LinkQuietButton extends StatelessWidget {
 
   /// Drawn over the camera.
   final bool onCamera;
+  final bool fitLabel;
 
   /// The words over the camera, as its round back button draws them.
   static const cameraWords = Color(0xFFEDEDED);
@@ -339,7 +341,9 @@ class LinkQuietButton extends StatelessWidget {
             color: color,
           ),
         ),
-        child: Text(label),
+        child: fitLabel
+            ? FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1))
+            : Text(label),
       ),
     );
   }

@@ -533,6 +533,8 @@ void main() {
       (390.0, 1.0, false),
       (320.0, 1.0, true),
       (390.0, 1.6, true),
+      (320.0, 3.1, true),
+      (375.0, 3.1, true),
     ]) {
       testWidgets('equal secondary actions at width $width and scale $scale', (
         tester,

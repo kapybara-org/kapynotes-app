@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/sync/link_flow.dart';
@@ -240,6 +241,41 @@ void main() {
       );
       expect(link.calls, ['show']);
     });
+
+    for (final width in [320.0, 375.0]) {
+      testWidgets('at $width and 3.1x text the top actions fit beside Back', (
+        tester,
+      ) async {
+        tester.platformDispatcher.textScaleFactorTestValue = 3.1;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        fakeCamera(fakeLinkUrl);
+        await pumpJoin(tester, phone: true);
+        tester.view.physicalSize = Size(width, 667);
+        await tester.pumpAndSettle();
+
+        void check(String label, double inset) {
+          final back = tester.getRect(find.byKey(const ValueKey('link-back')));
+          final button = tester.getRect(find.widgetWithText(TextButton, label));
+          expect(button.left, greaterThanOrEqualTo(back.right));
+          expect(button.right, width - inset);
+          expect(button.height, 44);
+          final text = tester.renderObject<RenderParagraph>(find.text(label));
+          expect(
+            text.getBoxesForSelection(
+              TextSelection(baseOffset: 0, extentOffset: label.length),
+            ),
+            hasLength(1),
+          );
+        }
+
+        check('Show a code', 12);
+        tester
+            .widget<LinkScanner>(find.byType(LinkScanner))
+            .onProblem(LinkCameraProblem.off);
+        await tester.pumpAndSettle();
+        check('Allow camera', 0);
+      });
+    }
 
     testWidgets('with the camera off, it asks for it and still offers a code', (
       tester,
