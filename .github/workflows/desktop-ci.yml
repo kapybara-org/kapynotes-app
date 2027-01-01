@@ -58,6 +58,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ inputs.windows_only && 2 || 1 }}
       - name: Call audio before installing a microphone
         run: |
           cmake -S tool/ci/talk_audio -B build/talk_audio
@@ -143,6 +145,18 @@ jobs:
         timeout-minutes: 10
         run: .\tool\ci\windows_microphone.ps1
 
+      - name: Compare capture with the previous Windows audio reader
+        if: inputs.windows_only
+        run: |
+          if (!(git diff --name-only HEAD^ HEAD -- windows/runner/talk_device.cpp)) { exit 0 }
+          $before = Join-Path $env:RUNNER_TEMP 'before'
+          git archive -o "$before.zip" HEAD^ windows/runner
+          Expand-Archive "$before.zip" $before
+          New-Item -ItemType Directory "$before/tool/ci" | Out-Null
+          Copy-Item -Recurse tool/ci/talk_audio "$before/tool/ci/"
+          cmake -S "$before/tool/ci/talk_audio" -B "$before/build"
+          cmake --build "$before/build" --config Release
+          & "$before/build/Release/talk_audio_test.exe" --baseline
       - run: build/talk_audio/Release/talk_audio_test.exe --cable
       - run: flutter test integration_test/voice_recording_test.dart -d windows
         timeout-minutes: 20

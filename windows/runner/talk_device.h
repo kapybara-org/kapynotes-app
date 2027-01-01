@@ -12,6 +12,7 @@ class TalkDevice {
   TalkDevice();
   ~TalkDevice();
   HRESULT Open();
+  bool IsOpen() const { return route_ != nullptr; }
   bool CancellingEcho() const;
   void Pump(const TalkPcm::Heard& heard);
   void Flush();
@@ -20,7 +21,9 @@ class TalkDevice {
 
  private:
   class Route;
+  void DropRoute();
   std::unique_ptr<Route> route_;
+  uint64_t opened_at_ = 0;
   uint64_t retry_at_ = 0;
 };
 

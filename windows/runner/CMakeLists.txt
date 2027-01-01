@@ -73,7 +73,7 @@ target_link_libraries(${BINARY_NAME} PRIVATE "mfplat.lib" "mfreadwrite.lib" "mfu
 # sleep and wake notice (powrprof), an app's name from its exe (version) and
 # its icon as PNG through a memory stream (shlwapi).
 target_link_libraries(${BINARY_NAME} PRIVATE "mmdevapi.lib" "powrprof.lib" "version.lib" "shlwapi.lib")
-target_link_libraries(${BINARY_NAME} PRIVATE "strmiids.lib")
+target_link_libraries(${BINARY_NAME} PRIVATE "strmiids.lib" "avrt.lib")
 # The Windows Runtime, for the MSIX package's startup task (startup_task.cpp).
 target_link_libraries(${BINARY_NAME} PRIVATE "windowsapp.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")

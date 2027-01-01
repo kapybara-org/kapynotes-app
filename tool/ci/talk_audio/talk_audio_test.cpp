@@ -6,6 +6,11 @@
 
 #ifdef _WIN32
 #include "talk_device.h"
+
+#include <timeapi.h>
+
+#include <chrono>
+#include <thread>
 #endif
 
 void Check(bool ok, const char* what) {
@@ -15,7 +20,7 @@ void Check(bool ok, const char* what) {
   }
 }
 
-int main(int argc, char**) {
+int main(int argc, char** argv) {
   TalkPcm pcm;
   TalkPcm::Bytes input(640, 23);
   std::vector<TalkPcm::Bytes> blocks;
@@ -83,6 +88,10 @@ int main(int argc, char**) {
     if (argc == 1) {
       Check(FAILED(device.Open()), "no audio device before installing VB-CABLE");
     } else {
+      using namespace std::chrono_literals;
+      using Clock = std::chrono::steady_clock;
+      const bool baseline = std::strcmp(argv[1], "--baseline") == 0;
+      Check(::timeBeginPeriod(1) == TIMERR_NOERROR, "1 ms timer resolution");
       Check(SUCCEEDED(device.Open()), "open VB-CABLE");
       int frames = 0;
       constexpr double hz = 600 * 2 * 3.141592653589793;
@@ -92,13 +101,14 @@ int main(int argc, char**) {
             8000 * std::sin(hz * i / TalkPcm::kOutputRate));
         std::memcpy(probe.data() + 2 * i, &value, sizeof(value));
       }
-      uint64_t probeBlocks = 0;
       double peak = 0;
-      const auto start = ::GetTickCount64();
-      while (::GetTickCount64() - start < 3000) {
-        if (::GetTickCount64() - start >= probeBlocks * 40) {
+      const auto start = Clock::now();
+      auto nextBlock = start;
+      int pumps = 0;
+      while (Clock::now() - start < 10s) {
+        if (Clock::now() >= nextBlock) {
           device.pcm.Play(1, probe);
-          ++probeBlocks;
+          nextBlock += 40ms;
         }
         device.Pump([&](TalkPcm::Bytes frame) {
           Check(frame.size() == 640, "device frame length");
@@ -114,23 +124,29 @@ int main(int argc, char**) {
           }
           peak = std::max(peak, std::hypot(x, y) / 160);
         });
-        ::Sleep(5);
+        ++pumps;
+        std::this_thread::sleep_until(start + pumps * 16ms);
       }
+      ::timeEndPeriod(1);
+      std::printf("%s: %d pumps, %d/500 frames in 10 s, %s, %s\n",
+                  baseline ? "Before" : "Current", pumps, frames,
+                  device.CancellingEcho() ? "Windows echo cancellation"
+                                          : "guarded half-duplex",
+                  frames >= 475 ? "at least 95%" : "below 95%");
       Check(frames >= 30, "live Windows capture");
+      Check(baseline || frames >= 475, "at least 95% of 20 ms frames");
       device.Flush();
       Check(device.pcm.Stop(1) > 2000, "live Windows playback");
       if (frames >= 60) {
         std::printf("600 Hz probe: 8000 out, %.1f peak back after warmup\n",
                     peak);
       }
-      std::printf("%d frames, %s\n", frames, device.CancellingEcho()
-                                                ? "Windows echo cancellation"
-                                                : "guarded half-duplex");
     }
   }
   ::CoUninitialize();
 #else
   (void)argc;
+  (void)argv;
 #endif
   std::puts("Call audio checks passed");
 }

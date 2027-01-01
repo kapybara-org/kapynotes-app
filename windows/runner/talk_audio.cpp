@@ -1,5 +1,6 @@
 #include "talk_audio.h"
 
+#include <avrt.h>
 #include <flutter/event_stream_handler_functions.h>
 #include <flutter/standard_method_codec.h>
 
@@ -134,6 +135,8 @@ void TalkAudio::Deliver() {
 
 void TalkAudio::Run() {
   const HRESULT com = ::CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+  HANDLE priority = nullptr;
+  bool active = false;
   for (;;) {
     std::deque<Task> commands;
     {
@@ -148,6 +151,15 @@ void TalkAudio::Run() {
       commands.swap(commands_);
     }
     for (auto& task : commands) task();
+    const bool open = device_ && device_->IsOpen();
+    if (open && !active) {
+      DWORD index = 0;
+      priority = ::AvSetMmThreadCharacteristicsW(L"Pro Audio", &index);
+    } else if (!open && priority) {
+      ::AvRevertMmThreadCharacteristics(priority);
+      priority = nullptr;
+    }
+    active = open;
     if (device_) {
       device_->Pump([this](TalkPcm::Bytes frame) {
         OnPlatform([this, session = session_, frame = std::move(frame)] {
@@ -157,5 +169,6 @@ void TalkAudio::Run() {
     }
   }
   device_.reset();
+  if (priority) ::AvRevertMmThreadCharacteristics(priority);
   if (SUCCEEDED(com)) ::CoUninitialize();
 }

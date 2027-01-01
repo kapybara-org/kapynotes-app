@@ -205,7 +205,7 @@ class TalkDevice::Route {
 
   bool Read(TalkPcm& pcm, const TalkPcm::Heard& heard) {
     const uint64_t now = ::GetTickCount64();
-    if (echo_) {
+    while (echo_) {
       DMO_OUTPUT_DATA_BUFFER out{};
       out.pBuffer = samples_.Get();
       samples_->length = 0;
@@ -214,6 +214,7 @@ class TalkDevice::Route {
       if (SUCCEEDED(hr) && samples_->length > 0) {
         last_data_ = now;
         pcm.Capture(samples_->data, samples_->length, true, now, heard);
+        if (out.dwStatus & DMO_OUTPUT_DATA_BUFFERF_INCOMPLETE) continue;
         return true;
       }
       if (hr == E_ACCESSDENIED) return false;
@@ -265,8 +266,14 @@ HRESULT TalkDevice::Open() {
   pcm.Rewind();
   auto next = std::make_unique<Route>();
   const HRESULT hr = next->Start();
-  if (SUCCEEDED(hr)) route_ = std::move(next);
-  pcm.ResetInput(::GetTickCount64());
+  const auto now = ::GetTickCount64();
+  if (SUCCEEDED(hr)) {
+    route_ = std::move(next);
+    opened_at_ = now;
+  } else {
+    retry_at_ = now + 500;
+  }
+  pcm.ResetInput(now);
   return hr;
 }
 
@@ -274,18 +281,22 @@ bool TalkDevice::CancellingEcho() const {
   return route_ && route_->CancellingEcho();
 }
 
+void TalkDevice::DropRoute() {
+  const auto now = ::GetTickCount64();
+  retry_at_ = now - opened_at_ < 1000 ? now + 500 : now;
+  route_.reset();
+  pcm.Rewind();
+}
+
 void TalkDevice::Pump(const TalkPcm::Heard& heard) {
-  if (!route_ && ::GetTickCount64() >= retry_at_ && FAILED(Open())) {
-    retry_at_ = ::GetTickCount64() + 500;
-  }
+  if (!route_ && ::GetTickCount64() >= retry_at_) Open();
   if (route_ && (!route_->Render(pcm) || !route_->Read(pcm, heard))) {
-    route_.reset();
-    pcm.Rewind();
+    DropRoute();
   }
 }
 
 void TalkDevice::Flush() {
-  if (route_ && !route_->Flush(pcm)) route_.reset();
+  if (route_ && !route_->Flush(pcm)) return DropRoute();
   pcm.Rewind();
 }
 
