@@ -14,7 +14,7 @@ import 'link_parts.dart';
 import 'link_scanner.dart';
 
 /// Opens linking on its own, for signed-out Account's "Sign in with another
-/// device": the same screens as onboarding's "With your other device", in
+/// device": the same screens as onboarding, in
 /// the first-run window on a computer and full screen on a phone. Returns
 /// once it's finished or left.
 Future<void> showJoinLink(BuildContext context, LinkFlows flows) =>
@@ -104,8 +104,9 @@ class JoinLinkScreen extends StatefulWidget {
 
 class _JoinLinkScreenState extends State<JoinLinkScreen> {
   late _Shows _shows = AppPlatform.isMobile ? _Shows.scanner : _Shows.square;
-  bool _cameraOff = false;
-  bool _found = false;
+  LinkCameraProblem? _cameraProblemSeen;
+  bool _foreign = false;
+  bool _openingSettings = false;
 
   /// A failure the person has moved past, to the scanner.
   LinkView? _cleared;
@@ -123,7 +124,8 @@ class _JoinLinkScreenState extends State<JoinLinkScreen> {
     _lifecycle = AppLifecycleListener(
       onShow: () {
         _link.visible = true;
-        if (_cameraOff) setState(() => _cameraOff = false);
+        if (_openingSettings && _view.phase == LinkPhase.showing) _scan();
+        _openingSettings = false;
       },
       onHide: () => _link.visible = false,
     );
@@ -145,9 +147,6 @@ class _JoinLinkScreenState extends State<JoinLinkScreen> {
   void _changed() {
     final view = _view;
     _pacer.feed(view);
-    if (view.phase == LinkPhase.failed || view.phase == LinkPhase.idle) {
-      _found = false;
-    }
     setState(() {});
   }
 
@@ -160,25 +159,37 @@ class _JoinLinkScreenState extends State<JoinLinkScreen> {
 
   void _showCode() {
     setState(() {
-      if (_shows == _Shows.scanner) _shows = _Shows.square;
-      _found = false;
+      if (_shows == _Shows.scanner) _shows = _Shows.typed;
+      _foreign = false;
     });
     unawaited(_link.show());
   }
 
+  void _scan() {
+    setState(() {
+      _cameraProblemSeen = null;
+      _shows = _Shows.scanner;
+      _cleared = _view;
+      _foreign = false;
+    });
+    unawaited(_link.cancel());
+  }
+
   Future<void> _scanned(String text) async {
-    if (_found) return;
+    if (!mounted ||
+        _page != _Page.scanner ||
+        _view.phase == LinkPhase.working) {
+      return;
+    }
+    _foreign = false;
     final ours = await _link.readScanned(text);
-    if (ours && mounted) setState(() => _found = true);
+    if (!ours && mounted) setState(() => _foreign = true);
   }
 
   void _cameraProblem(LinkCameraProblem problem) {
-    if (!mounted) return;
-    if (problem == LinkCameraProblem.off) {
-      setState(() => _cameraOff = true);
-    } else {
-      _showCode();
-    }
+    if (!mounted || _shows != _Shows.scanner) return;
+    _cameraProblemSeen = problem;
+    _showCode();
   }
 
   void _retry(LinkFailure failure) {
@@ -187,7 +198,7 @@ class _JoinLinkScreenState extends State<JoinLinkScreen> {
         failure != LinkFailure.twoDevices) {
       setState(() {
         _cleared = _view;
-        _found = false;
+        _foreign = false;
       });
     } else {
       _showCode();
@@ -202,6 +213,11 @@ class _JoinLinkScreenState extends State<JoinLinkScreen> {
       return _Page.progress;
     }
     if (view.phase == LinkPhase.failed && !identical(view, _cleared)) {
+      if (_shows == _Shows.scanner &&
+          view.peer == null &&
+          scanFailureLine(view.failure, signedIn: false) != null) {
+        return _Page.scanner;
+      }
       return view.failure == LinkFailure.ranOut && _shows != _Shows.scanner
           ? _Page.code
           : _Page.failed;
@@ -212,7 +228,7 @@ class _JoinLinkScreenState extends State<JoinLinkScreen> {
           : _Page.code;
     }
     if (_shows != _Shows.scanner) return _Page.code;
-    return _cameraOff ? _Page.cameraOff : _Page.scanner;
+    return _Page.scanner;
   }
 
   @override
@@ -285,13 +301,27 @@ class _JoinLinkScreenState extends State<JoinLinkScreen> {
                         child: Row(
                           children: [
                             if (page != _Page.progress)
-                              LinkBackButton(onPressed: _back, phone: true),
+                              LinkBackButton(
+                                onPressed:
+                                    page == _Page.code &&
+                                        AppPlatform.isMobile &&
+                                        _view.phase == LinkPhase.showing &&
+                                        _cameraProblemSeen == null
+                                    ? _scan
+                                    : _back,
+                                phone: true,
+                              ),
                             const Spacer(),
-                            if (page == _Page.cameraOff)
+                            if (_cameraProblemSeen == LinkCameraProblem.off &&
+                                page == _Page.code &&
+                                _view.phase == LinkPhase.showing)
                               LinkQuietButton(
-                                key: const ValueKey('link-show-code'),
-                                label: 'Show a code',
-                                onPressed: _showCode,
+                                key: const ValueKey('link-open-settings'),
+                                label: 'Allow camera',
+                                onPressed: () {
+                                  _openingSettings = true;
+                                  unawaited(const CameraPhone().openSettings());
+                                },
                                 phone: true,
                               ),
                           ],
@@ -312,7 +342,6 @@ class _JoinLinkScreenState extends State<JoinLinkScreen> {
         _Page.waiting => _waiting(context, phone: phone),
         _Page.progress => _progress(context, phone: phone),
         _Page.failed => _failed(context, phone: phone),
-        _Page.cameraOff => _cameraOffPage(context),
         _Page.scanner => const SizedBox.shrink(),
       };
 
@@ -329,19 +358,18 @@ class _JoinLinkScreenState extends State<JoinLinkScreen> {
         view.phase == LinkPhase.failed && view.failure == LinkFailure.ranOut;
     final waiting =
         view.phase == LinkPhase.claimed || view.phase == LinkPhase.sent;
-    final otherPhone = AppPlatform.isMobile ? 'other phone' : 'phone';
-    final otherComputer = AppPlatform.isMobile ? 'computer' : 'other computer';
     final line = ranOut
         ? 'This code ran out'
         : typed
-        ? 'In Kapy Notes on your $otherComputer, open Settings › Link a '
-              'device and type this code'
-        : 'In Kapy Notes on your $otherPhone, open Settings › Link a device '
-              'and scan this code';
-    final Widget shown = typed && !ranOut
+        ? 'On your other device, open Settings › Link a device, choose “Type a code” and enter this code.'
+        : 'On your signed-in phone, open Settings › Link a device and tap “Scan a code”.';
+    final Widget shown = typed
         ? Opacity(
-            opacity: waiting ? 0.15 : 1,
-            child: LinkTypedCode(code: view.code),
+            opacity: waiting || ranOut ? 0.15 : 1,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: LinkTypedCode(code: view.code, size: phone ? 30 : 22),
+            ),
           )
         : LinkCodeTile(
             code: view.code,
@@ -430,7 +458,7 @@ class _JoinLinkScreenState extends State<JoinLinkScreen> {
         else if (!waiting && !ranOut)
           LinkQuietButton(
             key: const ValueKey('link-swap-code'),
-            label: typed ? 'Show the square code' : 'Linking from a computer?',
+            label: typed ? 'Show the square code' : 'Show a code to type',
             onPressed: () =>
                 setState(() => _shows = typed ? _Shows.square : _Shows.typed),
             phone: phone,
@@ -443,12 +471,17 @@ class _JoinLinkScreenState extends State<JoinLinkScreen> {
 
   Widget _scanner(BuildContext context) {
     final p = context.palette;
-    final checking = _found || _view.phase == LinkPhase.working;
+    final checking = _view.phase == LinkPhase.working;
     final media = MediaQuery.of(context);
     final line = checking
         ? 'Checking the code'
-        : 'In Kapy Notes on your computer, open Settings › Link a device and '
-              'point your camera at the code';
+        : _foreign
+        ? 'That isn’t a Kapy Notes code.'
+        : scanFailureLine(
+                identical(_view, _cleared) ? null : _view.failure,
+                signedIn: false,
+              ) ??
+              'On your other phone or computer, open Settings › Link a device and point this camera at the code.';
     return Stack(
       children: [
         Positioned.fill(
@@ -494,51 +527,18 @@ class _JoinLinkScreenState extends State<JoinLinkScreen> {
                 const SizedBox(width: 12),
                 LinkRoundBack(onPressed: _back),
                 const Spacer(),
-                LinkQuietButton(
-                  key: const ValueKey('link-show-code'),
-                  label: 'Show a code',
-                  onPressed: _showCode,
-                  phone: true,
-                  onCamera: true,
-                ),
-                const SizedBox(width: 4),
+                if (!checking)
+                  LinkQuietButton(
+                    key: const ValueKey('link-show-code'),
+                    label: 'Show a code',
+                    onPressed: _showCode,
+                    phone: true,
+                    onCamera: true,
+                  ),
+                const SizedBox(width: 12),
               ],
             ),
           ),
-        ),
-      ],
-    );
-  }
-
-  Widget _cameraOffPage(BuildContext context) {
-    final p = context.palette;
-    return Column(
-      children: [
-        Expanded(
-          child: _Centred(
-            children: [
-              Text(
-                'Allow the camera to scan',
-                textAlign: TextAlign.center,
-                style: linkFailureTitleStyle(p),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Kapy Notes uses it only on this screen',
-                textAlign: TextAlign.center,
-                style: linkNoteStyle(p, phone: true),
-              ),
-            ],
-          ),
-        ),
-        _bottom(
-          LinkPrimaryButton(
-            key: const ValueKey('link-open-settings'),
-            label: 'Open Settings',
-            onPressed: () => unawaited(const CameraPhone().openSettings()),
-            phone: true,
-          ),
-          phone: true,
         ),
       ],
     );
@@ -745,7 +745,7 @@ class _JoinLinkScreenState extends State<JoinLinkScreen> {
   }
 }
 
-enum _Page { scanner, cameraOff, code, waiting, progress, failed }
+enum _Page { scanner, code, waiting, progress, failed }
 
 class _Centred extends StatelessWidget {
   const _Centred({required this.children});

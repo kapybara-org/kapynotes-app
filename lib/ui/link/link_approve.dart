@@ -97,9 +97,15 @@ class _LinkPromptState extends State<_LinkPrompt> {
   }
 
   @override
-  void dispose() {
+  void deactivate() {
     widget.link.removeListener(_changed);
-    super.dispose();
+    super.deactivate();
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    widget.link.addListener(_changed);
   }
 
   void _changed() {
@@ -426,7 +432,7 @@ mixin _Approving<T extends StatefulWidget> on State<T> {
 }
 
 /// Settings › Link a device on a computer: this device's code and one line,
-/// with "Type a code instead" for a new computer, or a phone whose camera is
+/// with "Type a code" for a new computer, or a phone whose camera is
 /// off. A device that isn't unlocked asks for that first.
 class LinkDevicePane extends StatelessWidget {
   const LinkDevicePane({
@@ -625,7 +631,8 @@ class _CodeCardState extends State<_CodeCard> with _Approving<_CodeCard> {
     } else if (waiting && !_read) {
       line = 'Waiting for ${linkPeerName(view.peer)}';
     } else {
-      line = 'On your new phone, tap “Sign in”, then “With your other device”';
+      line =
+          'On your new phone, tap “Sign in with another device” and scan this code.';
     }
     final action = done ? 'Show a new code' : words?.action;
     final tile = SizedBox.square(
@@ -719,7 +726,7 @@ class _CodeCardState extends State<_CodeCard> with _Approving<_CodeCard> {
                   alignment: Alignment.centerLeft,
                   child: LinkQuietButton(
                     key: const ValueKey('link-type-instead'),
-                    label: 'Type a code instead',
+                    label: 'Type a code',
                     onPressed: () {
                       setState(() => _typing = true);
                       _focus.requestFocus();
@@ -891,8 +898,7 @@ class _TypedCodeFormatter extends TextInputFormatter {
       text.toUpperCase().replaceAll(RegExp('[^0-9A-Z]'), '');
 }
 
-/// Opens Settings › Link a device on a phone: straight to the camera, with
-/// "Type a code instead" under it.
+/// Opens Settings › Link a device on a phone.
 Future<void> openLinkOnPhone(
   BuildContext context, {
   required Account account,
@@ -909,10 +915,9 @@ Future<void> openLinkOnPhone(
   ),
 );
 
-enum _Phone { scanner, typed }
+enum _Phone { square, scanner, typed }
 
-/// Settings › Link a device on a phone: the camera, the typed code, and what
-/// each ends in.
+/// Settings › Link a device on a phone.
 class LinkScanPage extends StatefulWidget {
   const LinkScanPage({
     super.key,
@@ -931,10 +936,9 @@ class LinkScanPage extends StatefulWidget {
 
 class _LinkScanPageState extends State<LinkScanPage>
     with _Approving<LinkScanPage> {
-  _Phone _shows = _Phone.scanner;
-  bool _noCamera = false;
+  _Phone _shows = _Phone.square;
   bool _cameraOff = false;
-  bool _found = false;
+  bool _foreign = false;
   bool _sentShown = false;
 
   /// A failure the person has moved past.
@@ -946,39 +950,85 @@ class _LinkScanPageState extends State<LinkScanPage>
   @override
   DeviceAuthenticator get authenticator => widget.authenticator;
 
-  bool get _ready => account.state == AccountState.ready;
+  bool _ready = false;
+
+  void _accountChanged() {
+    final ready = account.state == AccountState.ready;
+    if (_ready == ready) return;
+    setState(() {
+      _ready = ready;
+      _shows = _Phone.square;
+      field.clear();
+    });
+    if (ready) {
+      startApproving();
+      unawaited(link.offer());
+    } else {
+      stopApproving();
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(
+      onHide: () {
+        if (_ready) link.visible = false;
+      },
       onShow: () {
+        if (_ready) link.visible = true;
         if (_cameraOff) setState(() => _cameraOff = false);
       },
     );
-    if (_ready) startApproving();
+    account.addListener(_accountChanged);
+    _accountChanged();
   }
 
   @override
   void dispose() {
     _lifecycle.dispose();
+    account.removeListener(_accountChanged);
     if (_ready) stopApproving();
     field.dispose();
     super.dispose();
   }
 
   @override
-  void startOver() => setState(() {
-    _found = false;
-    _cleared = view;
-  });
+  void startOver() {
+    setState(() {
+      _foreign = false;
+      _cleared = view;
+    });
+    if (_shows == _Phone.square) unawaited(link.offer());
+  }
+
+  void _show(_Phone page) {
+    setState(() {
+      _shows = page;
+      _cameraOff = false;
+      _foreign = false;
+      _cleared = view;
+      field.clear();
+    });
+    if (page == _Phone.square) {
+      unawaited(link.offer());
+    } else {
+      unawaited(link.cancel());
+    }
+  }
 
   void _close() => Navigator.of(context).pop();
 
   Future<void> _scanned(String text) async {
-    if (_found) return;
+    if (!mounted ||
+        !_ready ||
+        _shows != _Phone.scanner ||
+        (view.phase != LinkPhase.idle && view.phase != LinkPhase.failed)) {
+      return;
+    }
+    _foreign = false;
     final ours = await link.readScanned(text);
-    if (ours && mounted) setState(() => _found = true);
+    if (!ours && mounted) setState(() => _foreign = true);
   }
 
   void _submit() {
@@ -988,12 +1038,11 @@ class _LinkScanPageState extends State<LinkScanPage>
   }
 
   void _problem(LinkCameraProblem problem) {
-    if (!mounted) return;
+    if (!mounted || _shows != _Phone.scanner) return;
     setState(() {
       if (problem == LinkCameraProblem.off) {
         _cameraOff = true;
       } else {
-        _noCamera = true;
         _shows = _Phone.typed;
       }
     });
@@ -1079,9 +1128,17 @@ class _LinkScanPageState extends State<LinkScanPage>
     final failure = view.phase == LinkPhase.failed && !identical(view, _cleared)
         ? view.failure
         : null;
-    final typedError = _shows == _Phone.typed ? typedCodeError(view) : null;
+    final typedError = _shows == _Phone.typed && failure != null
+        ? typedCodeError(view)
+        : null;
+    final scanError = _shows == _Phone.scanner && view.peer == null
+        ? scanFailureLine(failure, signedIn: true)
+        : null;
     final explained =
-        failure != null && typedError == null && !approvingStartsOver(failure);
+        failure != null &&
+        typedError == null &&
+        scanError == null &&
+        !approvingStartsOver(failure);
     final away = switch (view.phase) {
       LinkPhase.claimed ||
       LinkPhase.asking ||
@@ -1097,6 +1154,9 @@ class _LinkScanPageState extends State<LinkScanPage>
     } else if (away) {
       page = 'titled';
       body = _titled();
+    } else if (_shows == _Phone.square) {
+      page = 'square';
+      body = _square();
     } else if (_shows == _Phone.typed) {
       page = 'typed';
       body = _typed(typedError);
@@ -1105,7 +1165,7 @@ class _LinkScanPageState extends State<LinkScanPage>
       body = _cameraOffPage();
     } else {
       page = 'scanner';
-      body = _scanner();
+      body = _scanner(scanError);
     }
     return Material(
       color: p.sidebarBackground,
@@ -1115,31 +1175,68 @@ class _LinkScanPageState extends State<LinkScanPage>
     );
   }
 
-  Widget _bar({bool close = false, Widget? end}) => SizedBox(
+  Widget _bar({bool close = false, bool camera = false}) => SizedBox(
     height: 44,
     child: Row(
       children: [
-        if (close) ...[
+        if (close || camera) ...[
           const SizedBox(width: 12),
-          LinkRoundBack(onPressed: _close, close: true),
-        ] else
-          LinkBackButton(
-            onPressed: () => setState(() => _shows = _Phone.scanner),
-            phone: true,
+          LinkRoundBack(
+            onPressed: close ? _close : () => _show(_Phone.square),
+            close: close,
           ),
+        ] else
+          LinkBackButton(onPressed: () => _show(_Phone.square), phone: true),
         const Spacer(),
-        ?end,
       ],
     ),
   );
 
-  Widget _scanner() {
+  Widget _square() => SafeArea(
+    child: Column(
+      children: [
+        _bar(close: true),
+        Expanded(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Column(
+                children: [
+                  Text(
+                    'On your new phone, tap “Sign in with another device” and scan this code.',
+                    textAlign: TextAlign.center,
+                    style: linkLineStyle(context.palette),
+                  ),
+                  const SizedBox(height: 24),
+                  LinkCodeTile(code: view.code, size: 256),
+                  const SizedBox(height: 24),
+                  LinkTimePie(code: view.code),
+                ],
+              ),
+            ),
+          ),
+        ),
+        LinkQuietButton(
+          key: const ValueKey('link-scan-code'),
+          label: 'Scan a code',
+          onPressed: () => _show(_Phone.scanner),
+          phone: true,
+        ),
+        _typeInstead(),
+        const SizedBox(height: 8),
+      ],
+    ),
+  );
+
+  Widget _scanner(String? error) {
     final p = context.palette;
     final media = MediaQuery.of(context);
-    final checking = _found || view.phase == LinkPhase.working;
+    final checking = view.phase == LinkPhase.working;
     final line = checking
         ? 'Checking the code'
-        : 'Point your camera at the code on your new device';
+        : _foreign
+        ? 'That isn’t a Kapy Notes code.'
+        : error ?? 'Point your camera at the code on your new device';
     return Stack(
       children: [
         Positioned.fill(
@@ -1183,7 +1280,7 @@ class _LinkScanPageState extends State<LinkScanPage>
           top: media.padding.top,
           left: 0,
           right: 0,
-          child: _bar(close: true),
+          child: _bar(camera: true),
         ),
       ],
     );
@@ -1191,8 +1288,8 @@ class _LinkScanPageState extends State<LinkScanPage>
 
   Widget _typeInstead() => LinkQuietButton(
     key: const ValueKey('link-type-instead'),
-    label: 'Type a code instead',
-    onPressed: () => setState(() => _shows = _Phone.typed),
+    label: 'Type a code',
+    onPressed: () => _show(_Phone.typed),
     phone: true,
   );
 
@@ -1201,7 +1298,7 @@ class _LinkScanPageState extends State<LinkScanPage>
     return SafeArea(
       child: Column(
         children: [
-          _bar(close: true),
+          _bar(),
           Expanded(
             child: Center(
               child: Padding(
@@ -1247,7 +1344,7 @@ class _LinkScanPageState extends State<LinkScanPage>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _bar(close: _noCamera),
+          _bar(),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 24, 16, 0),
             child: Column(
@@ -1321,7 +1418,11 @@ class _LinkScanPageState extends State<LinkScanPage>
 
   Widget _failed(LinkFailure failure) {
     final p = context.palette;
-    final words = approvingFailureWords(failure, view.peer, scanned: true);
+    final words = approvingFailureWords(
+      failure,
+      view.peer,
+      scanned: _shows != _Phone.square,
+    );
     return SafeArea(
       child: Column(
         children: [

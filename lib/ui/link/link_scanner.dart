@@ -1,11 +1,9 @@
 import 'dart:async';
-import 'dart:isolate';
-import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_zxing/core.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:zxing2/qrcode.dart';
 
 import '../../core/theme.dart';
 
@@ -16,9 +14,7 @@ enum LinkCameraProblem { off, none }
 /// A phone's camera, reading square codes, with the four corner marks over it
 /// that turn orange and close in once one is [found].
 ///
-/// Only phones scan (spec §2): computers never build this. The frames are
-/// read on the phone itself by a decoder written in Dart, in an isolate of
-/// its own, and nothing leaves the phone.
+/// Only phones scan. The reader's worker decodes frames on this device.
 class LinkScanner extends StatefulWidget {
   const LinkScanner({
     super.key,
@@ -46,25 +42,25 @@ class LinkScanner extends StatefulWidget {
 
 class _LinkScannerState extends State<LinkScanner> with WidgetsBindingObserver {
   CameraController? _controller;
+  Future<void> _cameraWork = Future.value();
   int _generation = 0;
+  bool _active = false;
   bool _reading = false;
-  DateTime _lastRead = DateTime.fromMillisecondsSinceEpoch(0);
+  String? _lastCode;
+  int _emptyFrames = 0;
+  final _throttle = Stopwatch();
 
   @override
   void initState() {
     super.initState();
     if (LinkScanner.debugCamera != null) return;
     WidgetsBinding.instance.addObserver(this);
-    unawaited(_open());
+    _activate(true);
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      if (_controller == null) unawaited(_open());
-    } else if (state == AppLifecycleState.paused) {
-      _close();
-    }
+    _activate(state == AppLifecycleState.resumed);
   }
 
   @override
@@ -72,12 +68,25 @@ class _LinkScannerState extends State<LinkScanner> with WidgetsBindingObserver {
     if (LinkScanner.debugCamera == null) {
       WidgetsBinding.instance.removeObserver(this);
     }
-    _close();
+    _activate(false);
     super.dispose();
   }
 
-  Future<void> _open() async {
+  void _activate(bool active) {
+    if (active == _active) return;
+    _active = active;
     final generation = ++_generation;
+    _cameraWork = _cameraWork.then((_) async {
+      final controller = _controller;
+      _controller = null;
+      if (controller != null) await _release(controller);
+      if (mounted && generation == _generation && active) {
+        await _open(generation);
+      }
+    });
+  }
+
+  Future<void> _open(int generation) async {
     try {
       final cameras = await availableCameras();
       if (!mounted || generation != _generation) return;
@@ -94,16 +103,24 @@ class _LinkScannerState extends State<LinkScanner> with WidgetsBindingObserver {
       );
       try {
         await controller.initialize();
+        if (!controller.supportsImageStreaming()) {
+          throw CameraException('NoStream', null);
+        }
+        await _bestEffort(() => controller.setFocusMode(FocusMode.auto));
+        if (generation == _generation) {
+          await controller.startImageStream((image) {
+            if (generation == _generation) unawaited(_read(image, generation));
+          });
+        }
       } catch (_) {
-        await controller.dispose();
+        await _release(controller);
         rethrow;
       }
       if (!mounted || generation != _generation) {
-        await controller.dispose();
+        await _release(controller);
         return;
       }
       setState(() => _controller = controller);
-      await controller.startImageStream(_read);
     } on CameraException catch (error) {
       if (!mounted || generation != _generation) return;
       widget.onProblem(switch (error.code) {
@@ -120,38 +137,64 @@ class _LinkScannerState extends State<LinkScanner> with WidgetsBindingObserver {
     }
   }
 
-  void _close() {
-    _generation++;
-    final controller = _controller;
-    _controller = null;
-    if (controller != null) unawaited(controller.dispose());
+  Future<void> _release(CameraController controller) async {
+    if (controller.value.isStreamingImages) {
+      await _bestEffort(controller.stopImageStream);
+    }
+    await _bestEffort(controller.dispose);
   }
 
-  void _read(CameraImage image) {
-    final now = DateTime.now();
+  Future<void> _bestEffort(Future<void> Function() action) async {
+    try {
+      await action();
+    } on CameraException {
+      return;
+    } on PlatformException {
+      return;
+    }
+  }
+
+  Future<void> _read(CameraImage image, int generation) async {
     if (_reading ||
         widget.found ||
-        now.difference(_lastRead) < const Duration(milliseconds: 150)) {
+        image.planes.isEmpty ||
+        _throttle.isRunning && _throttle.elapsedMilliseconds < 80) {
       return;
     }
     _reading = true;
-    _lastRead = now;
+    _throttle
+      ..reset()
+      ..start();
     final luma = image.planes.first;
-    final frame = (
-      bytes: Uint8List.fromList(luma.bytes),
-      rowBytes: luma.bytesPerRow,
-      width: image.width,
-      height: image.height,
-    );
-    final generation = _generation;
-    unawaited(
-      Isolate.run(() => readSquareCode(frame)).then((text) {
-        _reading = false;
-        if (text != null && mounted && generation == _generation) {
-          widget.onCode(text);
-        }
-      }, onError: (Object _) => _reading = false),
-    );
+    String? text;
+    try {
+      text = await readSquareCode((
+        bytes: luma.bytes,
+        rowBytes: luma.bytesPerRow,
+        width: image.width,
+        height: image.height,
+      ));
+    } on ZxingException {
+      if (mounted && generation == _generation) {
+        widget.onProblem(LinkCameraProblem.none);
+      }
+      return;
+    } finally {
+      _reading = false;
+    }
+    if (!mounted || generation != _generation || widget.found) return;
+    if (text == null) {
+      if (++_emptyFrames >= 8) _lastCode = null;
+    } else {
+      _deliver(text);
+    }
+  }
+
+  void _deliver(String text) {
+    _emptyFrames = 0;
+    if (widget.found || text == _lastCode) return;
+    _lastCode = text;
+    widget.onCode(text);
   }
 
   @override
@@ -162,9 +205,7 @@ class _LinkScannerState extends State<LinkScanner> with WidgetsBindingObserver {
       children: [
         ColoredBox(
           color: Colors.black,
-          child: debug != null
-              ? debug(widget.onCode, widget.onProblem)
-              : _preview(),
+          child: debug != null ? debug(_deliver, widget.onProblem) : _preview(),
         ),
         Center(child: LinkScanCorners(found: widget.found)),
       ],
@@ -196,51 +237,19 @@ class _LinkScannerState extends State<LinkScanner> with WidgetsBindingObserver {
 
 /// Reads the square code in one frame's brightness, or null where there is
 /// none. Runs in an isolate.
-String? readSquareCode(
+Future<String?> readSquareCode(
   ({Uint8List bytes, int rowBytes, int width, int height}) frame,
-) {
-  try {
-    return QRCodeReader()
-        .decode(BinaryBitmap(HybridBinarizer(_Luma(frame))))
-        .text;
-  } on ReaderException {
-    return null;
-  }
-}
-
-/// A frame's brightness, its first plane, row by row without the padding a
-/// camera may leave at the end of each.
-class _Luma extends LuminanceSource {
-  _Luma(({Uint8List bytes, int rowBytes, int width, int height}) frame)
-    : _data = _tight(frame),
-      super(frame.width, frame.height);
-
-  final Int8List _data;
-
-  static Int8List _tight(
-    ({Uint8List bytes, int rowBytes, int width, int height}) frame,
-  ) {
-    if (frame.rowBytes == frame.width) return frame.bytes.buffer.asInt8List();
-    final tight = Int8List(frame.width * frame.height);
-    for (var y = 0; y < frame.height; y++) {
-      tight.setRange(
-        y * frame.width,
-        (y + 1) * frame.width,
-        frame.bytes.buffer.asInt8List(y * frame.rowBytes, frame.width),
-      );
-    }
-    return tight;
-  }
-
-  @override
-  Int8List getRow(int y, Int8List? row) {
-    final out = row != null && row.length >= width ? row : Int8List(width);
-    out.setRange(0, width, _data, y * width);
-    return out;
-  }
-
-  @override
-  Int8List getMatrix() => _data;
+) async {
+  const reader = BarcodeReader(formats: {BarcodeFormat.qrCode});
+  final code = await reader.readPixels(
+    PixelBuffer(
+      frame.bytes,
+      width: frame.width,
+      height: frame.height,
+      rowStride: frame.rowBytes,
+    ),
+  );
+  return code?.text;
 }
 
 /// The four corner marks over the camera: white while looking, and closing

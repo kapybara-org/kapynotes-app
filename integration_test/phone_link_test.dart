@@ -145,15 +145,16 @@ void main() {
         await screenshot('link-scanner-$look');
 
         await tap(tester, find.byKey(const ValueKey('link-show-code')));
+        final code = flows.join.value.code!;
+        expect(find.text(code.typed), findsOneWidget);
+        expect(find.byType(LinkCodeTile), findsNothing);
+        if (Platform.isAndroid) expect(await secure(), isTrue);
+        await screenshot('link-typed-code-$look');
+        await tap(tester, find.text('Show the square code'));
         expect(find.byType(LinkCodeTile), findsOneWidget);
         expect(find.byType(LinkTimePie), findsOneWidget);
         if (Platform.isAndroid) expect(await secure(), isTrue);
         await screenshot('link-code-$look');
-
-        await tap(tester, find.text('Linking from a computer?'));
-        final code = flows.join.value.code!;
-        expect(find.text(code.typed), findsOneWidget);
-        await screenshot('link-typed-code-$look');
 
         flows.join.value = LinkView(
           phase: LinkPhase.claimed,
@@ -224,13 +225,17 @@ void main() {
         brightness,
       );
       await tap(tester, find.text('Open Link a device'));
+      expect(find.byType(LinkCodeTile), findsOneWidget);
+      if (Platform.isAndroid) expect(await secure(), isTrue);
+      await screenshot('link-approve-square-$look');
+      await tap(tester, find.text('Scan a code'));
       expect(
         find.text('Point your camera at the code on your new device'),
         findsOneWidget,
       );
       await screenshot('link-approve-scanner-$look');
 
-      await tap(tester, find.text('Type a code instead'));
+      await tap(tester, find.text('Type a code'));
       expect(find.text('Type the code your new device shows'), findsOneWidget);
       await tester.enterText(
         find.byKey(const ValueKey('link-code-field')),
@@ -240,7 +245,7 @@ void main() {
       await screenshot('link-approve-typed-$look');
       await tap(tester, find.text('Link'));
       final link = flows.approval;
-      expect(link.calls, ['typed K7QM 2XD9 T4RB']);
+      expect(link.calls, ['offer', 'cancel', 'cancel', 'typed K7QM 2XD9 T4RB']);
 
       link.value = const LinkView(
         phase: LinkPhase.asking,
@@ -327,11 +332,10 @@ void main() {
       JoinLinkScreen(link: link, onBack: () {}, onFinished: (_) {}),
       Brightness.light,
     );
-    expect(find.text('Allow the camera to scan'), findsOneWidget);
-    expect(find.text('Kapy Notes uses it only on this screen'), findsOneWidget);
-    expect(find.text('Open Settings'), findsOneWidget);
+    expect(find.text('Allow camera'), findsOneWidget);
+    expect(find.text(link.value.code!.typed), findsOneWidget);
     await screenshot('link-camera-off-light');
-    await tap(tester, find.byKey(const ValueKey('link-show-code')));
+    await tap(tester, find.text('Show the square code'));
     expect(find.byType(LinkCodeTile), findsOneWidget);
   });
 
@@ -347,8 +351,8 @@ void main() {
       JoinLinkScreen(link: join, onBack: () {}, onFinished: (_) {}),
       Brightness.dark,
     );
-    await waitFor(tester, find.byType(LinkCodeTile));
-    expect(find.text('Linking from a computer?'), findsOneWidget);
+    await waitFor(tester, find.text('Show the square code'));
+    expect(find.text(join.value.code!.typed), findsOneWidget);
     await screenshot('link-no-camera-new-phone');
 
     final account = await unlocked(tester, FakeServer());
@@ -368,6 +372,8 @@ void main() {
       Brightness.dark,
     );
     await tap(tester, find.text('Open Link a device'));
+    expect(find.byType(LinkCodeTile), findsOneWidget);
+    await tap(tester, find.text('Scan a code'));
     await waitFor(tester, find.text('Type the code your new device shows'));
     await screenshot('link-no-camera-signed-in');
 

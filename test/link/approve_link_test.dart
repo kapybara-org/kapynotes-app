@@ -90,15 +90,14 @@ void main() {
       expect(link().shown, isTrue);
       expect(
         find.text(
-          'On your new phone, tap “Sign in”, then “With '
-          'your other device”',
+          'On your new phone, tap “Sign in with another device” and scan this code.',
         ),
         findsOneWidget,
       );
       expect(find.byType(LinkCodeTile), findsOneWidget);
       expect(find.byType(LinkTimePie), findsOneWidget);
 
-      await tester.tap(find.text('Type a code instead'));
+      await tester.tap(find.text('Type a code'));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const ValueKey('link-code-field')),
@@ -515,7 +514,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('"Type a code instead" reads clearly under the camera in '
+    testWidgets('"Type a code" reads clearly under the camera in '
         'light', (tester) async {
       fakeCamera(fakeLinkUrl);
       final account = await ready(tester);
@@ -539,49 +538,94 @@ void main() {
       );
       await tester.tap(find.text('Link a device'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Scan a code'));
+      await tester.pumpAndSettle();
       final sheet = KapyTheme.light().extension<CalcPalette>()!.cardBackground;
       expect(
-        contrastOf(tester, 'Type a code instead', sheet),
+        contrastOf(tester, 'Type a code', sheet),
         greaterThanOrEqualTo(4.5),
       );
     });
 
-    testWidgets('opens straight to the camera; a yes sends, and Done closes', (
-      tester,
-    ) async {
-      await openPage(tester);
-      expect(
-        find.text('Point your camera at the code on your new device'),
-        findsOneWidget,
-      );
-      expect(find.text('Type a code instead'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('fake-scan')));
-      await tester.pumpAndSettle();
-      expect(link().calls, ['scanned $fakeLinkUrl']);
-      expect(find.text('Checking the code'), findsOneWidget);
+    testWidgets(
+      'opens on the square, scans on request; a yes sends, and Done closes',
+      (tester) async {
+        await openPage(tester);
+        expect(find.byType(LinkCodeTile), findsOneWidget);
+        expect(find.text('K7QM 2XD9 T4RB'), findsNothing);
+        expect(find.byKey(const ValueKey('fake-scan')), findsNothing);
+        expect(link().calls, ['offer']);
+        await tester.tap(find.text('Scan a code'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Point your camera at the code on your new device'),
+          findsOneWidget,
+        );
+        expect(find.text('Type a code'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('fake-scan')));
+        await tester.pumpAndSettle();
+        expect(link().calls, ['offer', 'cancel', 'scanned $fakeLinkUrl']);
+        expect(find.text('Checking the code'), findsOneWidget);
 
-      await ask(tester, peer: samsMac, via: LinkVia.scanned);
-      expect(find.byKey(const ValueKey('link-prompt')), findsOneWidget);
-      expect(find.byType(Dialog), findsNothing);
-      expect(find.text('Link the device you just scanned?'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('link-approve')));
-      await tester.pumpAndSettle();
-      expect(unlock.asked, 1);
-      expect(link().calls.last, 'approve copySettings=true');
+        await ask(tester, peer: samsMac, via: LinkVia.scanned);
+        expect(find.byKey(const ValueKey('link-prompt')), findsOneWidget);
+        expect(find.byType(Dialog), findsNothing);
+        expect(find.text('Link the device you just scanned?'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('link-approve')));
+        await tester.pumpAndSettle();
+        expect(unlock.asked, 1);
+        expect(link().calls.last, 'approve copySettings=true');
 
-      link().value = const LinkView(phase: LinkPhase.done, peer: samsMac);
-      await tester.pumpAndSettle();
-      expect(find.text('Sent. Finish on $samsMacShown'), findsOneWidget);
-      await tester.tap(find.text('Done'));
-      await tester.pumpAndSettle();
-      expect(find.text('Sent. Finish on $samsMacShown'), findsNothing);
-      expect(find.text('Link a device'), findsOneWidget);
-      expect(link().calls.last, 'approve copySettings=true');
-    });
+        link().value = const LinkView(phase: LinkPhase.done, peer: samsMac);
+        await tester.pumpAndSettle();
+        expect(find.text('Sent. Finish on $samsMacShown'), findsOneWidget);
+        await tester.tap(find.text('Done'));
+        await tester.pumpAndSettle();
+        expect(find.text('Sent. Finish on $samsMacShown'), findsNothing);
+        expect(find.text('Link a device'), findsOneWidget);
+        expect(link().calls.last, 'approve copySettings=true');
+      },
+    );
+
+    testWidgets(
+      'a scan of this phone’s square asks first, then renews after a no',
+      (tester) async {
+        await openPage(tester);
+        final first = link().value.code;
+        await ask(tester);
+        expect(
+          find.text('Link the device that just scanned this code?'),
+          findsOneWidget,
+        );
+        expect(link().calls, ['offer']);
+        await tester.tap(find.byKey(const ValueKey('link-decline')));
+        await tester.pumpAndSettle();
+        expect(link().calls, ['offer', 'decline', 'offer']);
+        expect(link().value.code, isNot(first));
+        expect(find.byType(LinkCodeTile), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Back from scanning replaces the offer and closing cancels it',
+      (tester) async {
+        await openPage(tester);
+        await tester.tap(find.text('Scan a code'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('link-back')));
+        await tester.pumpAndSettle();
+        expect(link().calls, ['offer', 'cancel', 'offer']);
+        expect(find.byType(LinkCodeTile), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('link-back')));
+        await tester.pumpAndSettle();
+        expect(link().calls.last, 'cancel');
+        expect(link().shown, isFalse);
+      },
+    );
 
     testWidgets('types a code instead', (tester) async {
       await openPage(tester);
-      await tester.tap(find.text('Type a code instead'));
+      await tester.tap(find.text('Type a code'));
       await tester.pumpAndSettle();
       expect(find.text('Type the code your new device shows'), findsOneWidget);
       await tester.enterText(
@@ -590,7 +634,7 @@ void main() {
       );
       await tester.tap(find.text('Link'));
       await tester.pump();
-      expect(link().calls, ['typed K7QM 2XD9 T4RB']);
+      expect(link().calls, ['offer', 'cancel', 'typed K7QM 2XD9 T4RB']);
       link().value = const LinkView(
         phase: LinkPhase.failed,
         failure: LinkFailure.wrongCode,
@@ -603,15 +647,19 @@ void main() {
       tester,
     ) async {
       await openPage(tester);
+      await tester.tap(find.text('Scan a code'));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('fake-camera-off')));
       await tester.pumpAndSettle();
       expect(find.text('Allow the camera to scan'), findsOneWidget);
       expect(find.text('Open Settings'), findsOneWidget);
-      expect(find.text('Type a code instead'), findsOneWidget);
+      expect(find.text('Type a code'), findsOneWidget);
     });
 
     testWidgets('with no camera, it opens straight to typing', (tester) async {
       await openPage(tester);
+      await tester.tap(find.text('Scan a code'));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('fake-no-camera')));
       await tester.pumpAndSettle();
       expect(find.text('Type the code your new device shows'), findsOneWidget);
@@ -619,19 +667,22 @@ void main() {
 
     testWidgets('a spent code: scan again', (tester) async {
       await openPage(tester);
+      await tester.tap(find.text('Scan a code'));
+      await tester.pumpAndSettle();
       link().value = const LinkView(
         phase: LinkPhase.failed,
         failure: LinkFailure.ranOut,
       );
       await tester.pumpAndSettle();
-      expect(find.text('That code ran out'), findsOneWidget);
-      expect(find.text('Show a new one on your new device'), findsOneWidget);
-      await tester.tap(find.text('Scan again'));
-      await tester.pumpAndSettle();
       expect(
-        find.text('Point your camera at the code on your new device'),
+        find.text(
+          'The code may have expired or both devices may be signed in.',
+        ),
         findsOneWidget,
       );
+      await tester.tap(find.byKey(const ValueKey('fake-scan')));
+      await tester.pumpAndSettle();
+      expect(find.text('Checking the code'), findsOneWidget);
     });
 
     testWidgets('too many links today: OK closes the page', (tester) async {
@@ -646,7 +697,7 @@ void main() {
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
       expect(find.text('Link a device'), findsOneWidget);
-      expect(link().calls, ['cancel']);
+      expect(link().calls, ['offer', 'cancel']);
     });
   });
 }

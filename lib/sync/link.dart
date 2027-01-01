@@ -598,9 +598,8 @@ abstract class _Link extends ChangeNotifier
     _ => false,
   };
 
-  /// Starts a new attempt: anything live before it is voided. A refresh
-  /// keeps the old code on screen until the new one is ready.
-  int _begin({bool refresh = false}) {
+  /// Starts a new attempt: anything live before it is voided.
+  int _begin() {
     _voidLive(LinkVoidReason.cancelled);
     _stopTimers();
     _wipe();
@@ -616,11 +615,9 @@ abstract class _Link extends ChangeNotifier
     _notes = null;
     _unreachable = false;
     _missed = false;
-    if (!refresh) {
-      _code = null;
-      _phase = LinkPhase.working;
-      _emit();
-    }
+    _code = null;
+    _phase = LinkPhase.working;
+    _emit();
     return ++_run;
   }
 
@@ -688,7 +685,11 @@ abstract class _Link extends ChangeNotifier
 
   void _expireAt(int run, LinkCode code) {
     _expiry?.cancel();
-    _expiry = Timer(code.expiresAt.difference(DateTime.now()), () {
+    final left = code.expiresAt.difference(DateTime.now());
+    final lead = _codes < _timings.maxCodes
+        ? Duration(milliseconds: (left.inMilliseconds ~/ 10).clamp(0, 5000))
+        : Duration.zero;
+    _expiry = Timer(left - lead, () {
       if (run == _run) _codeRanOut();
     });
   }
@@ -700,11 +701,11 @@ abstract class _Link extends ChangeNotifier
     if (!_visible || _codes >= _timings.maxCodes) {
       _fail(LinkFailure.ranOut);
     } else {
-      unawaited(_showNext(refresh: true));
+      unawaited(_showNext());
     }
   }
 
-  Future<void> _showNext({bool refresh = false});
+  Future<void> _showNext();
 
   /// Waiting on the other device: after [LinkTimings.unreachableAfter] with
   /// nothing heard, say it can't be reached yet.
@@ -856,8 +857,8 @@ class _Joining extends _Link implements JoiningLink {
   }
 
   @override
-  Future<void> _showNext({bool refresh = false}) async {
-    final run = _begin(refresh: refresh);
+  Future<void> _showNext() async {
+    final run = _begin();
     try {
       for (var attempt = 0; ; attempt++) {
         final linkId = _randomBytes(16);
@@ -1153,8 +1154,8 @@ class _Approving extends _Link implements ApprovingLink {
   }
 
   @override
-  Future<void> _showNext({bool refresh = false}) async {
-    final run = _begin(refresh: refresh);
+  Future<void> _showNext() async {
+    final run = _begin();
     final token = _ready();
     if (token == null) return _fail(LinkFailure.notReady);
     try {

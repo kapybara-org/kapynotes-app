@@ -184,6 +184,17 @@ String? typedCodeError(LinkView view) => switch (view.failure) {
   _ => null,
 };
 
+String? scanFailureLine(LinkFailure? failure, {required bool signedIn}) =>
+    switch (failure) {
+      LinkFailure.ranOut || LinkFailure.wrongCode =>
+        signedIn
+            ? 'The code may have expired or both devices may be signed in.'
+            : 'The code may have expired or both devices may be signed out.',
+      LinkFailure.didntMatch ||
+      LinkFailure.other => 'That code didn’t work, try a new one.',
+      _ => null,
+    };
+
 String _minutes(Duration? wait) {
   final minutes = math.max(1, ((wait?.inSeconds ?? 600) / 60).ceil());
   return minutes == 1 ? '1 minute' : '$minutes minutes';
@@ -286,7 +297,7 @@ class LinkPrimaryButton extends StatelessWidget {
   }
 }
 
-/// The quiet way to something else: "Linking from a computer?".
+/// The quiet way to something else.
 class LinkQuietButton extends StatelessWidget {
   const LinkQuietButton({
     super.key,
@@ -300,7 +311,7 @@ class LinkQuietButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final bool phone;
 
-  /// Drawn over the camera, which is dark in either theme.
+  /// Drawn over the camera.
   final bool onCamera;
 
   /// The words over the camera, as its round back button draws them.
@@ -316,8 +327,10 @@ class LinkQuietButton extends StatelessWidget {
         onPressed: onPressed,
         style: TextButton.styleFrom(
           foregroundColor: color,
+          backgroundColor: onCamera ? const Color(0x99000000) : null,
+          shape: onCamera ? const StadiumBorder() : null,
           minimumSize: Size.zero,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
+          padding: EdgeInsets.symmetric(horizontal: onCamera ? 16 : 8),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           textStyle: chromeStyle(
             size: phone ? 16 : 13,
@@ -578,13 +591,10 @@ class LinkCodeTile extends StatelessWidget {
             child: SizedBox.square(
               dimension: size,
               child: LinkCrossfade(
-                child: Padding(
+                child: CustomPaint(
                   key: ValueKey(code.url),
-                  padding: EdgeInsets.all(size * 12 / 232),
-                  child: CustomPaint(
-                    size: Size.square(size * 208 / 232),
-                    painter: _SquareCodePainter(code.url),
-                  ),
+                  size: Size.square(size),
+                  painter: _SquareCodePainter(code.url),
                 ),
               ),
             ),
@@ -606,7 +616,8 @@ class _SquareCodePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final count = _image.moduleCount;
-    final cell = size.shortestSide / count;
+    const margin = 4;
+    final cell = size.shortestSide / (count + 2 * margin);
     final ink = Paint()
       ..color = Colors.black
       ..isAntiAlias = false;
@@ -615,7 +626,12 @@ class _SquareCodePainter extends CustomPainter {
       for (var x = 0; x < count; x++) {
         if (_image.isDark(y, x)) {
           path.addRect(
-            Rect.fromLTWH(x * cell, y * cell, cell + 0.02, cell + 0.02),
+            Rect.fromLTWH(
+              (x + margin) * cell,
+              (y + margin) * cell,
+              cell + 0.02,
+              cell + 0.02,
+            ),
           );
         }
       }
