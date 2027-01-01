@@ -7,17 +7,21 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/talk/linux_talk_audio.dart';
 
 class _Ffmpeg implements Process {
-  _Ffmpeg(this.arguments);
+  _Ffmpeg(this.arguments, {int? holdAfter}) : _into = _Into(holdAfter);
 
   final List<String> arguments;
+
+  /// Stop pulling after this many writes, until [kill]. A ring feeds itself
+  /// forever; without this the test never gets a turn to stop it.
+  final _Into _into;
   final out = StreamController<List<int>>();
-  final written = <List<int>>[];
   final _exit = Completer<int>();
   ProcessSignal? killedWith;
   bool get killed => killedWith != null;
+  List<List<int>> get written => _into.written;
 
   @override
-  late final IOSink stdin = IOSink(_Into(written));
+  late final IOSink stdin = IOSink(_into);
 
   @override
   Stream<List<int>> get stdout => out.stream;
@@ -34,22 +38,66 @@ class _Ffmpeg implements Process {
   @override
   bool kill([ProcessSignal signal = ProcessSignal.sigterm]) {
     killedWith = signal;
+    _into.release();
     if (!_exit.isCompleted) _exit.complete(-9);
     return true;
+  }
+
+  /// The process ended on its own, without being killed.
+  void ended() {
+    if (!_exit.isCompleted) _exit.complete(0);
   }
 }
 
 class _Into implements StreamConsumer<List<int>> {
-  _Into(this.written);
-  final List<List<int>> written;
+  _Into(this._holdAfter);
+
+  final int? _holdAfter;
+  final written = <List<int>>[];
+  bool _holding = false;
+
+  void release() => _holding = false;
 
   @override
-  Future<void> addStream(Stream<List<int>> stream) =>
-      stream.forEach(written.add);
+  Future<void> addStream(Stream<List<int>> stream) async {
+    await for (final chunk in stream) {
+      written.add(List<int>.from(chunk));
+      final after = _holdAfter;
+      if (after != null && written.length >= after) {
+        _holding = true;
+        while (_holding) {
+          await Future<void>.delayed(const Duration(milliseconds: 1));
+        }
+      }
+    }
+  }
 
   @override
   Future<void> close() async {}
 }
+
+/// The voice player's arguments, which the ring must use exactly.
+const _playerArguments = [
+  '-probesize',
+  '32',
+  '-analyzeduration',
+  '0',
+  '-f',
+  's16le',
+  '-ar',
+  '24000',
+  '-ac',
+  '1',
+  '-i',
+  'pipe:0',
+  '-f',
+  'pulse',
+  '-buffer_duration',
+  '100',
+  '-name',
+  'Kapy Notes',
+  'Kapy',
+];
 
 void main() {
   late List<_Ffmpeg> started;
@@ -60,8 +108,6 @@ void main() {
       return process;
     },
     installed: () async => true,
-    defaults: () async => null,
-    events: () => const Stream.empty(),
   );
 
   setUp(() => started = []);
@@ -93,10 +139,7 @@ void main() {
         it.play(1, Uint8List(24000));
         async.flushMicrotasks();
         expect(started, hasLength(1));
-        expect(
-          started.single.arguments,
-          containsAllInOrder(['-ar', '24000', '-i', 'pipe:0', '-f', 'pulse']),
-        );
+        expect(started.single.arguments, _playerArguments);
         async.flushMicrotasks();
         expect(it.playing, isTrue);
         async.elapse(const Duration(milliseconds: 600));
@@ -150,112 +193,8 @@ void main() {
     expect(started.last.killedWith, ProcessSignal.sigkill);
   });
 
-  test('a new default source is opened onto the same stream', () async {
-    final events = StreamController<String>();
-    var info = 'Default Sink: speakers\nDefault Source: mic-a\n';
-    final it = LinuxTalkAudio(
-      start: (arguments) async {
-        final process = _Ffmpeg(arguments);
-        started.add(process);
-        return process;
-      },
-      installed: () async => true,
-      defaults: () async => info,
-      events: () => events.stream,
-    );
-    final sound = await it.hear();
-    final heard = <Uint8List>[];
-    sound.listen(heard.add);
-    started.first.out.add([1]);
-    await pumpEventQueue();
-    info = 'Default Sink: speakers\nDefault Source: mic-b\n';
-    events.add("Event 'change' on server #0");
-    await pumpEventQueue();
-    expect(started, hasLength(2));
-    expect(started.first.killed, isTrue);
-    expect(started.last.arguments, contains('default'));
-    started.last.out.add([2]);
-    await pumpEventQueue();
-    expect(heard, [
-      [1],
-      [2],
-    ]);
-    await it.close();
-    await events.close();
-  });
-
-  test('a new default sink restarts the player and the ring', () async {
-    final events = StreamController<String>();
-    var info = 'Default Sink: speakers\nDefault Source: mic-a\n';
-    final it = LinuxTalkAudio(
-      start: (arguments) async {
-        final process = _Ffmpeg(arguments);
-        started.add(process);
-        return process;
-      },
-      installed: () async => true,
-      defaults: () async => info,
-      events: () => events.stream,
-    );
-    await it.hear();
-    it.ring(Uint8List(48));
-    it.play(1, Uint8List(48));
-    await pumpEventQueue();
-    final before = started.length;
-    expect(before, greaterThan(1));
-    info = 'Default Sink: headphones\nDefault Source: mic-a\n';
-    events.add("Event 'change' on sink #1");
-    await pumpEventQueue();
-    expect(started.length, greaterThan(before));
-    expect(
-      started.where((process) => process.killed).length,
-      greaterThanOrEqualTo(2),
-    );
-    expect(started.last.arguments, contains('-stream_loop'));
-    await it.close();
-    await events.close();
-  });
-
-  test('a microphone that will not reopen ends the stream', () async {
-    final events = StreamController<String>();
-    var info = 'Default Sink: speakers\nDefault Source: mic-a\n';
-    var fail = false;
-    final it = LinuxTalkAudio(
-      start: (arguments) async {
-        if (fail && arguments.contains('default')) {
-          throw StateError('no microphone');
-        }
-        final process = _Ffmpeg(arguments);
-        started.add(process);
-        return process;
-      },
-      installed: () async => true,
-      defaults: () async => info,
-      events: () => events.stream,
-    );
-    final sound = await it.hear();
-    var done = false;
-    sound.listen((_) {}, onDone: () => done = true);
-    fail = true;
-    info = 'Default Sink: speakers\nDefault Source: mic-b\n';
-    events.add("Event 'change' on server #0");
-    await pumpEventQueue();
-    expect(done, isTrue);
-    await it.close();
-    await events.close();
-  });
-
   test('a capture that ends twice closes the stream', () async {
-    final it = LinuxTalkAudio(
-      start: (arguments) async {
-        final process = _Ffmpeg(arguments);
-        started.add(process);
-        return process;
-      },
-      installed: () async => true,
-      defaults: () async => 'Default Sink: speakers\nDefault Source: mic-a\n',
-      events: () => const Stream.empty(),
-    );
+    final it = audio();
     final sound = await it.hear();
     var done = false;
     sound.listen((_) {}, onDone: () => done = true);
@@ -269,39 +208,107 @@ void main() {
     await it.close();
   });
 
-  test('carryOn opens the microphone again', () async {
+  test('a capture that will not reopen ends the stream', () async {
+    var opens = 0;
     final it = LinuxTalkAudio(
       start: (arguments) async {
+        opens++;
+        if (opens > 1) throw StateError('no microphone');
         final process = _Ffmpeg(arguments);
         started.add(process);
         return process;
       },
       installed: () async => true,
-      defaults: () async => 'Default Sink: speakers\nDefault Source: mic-a\n',
-      events: () => const Stream.empty(),
     );
-    await it.hear();
-    final first = started.single;
-    first.kill();
+    final sound = await it.hear();
+    var done = false;
+    sound.listen((_) {}, onDone: () => done = true);
+    await started.single.out.close();
     await pumpEventQueue();
-    expect(await it.carryOn(), isTrue);
-    expect(started, hasLength(2));
-    expect(first.killed, isTrue);
+    expect(done, isTrue);
     await it.close();
   });
 
-  test('pactl keeps the sound server and speaks C', () {
-    final env = pactlEnvironment({
-      'PULSE_SERVER': 'unix:/tmp/kapy-pulse',
-      'XDG_RUNTIME_DIR': '/run/user/1',
-      'LC_ALL': 'en_US.UTF-8',
-      'LANG': 'en_US.UTF-8',
-      'PATH': '/usr/bin',
-    });
-    expect(env['PULSE_SERVER'], 'unix:/tmp/kapy-pulse');
-    expect(env['XDG_RUNTIME_DIR'], '/run/user/1');
-    expect(env['PATH'], '/usr/bin');
-    expect(env['LC_ALL'], 'C');
-    expect(env['LANG'], 'C');
+  test(
+    'a frame from the reopened capture lets a later end try once more',
+    () async {
+      final it = audio();
+      final sound = await it.hear();
+      var done = false;
+      sound.listen((_) {}, onDone: () => done = true);
+      await started.first.out.close();
+      await pumpEventQueue();
+      expect(started, hasLength(2));
+      started.last.out.add([1]);
+      await pumpEventQueue();
+      await started.last.out.close();
+      await pumpEventQueue();
+      expect(started, hasLength(3));
+      expect(done, isFalse);
+      await started.last.out.close();
+      await pumpEventQueue();
+      expect(done, isTrue);
+      await it.close();
+    },
+  );
+
+  test('carryOn stays true and does not open the microphone again', () async {
+    final it = audio();
+    await it.hear();
+    expect(await it.carryOn(), isTrue);
+    expect(started, hasLength(1));
+    started.single.kill();
+    await pumpEventQueue();
+    expect(await it.carryOn(), isTrue);
+    expect(started, hasLength(1));
+    await it.close();
   });
+
+  test(
+    'the ring uses the voice player, with no stream loop, and is written more than once',
+    () async {
+      final it = LinuxTalkAudio(
+        start: (arguments) async {
+          final process = _Ffmpeg(arguments, holdAfter: 2);
+          started.add(process);
+          return process;
+        },
+        installed: () async => true,
+      );
+      it.ring(Uint8List.fromList([1, 2, 3, 4]));
+      final until = DateTime.now().add(const Duration(seconds: 2));
+      while (started.isEmpty || started.single.written.length < 2) {
+        expect(
+          DateTime.now().isBefore(until),
+          isTrue,
+          reason: 'the ring was not written again',
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      expect(started.single.arguments, _playerArguments);
+      expect(started.single.arguments, isNot(contains('-stream_loop')));
+      it.ring(null);
+      await pumpEventQueue();
+      expect(started.single.killedWith, ProcessSignal.sigkill);
+      expect(started.single.written.length, greaterThan(1));
+    },
+  );
+
+  test(
+    'a player that has exited is forgotten, so the next voice starts another',
+    () async {
+      final it = audio();
+      it.play(1, Uint8List(480));
+      await pumpEventQueue();
+      expect(started, hasLength(1));
+      expect(started.single.killed, isFalse);
+      started.single.ended();
+      await pumpEventQueue();
+      it.play(1, Uint8List(480));
+      await pumpEventQueue();
+      expect(started, hasLength(2));
+      expect(started.first.killed, isFalse);
+      expect(started.last.written, isNotEmpty);
+    },
+  );
 }

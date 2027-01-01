@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:clock/clock.dart';
@@ -15,26 +14,23 @@ import 'talk_protocol.dart';
 /// Neither PulseAudio nor PipeWire takes Kapy's voice out of what the
 /// microphone hears unless the person has set that up, so on speakers Kapy
 /// can hear itself; the talk suggests headphones on a computer.
+///
+/// ffmpeg opens the default with no device name, so the sound server moves
+/// the capture and the player when that default changes. A call follows
+/// them and does not start them again. When the capture itself ends, the
+/// microphone is gone and the server could not move it: the default is
+/// opened once more, and if that fails or ends at once the stream ends
+/// and the call says so. A call never stays silent.
 class LinuxTalkAudio implements TalkAudio {
   LinuxTalkAudio({
     @visibleForTesting
     Future<Process> Function(List<String>) start = startFfmpeg,
     @visibleForTesting Future<bool> Function() installed = ffmpegIsInstalled,
-    @visibleForTesting Future<String?> Function()? defaults,
-    @visibleForTesting Stream<String> Function()? events,
   }) : _start = start,
-       _installed = installed,
-       _defaults = defaults,
-       _events = events;
+       _installed = installed;
 
   final Future<Process> Function(List<String> arguments) _start;
   final Future<bool> Function() _installed;
-
-  /// `pactl info`, or null when there is no pactl. Tests answer in its place.
-  final Future<String?> Function()? _defaults;
-
-  /// `pactl subscribe`, a line each. Tests answer in its place.
-  final Stream<String> Function()? _events;
 
   /// How much the player asks PulseAudio to hold: enough that a busy moment
   /// in this isolate is not a gap, little enough that a cut-in is quick.
@@ -44,23 +40,22 @@ class LinuxTalkAudio implements TalkAudio {
   Process? _player;
   Future<Process>? _starting;
 
-  /// What the microphone's listener hears. The capture is opened again when
-  /// the default device changes, onto this same stream, so a call follows
-  /// it instead of going silent.
+  /// What the microphone's listener hears. One capture ending opens the
+  /// default once more onto this same stream.
   final _microphone = StreamController<Uint8List>();
   StreamSubscription<List<int>>? _frames;
-  StreamSubscription<String>? _serverEvents;
-  Future<void>? _following;
-  String? _source;
-  String? _sink;
   bool _captureGone = false;
   bool _closed = false;
 
+  /// The reopen after a capture ended. A frame from it clears this, so a
+  /// later end is opened once more too. An end with none, or an open that
+  /// fails, closes the stream: the microphone is gone.
+  bool _retried = false;
+  Future<void>? _reopening;
+
   /// The connecting ring, its own process: [stop] kills the voice player,
-  /// and must not take the ring with it. Kept so a new sink can start it
-  /// again.
+  /// and must not take the ring with it.
   Process? _ring;
-  Uint8List? _ringPcm;
   int _ringGeneration = 0;
 
   /// The turn playing, when it began to be heard, and when what is queued
@@ -74,40 +69,12 @@ class LinuxTalkAudio implements TalkAudio {
 
   @override
   Future<Stream<Uint8List>> hear() async {
-    final names = await _readDefaults();
-    _source = names?.source;
-    _sink = names?.sink;
-    if (!await _openCapture()) {
-      throw StateError('no microphone');
-    }
-    _watch();
+    if (!await _openCapture()) throw StateError('no microphone');
     return _microphone.stream;
   }
 
-  /// The default source and sink, as `pactl info` names them. Null when
-  /// pactl cannot be asked, in which case a call stays on what it opened.
-  Future<_PulseNames?> _readDefaults() async {
-    final ask = _defaults;
-    final info = ask != null ? await ask() : await _pactl(['info']);
-    return info == null ? null : _PulseNames.parse(info);
-  }
-
-  Future<String?> _pactl(List<String> arguments) async {
-    try {
-      final result = await Process.run(
-        'pactl',
-        arguments,
-        environment: pactlEnvironment(),
-      );
-      if (result.exitCode != 0) return null;
-      return '${result.stdout}';
-    } on ProcessException {
-      return null;
-    }
-  }
-
-  /// Opens the default source into [_microphone]. False when it will not open,
-  /// which ends the talk rather than leaving it silent.
+  /// Opens the default source into [_microphone]. False when it will not
+  /// open, which ends the talk rather than leaving it silent.
   Future<bool> _openCapture() async {
     final Process capture;
     try {
@@ -142,162 +109,88 @@ class LinuxTalkAudio implements TalkAudio {
     }
     final previous = _capture;
     await _frames?.cancel();
-    _silence(previous);
     _capture = capture;
     _captureGone = false;
     unawaited(ffmpegErrors(capture));
     unawaited(
       capture.exitCode.then((_) {
-        if (_capture == capture) _captureGone = true;
+        if (identical(_capture, capture)) _captureGone = true;
       }),
     );
     _frames = capture.stdout.listen(
       (chunk) {
-        if (_microphone.isClosed) return;
+        if (chunk.isEmpty || _microphone.isClosed) return;
+        _retried = false;
         _microphone.add(chunk is Uint8List ? chunk : Uint8List.fromList(chunk));
       },
       onDone: () {
         if (_closed || _microphone.isClosed) return;
-        unawaited(_follow(becauseGone: true));
+        unawaited(_captureEnded());
       },
     );
+    if (previous != null) previous.kill(ProcessSignal.sigkill);
     return true;
   }
 
-  void _watch() {
-    final events = _events ?? _subscribe;
-    _serverEvents = events().listen((line) {
-      if (line.contains(' on server') ||
-          line.contains(' on source') ||
-          line.contains(' on sink')) {
-        unawaited(_follow());
-      }
-    });
-  }
-
-  /// `pactl subscribe`, a line each, killed when the listen is cancelled.
-  Stream<String> _subscribe() {
-    Process? process;
-    var starting = true;
-    late final StreamController<String> out;
-    out = StreamController<String>(
-      onListen: () async {
-        try {
-          process = await Process.start('pactl', [
-            'subscribe',
-          ], environment: pactlEnvironment());
-        } on ProcessException {
-          if (!out.isClosed) await out.close();
-          return;
-        }
-        starting = false;
-        final started = process!;
-        if (out.isClosed) {
-          started.kill(ProcessSignal.sigkill);
-          return;
-        }
-        unawaited(started.stderr.drain<void>());
-        started.stdout
-            .transform(const Utf8Decoder(allowMalformed: true))
-            .transform(const LineSplitter())
-            .listen(
-              (line) {
-                if (!out.isClosed) out.add(line);
-              },
-              onDone: () {
-                if (!out.isClosed) unawaited(out.close());
-              },
-            );
-      },
-      onCancel: () {
-        if (!starting) process?.kill(ProcessSignal.sigkill);
-      },
-    );
-    return out.stream;
-  }
-
-  Future<void> _follow({bool becauseGone = false}) {
-    final next = (_following ?? Future<void>.value()).then(
-      (_) => _apply(becauseGone: becauseGone),
-    );
-    _following = next.then<void>((_) {}, onError: (_) {});
+  /// The capture's stream ended. Opens the default once more, unless that
+  /// was already tried and brought no frame, in which case the stream ends.
+  Future<void> _captureEnded() {
+    final next = (_reopening ?? Future<void>.value()).then((_) => _reopen());
+    _reopening = next.then<void>((_) {}, onError: (_) {});
     return next;
   }
 
-  /// Already opened this default once after it ended. A second end closes
-  /// the stream, so a device that will not come back cannot be opened again
-  /// forever.
-  bool _retried = false;
-
-  /// The default device changed, or the capture ended. Opens the new one.
-  /// A player on the old sink is let go, so the next of Kapy's voice uses
-  /// the new one. When the microphone will not open, the stream ends and
-  /// the talk says so, rather than staying silent.
-  Future<void> _apply({bool becauseGone = false}) async {
+  Future<void> _reopen() async {
     if (_closed || _microphone.isClosed) return;
-    final now = await _readDefaults();
-    if (_closed || _microphone.isClosed) return;
-    final sourceChanged = now != null && now.source != _source;
-    final sinkChanged = now != null && now.sink != _sink;
-    if (!sourceChanged && !sinkChanged && !becauseGone && !_captureGone) {
+    if (_retried) {
+      await _microphone.close();
       return;
     }
-    if (now != null) {
-      _source = now.source;
-      _sink = now.sink;
+    _retried = true;
+    if (!await _openCapture() && !_microphone.isClosed) {
+      await _microphone.close();
     }
-    if (sinkChanged) _restartPlayer();
-    if (sourceChanged) _retried = false;
-    if (sourceChanged || becauseGone || _captureGone) {
-      if (!sourceChanged && _retried) {
-        if (!_microphone.isClosed) await _microphone.close();
-        return;
-      }
-      if (!sourceChanged) _retried = true;
-      final opened = await _openCapture();
-      if (!opened && !_microphone.isClosed) await _microphone.close();
-    }
-  }
-
-  /// Lets go of a player opened on the old sink. The ring, which loops, is
-  /// started again on the new one.
-  void _restartPlayer() {
-    final player = _player;
-    _player = null;
-    _starting = null;
-    _generation++;
-    _silence(player);
-    final ringing = _ringPcm;
-    if (ringing != null && ringing.isNotEmpty) ring(ringing);
   }
 
   /// Moves on whenever playing stops, so a player still starting for what
   /// was stopped is let go.
   int _generation = 0;
 
+  /// What both players are started with. ffmpeg 8 reads seconds of a pipe
+  /// before it plays any, unless it is told not to. The ring uses these
+  /// exact arguments: -stream_loop after a pipe is refused, and a pipe
+  /// cannot be looped anyway.
+  List<String> _playerArguments() => [
+    '-probesize',
+    '32',
+    '-analyzeduration',
+    '0',
+    '-f',
+    's16le',
+    '-ar',
+    '$talkOutputRate',
+    '-ac',
+    '1',
+    '-i',
+    'pipe:0',
+    '-f',
+    'pulse',
+    '-buffer_duration',
+    '$_bufferMs',
+    '-name',
+    'Kapy Notes',
+    'Kapy',
+  ];
+
   /// The player, started on the first sound of a talk and again after each
-  /// cut-in, or null when what it was started for has been stopped.
+  /// cut-in, or null when what it was started for has been stopped. One
+  /// that has exited is forgotten, so the next of Kapy's voice starts a
+  /// new one instead of writing into a process that has already gone.
   Future<Process?> _playerProcess() async {
     final running = _player;
     if (running != null) return running;
     final generation = _generation;
-    final process = await (_starting ??= _start([
-      '-f',
-      's16le',
-      '-ar',
-      '$talkOutputRate',
-      '-ac',
-      '1',
-      '-i',
-      'pipe:0',
-      '-f',
-      'pulse',
-      '-buffer_duration',
-      '$_bufferMs',
-      '-name',
-      'Kapy Notes',
-      'Kapy',
-    ]));
+    final process = await (_starting ??= _start(_playerArguments()));
     if (generation != _generation) {
       process.kill(ProcessSignal.sigkill);
       return null;
@@ -307,15 +200,21 @@ class LinuxTalkAudio implements TalkAudio {
       _player = process;
       unawaited(ffmpegErrors(process));
       unawaited(process.stdin.done.catchError((Object _) {}));
+      unawaited(
+        process.exitCode.then((_) {
+          if (identical(_player, process)) _player = null;
+        }),
+      );
     }
     return _player;
   }
 
-  /// Loops [pcm] on its own player until the next call with null. [stop]
-  /// leaves it playing; [close] ends it.
+  /// Plays [pcm] on its own player until the next call with null. [stop]
+  /// leaves it playing; [close] ends it. The same bytes are fed again and
+  /// again: the pipe accepts the next copy only when it has room, so the
+  /// ring keeps time without a gap.
   @override
   void ring(Uint8List? pcm) {
-    _ringPcm = pcm == null || pcm.isEmpty ? null : pcm;
     final generation = ++_ringGeneration;
     final running = _ring;
     _ring = null;
@@ -325,23 +224,7 @@ class LinuxTalkAudio implements TalkAudio {
   }
 
   Future<void> _startRing(Uint8List pcm, int generation) async {
-    final process = await _start([
-      '-f',
-      's16le',
-      '-ar',
-      '$talkOutputRate',
-      '-ac',
-      '1',
-      '-i',
-      'pipe:0',
-      '-stream_loop',
-      '-1',
-      '-f',
-      'pulse',
-      '-name',
-      'Kapy Notes',
-      'Kapy',
-    ]);
+    final process = await _start(_playerArguments());
     if (generation != _ringGeneration) {
       process.kill(ProcessSignal.sigkill);
       return;
@@ -349,13 +232,20 @@ class LinuxTalkAudio implements TalkAudio {
     _ring = process;
     unawaited(ffmpegErrors(process));
     try {
-      process.stdin.add(pcm);
-      await process.stdin.close();
+      await process.stdin.addStream(_untilStopped(pcm, generation));
     } on Object {
       if (generation == _ringGeneration) {
         _silence(process);
         _ring = null;
       }
+    }
+  }
+
+  /// [pcm] over and over, until [ring] is asked to stop. [addStream] waits
+  /// on the pipe, so this does not run ahead of what is playing.
+  Stream<Uint8List> _untilStopped(Uint8List pcm, int generation) async* {
+    while (generation == _ringGeneration) {
+      yield pcm;
     }
   }
 
@@ -424,18 +314,9 @@ class LinuxTalkAudio implements TalkAudio {
   @override
   void hideOutside() {}
 
-  /// A computer has no phone call to take the sound. Two seconds without a
-  /// frame, or Carry on, opens the microphone again on the default device.
-  /// False when that will not open: the stream has ended, and the talk says so.
+  /// Nothing on Linux takes the sound for a call.
   @override
-  Future<bool> carryOn() async {
-    if (_closed || _microphone.isClosed) return false;
-    await _follow(becauseGone: _captureGone || _capture == null);
-    return !_closed &&
-        !_microphone.isClosed &&
-        _capture != null &&
-        !_captureGone;
-  }
+  Future<bool> carryOn() async => true;
 
   @override
   Stream<TalkPress> get presses => const Stream.empty();
@@ -443,8 +324,6 @@ class LinuxTalkAudio implements TalkAudio {
   @override
   Future<void> close({Uint8List? tone}) async {
     _closed = true;
-    await _serverEvents?.cancel();
-    _serverEvents = null;
     if (tone != null) {
       final turn = _turn;
       if (turn != null) await stop(turn);
@@ -461,7 +340,6 @@ class LinuxTalkAudio implements TalkAudio {
     }
     _generation++;
     _ringGeneration++;
-    _ringPcm = null;
     _starting = null;
     await _frames?.cancel();
     _frames = null;
@@ -476,38 +354,5 @@ class LinuxTalkAudio implements TalkAudio {
     _ends = null;
     // Nobody may be listening yet. Waiting for them would never return.
     if (!_microphone.isClosed) unawaited(_microphone.close());
-  }
-}
-
-/// What `pactl` is started with. The words it prints are parsed, so it
-/// speaks C, and it must see the same sound server ffmpeg does. Replacing
-/// the environment would drop `PULSE_SERVER` and the runtime directory, and
-/// a device change on that server would never be noticed.
-@visibleForTesting
-Map<String, String> pactlEnvironment([Map<String, String>? parent]) {
-  return {...parent ?? Platform.environment, 'LC_ALL': 'C', 'LANG': 'C'};
-}
-
-/// The default source and sink, as `pactl info` names them in the C locale.
-class _PulseNames {
-  const _PulseNames({this.source, this.sink});
-
-  final String? source;
-  final String? sink;
-
-  static _PulseNames parse(String info) {
-    String? field(String label) {
-      final match = RegExp(
-        '^$label: *(.*)\$',
-        multiLine: true,
-      ).firstMatch(info);
-      final value = match?.group(1)?.trim();
-      return value == null || value.isEmpty || value == 'n/a' ? null : value;
-    }
-
-    return _PulseNames(
-      source: field('Default Source'),
-      sink: field('Default Sink'),
-    );
   }
 }
