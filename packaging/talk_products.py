@@ -488,6 +488,16 @@ def apple_localization(run, item, iap_id):
         run.write(f"add {words}", lambda: add(newest["id"]))
 
 
+def data_of(body):
+    """One resource, or {} when the body is missing or Apple answered null.
+
+    A missing to-one relationship comes back as {"data": null}. dict.get's
+    default is not used when the key is present, so .get("data", {}) is None.
+    """
+    data = (body or {}).get("data")
+    return data if isinstance(data, dict) else {}
+
+
 def manual_price(schedule_id, territory):
     """The schedule's one current manual price in [territory], or None when
     there is none, or more than one."""
@@ -496,7 +506,7 @@ def manual_price(schedule_id, territory):
     prices = found.get("data") or []
     if len(prices) != 1 or prices[0]["attributes"].get("startDate") or prices[0]["attributes"].get("endDate"):
         return None
-    point_id = ((prices[0].get("relationships") or {}).get("inAppPurchasePricePoint") or {}).get("data", {}).get("id")
+    point_id = data_of((prices[0].get("relationships") or {}).get("inAppPurchasePricePoint")).get("id")
     points = {point["id"]: point for point in found.get("included") or []
               if point.get("type") == "inAppPurchasePricePoints"}
     customer = ((points.get(point_id) or {}).get("attributes") or {}).get("customerPrice")
@@ -1078,10 +1088,11 @@ def review_one(item, iap):
     if iap["attributes"].get("inAppPurchaseType") != "CONSUMABLE":
         return f"{item.sku} is not a consumable"
     shot = asc("GET", f"/v2/inAppPurchases/{iap_id}/appStoreReviewScreenshot", missing_ok=True)
-    if shot_state((shot or {}).get("data", {}).get("attributes")) != "COMPLETE":
+    if shot_state(data_of(shot).get("attributes")) != "COMPLETE":
         return f"{item.sku} has no complete App Review screenshot"
     schedule = asc("GET", f"/v2/inAppPurchases/{iap_id}/iapPriceSchedule", missing_ok=True)
-    price = manual_price(schedule["data"]["id"], "USA") if schedule else None
+    schedule_id = data_of(schedule).get("id")
+    price = manual_price(schedule_id, "USA") if schedule_id else None
     if price is None:
         return f"{item.sku} has no current USA price"
     wanted = Decimal(item.cents) / 100
@@ -1121,6 +1132,15 @@ def held(submission_id):
     return versions, purchases, other
 
 
+def slot_holder(versions):
+    """What holds the in-review slot: an app version's number, or items without one."""
+    if not versions:
+        return "items without a version"
+    listed = asc_all(f"/v1/apps/{APP}/appStoreVersions?filter[platform]=IOS&limit=200")
+    by_id = {version["id"]: (version.get("attributes") or {}).get("versionString") for version in listed}
+    return ", ".join(f"iOS {by_id.get(version_id) or version_id}" for version_id in sorted(versions))
+
+
 def review_plan(selected, version_name):
     iaps = {iap["attributes"]["productId"]: iap
             for iap in asc_all(f"/v1/apps/{APP}/inAppPurchasesV2?limit=200")}
@@ -1144,8 +1164,11 @@ def review_plan(selected, version_name):
         versions, purchases, other = held(submission["id"])
         taken = other or (first and versions) or (not first and not versions)
         if taken:
-            raise SystemExit("a review submission is already in review in the slot these need. "
-                             "A sent submission takes no more items. Nothing was written.")
+            which = ("These are the first consumables, so they need the iOS version" if first else
+                     "A consumable is already approved, so these ten go on their own")
+            raise SystemExit(f"{which}. A review submission is already in review in the slot these need, "
+                             f"held by {slot_holder(versions)}. A sent submission takes no more items. "
+                             "Nothing was written.")
     unsent = open_submissions({"READY_FOR_REVIEW"})
     if len(unsent) > 1:
         raise SystemExit(f"{len(unsent)} unsent review submissions. Nothing was written.")
@@ -1197,7 +1220,7 @@ def review_with_version(version_name, ready, submission_id, held_versions, held_
         raise SystemExit(f"iOS {version_string} is ready for review, but no unsent submission holds it. "
                          "Nothing was written.")
     build = asc("GET", f"/v1/appStoreVersions/{version_id}/build", missing_ok=True)
-    if not (build or {}).get("data", {}).get("id"):
+    if not data_of(build).get("id"):
         raise SystemExit(f"iOS {version_string} has no build. Nothing was written.")
     add_version = version_id not in held_versions
     add = [(item.sku, version["id"]) for item, version in ready if version["id"] not in held_purchases]

@@ -296,7 +296,8 @@ class FakeApple:
         found = re.fullmatch(r"/v2/inAppPurchases/(\w+)/appStoreReviewScreenshot", path)
         if method == "GET" and found:
             shot_id = self.shot_of.get(found[1])
-            return 404 if shot_id is None else {"data": self.shot_resource(shot_id)}
+            # A missing to-one relationship is {"data": null}, not a 404.
+            return {"data": None} if shot_id is None else {"data": self.shot_resource(shot_id)}
         found = re.fullmatch(r"/v1/inAppPurchaseAppStoreReviewScreenshots/(\w+)", path)
         if method == "GET" and found:
             self.advance(self.screenshots[found[1]])
@@ -341,7 +342,7 @@ class FakeApple:
         found = re.fullmatch(r"/v1/appStoreVersions/(\w+)/build", path)
         if method == "GET" and found:
             build = self.app_versions[found[1]].get("build")
-            return 404 if not build else {"data": {"type": "builds", "id": build}}
+            return {"data": None} if not build else {"data": {"type": "builds", "id": build}}
         if method == "GET" and path == "/v1/reviewSubmissions":
             assert query.get("filter[platform]") == ["IOS"] and query.get("filter[app]") == [talk_products.APP]
             states = set(query.get("filter[state]", [""])[0].split(","))
@@ -1832,13 +1833,32 @@ class ReviewTest(Case):
         self.assertIn("would add iOS 1.44.0", log)
         self.assertEqual(self.writes(APPLE_HOST), [])
 
+    def test_a_missing_screenshot_and_build_come_back_null(self):
+        self.assertEqual(self.apple.extra("GET", "/v2/inAppPurchases/none/appStoreReviewScreenshot", {}, None),
+                         {"data": None})
+        version_id = self.ios(build=None)
+        self.assertEqual(self.apple.extra("GET", f"/v1/appStoreVersions/{version_id}/build", {}, None),
+                         {"data": None})
+
     def test_the_slot_these_need_being_taken_writes_nothing(self):
         self.ready_ten()
         version_id = self.ios(state="IN_REVIEW")
         self.submission(state="IN_REVIEW", items=[{"appStoreVersion": version_id}])
         code, log = self.run_script("review", "--send", "yes")
         self.assertEqual(code, 1, log)
-        self.assertIn("already in review in the slot these need", log)
+        self.assertIn("These are the first consumables, so they need the iOS version.", log)
+        self.assertIn("already in review in the slot these need, held by iOS 1.44.0", log)
+        self.assertEqual(self.writes(APPLE_HOST), [])
+
+        self.apple.submissions.clear()
+        self.apple.iaps["200"] = {"productId": f"{talk_products.BUNDLE}.old_talk", "name": "Old",
+                                  "inAppPurchaseType": "CONSUMABLE", "reviewNote": "", "familySharable": False}
+        self.apple.states["200"] = "APPROVED"
+        self.submission(state="IN_REVIEW", items=[{"inAppPurchaseVersion": "someone-else"}])
+        code, log = self.run_script("review", "--send", "yes")
+        self.assertEqual(code, 1, log)
+        self.assertIn("A consumable is already approved, so these ten go on their own.", log)
+        self.assertIn("already in review in the slot these need, held by items without a version", log)
         self.assertEqual(self.writes(APPLE_HOST), [])
 
 
