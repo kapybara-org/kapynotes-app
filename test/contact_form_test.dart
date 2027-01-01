@@ -16,7 +16,6 @@ import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/sync/contact.dart';
 import 'package:kapy_notes/ui/contact_form.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
-import 'package:kapy_notes/ui/settings_search.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'test_fonts.dart';
