@@ -817,9 +817,9 @@ void main() {
         final edge = find.byType(PhoneBarEdge);
         expect(
           tester.getTopLeft(edge).dy,
-          closeTo(tester.getTopLeft(ask).dy, 0.01),
+          closeTo(tester.getTopLeft(ask).dy - 16, 0.01),
         );
-        expect(tester.getSize(edge).height, inExclusiveRange(74, 142));
+        expect(tester.getSize(edge).height, inExclusiveRange(90, 158));
         await tester.pumpAndSettle();
         expect(
           tester.getRect(ask),

@@ -200,7 +200,7 @@ class KapyAskBar extends StatelessWidget {
                               asks: asks,
                               style: wordsStyle(
                                 GlassLook.of(context) == GlassLook.glass
-                                    ? palette.textPrimary
+                                    ? palette.textSecondary
                                     : palette.textTertiary,
                               ),
                             ),

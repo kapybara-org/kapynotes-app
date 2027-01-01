@@ -43,6 +43,7 @@ final _activeFill = KapyTheme.dark().extension<CalcPalette>()!.tonalBackground;
 /// up.
 Widget _harness(
   String body, {
+  VoidCallback? onAskKapy,
   bool markdown = true,
   bool readOnly = false,
   ValueChanged<bool>? onMarkdownEnabledChanged,
@@ -68,6 +69,7 @@ Widget _harness(
             onMarkdownEnabledChanged: onMarkdownEnabledChanged,
             images: images,
             onRecordVoice: onRecordVoice,
+            onAskKapy: onAskKapy,
             voiceActionBusy: voiceActionBusy,
             autofocus: true,
             onDocumentChanged: (_, _, _, _) {},
@@ -95,6 +97,7 @@ Future<void> _open(
   TargetPlatform platform,
   String body,
   TextSelection selection, {
+  VoidCallback? onAskKapy,
   bool markdown = true,
   bool readOnly = false,
   bool keyboard = true,
@@ -111,6 +114,7 @@ Future<void> _open(
   await tester.pumpWidget(
     _harness(
       body,
+      onAskKapy: onAskKapy,
       markdown: markdown,
       readOnly: readOnly,
       onMarkdownEnabledChanged: onMarkdownEnabledChanged,
@@ -804,10 +808,27 @@ void main() {
           platform,
           'Trip\n```\ntrip\n```',
           const TextSelection.collapsed(offset: 0),
+          onAskKapy: () {},
         );
-        final row = tester.getRect(
-          find.byKey(const ValueKey('phone-format-scroll')),
-        );
+        final viewport = find.byKey(const ValueKey('phone-format-scroll'));
+        final attach = find.byKey(const ValueKey('format-attach'));
+        for (final (width, next) in const [
+          (320.0, 'format-checklist'),
+          (375.0, 'format-bullets'),
+          (412.0, 'format-numbered'),
+          (430.0, 'format-numbered'),
+        ]) {
+          tester.view.physicalSize = Size(width, 760);
+          await tester.pumpAndSettle();
+          final button = find.byKey(ValueKey(next));
+          expect(
+            tester.getCenter(button).dx,
+            closeTo(tester.getRect(viewport).right, 0.01),
+          );
+          expect(tester.getSize(button).width, greaterThanOrEqualTo(44));
+          expect(tester.getSize(attach), tester.getSize(button));
+        }
+        final row = tester.getRect(viewport);
         final code = find.byKey(const ValueKey('format-code'));
         expect(tester.getRect(code).left, greaterThan(row.right));
 
@@ -818,6 +839,13 @@ void main() {
         expect(_lit(tester, 'format-code'), isTrue);
         expect(tester.getRect(code).left, greaterThanOrEqualTo(row.left));
         expect(tester.getRect(code).right, lessThanOrEqualTo(row.right + 0.01));
+        tester.view.physicalSize = const Size(932, 760);
+        await tester.pumpAndSettle();
+        expect(tester.getSize(attach).width, 44);
+        expect(
+          tester.getRect(code).right,
+          lessThan(tester.getRect(viewport).right),
+        );
       });
 
       testWidgets('the attach button is dimmed without a place to keep one', (

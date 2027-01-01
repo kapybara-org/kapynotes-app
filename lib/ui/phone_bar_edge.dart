@@ -13,23 +13,45 @@ class PhoneBarRoom extends InheritedWidget {
 }
 
 class PhoneBarEdge extends StatelessWidget {
-  const PhoneBarEdge({super.key, required this.ground});
+  const PhoneBarEdge({
+    super.key,
+    required this.ground,
+    this.navigation = false,
+  });
 
+  static const shoulder = 16.0;
   final Color ground;
+  final bool navigation;
 
   @override
   Widget build(BuildContext context) => IgnorePointer(
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            ground.withValues(alpha: 0),
-            ground.withValues(alpha: 0.54),
-            ground.withValues(alpha: 0.74),
-          ],
-          stops: const [0, 0.32, 1],
+    child: LayoutBuilder(
+      builder: (context, constraints) => DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: navigation
+                ? [
+                    ground.withValues(alpha: 0),
+                    ground.withValues(alpha: 0.90),
+                    ground.withValues(alpha: 0.94),
+                    ground.withValues(alpha: 0.86),
+                  ]
+                : [
+                    ground.withValues(alpha: 0),
+                    ground.withValues(alpha: 0.54),
+                    ground.withValues(alpha: 0.74),
+                  ],
+            stops: navigation
+                ? [
+                    0,
+                    shoulder / constraints.maxHeight,
+                    (shoulder + 24) / constraints.maxHeight,
+                    1,
+                  ]
+                : const [0, 0.32, 1],
+          ),
         ),
       ),
     ),

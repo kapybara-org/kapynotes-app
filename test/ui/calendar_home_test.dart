@@ -596,7 +596,7 @@ void main() {
         final barTop = tester.getTopLeft(key('kapy-ask-bar')).dy;
         final day = find.byType(CalendarDay);
         expect(tester.getBottomLeft(day).dy, 852);
-        expect(tester.getTopLeft(find.byType(PhoneBarEdge)).dy, barTop);
+        expect(tester.getTopLeft(find.byType(PhoneBarEdge)).dy, barTop - 16);
         expect(tester.widget<CalendarDay>(day).bottom, 852 - barTop + 16);
       },
       variant: const TargetPlatformVariant({

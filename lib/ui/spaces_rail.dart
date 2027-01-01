@@ -2056,6 +2056,7 @@ class _PhoneSpacesState extends State<PhoneSpaces>
           ],
         ),
         bottomNavigationBar: Stack(
+          clipBehavior: Clip.none,
           children: [
             AnimatedBuilder(
               animation: _shrink,
@@ -2064,12 +2065,16 @@ class _PhoneSpacesState extends State<PhoneSpaces>
                 right: 0,
                 bottom: 0,
                 height:
+                    PhoneBarEdge.shoulder +
                     lift +
                     fullHeight +
                     (shrunkHeight - fullHeight) * _shrink.value,
                 child: edge!,
               ),
-              child: PhoneBarEdge(ground: context.palette.sidebarColor),
+              child: PhoneBarEdge(
+                ground: context.palette.sidebarColor,
+                navigation: true,
+              ),
             ),
             Padding(
               padding: EdgeInsets.fromLTRB(
@@ -2471,15 +2476,9 @@ class _BarItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final ink = Color.lerp(
-      palette.textSecondary,
-      palette.textPrimary,
-      switch (look) {
-        GlassLook.outlined => 1,
-        GlassLook.glass => 0.7 + 0.3 * near,
-        GlassLook.solid => near,
-      },
-    )!;
+    final ink = look == GlassLook.outlined
+        ? palette.textPrimary
+        : Color.lerp(palette.textSecondary, palette.textPrimary, near)!;
     final weight = selected ? AppWeight.semibold : AppWeight.medium;
     final face = Column(
       mainAxisAlignment: MainAxisAlignment.center,

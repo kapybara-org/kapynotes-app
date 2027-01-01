@@ -11527,7 +11527,7 @@ void main() {
         final title = find.text('Weekend walk 16', findRichText: true);
         final last = find.byKey(const ValueKey('edge-39'));
         Future<void> checkInk() async {
-          expect(tester.getTopLeft(edge).dy, tester.getTopLeft(ask).dy);
+          expect(tester.getTopLeft(edge).dy, tester.getTopLeft(ask).dy - 16);
           final y = size.height - 10;
           list.jumpTo(list.pixels + tester.getCenter(title.first).dy - y);
           await tester.pumpAndSettle();
@@ -11550,6 +11550,7 @@ void main() {
             return lightest - darkest;
           });
           expect(ink, greaterThan(20));
+          expect(ink, lessThan(50));
         }
 
         await tester.dragFrom(size.center(Offset.zero), const Offset(0, -200));
@@ -11565,11 +11566,11 @@ void main() {
               .first,
         );
         await tester.pumpAndSettle();
-        expect(tester.getSize(edge).height, 74);
+        expect(tester.getSize(edge).height, 90);
         await checkInk();
         await tester.tap(find.byKey(const ValueKey('phone-bar-shrunk')));
         await tester.pumpAndSettle();
-        expect(tester.getSize(edge).height, 142);
+        expect(tester.getSize(edge).height, 158);
         await checkInk();
         list.jumpTo(list.maxScrollExtent);
         await tester.pumpAndSettle();
@@ -11787,7 +11788,7 @@ void main() {
         final palette = tester.element(words).palette;
         expect(
           tester.widget<Text>(words).style!.color,
-          ios == 26 ? palette.textPrimary : palette.textTertiary,
+          ios == 26 ? palette.textSecondary : palette.textTertiary,
         );
         Finder listIn(Type page) => find
             .descendant(
@@ -11798,7 +11799,7 @@ void main() {
             .first;
         double footOf(Finder list) => tester.getBottomLeft(list).dy;
         final edge = find.byType(PhoneBarEdge);
-        expect(tester.getTopLeft(edge).dy, barTop);
+        expect(tester.getTopLeft(edge).dy, barTop - 16);
         expect(tester.getBottomLeft(edge).dy, 852);
 
         final notes = listIn(Sidebar);
@@ -11812,7 +11813,7 @@ void main() {
           AxisDirection.down,
         );
         expect(footOf(tasks), 852);
-        expect(tester.getTopLeft(edge).dy, barTop);
+        expect(tester.getTopLeft(edge).dy, barTop - 16);
       });
     }
 
