@@ -16,8 +16,10 @@ import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/day_strip.dart';
 import 'package:kapy_notes/ui/note_tabs.dart';
+import 'package:kapy_notes/ui/page_toolbar.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'test_fonts.dart';
@@ -103,37 +105,78 @@ void main() {
             await tester.pumpAndSettle();
             final at = '$width wide';
             expect(day, findsOneWidget, reason: 'no day $at');
+            expect(
+              find.byKey(const ValueKey('day-strip-back')),
+              findsOneWidget,
+              reason: 'previous day $at',
+            );
+            expect(
+              find.byKey(const ValueKey('day-strip-forward')),
+              findsOneWidget,
+              reason: 'next day $at',
+            );
             final place = tester.getRect(day);
-            bool inRow(Rect other) =>
-                (other.center.dy - place.center.dy).abs() <= 8;
-            final ahead = [
-              for (final lead in [showList, create])
-                if (lead.evaluate().isNotEmpty) tester.getRect(lead.first),
-            ].where(inRow).map((lead) => lead.right);
-            if (ahead.isNotEmpty) {
-              // Never so far from them that the day would fit between.
+            final inCapsule = find
+                .descendant(of: actions, matching: day)
+                .evaluate()
+                .isNotEmpty;
+            if (inCapsule) {
+              final toolbar = find.byKey(const ValueKey('page-toolbar'));
+              expect(toolbar, findsOneWidget, reason: 'one toolbar $at');
               expect(
-                place.left - ahead.reduce(math.max),
-                lessThan(
-                  DayNavigator.restWidth(tester.element(day), DayRest.day) + 8,
+                tester.getSize(toolbar).height,
+                lessThanOrEqualTo(
+                  AppControlMetrics.scaleBar(
+                        tester.element(toolbar),
+                        PageToolbar.height,
+                      ) +
+                      1,
                 ),
-                reason: 'the day stands off from the way to the list $at',
+                reason: 'one row $at',
               );
-            }
-            final others = [
-              for (final element in [
-                ...tabs.evaluate(),
-                ...more.evaluate(),
-                ...actions.evaluate(),
-              ])
-                tester.getRect(find.byElementPredicate((e) => e == element)),
-            ].where((other) => inRow(other) && !other.contains(place.center));
-            for (final other in others) {
               expect(
-                place.left,
-                lessThan(other.left),
-                reason: 'the day is past the tabs or the actions $at',
+                tester.getSize(tabs).width,
+                greaterThan(24),
+                reason: 'the tabs keep room $at',
               );
+              expect(
+                find.byKey(const ValueKey('page-tabs-row')),
+                findsNothing,
+                reason: 'the arrows do not cost a second row $at',
+              );
+            } else {
+              bool inRow(Rect other) =>
+                  (other.center.dy - place.center.dy).abs() <= 8;
+              final ahead = [
+                for (final lead in [showList, create])
+                  if (lead.evaluate().isNotEmpty) tester.getRect(lead.first),
+              ].where(inRow).map((lead) => lead.right);
+              if (ahead.isNotEmpty) {
+                // Never so far from them that the day would fit between.
+                expect(
+                  place.left - ahead.reduce(math.max),
+                  lessThan(
+                    DayNavigator.restWidth(tester.element(day), DayRest.day) +
+                        8,
+                  ),
+                  reason: 'the day stands off from the way to the list $at',
+                );
+              }
+              final others = [
+                for (final element in [
+                  ...tabs.evaluate(),
+                  ...more.evaluate(),
+                  ...actions.evaluate(),
+                ])
+                  tester.getRect(find.byElementPredicate((e) => e == element)),
+              ].where((other) => inRow(other) && !other.contains(place.center));
+              for (final other in others) {
+                expect(
+                  place.left,
+                  lessThan(other.left),
+                  reason: 'the day is past the tabs or the actions $at',
+                );
+              }
             }
           }
         });

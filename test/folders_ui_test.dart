@@ -2164,7 +2164,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tabTitles(tester).last, 'Notebooks');
       expect(pageTitle(tester), 'Notebooks');
-      expect(find.text('3 notebooks · 2 notes in them'), findsOneWidget);
+      expect(find.text('3 notebooks · 2 notes'), findsOneWidget);
       Finder cover(String id) => find.byKey(ValueKey('notebook-cover-$id'));
       expect(cover(work.id), findsOneWidget);
       expect(cover(home.id), findsOneWidget);
@@ -3573,7 +3573,7 @@ void main() {
       );
       await tester.tap(title);
       await tester.pumpAndSettle();
-      expect(find.text('1 notebook · 0 notes in it'), findsOneWidget);
+      expect(find.text('1 notebook · 0 notes'), findsOneWidget);
     });
   });
 }

@@ -161,7 +161,8 @@ void main() {
   ) {
     final note = find.descendant(
       of: card,
-      matching: find.textContaining(label),
+      matching: find.textContaining(label, skipOffstage: false),
+      skipOffstage: false,
     );
     expect(note, findsOneWidget);
     expect(
@@ -661,16 +662,24 @@ void main() {
             label: label,
             scroll: false,
           );
-          final card = find.byKey(const ValueKey('tasks-do-now'));
+          // At 560 the details take the page, and the list stays laid out
+          // under them, out of sight. The card is still there to measure.
+          final card = find.byKey(
+            const ValueKey('tasks-do-now'),
+            skipOffstage: false,
+          );
           final words = find.descendant(
             of: card,
-            matching: find.text('Hide the menu'),
+            matching: find.text('Hide the menu', skipOffstage: false),
+            skipOffstage: false,
           );
           const buttons = ['tasks-done', 'tasks-not-finished'];
           Map<String, Rect> places() => {
             'words': tester.getRect(words),
             for (final key in buttons)
-              key: tester.getRect(find.byKey(ValueKey(key))),
+              key: tester.getRect(
+                find.byKey(ValueKey(key), skipOffstage: false),
+              ),
           };
           final before = places();
           final second = tasks.read().open[1];
@@ -695,6 +704,40 @@ void main() {
         },
       );
     }
+
+    testWidgets('until the list and the details both fit, the details take '
+        'the page, from 400 wide to 1100', (tester) async {
+      await setUpTasks(tester, 'Errands\n☐ Hide the menu\n☐ Two');
+      tasks.doNow(tasks.read().open.first);
+      final pane = find.byKey(const ValueKey('task-page-pane'));
+      final overlay = find.byKey(const ValueKey('task-panel-overlay'));
+      for (var width = 400; width <= 1100; width += 50) {
+        await pumpTasks(
+          tester,
+          size: Size(width.toDouble(), 700),
+          phone: false,
+          label: 'Errands',
+          scroll: false,
+        );
+        await tester.tap(
+          find
+              .descendant(
+                of: find.byKey(ValueKey(tasks.read().open[1].id)),
+                matching: find.text('Two'),
+              )
+              .first,
+        );
+        await tester.pumpAndSettle();
+        expect(pane, findsOneWidget, reason: 'the page taken at $width');
+        expect(overlay, findsNothing, reason: 'no panel over a sliver at $width');
+        expect(
+          find.descendant(of: pane, matching: find.byType(TaskEditor)),
+          findsOneWidget,
+          reason: 'the details fill the page at $width',
+        );
+        expect(tester.takeException(), isNull, reason: 'at $width');
+      }
+    });
 
     testWidgets(
       'in a window 480 wide, long note names leave every row its words',

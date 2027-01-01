@@ -992,36 +992,144 @@ class _NewNotebookCard extends StatelessWidget {
   }
 }
 
-/// A cover's name, on two lines at most. The full name is in a tooltip
-/// only when two lines still cut it, the same idea as a cut tab.
-class _CoverName extends StatelessWidget {
-  const _CoverName({required this.name, required this.style});
+/// A cover's name and its count. The name takes the cover's full width, so
+/// the first line fills before it breaks. The count stays beside the name
+/// only when the name fits on one line next to it; otherwise it sits on the
+/// last line, which is the only line it shortens. The full name is in a
+/// tooltip only when two lines at the cover's width still cut it, the same
+/// idea as a cut tab.
+class _CoverCaption extends StatelessWidget {
+  const _CoverCaption({
+    required this.name,
+    required this.count,
+    required this.nameStyle,
+    required this.countStyle,
+  });
 
   final String name;
-  final TextStyle style;
+  final String count;
+  final TextStyle nameStyle;
+  final TextStyle countStyle;
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, box) {
-        final text = Text(
+        final width = box.maxWidth;
+        final scaler = MediaQuery.textScalerOf(context);
+        final cut = _coverNameCut(name, nameStyle, width, scaler);
+        final caption = _coverNameFitsBeside(
           name,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: style,
-        );
-        if (!_coverNameCut(
-          name,
-          style,
-          box.maxWidth,
-          MediaQuery.textScalerOf(context),
-        )) {
-          return text;
-        }
-        return Tooltip(message: name, child: text);
+          nameStyle,
+          count,
+          countStyle,
+          width,
+          scaler,
+        )
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: _coverLine(name, nameStyle)),
+                  const SizedBox(width: AppSpace.s8),
+                  Text(count, style: countStyle),
+                ],
+              )
+            : _coverSplit(
+                name,
+                nameStyle,
+                count,
+                countStyle,
+                width,
+                scaler,
+              );
+        if (!cut) return caption;
+        return Tooltip(message: name, child: caption);
       },
     );
   }
+}
+
+Widget _coverLine(String text, TextStyle style, {bool cut = false}) => Text(
+  text,
+  maxLines: 1,
+  overflow: cut ? TextOverflow.ellipsis : TextOverflow.clip,
+  style: style,
+);
+
+/// The name on two lines at the cover's width, the count on the last.
+Widget _coverSplit(
+  String name,
+  TextStyle nameStyle,
+  String count,
+  TextStyle countStyle,
+  double width,
+  TextScaler scaler,
+) {
+  final end = _coverFirstLineEnd(name, nameStyle, width, scaler);
+  final first = name.substring(0, end).trimRight();
+  final rest = name.substring(end).trimLeft();
+  return Column(
+    key: const ValueKey('notebook-cover-caption'),
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _coverLine(first, nameStyle),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: _coverLine(rest, nameStyle, cut: true)),
+          const SizedBox(width: AppSpace.s8),
+          Text(count, style: countStyle),
+        ],
+      ),
+    ],
+  );
+}
+
+bool _coverNameFitsBeside(
+  String name,
+  TextStyle nameStyle,
+  String count,
+  TextStyle countStyle,
+  double width,
+  TextScaler scaler,
+) {
+  if (width <= 0 || !width.isFinite) return true;
+  return _coverTextWidth(name, nameStyle, scaler) +
+          AppSpace.s8 +
+          _coverTextWidth(count, countStyle, scaler) <=
+      width + 0.5;
+}
+
+double _coverTextWidth(String text, TextStyle style, TextScaler scaler) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: style),
+    textDirection: TextDirection.ltr,
+    textScaler: scaler,
+    maxLines: 1,
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  return width;
+}
+
+/// Where the first line ends when the name is laid out at [width], the
+/// cover's own, not the width left beside the count.
+int _coverFirstLineEnd(
+  String name,
+  TextStyle style,
+  double width,
+  TextScaler scaler,
+) {
+  if (name.isEmpty || width <= 0 || !width.isFinite) return name.length;
+  final painter = TextPainter(
+    text: TextSpan(text: name, style: style),
+    textDirection: TextDirection.ltr,
+    textScaler: scaler,
+    maxLines: 2,
+  )..layout(maxWidth: width);
+  final end = painter.getLineBoundary(const TextPosition(offset: 0)).end;
+  painter.dispose();
+  return end.clamp(0, name.length);
 }
 
 bool _coverNameCut(
@@ -1093,7 +1201,7 @@ class NotebooksRootPage extends StatelessWidget {
         const SizedBox(height: AppSpace.s4),
         Text(
           '${total == 1 ? '1 notebook' : '$total notebooks'} · '
-          '${held == 1 ? '1 note' : '$held notes'} in ${total == 1 ? 'it' : 'them'}',
+          '${held == 1 ? '1 note' : '$held notes'}',
           key: const ValueKey('notebook-page-meta'),
           style: NotebookPageLayout.metaStyle(palette),
         ),
@@ -1145,21 +1253,11 @@ class NotebooksRootPage extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(height: AppSpace.s8),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(
-                                  child: _CoverName(
-                                    name: each.name,
-                                    style: nameStyle,
-                                  ),
-                                ),
-                                const SizedBox(width: AppSpace.s8),
-                                Text(
-                                  '$count',
-                                  style: NotebookPageLayout.metaStyle(palette),
-                                ),
-                              ],
+                            _CoverCaption(
+                              name: each.name,
+                              count: '$count',
+                              nameStyle: nameStyle,
+                              countStyle: NotebookPageLayout.metaStyle(palette),
                             ),
                           ],
                         ),

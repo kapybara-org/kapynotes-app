@@ -17,6 +17,7 @@ import 'package:flutter/services.dart'
     show KeyDownEvent, KeyRepeatEvent, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
+import '../core/platform.dart';
 import '../core/theme.dart';
 import '../data/note.dart';
 import 'chrome_capsule.dart';
@@ -1023,15 +1024,27 @@ enum DayRest {
 /// the way to the list and New, in [rest] form: it grows open rightwards
 /// from its left edge, over what follows it, rather than leftwards.
 class DayLeads extends InheritedWidget {
-  const DayLeads({super.key, required this.rest, required super.child});
+  const DayLeads({
+    super.key,
+    required this.rest,
+    this.maxWidth,
+    required super.child,
+  });
 
   final DayRest rest;
 
-  static DayRest? of(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<DayLeads>()?.rest;
+  /// The most the capsule may take, where the row leaves less than the day
+  /// stands. The label gives way; previous and next stay.
+  final double? maxWidth;
+
+  static DayLeads? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<DayLeads>();
+
+  static DayRest? of(BuildContext context) => maybeOf(context)?.rest;
 
   @override
-  bool updateShouldNotify(DayLeads oldWidget) => rest != oldWidget.rest;
+  bool updateShouldNotify(DayLeads oldWidget) =>
+      rest != oldWidget.rest || maxWidth != oldWidget.maxWidth;
 }
 
 /// The page's day in the toolbar row (Liquid Glass, Final M1): "‹ Fri 21
@@ -1092,6 +1105,32 @@ class DayNavigator extends StatefulWidget {
                 '${SidebarTimestamp.shortMonth(shown)}'
           : SidebarTimestamp.weekdayAndDay(shown),
     ]);
+  }
+
+  /// How wide the day is inside the actions' capsule, as "Fri 1", before
+  /// the hairline. [maxScale] is the clamp a short row draws it at.
+  double chipWidth(BuildContext context, {double? maxScale}) {
+    final shown = picked ?? today;
+    final scaler = MediaQuery.textScalerOf(context);
+    final painter = TextPainter(
+      text: TextSpan(
+        text: SidebarTimestamp.dayAndDate(shown),
+        style: _chrome(
+          13,
+          16,
+          FontWeight.w500,
+          const Color(0xFF000000),
+        ).copyWith(fontFeatures: _figures),
+      ),
+      textScaler: maxScale == null
+          ? scaler
+          : scaler.clamp(maxScaleFactor: maxScale),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    final width = 6 + painter.width + 8;
+    painter.dispose();
+    return width;
   }
 
   static double _widthOf(
@@ -1419,8 +1458,10 @@ class _DayNavigatorState extends State<DayNavigator> {
       widget.ownDay,
     );
     final still = MediaQuery.disableAnimationsOf(context);
-    final leads = DayLeads.of(context);
+    final placed = DayLeads.maybeOf(context);
+    final leads = placed?.rest;
     final rest = leads ?? DayRest.whole;
+    final cap = placed?.maxWidth;
     final label = rest.month
         ? '${SidebarTimestamp.weekdayAndDay(shown)} '
               '${SidebarTimestamp.shortMonth(shown)}'
@@ -1443,8 +1484,43 @@ class _DayNavigatorState extends State<DayNavigator> {
         : date;
 
     // The date at rest; [live] false is its place-holder, with no keys.
-    Widget restRow({bool live = true}) => ExcludeFocusTraversal(
-      child: Row(
+    // Short of the width it stands, the label gives way and previous and
+    // next stay. The padding gives way with it, down to the two arrows.
+    Widget restRow({bool live = true}) {
+      final natural = widget.shownWidth(context, rest);
+      final room = cap;
+      final bounded = room != null && room + 0.5 < natural;
+      final date = weekTip(
+        live: live,
+        GestureDetector(
+          key: live ? const ValueKey('day-strip-date') : null,
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            _focus.requestFocus();
+            _setOpen(true);
+          },
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: Container(
+              height: ChromeCapsule.inner,
+              padding: EdgeInsets.symmetric(horizontal: bounded ? 2 : 10),
+              alignment: Alignment.center,
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: bounded ? TextOverflow.ellipsis : null,
+                style: _chrome(
+                  13,
+                  16,
+                  FontWeight.w500,
+                  palette.textPrimary,
+                ).copyWith(fontFeatures: _figures),
+              ),
+            ),
+          ),
+        ),
+      );
+      final row = Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (rest.arrows)
@@ -1454,35 +1530,7 @@ class _DayNavigatorState extends State<DayNavigator> {
               KapyIcons.chevronLeftRounded,
               -1,
             ),
-          weekTip(
-            live: live,
-            GestureDetector(
-              key: live ? const ValueKey('day-strip-date') : null,
-              behavior: HitTestBehavior.opaque,
-              onTap: () {
-                _focus.requestFocus();
-                _setOpen(true);
-              },
-              child: MouseRegion(
-                cursor: SystemMouseCursors.click,
-                child: Container(
-                  height: ChromeCapsule.inner,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  alignment: Alignment.center,
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    style: _chrome(
-                      13,
-                      16,
-                      FontWeight.w500,
-                      palette.textPrimary,
-                    ).copyWith(fontFeatures: _figures),
-                  ),
-                ),
-              ),
-            ),
-          ),
+          if (bounded) Flexible(fit: FlexFit.loose, child: date) else date,
           if (rest.arrows)
             arrow(
               live ? 'day-strip-forward' : null,
@@ -1491,10 +1539,20 @@ class _DayNavigatorState extends State<DayNavigator> {
               1,
             ),
         ],
-      ),
-    );
+      );
+      return ExcludeFocusTraversal(
+        child: bounded
+            ? ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: math.max(0, room - 2 * ChromeCapsule.side),
+                ),
+                child: row,
+              )
+            : row,
+      );
+    }
 
-    Widget inlineDay() => weekTip(
+    Widget inlineDate() => weekTip(
       GestureDetector(
         key: const ValueKey('day-strip-date'),
         behavior: HitTestBehavior.opaque,
@@ -1522,6 +1580,32 @@ class _DayNavigatorState extends State<DayNavigator> {
         ),
       ),
     );
+
+    // On a computer the day in the actions' capsule keeps previous and next,
+    // the same buttons it has at the row's start. A tablet's folded row
+    // keeps the day alone.
+    Widget inlineDay() => !AppPlatform.isDesktop
+        ? inlineDate()
+        : ExcludeFocusTraversal(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                arrow(
+                  'day-strip-back',
+                  'The day before',
+                  KapyIcons.chevronLeftRounded,
+                  -1,
+                ),
+                inlineDate(),
+                arrow(
+                  'day-strip-forward',
+                  'The day after',
+                  KapyIcons.chevronRightRounded,
+                  1,
+                ),
+              ],
+            ),
+          );
 
     final days = [
       for (final by in const [-1, 0, 1])
@@ -1655,7 +1739,10 @@ class _DayNavigatorState extends State<DayNavigator> {
         ? _FadesIn(fades: moved && !still, child: faces)
         : ChromeCapsule(
             role: _open ? CapsuleRole.raised : CapsuleRole.group,
-            splitsFrom: moved ? RowFold.split(context) : null,
+            // Beside the actions' capsule, it grows out of that capsule's
+            // left end. Leading the row, it stands in its own place: the
+            // actions' glass stays put rather than reaching across the tabs.
+            splitsFrom: moved && leads == null ? RowFold.split(context) : null,
             child: faces,
           );
 

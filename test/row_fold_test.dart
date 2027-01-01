@@ -457,19 +457,25 @@ void main() {
 
   testWidgets('a pane springing open beside the page gives the row way once, '
       'for the width the page settles at, never stepping back: on a computer '
-      'the date leading the row takes its shorter form', (tester) async {
+      'the date keeps previous and next, in the actions\' capsule', (
+    tester,
+  ) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
     tester.view.physicalSize = const Size(800, 700);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(page(pane: false));
     await tester.pumpAndSettle();
-    // The date leads the row after the way to the list (Sanjay, 27 Dec),
-    // without its arrows once the page is narrower.
-    bool inside() =>
-        find.byKey(const ValueKey('day-strip-back')).evaluate().isEmpty;
-    expect(inside(), isFalse);
-    expect(find.descendant(of: actions, matching: date), findsNothing);
+    // The date leads the row after the way to the list (Sanjay, 27 Dec).
+    // Once the page is too narrow for an arrowed form, it stands in the
+    // actions' capsule, previous and next still there, on one row.
+    bool arrows() =>
+        find.byKey(const ValueKey('day-strip-back')).evaluate().isNotEmpty &&
+        find.byKey(const ValueKey('day-strip-forward')).evaluate().isNotEmpty;
+    bool inCapsule() =>
+        find.descendant(of: actions, matching: date).evaluate().isNotEmpty;
+    expect(arrows(), isTrue);
+    expect(inCapsule(), isFalse);
     int stage() =>
         tester.renderObject<RenderFirstFit>(find.byType(FirstFit)).stage;
     await tester.pumpWidget(page(pane: true));
@@ -509,11 +515,11 @@ void main() {
       }
     }
 
-    final seen = [(stage(), inside(), title.evaluate().isNotEmpty)];
+    final seen = [(stage(), inCapsule(), title.evaluate().isNotEmpty)];
 
     for (var frame = 0; frame < 40; frame++) {
       await tester.pump(const Duration(microseconds: 16667));
-      seen.add((stage(), inside(), title.evaluate().isNotEmpty));
+      seen.add((stage(), inCapsule(), title.evaluate().isNotEmpty));
       apart('opening, frame $frame');
     }
     int flips(Object? Function((int, bool, bool)) of) => [
@@ -523,18 +529,27 @@ void main() {
     for (var i = 1; i < seen.length; i++) {
       expect(seen[i].$1, greaterThanOrEqualTo(seen[i - 1].$1), reason: '$seen');
     }
-    expect(seen.last.$2, isTrue, reason: 'the day shortens for the page left');
+    expect(
+      seen.last.$2,
+      isTrue,
+      reason: 'the day stands in the actions\' capsule: $seen',
+    );
+    expect(arrows(), isTrue, reason: 'previous and next stay');
+    expect(
+      find.byKey(const ValueKey('page-tabs-row')),
+      findsNothing,
+      reason: 'the arrows do not cost a second row',
+    );
     expect(
       flips((s) => s.$2),
       lessThanOrEqualTo(1),
       reason: 'the date changes once: $seen',
     );
-    expect(find.descendant(of: actions, matching: date), findsNothing);
     expect(flips((s) => s.$3), lessThanOrEqualTo(1), reason: '$seen');
     expect(
       seen.indexWhere((s) => s.$2),
-      lessThanOrEqualTo(2),
-      reason: 'it folds for the settled width as the pane starts',
+      lessThanOrEqualTo(8),
+      reason: 'it takes the capsule for the settled width as the pane starts: $seen',
     );
 
     await tester.pumpAndSettle();

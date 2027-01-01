@@ -1061,7 +1061,23 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               box.maxWidth - PageStart.settledOf(context),
               was: _onePage,
             );
-            final taken = _onePage && box.hasBoundedHeight;
+            final noteAsked =
+                panel != null &&
+                note != null &&
+                panel.shown &&
+                !KapyAiDock.isOpenBeside(context);
+            final noteBeside =
+                panel != null &&
+                noteAsked &&
+                room - panel.width >= _listBesideNote;
+            // Until the list and the panel both fit with nothing cut, the
+            // details take the page, as they do below one column. A sliver
+            // beside them, or a panel over the list, cuts one or the other.
+            final detailsBeside =
+                noteBeside || _pageRoomBeside(room, _detailsWidth);
+            final taken =
+                box.hasBoundedHeight &&
+                (_onePage || (details != null && !detailsBeside));
             final keysTaken = taken && details != null;
             if (keysTaken != _taken) {
               _taken = keysTaken;
@@ -1073,15 +1089,6 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                 });
               }
             }
-            final noteAsked =
-                panel != null &&
-                note != null &&
-                panel.shown &&
-                !KapyAiDock.isOpenBeside(context);
-            final noteBeside =
-                panel != null &&
-                noteAsked &&
-                room - panel.width >= _listBesideNote;
             // One panel holds the right edge at a time. A task's Details or Kapy
             // AI, opened over the note, take it while they are open, and the
             // note comes back as they close.
@@ -1089,8 +1096,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
             // A task opened never moves the list. Its Details stand in a column
             // at the right edge in the note's place, as wide, or where the
             // page's column ends short of them, over the page's empty side;
-            // elsewhere they lie over the page's right side, as the note does
-            // in a narrow window.
+            // until both fit with nothing cut, they take the page.
             final inNotesPlace = !taken && details != null && noteBeside;
             final column =
                 !taken &&
