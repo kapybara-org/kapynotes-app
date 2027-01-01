@@ -996,8 +996,8 @@ class _NewNotebookCard extends StatelessWidget {
 /// the first line fills before it breaks. The count stays beside the name
 /// only when the name fits on one line next to it; otherwise it sits on the
 /// last line, which is the only line it shortens. The full name is in a
-/// tooltip only when two lines at the cover's width still cut it, the same
-/// idea as a cut tab.
+/// tooltip whenever either line is cut: two lines at the cover's width, or
+/// the last line shortened by the count.
 class _CoverCaption extends StatelessWidget {
   const _CoverCaption({
     required this.name,
@@ -1017,15 +1017,25 @@ class _CoverCaption extends StatelessWidget {
       builder: (context, box) {
         final width = box.maxWidth;
         final scaler = MediaQuery.textScalerOf(context);
-        final cut = _coverNameCut(name, nameStyle, width, scaler);
-        final caption = _coverNameFitsBeside(
-          name,
-          nameStyle,
-          count,
-          countStyle,
-          width,
-          scaler,
-        )
+        final cut =
+            _coverNameCut(name, nameStyle, width, scaler) ||
+            _coverLastLineCut(
+              name,
+              nameStyle,
+              count,
+              countStyle,
+              width,
+              scaler,
+            );
+        final caption =
+            _coverNameFitsBeside(
+              name,
+              nameStyle,
+              count,
+              countStyle,
+              width,
+              scaler,
+            )
             ? Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1034,14 +1044,7 @@ class _CoverCaption extends StatelessWidget {
                   Text(count, style: countStyle),
                 ],
               )
-            : _coverSplit(
-                name,
-                nameStyle,
-                count,
-                countStyle,
-                width,
-                scaler,
-              );
+            : _coverSplit(name, nameStyle, count, countStyle, width, scaler);
         if (!cut) return caption;
         return Tooltip(message: name, child: caption);
       },
@@ -1144,6 +1147,46 @@ bool _coverNameCut(
     textDirection: TextDirection.ltr,
     textScaler: scaler,
     maxLines: 2,
+  )..layout(maxWidth: maxWidth);
+  final cut = painter.didExceedMaxLines;
+  painter.dispose();
+  return cut;
+}
+
+/// Whether the last line, shortened by the count, still cuts the name.
+/// A name that fits on one line beside the count has no shortened line.
+bool _coverLastLineCut(
+  String name,
+  TextStyle nameStyle,
+  String count,
+  TextStyle countStyle,
+  double width,
+  TextScaler scaler,
+) {
+  if (_coverNameFitsBeside(name, nameStyle, count, countStyle, width, scaler)) {
+    return false;
+  }
+  final end = _coverFirstLineEnd(name, nameStyle, width, scaler);
+  final first = name.substring(0, end).trimRight();
+  final rest = name.substring(end).trimLeft();
+  final lineWidth =
+      width - AppSpace.s8 - _coverTextWidth(count, countStyle, scaler);
+  return _coverLineCut(first, nameStyle, width, scaler) ||
+      _coverLineCut(rest, nameStyle, lineWidth, scaler);
+}
+
+bool _coverLineCut(
+  String text,
+  TextStyle style,
+  double maxWidth,
+  TextScaler scaler,
+) {
+  if (text.isEmpty || maxWidth <= 0 || !maxWidth.isFinite) return false;
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: style),
+    textDirection: TextDirection.ltr,
+    textScaler: scaler,
+    maxLines: 1,
   )..layout(maxWidth: maxWidth);
   final cut = painter.didExceedMaxLines;
   painter.dispose();

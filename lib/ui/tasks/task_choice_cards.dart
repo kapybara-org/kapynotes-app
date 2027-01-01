@@ -284,8 +284,76 @@ double taskMarkWidth(double row) => math.min(220, row * taskMarkShare);
 const double _pairBesideWidth = 440;
 
 /// How wide Do now must be for Not finished and Done to sit beside the task;
-/// a narrower card puts them under it.
+/// a narrower card puts them under it. A wider card still puts them under
+/// when the words would get less than [_doNowWordsLeast] beside the buttons
+/// and would need more than two lines there.
 const double _doNowBesideWidth = 420;
+
+/// The least the words keep beside the buttons, at normal text. Less than
+/// this, a title that needs more than two lines puts the buttons under the
+/// words. Larger text asks for more by the same measure as [_doNowBesideWidth].
+const double _doNowWordsLeast = 240;
+
+/// How wide the words get when the buttons sit beside them in a card [inner]
+/// wide. [done] is false where Done is not shown.
+double _doNowWordsBeside(
+  BuildContext context, {
+  required double inner,
+  required bool done,
+  required String? shortcut,
+}) {
+  final ink = TaskInk.of(context);
+  final scaler = MediaQuery.textScalerOf(context);
+  double textWidth(String text, TextStyle style) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+      textScaler: scaler,
+      maxLines: 1,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width;
+  }
+
+  // The button's own padding, its icon and the gap before its words.
+  double button(String label, TextStyle style, {String? chord}) {
+    var width = 10 + 14 + 6 + textWidth(label, style) + 10;
+    if (chord != null) width += 6 + textWidth(chord, _mono(ink.quietOnLift));
+    return width;
+  }
+
+  final buttons =
+      button(
+        'Not finished',
+        TextRole.body.inColor(ink.secondary, touch: false),
+      ) +
+      (done
+          ? 6 +
+                button(
+                  'Done',
+                  TextRole.body.inColor(ink.text, touch: false),
+                  chord: shortcut,
+                )
+          : 0);
+  return inner - 16 - buttons;
+}
+
+/// How many lines [words] needs at [width], in the style Do now sets them.
+int _doNowTitleLines(BuildContext context, String words, double width) {
+  if (words.isEmpty || width <= 0 || !width.isFinite) return 3;
+  final painter = TextPainter(
+    text: TextSpan(
+      text: words,
+      style: TextRole.body.inColor(TaskInk.of(context).text, touch: true),
+    ),
+    textDirection: TextDirection.ltr,
+    textScaler: MediaQuery.textScalerOf(context),
+  )..layout(maxWidth: width);
+  final lines = painter.computeLineMetrics().length;
+  painter.dispose();
+  return lines;
+}
 
 /// "Which is more important?": your pick so far against the next task on the
 /// list, with "or" between them. ← or a click keeps the left, → or a click
@@ -1354,10 +1422,17 @@ class TaskDoNowCard extends StatelessWidget {
             )
           : LayoutBuilder(
               builder: (context, constraints) {
-                if (constraints.maxWidth >=
-                    _doNowBesideWidth *
-                        MediaQuery.textScalerOf(context).scale(16) /
-                        16) {
+                final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+                final wordsBeside = _doNowWordsBeside(
+                  context,
+                  inner: constraints.maxWidth,
+                  done: done != null,
+                  shortcut: doneShortcut,
+                );
+                if (constraints.maxWidth >= _doNowBesideWidth * scale &&
+                    (wordsBeside >= _doNowWordsLeast * scale ||
+                        _doNowTitleLines(context, item.words, wordsBeside) <=
+                            2)) {
                   return Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [

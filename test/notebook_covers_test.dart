@@ -867,10 +867,65 @@ void main() {
     }
     expect(
       tester
-          .getRect(find.descendant(of: coverOf(cut.id), matching: find.text('0')))
+          .getRect(
+            find.descendant(of: coverOf(cut.id), matching: find.text('0')),
+          )
           .top,
       greaterThan(tester.getRect(namesOf(cut.id).first).top + 4),
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a cover name the count cuts still shows the whole name', (
+    tester,
+  ) async {
+    // Two lines at the cover's own width hold this. The count sits on the
+    // last line and cuts it, so the name still ends in an ellipsis.
+    const name = 'Notes from the Lisbon spring trip';
+    final folders = FolderStore(MemoryLocalStore());
+    addTearDown(folders.dispose);
+    final cut = folders.create(name)!;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.light(),
+        home: Scaffold(
+          body: NotebooksRootPage(
+            tree: folders.tree,
+            notes: const [],
+            onOpen: (_, {required bool behind}) {},
+            onMenu: (_, _, _) {},
+            onNewTop: () {},
+            onFile: (_, _) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final names = find.descendant(
+      of: find.byKey(ValueKey('notebook-cover-${cut.id}')),
+      matching: find.byWidgetPredicate(
+        (widget) => widget is Text && widget.data != null && widget.data != '0',
+      ),
+    );
+    final lines = tester.renderObjectList<RenderParagraph>(names).toList();
+    expect(lines.length, 2);
+    expect(
+      lines.last.didExceedMaxLines,
+      isTrue,
+      reason: 'the count cuts the last line',
+    );
+    final painter = TextPainter(
+      text: TextSpan(text: name, style: lines.first.text.style),
+      textDirection: TextDirection.ltr,
+      maxLines: 2,
+    )..layout(maxWidth: NotebooksRootPage.cover);
+    expect(
+      painter.didExceedMaxLines,
+      isFalse,
+      reason: 'two full lines at the cover still hold the name',
+    );
+    painter.dispose();
+    expect(find.byTooltip(name), findsOneWidget);
   });
 }

@@ -1027,6 +1027,98 @@ void main() {
         await tester.pump(const Duration(seconds: 3));
       });
     }
+
+    const longTitle =
+        'Renew the passport before the trip to Lisbon in the spring, '
+        'and ask at the post office about the photos';
+
+    Future<void> openDetails(WidgetTester tester) async {
+      final second = tasks.read().open[1];
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byKey(ValueKey(second.id)),
+              matching: find.text('Two'),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(TaskEditor), findsOneWidget);
+    }
+
+    testWidgets('a long Do now title puts the buttons under the words when '
+        'they would get less than 240 beside them', (tester) async {
+      await setUpTasks(tester, 'Errands\n☐ $longTitle\n☐ Two');
+      tasks.doNow(tasks.read().open.first);
+      // Details push the list in, and the card is still wide enough for the
+      // buttons to sit beside the words. Those words would get under 240.
+      await pumpTasks(
+        tester,
+        size: const Size(900, 1000),
+        phone: false,
+        label: 'Errands',
+        scroll: false,
+      );
+      await openDetails(tester);
+      final card = find.byKey(const ValueKey('tasks-do-now'));
+      final words = find.descendant(of: card, matching: find.text(longTitle));
+      final done = find.byKey(const ValueKey('tasks-done'));
+      expect(tester.getSize(words).width, greaterThanOrEqualTo(240));
+      expect(
+        tester.getRect(done).top,
+        greaterThanOrEqualTo(tester.getRect(words).bottom - 0.5),
+        reason: 'the buttons sit under the words',
+      );
+    });
+
+    testWidgets('a short Do now title keeps the buttons beside the words '
+        'when the list is pushed in', (tester) async {
+      await setUpTasks(tester, 'Errands\n☐ Hide the menu\n☐ Two');
+      tasks.doNow(tasks.read().open.first);
+      await pumpTasks(
+        tester,
+        size: const Size(900, 1000),
+        phone: false,
+        label: 'Errands',
+        scroll: false,
+      );
+      await openDetails(tester);
+      final card = find.byKey(const ValueKey('tasks-do-now'));
+      final words = find.descendant(
+        of: card,
+        matching: find.text('Hide the menu'),
+      );
+      final done = find.byKey(const ValueKey('tasks-done'));
+      expect(
+        tester.getRect(done).left,
+        greaterThan(tester.getRect(words).right),
+        reason: 'a short title keeps the buttons beside the words',
+      );
+    });
+
+    testWidgets('a long Do now title on a 680 list keeps the buttons beside '
+        'the words', (tester) async {
+      await setUpTasks(tester, 'Errands\n☐ $longTitle\n☐ Two');
+      tasks.doNow(tasks.read().open.first);
+      await pumpTasks(
+        tester,
+        size: const Size(1400, 1000),
+        phone: false,
+        label: 'Errands',
+        scroll: false,
+      );
+      await openDetails(tester);
+      final list = tester.getRect(find.byKey(const ValueKey('task-list')));
+      expect(list.width, closeTo(680, 0.5));
+      final card = find.byKey(const ValueKey('tasks-do-now'));
+      final words = find.descendant(of: card, matching: find.text(longTitle));
+      final done = find.byKey(const ValueKey('tasks-done'));
+      expect(
+        tester.getRect(done).left,
+        greaterThan(tester.getRect(words).right),
+        reason: 'a 680 list keeps the buttons beside the words',
+      );
+    });
   });
 
   group('on a touch screen', () {
