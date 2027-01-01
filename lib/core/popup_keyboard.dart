@@ -28,6 +28,10 @@ class TypingPopupSettings extends RouteSettings {
   const TypingPopupSettings();
 }
 
+class KeyboardAccessorySettings extends TypingPopupSettings {
+  const KeyboardAccessorySettings();
+}
+
 /// Applies the mobile keyboard policy to dialogs, sheets, and popup menus.
 /// A popup opened with [TypingPopupSettings] keeps the keyboard its field
 /// asks for, and still puts it away when it closes.
@@ -66,13 +70,20 @@ class MobilePopupKeyboardObserver extends NavigatorObserver {
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
     super.didPop(route, previousRoute);
-    if (route is PopupRoute<dynamic>) keepMobilePopupKeyboardClosed();
+    _close(route);
   }
 
   @override
   void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
     super.didRemove(route, previousRoute);
-    if (route is PopupRoute<dynamic>) keepMobilePopupKeyboardClosed();
+    _close(route);
+  }
+
+  void _close(Route<dynamic>? route) {
+    if (route is PopupRoute<dynamic> &&
+        route.settings is! KeyboardAccessorySettings) {
+      keepMobilePopupKeyboardClosed();
+    }
   }
 
   @override
@@ -80,8 +91,8 @@ class MobilePopupKeyboardObserver extends NavigatorObserver {
     super.didReplace(newRoute: newRoute, oldRoute: oldRoute);
     if (newRoute is PopupRoute<dynamic>) {
       _guardOpeningPopup(newRoute);
-    } else if (oldRoute is PopupRoute<dynamic>) {
-      keepMobilePopupKeyboardClosed();
+    } else {
+      _close(oldRoute);
     }
   }
 }

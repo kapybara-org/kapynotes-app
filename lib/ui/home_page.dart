@@ -13215,6 +13215,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     try {
       outcome = await showKapyAskBox(
         context,
+        mentionPlace: _kapyMentionPlace,
         kapyAi: ai,
         suggestions: ai == null || period != null || !kapyAnyoneAnswers(ai)
             ? const []
@@ -13331,6 +13332,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final pick = question.period == null ? question.pick : null;
     final picked = pick == null ? null : _kapyNoteOf(pick);
     final mentions = [
+      if (question.period == null) ...question.mentions,
       if (picked != null)
         KapyMention(kind: KapyMentionKind.note, id: pick!, label: picked.title),
     ];
