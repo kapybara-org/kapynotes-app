@@ -243,6 +243,8 @@ dependencies:
 # library the app never uses there: Apple's own on-device recogniser does the
 # job. These stand-ins have no native code. See packages/apple_stubs/README.md.
 dependency_overrides:
+  flutter_zxing:
+    path: packages/flutter_zxing
   sherpa_onnx_ios:
     path: packages/apple_stubs/sherpa_onnx_ios
   sherpa_onnx_macos:
@@ -360,9 +362,8 @@ flutter:
     # The licence of the model Remove noise downloads on first use
     # (lib/audio/noise_removal.dart).
     - assets/audio/DPDFNet-LICENSE.txt
-    - assets/link/zxing-cpp-LICENSE.txt
-    - assets/link/zint-LICENSE.txt
-    - assets/link/zueci-LICENSE.txt
+    - path: packages/flutter_zxing/licenses/
+      platforms: [android, ios]
   fonts:
     - family: Shantell Sans
       fonts:

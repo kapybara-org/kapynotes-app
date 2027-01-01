@@ -1,31 +1,20 @@
 ZXing-C++
 
-Copyright 2017-2026 Axel Waggershauser
-Copyright 2006 Jeremias Maerki
-Copyright 2006 Jeremias Maerki in part, and ZXing Authors in part
-Copyright 2006 Jeremias Maerki.
-Copyright 2006-2007 Jeremias Maerki.
 Copyright 2016 Huy Cuong Nguyen
 Copyright 2016 Nu-book Inc.
 Copyright 2016 ZXing authors
 Copyright 2017 Axel Waggershauser
-Copyright 2017 Huy Cuong Nguyen
+Copyright 2017-2026 Axel Waggershauser
 Copyright 2018 Axel Waggershauser
 Copyright 2019 Axel Waggershauser
-Copyright 2020 Axel Waggersauser
 Copyright 2020 Axel Waggershauser
 Copyright 2021 Axel Waggershauser
 Copyright 2021 gitlost
 Copyright 2022 Axel Waggershauser
 Copyright 2022 gitlost
-Copyright 2023 Antoine Mérino
 Copyright 2023 Axel Waggershauser
 Copyright 2023 gitlost
-Copyright 2023 siiky
-Copyright 2024 Axel Waggershauser
 Copyright 2025 Axel Waggershauser
-Copyright 2025 gitlost
-Copyright 2025 wooyechan
 Copyright 2026 Axel Waggershauser
 
                               Apache License

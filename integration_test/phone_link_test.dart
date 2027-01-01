@@ -14,8 +14,10 @@
 //
 // Open Settings is left alone: it leaves the app.
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:camera/camera.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:local_auth/local_auth.dart';
@@ -44,6 +46,74 @@ void main() {
   offlineBinding();
 
   tearDown(() => LinkScanner.debugCamera = null);
+
+  testWidgets(
+    'the displayed square reads from a turned, tilted and padded camera frame',
+    (tester) async {
+      final code = fakeLinkCode();
+      final boundary = GlobalKey();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Center(
+            child: RepaintBoundary(
+              key: boundary,
+              child: ColoredBox(
+                color: Colors.black,
+                child: SizedBox.square(
+                  dimension: 320,
+                  child: Center(
+                    child: RotatedBox(
+                      quarterTurns: 1,
+                      child: Transform(
+                        alignment: Alignment.center,
+                        transform: Matrix4.identity()
+                          ..setEntry(3, 2, 0.001)
+                          ..rotateY(0.7),
+                        child: LinkCodeTile(code: code, size: 232),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final box =
+          boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      await tester.runAsync(() async {
+        final image = await box.toImage(pixelRatio: 2);
+        final bytes = (await image.toByteData(
+          format: ui.ImageByteFormat.rawRgba,
+        ))!;
+        final width = image.width;
+        final height = image.height;
+        image.dispose();
+        final stride = width + 32;
+        final luma = Uint8List(stride * height);
+        for (var y = 0; y < height; y++) {
+          for (var x = 0; x < width; x++) {
+            luma[y * stride + x] = bytes.getUint8((y * width + x) * 4);
+          }
+        }
+        final frame = (
+          bytes: luma,
+          rowBytes: stride,
+          width: width,
+          height: height,
+        );
+        expect(await readSquareCode(frame), code.url);
+        for (var i = 0; i < luma.length; i++) {
+          luma[i] = 255 - luma[i];
+        }
+        expect(await readSquareCode(frame), code.url);
+        luma.fillRange(0, luma.length, 0);
+        expect(await readSquareCode(frame), isNull);
+      });
+    },
+  );
 
   void darkField() =>
       LinkScanner.debugCamera = (_, _) =>

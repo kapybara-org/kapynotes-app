@@ -1,13 +1,10 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui' as ui;
 
 import 'package:camera_platform_interface/camera_platform_interface.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/theme.dart';
-import 'package:kapy_notes/ui/link/link_parts.dart';
 import 'package:kapy_notes/ui/link/link_scanner.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -16,6 +13,8 @@ import 'fake_link_flows.dart';
 
 class _StreamingCamera extends FakeCameraPlatform {
   _StreamingCamera(super.directory);
+
+  late StreamController<CameraImageData> frames;
 
   @override
   bool supportsImageStreaming() => true;
@@ -31,11 +30,12 @@ class _StreamingCamera extends FakeCameraPlatform {
     CameraImageStreamOptions? options,
   }) {
     calls.add('stream');
-    return StreamController<CameraImageData>(
+    frames = StreamController<CameraImageData>(
       onCancel: () async {
         calls.add('stop');
       },
-    ).stream;
+    );
+    return frames.stream;
   }
 }
 
@@ -59,23 +59,63 @@ void main() {
   setUp(() {
     directory = Directory.systemTemp.createTempSync('link-scanner');
     before = CameraPlatform.instance;
+    LinkScanner.debugReader = (_) async => null;
   });
   tearDown(() {
+    LinkScanner.debugReader = null;
     CameraPlatform.instance = before;
     directory.deleteSync(recursive: true);
   });
 
-  Future<List<LinkCameraProblem>> scan(WidgetTester tester) async {
+  Future<List<LinkCameraProblem>> scan(
+    WidgetTester tester, {
+    ValueChanged<String>? onCode,
+  }) async {
     final problems = <LinkCameraProblem>[];
     await tester.pumpWidget(
       MaterialApp(
         theme: KapyTheme.dark(),
-        home: LinkScanner(onCode: (_) {}, onProblem: problems.add),
+        home: LinkScanner(onCode: onCode ?? (_) {}, onProblem: problems.add),
       ),
     );
     await tester.pumpAndSettle();
     return problems;
   }
+
+  testWidgets('a computer reports no camera without opening a reader', (
+    tester,
+  ) async {
+    LinkScanner.debugReader = null;
+    final camera = _StreamingCamera(directory);
+    CameraPlatform.instance = camera;
+    expect(await scan(tester), [LinkCameraProblem.none]);
+    expect(camera.calls, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the reader gets the brightness plane including row padding', (
+    tester,
+  ) async {
+    final camera = _StreamingCamera(directory);
+    CameraPlatform.instance = camera;
+    final bytes = Uint8List(12);
+    final reads = <String>[];
+    LinkScanner.debugReader = (frame) async {
+      expect(frame, (bytes: bytes, rowBytes: 6, width: 4, height: 2));
+      return fakeLinkUrl;
+    };
+    expect(await scan(tester, onCode: reads.add), isEmpty);
+    camera.frames.add(
+      CameraImageData(
+        format: const CameraImageFormat(ImageFormatGroup.yuv420, raw: 35),
+        width: 4,
+        height: 2,
+        planes: [CameraImagePlane(bytes: bytes, bytesPerRow: 6)],
+      ),
+    );
+    await tester.pump();
+    expect(reads, [fakeLinkUrl]);
+  });
 
   testWidgets('a camera service that fails to start counts as no camera', (
     tester,
@@ -138,72 +178,4 @@ void main() {
     frame(fakeLinkUrl);
     expect(reads, ['other', fakeLinkUrl]);
   });
-
-  testWidgets(
-    'the displayed square reads from a turned, tilted and padded camera frame',
-    (tester) async {
-      final code = fakeLinkCode();
-      final boundary = GlobalKey();
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: KapyTheme.dark(),
-          home: Center(
-            child: RepaintBoundary(
-              key: boundary,
-              child: ColoredBox(
-                color: Colors.black,
-                child: SizedBox.square(
-                  dimension: 320,
-                  child: Center(
-                    child: RotatedBox(
-                      quarterTurns: 1,
-                      child: Transform(
-                        alignment: Alignment.center,
-                        transform: Matrix4.identity()
-                          ..setEntry(3, 2, 0.001)
-                          ..rotateY(0.7),
-                        child: LinkCodeTile(code: code, size: 232),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      final box =
-          boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-      await tester.runAsync(() async {
-        final image = await box.toImage(pixelRatio: 2);
-        final bytes = (await image.toByteData(
-          format: ui.ImageByteFormat.rawRgba,
-        ))!;
-        final width = image.width;
-        final height = image.height;
-        image.dispose();
-        final stride = width + 32;
-        final luma = Uint8List(stride * height);
-        for (var y = 0; y < height; y++) {
-          for (var x = 0; x < width; x++) {
-            luma[y * stride + x] = bytes.getUint8((y * width + x) * 4);
-          }
-        }
-        final frame = (
-          bytes: luma,
-          rowBytes: stride,
-          width: width,
-          height: height,
-        );
-        expect(await readSquareCode(frame), code.url);
-        for (var i = 0; i < luma.length; i++) {
-          luma[i] = 255 - luma[i];
-        }
-        expect(await readSquareCode(frame), code.url);
-        luma.fillRange(0, luma.length, 0);
-        expect(await readSquareCode(frame), isNull);
-      });
-    },
-  );
 }

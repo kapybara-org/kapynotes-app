@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +11,8 @@ import '../../core/theme.dart';
 /// Why a phone's scanner can't see: the camera is off for Kapy Notes, or the
 /// phone has none.
 enum LinkCameraProblem { off, none }
+
+typedef LinkFrame = ({Uint8List bytes, int rowBytes, int width, int height});
 
 /// A phone's camera, reading square codes, with the four corner marks over it
 /// that turn orange and close in once one is [found].
@@ -35,6 +38,9 @@ class LinkScanner extends StatefulWidget {
     ValueChanged<LinkCameraProblem> onProblem,
   )?
   debugCamera;
+
+  @visibleForTesting
+  static Future<String?> Function(LinkFrame)? debugReader;
 
   @override
   State<LinkScanner> createState() => _LinkScannerState();
@@ -87,6 +93,11 @@ class _LinkScannerState extends State<LinkScanner> with WidgetsBindingObserver {
   }
 
   Future<void> _open(int generation) async {
+    if (!Platform.isAndroid &&
+        !Platform.isIOS &&
+        LinkScanner.debugReader == null) {
+      return widget.onProblem(LinkCameraProblem.none);
+    }
     try {
       final cameras = await availableCameras();
       if (!mounted || generation != _generation) return;
@@ -168,7 +179,8 @@ class _LinkScannerState extends State<LinkScanner> with WidgetsBindingObserver {
     final luma = image.planes.first;
     String? text;
     try {
-      text = await readSquareCode((
+      final read = LinkScanner.debugReader ?? readSquareCode;
+      text = await read((
         bytes: luma.bytes,
         rowBytes: luma.bytesPerRow,
         width: image.width,
@@ -237,9 +249,8 @@ class _LinkScannerState extends State<LinkScanner> with WidgetsBindingObserver {
 
 /// Reads the square code in one frame's brightness, or null where there is
 /// none. Runs in an isolate.
-Future<String?> readSquareCode(
-  ({Uint8List bytes, int rowBytes, int width, int height}) frame,
-) async {
+Future<String?> readSquareCode(LinkFrame frame) async {
+  if (!Platform.isAndroid && !Platform.isIOS) return null;
   const reader = BarcodeReader(formats: {BarcodeFormat.qrCode});
   final code = await reader.readPixels(
     PixelBuffer(
