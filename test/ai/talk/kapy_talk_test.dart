@@ -898,6 +898,19 @@ void main() {
     },
   );
 
+  test(
+    'the microphone stream ending ends the talk, so a device that will not reopen is said',
+    () async {
+      final it = talk();
+      await it.start();
+      connection.say({'t': 'ready', 'usage': usage});
+      expect(it.phase, TalkPhase.listening);
+      await audio.mic.close();
+      expect(it.stopped, TalkStop.noMicrophone);
+      expect(it.phase, TalkPhase.ended);
+    },
+  );
+
   test('the sound starts before the socket is opened, so a phone locked '
       'the moment Call is pressed keeps the talk awake', () async {
     final waiting = Completer<TalkConnection>();
