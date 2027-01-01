@@ -4,6 +4,8 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
+import 'package:flutter/rendering.dart'
+    show BoxHitTestEntry, BoxHitTestResult, RenderProxyBox;
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -241,12 +243,15 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
   /// edge unmoved. Null while the list keeps its centred column.
   double? _listBeside;
 
-  /// Running from the click on a row that opened its task's Details over
-  /// the page, as long as a second click would make it a double-click. One
-  /// that lands on the Details as they slide in over the row edits the
-  /// row's words, as it would have on the row.
+  /// Running from the click on a row that opened its task's Details, as
+  /// long as a second click would make it a double-click. Over the page,
+  /// one that lands on the Details as they slide in edits the row's words.
+  /// In the column that has pushed the list's right end in, only one on
+  /// the strip of that row the panel has just covered does, and it is
+  /// [_openedRect], where the row stood as it was clicked.
   Timer? _opening;
   String? _openedBy;
+  Rect? _openedRect;
 
   /// The composer's description and time, kept until the task is added.
   final _description = TextEditingController();
@@ -1253,7 +1258,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                     right: 0,
                     bottom: 0,
                     width: columnWidth,
-                    child: _takesSecondClick(editor)!,
+                    child: canKeep ? _coveredStrip(editor) : editor,
                   ),
               ],
             );
@@ -1540,9 +1545,10 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       // opened put themselves away, so the words change in view.
       onEdit: onTick == null ? null : () => _editInPlace(item.id),
       onEdited: (words) => _endEdit(item, words),
-      onOpen: () {
+      onOpen: (rect) {
         _openSheet(item);
         if (onTick == null) return;
+        _openedRect = rect;
         _openedBy = item.id;
         _opening?.cancel();
         _opening = Timer(kDoubleTapTimeout, () {
@@ -1563,8 +1569,25 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     });
   }
 
-  /// [editor] over the page, or in the column that has pushed the list's
-  /// right end in, where a click that lands on it as it opens is a
+  /// [editor] in the column that has pushed the list's right end in. A
+  /// second click on the strip of the opened row the panel has just covered
+  /// edits that row; everywhere else on the panel a click works at once.
+  /// The strip stays wrapped after that window, so the timer's rebuild does
+  /// not throw away a menu the panel has open. Where the panel stood clear
+  /// or in the note's place, nothing is swallowed.
+  Widget _coveredStrip(Widget editor) {
+    final id = _openedBy;
+    final row = _openedRect;
+    if (id == null || row == null) return editor;
+    final live = _opening?.isActive ?? false;
+    return _CoveredRowStrip(
+      row: row,
+      onSecond: live ? () => _editInPlace(id) : null,
+      child: editor,
+    );
+  }
+
+  /// [editor] over the page, where a click that lands on it as it opens is a
   /// double-click's second on the row that opened it. Unless it is [over]
   /// the page, clicks reach what's under as ever.
   Widget? _takesSecondClick(Widget? editor, {bool over = true}) {
@@ -2996,7 +3019,10 @@ class _TaskRow extends StatefulWidget {
   /// Null on a note shared to view only: the circle is faint and takes no
   /// click.
   final VoidCallback? onTick;
-  final VoidCallback onOpen;
+
+  /// The row was clicked, with the rect it stood in, so a second click on
+  /// the strip of it a panel has just covered can still edit its words.
+  final ValueChanged<Rect?> onOpen;
 
   @override
   State<_TaskRow> createState() => _TaskRowState();
@@ -3020,7 +3046,12 @@ class _TaskRowState extends State<_TaskRow> {
       return;
     }
     _clicked = Timer(kDoubleTapTimeout, () {});
-    widget.onOpen();
+    final box = context.findRenderObject();
+    widget.onOpen(
+      box is RenderBox && box.hasSize
+          ? box.localToGlobal(Offset.zero) & box.size
+          : null,
+    );
   }
 
   @override
@@ -4275,6 +4306,73 @@ double _countWidth(BuildContext context, String text, TextStyle style) {
 /// The least of the page the list keeps beside the note; narrower, the
 /// note lies over the list instead of squeezing it.
 const double _listBesideNote = 560;
+
+/// The panel, taking a second click only where it has just covered the
+/// opened row: that strip edits the row, and every other click reaches the
+/// panel at once.
+class _CoveredRowStrip extends SingleChildRenderObjectWidget {
+  const _CoveredRowStrip({
+    required this.row,
+    required this.onSecond,
+    required super.child,
+  });
+
+  /// Where the opened row stood, in global coordinates, as it was clicked.
+  final Rect row;
+
+  /// Set while a second click on the strip could still be the double-click
+  /// that opened the panel. Null after that, and the strip passes every click.
+  final VoidCallback? onSecond;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderCoveredRowStrip(row, onSecond);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderCoveredRowStrip renderObject,
+  ) {
+    renderObject
+      ..row = row
+      ..onSecond = onSecond;
+  }
+}
+
+class _RenderCoveredRowStrip extends RenderProxyBox {
+  _RenderCoveredRowStrip(this.row, this.onSecond);
+
+  Rect row;
+  VoidCallback? onSecond;
+
+  bool _onStrip(Offset position) {
+    final panel = localToGlobal(Offset.zero) & size;
+    final strip = row.intersect(panel);
+    if (strip.isEmpty) return false;
+    return strip.contains(localToGlobal(position));
+  }
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (onSecond == null || !_onStrip(position)) {
+      return super.hitTest(result, position: position);
+    }
+    result.add(BoxHitTestEntry(this, position));
+    return true;
+  }
+
+  @override
+  void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
+    // A child that is hit adds this box to the path too. Only a down on the
+    // strip itself, while the double-click window is open, edits the row.
+    final second = onSecond;
+    if (event is PointerDownEvent &&
+        second != null &&
+        _onStrip(entry.localPosition)) {
+      second();
+    }
+  }
+}
 
 /// How wide a task's Details are at the window's right edge.
 const double _detailsWidth = 300;

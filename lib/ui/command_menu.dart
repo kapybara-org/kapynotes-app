@@ -1429,10 +1429,11 @@ class _CommandMenuState extends State<CommandMenu> {
       _ => null,
     };
     return [
-      for (final row in _scope == _Scope.tasks
-          ? [task, note, notebook]
-          : [note, task, notebook])
-        if (row != null) row,
+      for (final row
+          in _scope == _Scope.tasks
+              ? [task, note, notebook]
+              : [note, task, notebook])
+        ?row,
     ];
   }
 

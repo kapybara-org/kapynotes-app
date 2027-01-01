@@ -2,7 +2,6 @@ import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/core/window_chrome.dart';
 import 'package:material_ui/material_ui.dart';
 

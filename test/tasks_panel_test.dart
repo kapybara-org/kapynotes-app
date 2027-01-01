@@ -900,6 +900,47 @@ void main() {
       expect(field(), findsNothing);
       await settle(tester);
     });
+
+    testWidgets('a second click on the strip the panel has just covered '
+        'edits the row, and one elsewhere on the panel works at once', (
+      tester,
+    ) async {
+      await setUpTasks(tester, 'Errands\n☐ Book flights');
+      await pumpScreen(tester);
+      final book = tasks.read().open.first;
+      final row = tester.getRect(rowOf(book.id));
+      await tester.tap(nameIn(book.id, 'Book flights'));
+      await tester.pumpAndSettle();
+      final panel = tester.getRect(find.byKey(const ValueKey('task-panel')));
+      final strip = row.intersect(panel);
+      expect(
+        strip.isEmpty,
+        isFalse,
+        reason: 'the panel covers none of the row',
+      );
+      final done = tester.getRect(find.byKey(const ValueKey('task-done')));
+      expect(
+        strip.contains(done.center),
+        isFalse,
+        reason: 'Done stands on the covered strip',
+      );
+      await tester.tap(find.byKey(const ValueKey('task-done')));
+      await tester.pumpAndSettle();
+      expect(field(), findsNothing);
+      expect(sheetOpen(), isFalse);
+
+      final again = tester.getRect(rowOf(book.id));
+      await tester.tap(nameIn(book.id, 'Book flights'));
+      await tester.pumpAndSettle();
+      final covered = again.intersect(
+        tester.getRect(find.byKey(const ValueKey('task-panel'))),
+      );
+      expect(covered.isEmpty, isFalse);
+      await tester.tapAt(covered.center);
+      await tester.pumpAndSettle();
+      expect(field(), findsOneWidget);
+      await settle(tester);
+    });
   });
 
   group('the Task panel', () {
