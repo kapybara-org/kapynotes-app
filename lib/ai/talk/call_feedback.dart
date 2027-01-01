@@ -51,6 +51,14 @@ class CallFeedback {
 
   bool get offerReview => !StoreRating.deferred(_store);
 
+  String get _system {
+    if (AppPlatform.isIOS) return 'iOS';
+    if (AppPlatform.isMacOS) return 'macOS';
+    if (AppPlatform.isWindows) return 'Windows';
+    if (AppPlatform.isLinux) return 'Linux';
+    return 'Android';
+  }
+
   void notNow() => StoreRating.notNow(_store);
 
   List<Map<String, Object?>> _queue(String key) =>
@@ -73,7 +81,7 @@ class CallFeedback {
         'comment': utf8.decode(
           utf8.encode(report.comment.replaceAll('\x00', '').trim()),
         ),
-        'system': AppPlatform.isIOS ? 'iOS' : 'Android',
+        'system': _system,
         'version': version,
       },
     ]);
