@@ -57,6 +57,9 @@ class TalkHearing {
   /// How long the voice has gone on without a break.
   Duration get speech => Duration(milliseconds: _speechBlocks * 20);
 
+  double get speechLevel =>
+      _speechBlocks == 0 ? 0 : ((_voicedLevels.last + 60) / 48).clamp(0.0, 1.0);
+
   /// How long since the voice was last heard.
   Duration get quiet => Duration(milliseconds: _quietBlocks * 20);
 

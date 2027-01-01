@@ -527,7 +527,7 @@ void main() {
     await tester.pump();
     expect(ended, [true]);
     expect(connection.kinds, contains('end'));
-  });
+  }, variant: TargetPlatformVariant.desktop());
 
   testWidgets('Pro’s talk time used up names no date, with no way to buy', (
     tester,

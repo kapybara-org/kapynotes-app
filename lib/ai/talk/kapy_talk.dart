@@ -194,6 +194,22 @@ class KapyTalk extends ChangeNotifier {
   /// a recording playing or being made.
   bool get silent => _muted || heldOff;
 
+  DateTime? _micAt;
+
+  ({bool kapy, double level}) get voiceLevel {
+    if (_reconnecting || _phase == TalkPhase.paused || _stopped != null) {
+      return (kapy: false, level: 0);
+    }
+    final mic = _micAt;
+    final speech =
+        !silent && mic != null && _now().difference(mic).inMilliseconds < 160
+        ? _listen.speechLevel
+        : 0.0;
+    if (speech > 0) return (kapy: false, level: speech);
+    final level = _recording ? 0.0 : _voice.level;
+    return (kapy: level > 0, level: level);
+  }
+
   /// Whether the talk says it is muted, in place of listening or speaking.
   bool get showsMuted => switch (_phase) {
     TalkPhase.listening => silent,
@@ -462,7 +478,7 @@ class KapyTalk extends ChangeNotifier {
       return;
     }
     _listen.hear(pcm, send: _connection?.sendSound);
-    _lastSent = _now();
+    _micAt = _lastSent = _now();
     _checkOverlap();
   }
 

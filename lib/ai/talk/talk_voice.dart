@@ -135,6 +135,9 @@ class TalkVoice {
     }
   }
 
+  double _level = 0;
+  double get level => clock.now().isBefore(_queuedUntil) ? _level : 0;
+
   void _play(int turn, Int16List samples, DateTime now) {
     if (samples.isEmpty) return;
     if (_gain != 1 || _gainTo != 1) samples = _loudness(samples);
@@ -142,6 +145,11 @@ class TalkVoice {
     _queuedUntil = start.add(
       Duration(microseconds: samples.length * 1000000 ~/ talkOutputRate),
     );
+    var peak = 0;
+    for (var i = 0; i < samples.length; i += 8) {
+      peak = math.max(peak, samples[i].abs());
+    }
+    _level = math.sqrt(peak / 32768);
     _audio.play(turn, Uint8List.sublistView(samples));
   }
 

@@ -204,6 +204,7 @@ import 'kapy_ai/kapy_ai_post.dart' show MakePostChip;
 import 'kapy_ai/kapy_ai_talk.dart';
 import 'kapy_ai/call_sheet.dart';
 import 'kapy_ai/kapy_call_strip.dart';
+import 'kapy_ai/kapy_call_layer.dart';
 import 'kapy_ai/kapy_ask_bar.dart';
 import 'kapy_ai/kapy_ai_quick.dart';
 import 'kapy_ai/kapy_ai_settings.dart';
@@ -361,6 +362,7 @@ class HomePage extends StatefulWidget {
     this.lostImageRetriever,
     required this.hiddenNotesGate,
     this.kapyAi,
+    this.callNavigation,
     this.recaps,
     this.titleModel,
     this.storeUpdates,
@@ -505,6 +507,7 @@ class HomePage extends StatefulWidget {
   /// Kapy AI: its panel, its button beside the pin, and ⌘J. Null, or the
   /// feature not built in, leaves all three out.
   final KapyAi? kapyAi;
+  final KapyCallNavigation? callNavigation;
 
   /// Recaps, made with [kapyAi] and kept as long as the app runs, so one
   /// carries on after its drawer closes. Null leaves every recap icon out.
@@ -984,6 +987,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (AppPlatform.isMobile) unawaited(_callFeedback.retry());
     if (_kapyAi != null) unawaited(_shares.tellKapyAi(on: _kapyAiOn));
     _kapyPanel.addListener(_onKapyPanel);
+    widget.callNavigation?.attach(
+      panel: _kapyPanel,
+      onShow: _showCall,
+      onEnd: _endCall,
+    );
     _shares.arrivals.addListener(_onShareArrived);
     _shares.openings.addListener(_onShareOpening);
     _calendarMemory.addListener(_onCalendarPanel);
@@ -1230,6 +1238,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (_kapyAi?.meetings == _meetingBrief) _kapyAi?.meetings = null;
     if (_kapyAi?.host == _kapyHost) _kapyAi?.host = null;
     _kapyPanel.removeListener(_onKapyPanel);
+    widget.callNavigation?.detach();
     widget.meetingControl?.pageCovered.value = false;
     _shares.arrivals.removeListener(_onShareArrived);
     _shares.openings.removeListener(_onShareOpening);
@@ -7568,7 +7577,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Kapy AI's sheet over a phone, while it is up. It is the only place
   /// Kapy AI is drawn then: a fold that opens the window takes it away, with
   /// its chat still open, for the panel to show (see [_layoutChanged]).
-  ModalBottomSheetRoute<void>? _kapySheet;
+  ModalBottomSheetRoute<void>? get _kapySheet => _kapyPanel.sheet;
 
   void _showKapySheet(KapyAi ai, {required bool rest, bool typing = false}) {
     final sheet = showKapyAiSheet(
@@ -7588,12 +7597,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         },
       ),
     );
-    _kapySheet = sheet;
+    _kapyPanel.sheet = sheet;
     if (_kapyUnread) setState(() => _kapyUnread = false);
     unawaited(
       sheet.popped.whenComplete(() {
         if (_kapySheet != sheet) return;
-        _kapySheet = null;
+        _kapyPanel.sheet = null;
         _kapyPanel.close();
         // Put away while the answer is still being written, it leaves a dot
         // on the ask bar until it is opened again.
@@ -7609,7 +7618,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void _liftKapySheet() {
     final sheet = _kapySheet;
     if (sheet == null) return;
-    _kapySheet = null;
+    _kapyPanel.sheet = null;
     if (sheet.isActive) sheet.navigator?.removeRoute(sheet);
   }
 
@@ -8212,7 +8221,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// A call that stopped by itself in its strip, as talk time used up does:
   /// the strip goes, and a toast says why.
   void _onCallStopped() {
-    if (_kapyPanel.isOpen && !_kapyPanel.callAside) return;
+    if (!(widget.callNavigation?.showsPill ??
+        (!_kapyPanel.isOpen || _kapyPanel.callAside))) {
+      return;
+    }
     final ai = _kapyAi;
     final talk = ai?.talk;
     final stop = talk?.stopped;
@@ -8251,8 +8263,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void _showCall() {
     final ai = _kapyAi;
     if (ai == null || !ai.inCall) return;
+    if (_kapySheet?.isCurrent == true) {
+      _kapyPanel.setCallAside(false);
+      return;
+    }
+    if (_kapySheet != null) _liftKapySheet();
     _kapyPanel.open(noteId: _kapyNoteOnScreen);
-    if (_windowLayout == WindowLayout.phone && _kapySheet == null) {
+    if (_windowLayout == WindowLayout.phone ||
+        (AppPlatform.isMobile && _somethingOver())) {
       FocusManager.instance.primaryFocus?.unfocus();
       _showKapySheet(ai, rest: false);
     }
@@ -8274,33 +8292,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     panel: _kapyPanel,
     onShow: _showCall,
     onEnd: _endCall,
-  );
-
-  /// [child] with the call's strip across the top of it, which then holds
-  /// the screen's top inset. Always the same widgets, so a call coming and
-  /// going keeps the pages under it.
-  Widget _withCallAbove(Widget child) => ListenableBuilder(
-    listenable: Listenable.merge([?_kapyAi, _kapyPanel]),
-    child: child,
-    builder: (context, child) {
-      final shown = KapyCallRow.shows(_kapyAi, _kapyPanel);
-      return ColoredBox(
-        color: context.palette.sidebarColor,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SafeArea(top: shown, bottom: false, child: _callRow()),
-            Expanded(
-              child: MediaQuery.removePadding(
-                context: context,
-                removeTop: shown,
-                child: child!,
-              ),
-            ),
-          ],
-        ),
-      );
-    },
   );
 
   /// The window's buttons leave the page's row in full screen and come
@@ -12954,33 +12945,25 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 unawaited(pages.maybePop());
               }
             },
-            child: _withCallAbove(
-              // A node of its own, or the pages' barrier takes the strip
-              // away from a screen reader.
-              Semantics(
-                container: true,
-                explicitChildNodes: true,
-                child: Navigator(
-                  key: _phoneNavigator,
-                  pages: [
-                    MaterialPage(
-                      key: _phoneListPage,
-                      child: _phoneList(root: true),
-                    ),
-                    if (level != null)
-                      MaterialPage(key: level, child: _phoneList()),
-                    if (_phonePageShown)
-                      MaterialPage(
-                        key: _phoneTopPage,
-                        child: _phonePage(selected, _phoneEditorKey),
-                      ),
-                  ],
-                  onDidRemovePage: _popLevel,
-                  transitionDelegate: _folding
-                      ? const _AtOnce()
-                      : const DefaultTransitionDelegate<void>(),
+            child: Navigator(
+              key: _phoneNavigator,
+              pages: [
+                MaterialPage(
+                  key: _phoneListPage,
+                  child: _phoneList(root: true),
                 ),
-              ),
+                if (level != null)
+                  MaterialPage(key: level, child: _phoneList()),
+                if (_phonePageShown)
+                  MaterialPage(
+                    key: _phoneTopPage,
+                    child: _phonePage(selected, _phoneEditorKey),
+                  ),
+              ],
+              onDidRemovePage: _popLevel,
+              transitionDelegate: _folding
+                  ? const _AtOnce()
+                  : const DefaultTransitionDelegate<void>(),
             ),
           ),
         ),
@@ -13006,7 +12989,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           final palette = context.palette;
           final ai = _kapyAiOn ? _kapyAi : null;
           final large = _regularLarge;
-          final chat = ai != null && _kapyPanel.isOpen
+          final chat = ai != null && _kapyPanel.isOpen && _kapySheet == null
               ? KeyedSubtree(
                   key: _regularKapyAi,
                   child: SafeArea(
@@ -13118,7 +13101,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     child: MediaQuery.removePadding(
                       context: context,
                       removeLeft: true,
-                      child: _withCallAbove(main),
+                      child: main,
                     ),
                   ),
                 ],
