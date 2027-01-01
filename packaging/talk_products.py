@@ -9,12 +9,21 @@
 #   packaging/talk_products.py retire apple|google
 #                                       delete the 18 half-hour lengths that
 #                                       are no longer sold (see RETIRED)
+#   packaging/talk_products.py screenshot <png-or-jpeg>
+#                                       one App Review screenshot on each product
+#   packaging/talk_products.py review   send the ten for App Review; sends only
+#                                       with --send yes
 #
 #   --only talk_300  one length (talk_300, talk_600, ... talk_3000); not retire
+#                    or review
 #   --dry-run        read, print what would change, write nothing
 #   --activate       google only: activate the purchase options, which shows
 #                    their price range on the Play page; off until talk time
 #                    goes on sale
+#   --send yes       review only: the only value that sends. Without it, review
+#                    writes nothing
+#   --version 1.44.0 review only: which iOS version the first consumables join,
+#                    when more than one is ready
 #
 # Each length costs its hours at HOUR_CENTS, less a cent, so it ends in .99:
 # talk_300 is US$9.99, talk_1200 US$39.99 and talk_3000 US$99.99. India is set
@@ -36,7 +45,9 @@
 #         with their ten prices: one line per currency and set of prices, a
 #         price marked = where it is the same as the shorter length's and <
 #         where it is less, and how many territories have each.
-#         The App Review screenshot is left to App Store Connect.
+#         screenshot then puts one App Review screenshot on each product, and
+#         review sends the ten. review is the submit: do not also run the
+#         store-release iOS submit, which would send the version on its own.
 # google  for each length: a one-time product with one purchase option, "buy"
 #         (a buy option, legacy compatible, no multi-quantity), the en-US
 #         title and description, the US and India prices set to ours and
@@ -74,11 +85,13 @@
 import argparse
 import collections
 import contextlib
+import hashlib
 import io
 import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -608,8 +621,8 @@ def apple(selected, dry_run):
             say("  already there")
             settled += 1
     finish(run, settled, len(selected))
-    say("Left by hand in App Store Connect: an App Review screenshot on each product, "
-        "then submit them with the app version that sells them.")
+    say("Next, still by hand until you run them: screenshot puts one App Review screenshot on each product, "
+        "then review sends the ten. review sends only with --send yes.")
 
 
 # Google Play --------------------------------------------------------------------
@@ -804,28 +817,488 @@ def retire_google(dry_run):
     retire_report(run, gone, run.writes, len(ids))
 
 
+# App Review screenshot ----------------------------------------------------------
+
+# iPhone screenshot sizes App Store Connect accepts for an app that supports
+# them (screenshot specifications). Portrait only, and no alpha channel.
+SCREENSHOT_SIZES = {(1179, 2556), (1206, 2622), (1260, 2736), (1290, 2796), (1320, 2868)}
+# One product that never finishes must not eat the whole 30-minute job.
+SCREENSHOT_WAIT_SECONDS = 150
+SCREENSHOT_POLL_SECONDS = 5
+# A version in one of these can be added to a draft. A sent one cannot.
+SUBMITTABLE = {"PREPARE_FOR_SUBMISSION", "READY_TO_SUBMIT", "READY_FOR_REVIEW"}
+JOINABLE = {"PREPARE_FOR_SUBMISSION", "READY_FOR_REVIEW"}
+VERSION_SENT = {"WAITING_FOR_REVIEW", "IN_REVIEW"}
+# A consumable that has been approved, even if it was later taken off sale,
+# means these ten are not the first of their type.
+APPROVED_CONSUMABLE = {"APPROVED", "DEVELOPER_REMOVED_FROM_SALE", "REMOVED_FROM_SALE"}
+RULES = (
+    "The first consumable has to be submitted with an iOS version. "
+    "Once one consumable is approved, later ones can be submitted on their own.",
+    "A platform can have two submissions in review at once: one with an app version, "
+    "and one of items without an app version.",
+    "Items are added to a draft, then the draft is sent. A sent submission takes no more items.",
+)
+
+ReviewPlan = collections.namedtuple(
+    "ReviewPlan", "heading lines submission_id add_version version_id version_string iaps")
+
+
+def png_size(data):
+    """Width, height and whether the PNG has an alpha channel, or None."""
+    if len(data) < 26 or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+        return None
+    width, height = int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+    alpha = data[25] in (4, 6)
+    offset = 8
+    while not alpha and offset + 8 <= len(data):
+        length = int.from_bytes(data[offset:offset + 4], "big")
+        kind = data[offset + 4:offset + 8]
+        if kind == b"tRNS":
+            alpha = True
+        if kind == b"IEND" or length < 0 or offset + 12 + length > len(data):
+            break
+        offset += 12 + length
+    return width, height, alpha
+
+
+def jpeg_size(data):
+    """Width and height of a JPEG, or None. A JPEG has no alpha channel."""
+    if len(data) < 4 or data[:2] != b"\xff\xd8":
+        return None
+    offset = 2
+    sof = {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF}
+    while offset + 1 < len(data):
+        if data[offset] != 0xFF:
+            return None
+        while offset < len(data) and data[offset] == 0xFF:
+            offset += 1
+        if offset >= len(data):
+            return None
+        marker = data[offset]
+        offset += 1
+        if marker in (0xD8, 0xD9) or 0xD0 <= marker <= 0xD7:
+            continue
+        if offset + 2 > len(data):
+            return None
+        length = int.from_bytes(data[offset:offset + 2], "big")
+        if length < 2 or offset + length > len(data):
+            return None
+        if marker in sof:
+            if length < 7:
+                return None
+            height = int.from_bytes(data[offset + 3:offset + 5], "big")
+            width = int.from_bytes(data[offset + 5:offset + 7], "big")
+            return width, height, False
+        offset += length
+    return None
+
+
+def read_screenshot(path):
+    """The file's name, bytes and MD5, after refusing anything Apple would reject.
+
+    Checked before any network call. The MD5 is the lowercase hex of the whole
+    file, which is the checksum App Store Connect asks for on commit.
+    """
+    name = os.path.basename(path or "")
+    suffix = os.path.splitext(name)[1].lower()
+    if suffix not in (".png", ".jpg", ".jpeg") or not path or not os.path.isfile(path):
+        raise SystemExit("screenshot takes a PNG or JPEG that exists. Nothing was written.")
+    with open(path, "rb") as handle:
+        data = handle.read()
+    size = png_size(data) if suffix == ".png" else jpeg_size(data)
+    if size is None:
+        raise SystemExit("the file is not a PNG or JPEG. Nothing was written.")
+    width, height, alpha = size
+    if alpha:
+        raise SystemExit("the screenshot has an alpha channel, which Apple refuses. Nothing was written.")
+    if (width, height) not in SCREENSHOT_SIZES:
+        raise SystemExit(f"the screenshot is {width}×{height}, not an iPhone size Apple accepts "
+                         "(1179×2556, 1206×2622, 1260×2736, 1290×2796 or 1320×2868). Nothing was written.")
+    return name, data, hashlib.md5(data).hexdigest()
+
+
+def shot_state(attributes):
+    state = (attributes or {}).get("assetDeliveryState")
+    if isinstance(state, dict):
+        return state.get("state")
+    return state
+
+
+def same_checksum(found, wanted):
+    return (found or "").replace("-", "").lower() == wanted.lower()
+
+
+def parts_cover(operations, size):
+    """Whether the upload parts tile the file exactly, with no gap or overlap."""
+    if not operations or size <= 0:
+        return False
+    covered = []
+    for operation in operations:
+        try:
+            offset = int(operation.get("offset") or 0)
+            length = int(operation.get("length") or 0)
+        except (TypeError, ValueError):
+            return False
+        if not operation.get("url") or length <= 0 or offset < 0 or offset + length > size:
+            return False
+        covered.append((offset, offset + length))
+    cursor = 0
+    for start, end in sorted(covered):
+        if start != cursor:
+            return False
+        cursor = end
+    return cursor == size
+
+
+def put_bytes(method, url, headers, data):
+    """Upload one part. The URL can carry a signature, so it is never printed."""
+    request = urllib.request.Request(url, data=data, method=method or "PUT")
+    for header in headers:
+        if not isinstance(header, dict):
+            continue
+        name, value = header.get("name"), header.get("value")
+        if name and value is not None and name.lower() != "authorization":
+            request.add_header(name, value)
+    try:
+        with urllib.request.urlopen(request, timeout=120) as response:
+            response.read()
+    except urllib.error.HTTPError as error:
+        with error:
+            error.read()
+        raise SystemExit(f"PUT upload -> {error.code}") from None
+    except Exception:
+        raise SystemExit("PUT upload -> no answer") from None
+
+
+def wait_complete(sku, shot_id):
+    deadline = time.time() + SCREENSHOT_WAIT_SECONDS
+    while True:
+        found = asc("GET", f"/v1/inAppPurchaseAppStoreReviewScreenshots/{shot_id}")
+        state = shot_state((found.get("data") or {}).get("attributes"))
+        if state == "COMPLETE":
+            return
+        if state == "FAILED":
+            raise SystemExit(f"{sku}: the App Review screenshot failed in App Store Connect. Stopping")
+        if time.time() >= deadline:
+            raise SystemExit(f"{sku}: the App Review screenshot is still {state or 'missing'} "
+                             f"after {SCREENSHOT_WAIT_SECONDS}s. Stopping")
+        time.sleep(SCREENSHOT_POLL_SECONDS)
+
+
+def upload_screenshot(run, item, iap_id, name, data, checksum):
+    found = asc("GET", f"/v2/inAppPurchases/{iap_id}/appStoreReviewScreenshot", missing_ok=True)
+    current = (found or {}).get("data")
+    attributes = (current or {}).get("attributes") or {}
+    state = shot_state(attributes)
+    same = current is not None and same_checksum(attributes.get("sourceFileChecksum"), checksum)
+    if same and state == "COMPLETE":
+        say("  already there")
+        return True
+    if same and state not in ("FAILED", "AWAITING_UPLOAD", "UPLOAD_COMPLETE", "COMPLETE"):
+        say("  already uploading")
+        if not run.dry_run:
+            wait_complete(item.sku, current["id"])
+        return True
+
+    def action():
+        if current is not None:
+            asc("DELETE", f"/v1/inAppPurchaseAppStoreReviewScreenshots/{current['id']}")
+        reserved = asc("POST", "/v1/inAppPurchaseAppStoreReviewScreenshots", {"data": {
+            "type": "inAppPurchaseAppStoreReviewScreenshots",
+            "attributes": {"fileName": name, "fileSize": len(data)},
+            "relationships": {"inAppPurchaseV2": {"data": {"type": "inAppPurchases", "id": iap_id}}},
+        }})["data"]
+        operations = (reserved.get("attributes") or {}).get("uploadOperations") or []
+        if not parts_cover(operations, len(data)):
+            raise SystemExit(f"{item.sku}: App Store Connect did not give a complete upload. Stopping")
+        for operation in sorted(operations, key=lambda item: int(item.get("offset") or 0)):
+            offset = int(operation.get("offset") or 0)
+            length = int(operation["length"])
+            put_bytes(operation.get("method") or "PUT", operation["url"],
+                      operation.get("requestHeaders") or [], data[offset:offset + length])
+        asc("PATCH", f"/v1/inAppPurchaseAppStoreReviewScreenshots/{reserved['id']}", {"data": {
+            "type": "inAppPurchaseAppStoreReviewScreenshots",
+            "id": reserved["id"],
+            "attributes": {"uploaded": True, "sourceFileChecksum": checksum},
+        }})
+        wait_complete(item.sku, reserved["id"])
+
+    what = "upload the App Review screenshot" if current is None else "replace the App Review screenshot"
+    run.write(what, action)
+    return False
+
+
+def screenshot(path, selected, dry_run):
+    name, data, checksum = read_screenshot(path)
+    width, height, _ = png_size(data) if name.lower().endswith(".png") else jpeg_size(data)
+    say(f"screenshot {name}  {width}×{height}")
+    iaps = {iap["attributes"]["productId"]: iap
+            for iap in asc_all(f"/v1/apps/{APP}/inAppPurchasesV2?limit=200")}
+    missing = [item.sku for item in selected if item.id not in iaps]
+    if missing:
+        raise SystemExit(f"{', '.join(missing)} is not in App Store Connect. Nothing was written.")
+    say(f"App Store Connect app {APP}: {len(iaps)} in-app purchases")
+    run, settled = Run(dry_run), 0
+    for item in selected:
+        say()
+        say(f"{item.id}  {item.name}")
+        if upload_screenshot(run, item, iaps[item.id]["id"], name, data, checksum):
+            settled += 1
+    finish(run, settled, len(selected))
+
+
+# App Review ---------------------------------------------------------------------
+
+
+def rel_id(resource, name):
+    data = ((resource.get("relationships") or {}).get(name) or {}).get("data")
+    return data.get("id") if isinstance(data, dict) else None
+
+
+def version_states(version):
+    attributes = version.get("attributes") or {}
+    return {attributes.get("appStoreState"), attributes.get("appVersionState")} - {None}
+
+
+def newest_version(iap_id):
+    versions = asc_all(f"/v2/inAppPurchases/{iap_id}/versions?limit=200")
+    return max(versions, key=lambda version: version["attributes"].get("version") or 0, default=None)
+
+
+def review_one(item, iap):
+    """None when the product can be sent, otherwise why it cannot.
+
+    A price or description that is merely different from this script's is
+    printed and is not, by itself, a reason to stop.
+    """
+    if iap is None:
+        return f"{item.sku} is not in App Store Connect"
+    iap_id = iap["id"]
+    if iap["attributes"].get("inAppPurchaseType") != "CONSUMABLE":
+        return f"{item.sku} is not a consumable"
+    shot = asc("GET", f"/v2/inAppPurchases/{iap_id}/appStoreReviewScreenshot", missing_ok=True)
+    if shot_state((shot or {}).get("data", {}).get("attributes")) != "COMPLETE":
+        return f"{item.sku} has no complete App Review screenshot"
+    schedule = asc("GET", f"/v2/inAppPurchases/{iap_id}/iapPriceSchedule", missing_ok=True)
+    price = manual_price(schedule["data"]["id"], "USA") if schedule else None
+    if price is None:
+        return f"{item.sku} has no current USA price"
+    wanted = Decimal(item.cents) / 100
+    if price != wanted:
+        say(f"  {item.sku} USA price is {price_text('USA', price)}, not {price_text('USA', wanted)}")
+    version = newest_version(iap_id)
+    state = (version or {}).get("attributes", {}).get("state")
+    if version is None or state not in SUBMITTABLE:
+        return f"{item.sku} has no version that can be submitted" + (f" ({state})" if state else "")
+    localizations = asc_all(f"/v1/inAppPurchaseVersions/{version['id']}/localizations?limit=200")
+    current = next((found for found in localizations if found["attributes"].get("locale") == LOCALE), None)
+    description = ((current or {}).get("attributes") or {}).get("description") or ""
+    if not description.strip():
+        return f"{item.sku} has no en-US description"
+    if description != APPLE_DESCRIPTION:
+        say(f"  {item.sku} description differs from this script's")
+    return None
+
+
+def open_submissions(states):
+    listed = asc_all(f"/v1/reviewSubmissions?filter[app]={APP}&filter[platform]=IOS"
+                     f"&filter[state]={','.join(sorted(states))}&limit=200")
+    return [submission for submission in listed if (submission.get("attributes") or {}).get("state") in states]
+
+
+def held(submission_id):
+    """App version ids and in-app purchase version ids on one submission."""
+    versions, purchases, other = set(), set(), False
+    for item in asc_all(f"/v1/reviewSubmissions/{submission_id}/items?include=appStoreVersion&limit=50"):
+        version_id, purchase_id = rel_id(item, "appStoreVersion"), rel_id(item, "inAppPurchaseVersion")
+        if version_id:
+            versions.add(version_id)
+        elif purchase_id:
+            purchases.add(purchase_id)
+        else:
+            other = True
+    return versions, purchases, other
+
+
+def review_plan(selected, version_name):
+    iaps = {iap["attributes"]["productId"]: iap
+            for iap in asc_all(f"/v1/apps/{APP}/inAppPurchasesV2?limit=200")}
+    lacks, ready = [], []
+    for item in selected:
+        iap = iaps.get(item.id)
+        problem = review_one(item, iap)
+        if problem:
+            lacks.append(problem)
+        else:
+            ready.append((item, newest_version(iap["id"])))
+    if lacks:
+        for line in lacks:
+            say(f"  {line}")
+        raise SystemExit(f"{len(lacks)} not ready for App Review. Nothing was written.")
+    first = not any(iap["attributes"].get("inAppPurchaseType") == "CONSUMABLE"
+                    and iap["attributes"].get("state") in APPROVED_CONSUMABLE for iap in iaps.values())
+    # The slot these need must be free. The other slot may already be in review:
+    # one submission with an app version, and one of items without.
+    for submission in open_submissions(VERSION_SENT):
+        versions, purchases, other = held(submission["id"])
+        taken = other or (first and versions) or (not first and not versions)
+        if taken:
+            raise SystemExit("a review submission is already in review in the slot these need. "
+                             "A sent submission takes no more items. Nothing was written.")
+    unsent = open_submissions({"READY_FOR_REVIEW"})
+    if len(unsent) > 1:
+        raise SystemExit(f"{len(unsent)} unsent review submissions. Nothing was written.")
+    submission_id = unsent[0]["id"] if unsent else None
+    held_versions, held_purchases, held_other = held(submission_id) if submission_id else (set(), set(), False)
+    if held_other:
+        raise SystemExit("the unsent review submission holds something else. Nothing was written.")
+    ours = {version["id"] for _, version in ready}
+    if held_purchases - ours:
+        raise SystemExit("the unsent review submission holds something other than these ten. Nothing was written.")
+    if first:
+        return review_with_version(version_name, ready, submission_id, held_versions, held_purchases)
+    if held_versions:
+        raise SystemExit("the unsent review submission already holds the app version. Send that one, or remove it, "
+                         "before sending these on their own. Nothing was written.")
+    add = [(item.sku, version["id"]) for item, version in ready if version["id"] not in held_purchases]
+    lines = (["create an iOS review submission"] if submission_id is None else
+             ["reuse the unsent review submission"])
+    lines += [f"add {sku}" for sku, _ in add] + ["send it"]
+    return ReviewPlan("A consumable is already approved, so these ten go on their own, with no app version.",
+                      lines, submission_id, False, None, None, add)
+
+
+def review_with_version(version_name, ready, submission_id, held_versions, held_purchases):
+    listed = asc_all(f"/v1/apps/{APP}/appStoreVersions?filter[platform]=IOS&limit=200")
+    if any(version_states(version) & VERSION_SENT for version in listed):
+        raise SystemExit("an iOS version is already in review. A sent submission takes no more items. "
+                         "Nothing was written.")
+    joinable = [version for version in listed if version_states(version) and version_states(version) <= JOINABLE]
+    if version_name:
+        chosen = [version for version in joinable
+                  if (version.get("attributes") or {}).get("versionString") == version_name]
+        if len(chosen) != 1:
+            raise SystemExit(f"no iOS version {version_name} is ready to take them. Nothing was written.")
+        chosen = chosen[0]
+    elif len(joinable) == 1:
+        chosen = joinable[0]
+    elif not joinable:
+        raise SystemExit("no iOS version is ready to take the first consumables. Nothing was written.")
+    else:
+        names = ", ".join(sorted((version.get("attributes") or {}).get("versionString") or "?"
+                                 for version in joinable))
+        raise SystemExit(f"{len(joinable)} iOS versions are ready ({names}). Pass --version. Nothing was written.")
+    version_id = chosen["id"]
+    version_string = (chosen.get("attributes") or {}).get("versionString") or version_id
+    if held_versions - {version_id}:
+        raise SystemExit("the unsent review submission holds a different app version. Nothing was written.")
+    if version_states(chosen) == {"READY_FOR_REVIEW"} and version_id not in held_versions:
+        raise SystemExit(f"iOS {version_string} is ready for review, but no unsent submission holds it. "
+                         "Nothing was written.")
+    build = asc("GET", f"/v1/appStoreVersions/{version_id}/build", missing_ok=True)
+    if not (build or {}).get("data", {}).get("id"):
+        raise SystemExit(f"iOS {version_string} has no build. Nothing was written.")
+    add_version = version_id not in held_versions
+    add = [(item.sku, version["id"]) for item, version in ready if version["id"] not in held_purchases]
+    lines = (["create an iOS review submission"] if submission_id is None else
+             ["reuse the unsent review submission"])
+    if add_version:
+        lines.append(f"add iOS {version_string}")
+    lines += [f"add {sku}" for sku, _ in add] + ["send it"]
+    return ReviewPlan(f"These are the first consumables, so they join iOS {version_string}.",
+                      lines, submission_id, add_version, version_id, version_string, add)
+
+
+def add_item(submission_id, relationship, type_name, item_id):
+    asc("POST", "/v1/reviewSubmissionItems", {"data": {
+        "type": "reviewSubmissionItems",
+        "relationships": {
+            "reviewSubmission": {"data": {"type": "reviewSubmissions", "id": submission_id}},
+            relationship: {"data": {"type": type_name, "id": item_id}},
+        },
+    }})
+
+
+def review(selected, dry_run, send, version_name):
+    for rule in RULES:
+        say(rule)
+    say()
+    plan = review_plan(selected, version_name)
+    say(plan.heading)
+    if dry_run or not send:
+        for line in plan.lines:
+            say(f"  would {line}")
+        say()
+        if dry_run:
+            say("Dry run: nothing was written.")
+            say("Sending needs --send yes.")
+            return
+        raise SystemExit("Sending needs --send yes. Nothing was written.")
+    submission_id = plan.submission_id
+    if submission_id is None:
+        say("  create an iOS review submission")
+        submission_id = asc("POST", "/v1/reviewSubmissions", {"data": {
+            "type": "reviewSubmissions",
+            "attributes": {"platform": "IOS"},
+            "relationships": {"app": {"data": {"type": "apps", "id": APP}}},
+        }})["data"]["id"]
+    else:
+        say("  reuse the unsent review submission")
+    if plan.add_version:
+        say(f"  add iOS {plan.version_string}")
+        add_item(submission_id, "appStoreVersion", "appStoreVersions", plan.version_id)
+    for sku, version_id in plan.iaps:
+        say(f"  add {sku}")
+        add_item(submission_id, "inAppPurchaseVersion", "inAppPurchaseVersions", version_id)
+    say("  send it")
+    result = asc("PATCH", f"/v1/reviewSubmissions/{submission_id}", {"data": {
+        "type": "reviewSubmissions", "id": submission_id, "attributes": {"submitted": True},
+    }})
+    say(f"Sent. {(result.get('data') or {}).get('attributes', {}).get('state')}")
+
+
 MODES = {"plan": plan, "apple": apple, "google": google}
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="packaging/talk_products.py",
                                      description="Create the talk time products in the stores.")
-    parser.add_argument("mode", choices=sorted((*MODES, "retire")))
-    parser.add_argument("store", nargs="?", choices=("apple", "google"), help="retire only: the store")
+    parser.add_argument("mode", choices=sorted((*MODES, "retire", "screenshot", "review")))
+    parser.add_argument("store", nargs="?", help="retire: apple or google. screenshot: the PNG or JPEG")
     parser.add_argument("--only", metavar="talk_300", help="one length only")
     parser.add_argument("--dry-run", action="store_true", help="print what would change, write nothing")
     parser.add_argument("--activate", action="store_true",
                         help="google only: activate the purchase options, which shows their price range on Play")
+    parser.add_argument("--send", metavar="yes", help="review only: send the submission; the only value is yes")
+    parser.add_argument("--version", metavar="1.44.0",
+                        help="review only: the iOS version the first consumables join, when more than one is ready")
     args = parser.parse_args(argv)
     if args.mode == "retire":
-        if args.store is None:
+        if args.store not in ("apple", "google"):
             raise SystemExit("retire takes apple or google")
-        if args.only or args.activate:
-            raise SystemExit("retire takes neither --only nor --activate")
+        if args.only or args.activate or args.send or args.version:
+            raise SystemExit("retire takes neither --only, nor --activate, nor --send, nor --version")
         {"apple": retire_apple, "google": retire_google}[args.store](args.dry_run)
+        return
+    if args.mode == "screenshot":
+        if not args.store:
+            raise SystemExit("screenshot takes the PNG or JPEG")
+        if args.activate or args.send or args.version:
+            raise SystemExit("screenshot takes neither --activate, nor --send, nor --version")
+        screenshot(args.store, select(args.only), args.dry_run)
+        return
+    if args.mode == "review":
+        if args.store or args.only or args.activate:
+            raise SystemExit("review takes neither a file, nor --only, nor --activate")
+        if args.send is not None and args.send != "yes":
+            raise SystemExit("review sends only with --send yes")
+        review(select(None), args.dry_run, send=args.send == "yes", version_name=args.version)
         return
     if args.store:
         raise SystemExit(f"{args.mode} takes no store; only retire does")
+    if args.send or args.version:
+        raise SystemExit("--send and --version are for review only")
     if args.activate and args.mode != "google":
         raise SystemExit("--activate is for google only")
     if args.activate:

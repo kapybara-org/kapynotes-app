@@ -1,10 +1,12 @@
 import contextlib
 import copy
+import hashlib
 import io
 import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -12,6 +14,7 @@ import unittest
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import asc_listing
@@ -82,6 +85,16 @@ class FakeApple:
         self.own = {}
         self.missing = set()
         self.next_id = 500
+        # App Review screenshots, iOS versions and review submissions. Existing
+        # paths never touch these; an unexpected call still raises.
+        self.screenshots = {}
+        self.shot_of = {}
+        self.app_versions = {}
+        self.submissions = {}
+        self.uploads = []
+        self.bad_operations = False
+        self.polls_before_complete = 0
+        self.fail_poll = False
 
     def new_id(self):
         self.next_id += 1
@@ -236,7 +249,148 @@ class FakeApple:
                 "territories": [t["id"] for t in data["relationships"]["availableTerritories"]["data"]],
             }
             return {"data": {"type": "inAppPurchaseAvailabilities", "id": iap_id}}
+        extra = self.extra(method, path, query, body)
+        if extra is not self._UNHANDLED:
+            return extra
         raise AssertionError(f"unexpected App Store Connect call {method} {path}")
+
+    _UNHANDLED = object()
+
+    def shot_resource(self, shot_id):
+        shot = self.screenshots[shot_id]
+        return {"type": "inAppPurchaseAppStoreReviewScreenshots", "id": shot_id, "attributes": {
+            "fileName": shot["fileName"], "fileSize": shot["fileSize"],
+            "sourceFileChecksum": shot.get("checksum"),
+            "assetDeliveryState": {"state": shot["state"]},
+            "uploadOperations": shot.get("operations") or [],
+        }}
+
+    def operations_for(self, shot_id, size):
+        token = "upload-secret-token"
+        if self.bad_operations or size < 2:
+            length = 1 if self.bad_operations else size
+            return [{"method": "PUT", "offset": 0, "length": length,
+                     "url": f"https://upload.example.test/{shot_id}?offset=0&sig={token}",
+                     "requestHeaders": [{"name": "Authorization", "value": "Bearer should-be-stripped"}]}]
+        mid = size // 2
+        return [{"method": "PUT", "offset": offset, "length": length,
+                 "url": f"https://upload.example.test/{shot_id}?offset={offset}&sig={token}",
+                 "requestHeaders": [{"name": "Authorization", "value": "Bearer should-be-stripped"},
+                                    {"name": "Content-Type", "value": "application/octet-stream"}]}
+                for offset, length in ((0, mid), (mid, size - mid))]
+
+    def note_upload(self, shot_id, offset, data):
+        self.uploads.append((shot_id, offset, data))
+        self.screenshots[shot_id]["parts"][offset] = data
+
+    def advance(self, shot):
+        """A poll sees UPLOAD_COMPLETE, then COMPLETE, unless the test wants a wait or a failure."""
+        if shot["state"] not in ("UPLOAD_COMPLETE", "PROCESSING"):
+            return
+        if shot.get("seen", 0) < self.polls_before_complete:
+            shot["seen"] = shot.get("seen", 0) + 1
+            return
+        shot["state"] = "FAILED" if self.fail_poll else "COMPLETE"
+
+    def extra(self, method, path, query, body):
+        found = re.fullmatch(r"/v2/inAppPurchases/(\w+)/appStoreReviewScreenshot", path)
+        if method == "GET" and found:
+            shot_id = self.shot_of.get(found[1])
+            return 404 if shot_id is None else {"data": self.shot_resource(shot_id)}
+        found = re.fullmatch(r"/v1/inAppPurchaseAppStoreReviewScreenshots/(\w+)", path)
+        if method == "GET" and found:
+            self.advance(self.screenshots[found[1]])
+            return {"data": self.shot_resource(found[1])}
+        if method == "DELETE" and found:
+            shot = self.screenshots.pop(found[1])
+            if self.shot_of.get(shot["iap"]) == found[1]:
+                del self.shot_of[shot["iap"]]
+            return None
+        if method == "PATCH" and found:
+            assert body["data"]["attributes"]["uploaded"] is True
+            checksum = body["data"]["attributes"]["sourceFileChecksum"]
+            shot = self.screenshots[found[1]]
+            joined = b"".join(shot["parts"][offset] for offset in sorted(shot["parts"]))
+            assert hashlib.md5(joined).hexdigest() == checksum
+            assert len(joined) == shot["fileSize"]
+            shot["checksum"] = checksum
+            shot["state"] = "UPLOAD_COMPLETE"
+            shot["seen"] = 0
+            shot["operations"] = []
+            return {"data": self.shot_resource(found[1])}
+        if method == "POST" and path == "/v1/inAppPurchaseAppStoreReviewScreenshots":
+            data = body["data"]
+            assert data["type"] == "inAppPurchaseAppStoreReviewScreenshots"
+            related = data["relationships"]["inAppPurchaseV2"]["data"]
+            assert related["type"] == "inAppPurchases"
+            shot_id = f"shot{self.new_id()}"
+            size = data["attributes"]["fileSize"]
+            self.screenshots[shot_id] = {
+                "iap": related["id"], "fileName": data["attributes"]["fileName"], "fileSize": size,
+                "state": "AWAITING_UPLOAD", "checksum": None, "parts": {},
+                "operations": self.operations_for(shot_id, size),
+            }
+            self.shot_of[related["id"]] = shot_id
+            return {"data": self.shot_resource(shot_id)}
+        if method == "GET" and path == f"/v1/apps/{talk_products.APP}/appStoreVersions":
+            assert query.get("filter[platform]") == ["IOS"], query
+            return {"data": [{"type": "appStoreVersions", "id": key, "attributes": {
+                "versionString": value["versionString"], "platform": "IOS",
+                "appStoreState": value["state"], "appVersionState": value["state"],
+            }} for key, value in self.app_versions.items()], "links": {}}
+        found = re.fullmatch(r"/v1/appStoreVersions/(\w+)/build", path)
+        if method == "GET" and found:
+            build = self.app_versions[found[1]].get("build")
+            return 404 if not build else {"data": {"type": "builds", "id": build}}
+        if method == "GET" and path == "/v1/reviewSubmissions":
+            assert query.get("filter[platform]") == ["IOS"] and query.get("filter[app]") == [talk_products.APP]
+            states = set(query.get("filter[state]", [""])[0].split(","))
+            return {"data": [{"type": "reviewSubmissions", "id": key,
+                              "attributes": {"state": value["state"], "platform": "IOS"}}
+                             for key, value in self.submissions.items() if value["state"] in states], "links": {}}
+        found = re.fullmatch(r"/v1/reviewSubmissions/(\w+)/items", path)
+        if method == "GET" and found:
+            assert query.get("include") == ["appStoreVersion"], query
+            data = []
+            for number, item in enumerate(self.submissions[found[1]]["items"]):
+                relationships = {}
+                if item.get("appStoreVersion"):
+                    relationships["appStoreVersion"] = {"data": {"type": "appStoreVersions",
+                                                                 "id": item["appStoreVersion"]}}
+                elif item.get("inAppPurchaseVersion"):
+                    relationships["inAppPurchaseVersion"] = {"data": {"type": "inAppPurchaseVersions",
+                                                                      "id": item["inAppPurchaseVersion"]}}
+                data.append({"type": "reviewSubmissionItems", "id": f"item-{found[1]}-{number}",
+                             "relationships": relationships})
+            return {"data": data, "links": {}}
+        if method == "POST" and path == "/v1/reviewSubmissions":
+            assert body["data"]["attributes"] == {"platform": "IOS"}
+            assert body["data"]["relationships"]["app"]["data"] == {"type": "apps", "id": talk_products.APP}
+            submission_id = f"sub{self.new_id()}"
+            self.submissions[submission_id] = {"state": "READY_FOR_REVIEW", "items": []}
+            return {"data": {"type": "reviewSubmissions", "id": submission_id,
+                             "attributes": {"state": "READY_FOR_REVIEW", "platform": "IOS"}}}
+        if method == "POST" and path == "/v1/reviewSubmissionItems":
+            relationships = body["data"]["relationships"]
+            submission_id = relationships["reviewSubmission"]["data"]["id"]
+            assert relationships["reviewSubmission"]["data"]["type"] == "reviewSubmissions"
+            item = {}
+            if "appStoreVersion" in relationships:
+                assert relationships["appStoreVersion"]["data"]["type"] == "appStoreVersions"
+                item["appStoreVersion"] = relationships["appStoreVersion"]["data"]["id"]
+            else:
+                assert relationships["inAppPurchaseVersion"]["data"]["type"] == "inAppPurchaseVersions"
+                item["inAppPurchaseVersion"] = relationships["inAppPurchaseVersion"]["data"]["id"]
+            self.submissions[submission_id]["items"].append(item)
+            return {"data": {"type": "reviewSubmissionItems", "id": f"item{self.new_id()}"}}
+        found = re.fullmatch(r"/v1/reviewSubmissions/(\w+)", path)
+        if method == "PATCH" and found:
+            assert body["data"]["attributes"] == {"submitted": True}
+            assert body["data"]["id"] == found[1]
+            self.submissions[found[1]]["state"] = "WAITING_FOR_REVIEW"
+            return {"data": {"type": "reviewSubmissions", "id": found[1],
+                             "attributes": {"state": "WAITING_FOR_REVIEW"}}}
+        return self._UNHANDLED
 
 
 class FakePlay:
@@ -342,6 +496,12 @@ class Case(unittest.TestCase):
         url = request.full_url
         parts = urllib.parse.urlsplit(url)
         method = request.get_method()
+        if parts.netloc == "upload.example.test":
+            # The upload URL can carry a signature, and it is not an API call.
+            self.assertIsNone(request.get_header("Authorization"))
+            query = urllib.parse.parse_qs(parts.query)
+            self.apple.note_upload(parts.path.strip("/"), int(query["offset"][0]), request.data or b"")
+            return Reply(None)
         if parts.netloc == TOKEN_HOST:
             if self.token_refused:
                 raise http_error(url, 400, {"error": "invalid_grant", "error_description":
@@ -521,6 +681,31 @@ class ProductsTest(Case):
         self.assertIn("(talk_300 to talk_3000 in 5-hour steps); empty for all ten", workflow)
         self.assertNotIn("all 20", workflow)
         self.assertNotIn("talk_600 in half-hour", workflow)
+
+    def test_the_workflow_screenshots_and_sends_only_when_asked(self):
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".github", "workflows",
+                            "store-products.yml")
+        with open(path, encoding="utf-8") as handle:
+            workflow = handle.read()
+        self.assertIn("refs/heads/release/*", workflow)
+        self.assertIn("environment: store-release", workflow)
+        self.assertRegex(workflow, r"dry_run:\n        description:.*\n        type: boolean\n        default: true")
+        for store in ("screenshot", "review"):
+            self.assertIn(f"          - {store}\n", workflow)
+        self.assertIn("send must be empty or exactly yes", workflow)
+        self.assertIn("send is for review only", workflow)
+        self.assertIn("version is for review only", workflow)
+        self.assertIn("review takes neither only nor activate", workflow)
+        self.assertIn("screenshot takes neither activate nor send", workflow)
+        self.assertIn("file is for screenshot only", workflow)
+        self.assertIn("file must be a PNG or JPEG under packaging/store-assets/, with no ..", workflow)
+        self.assertIn("default: packaging/store-assets/talk-time-review.png", workflow)
+        self.assertIn('python3 packaging/talk_products.py screenshot "$FILE"', workflow)
+        self.assertIn("python3 packaging/talk_products.py review", workflow)
+        self.assertIn("This is the submit. Do not also run store-release's iOS", workflow)
+        self.assertIn("submit, which would send the version on its own.", workflow)
+        self.assertIn("inputs.store == 'screenshot'", workflow)
+        self.assertIn("inputs.store == 'review'", workflow)
 
 
 class AppleTest(Case):
@@ -1266,6 +1451,395 @@ class AmountTextTest(unittest.TestCase):
         lines = talk_products.not_rising_report(own, ["JPN"], {"JPN": "JPY"})
         jpn = next(line for line in lines if line.startswith("  JPY "))
         self.assertEqual(jpn.split("  same: ")[0].split()[1:4], ["1500", "=1500", "3000"])
+
+
+ACCEPTED = (1206, 2622)
+
+
+def png_bytes(width, height, color_type=2, transparency=False):
+    """A PNG the script can measure. It never decodes the pixels."""
+
+    def chunk(kind, data):
+        return (struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF))
+
+    body = [b"\x89PNG\r\n\x1a\n", chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, color_type, 0, 0, 0))]
+    if transparency:
+        body.append(chunk(b"tRNS", b"\x00" * 6))
+    body += [chunk(b"IDAT", zlib.compress(b"\x00")), chunk(b"IEND", b"")]
+    return b"".join(body)
+
+
+def jpeg_bytes(width, height):
+    return b"\xff\xd8" + bytes([
+        0xFF, 0xC0, 0x00, 0x0B, 0x08,
+        (height >> 8) & 0xFF, height & 0xFF, (width >> 8) & 0xFF, width & 0xFF,
+        0x01, 0x01, 0x11, 0x00,
+    ]) + b"\xff\xd9"
+
+
+class ReviewTest(Case):
+    def write_shot(self, name, data):
+        path = os.path.join(self.folder, name)
+        with open(path, "wb") as handle:
+            handle.write(data)
+        self.addCleanup(os.remove, path)
+        return path
+
+    def shot(self, name="talk-time-review.png", size=ACCEPTED, **kwargs):
+        return self.write_shot(name, png_bytes(*size, **kwargs))
+
+    def ready(self, minutes=300, description=None, cents=None, shot="COMPLETE", version_state="PREPARE_FOR_SUBMISSION"):
+        key = self.seed_apple(minutes)
+        item = next(product for product in talk_products.PRODUCTS if product.sku == f"talk_{minutes}")
+        if shot is not None:
+            shot_id = f"shot{key}"
+            self.apple.screenshots[shot_id] = {
+                "iap": key, "fileName": "talk-time-review.png", "fileSize": 1, "state": shot,
+                "checksum": "abc", "parts": {}, "operations": [],
+            }
+            self.apple.shot_of[key] = shot_id
+        amount = item.cents if cents is None else cents
+        self.apple.schedules[key] = {"base": "USA", "points": {"USA": f"pp-{key}-USA-{amount}"}}
+        version_id = f"v{key}"
+        self.apple.versions[version_id] = {"iap": key, "version": 1, "state": version_state}
+        self.apple.localizations[f"l{key}"] = {
+            "version": version_id, "locale": "en-US", "name": item.name,
+            "description": talk_products.APPLE_DESCRIPTION if description is None else description,
+        }
+        return key, version_id
+
+    def ready_ten(self, **kwargs):
+        return [self.ready(minutes, **kwargs) for minutes in talk_products.MINUTES]
+
+    def ios(self, version_string="1.44.0", state="PREPARE_FOR_SUBMISSION", build="build1"):
+        version_id = f"av{self.apple.new_id()}"
+        self.apple.app_versions[version_id] = {"versionString": version_string, "state": state, "build": build}
+        return version_id
+
+    def submission(self, state="READY_FOR_REVIEW", items=None):
+        submission_id = f"sub{self.apple.new_id()}"
+        self.apple.submissions[submission_id] = {"state": state, "items": items or []}
+        return submission_id
+
+    def test_a_bad_file_is_refused_before_any_call(self):
+        cases = (
+            ("alpha.png", png_bytes(*ACCEPTED, color_type=6), "alpha channel"),
+            ("transparent.png", png_bytes(*ACCEPTED, transparency=True), "alpha channel"),
+            ("small.png", png_bytes(100, 100), "100×100"),
+            ("notes.png", b"not a png", "not a PNG or JPEG"),
+            ("notes.jpg", b"not a jpeg", "not a PNG or JPEG"),
+        )
+        for name, data, needle in cases:
+            path = self.write_shot(name, data)
+            self.calls.clear()
+            code, log = self.run_script("screenshot", path, "--only", "talk_300")
+            self.assertEqual(code, 1, name)
+            self.assertIn(needle, log)
+            self.assertIn("Nothing was written.", log)
+            self.assertEqual(self.calls, [], name)
+        code, log = self.run_script("screenshot", os.path.join(self.folder, "missing.png"))
+        self.assertEqual(code, 1)
+        self.assertIn("screenshot takes a PNG or JPEG that exists", log)
+        self.assertEqual(self.calls, [])
+
+    def test_a_missing_product_stops_with_nothing_written(self):
+        code, log = self.run_script("screenshot", self.shot(), "--only", "talk_300")
+        self.assertEqual(code, 1, log)
+        self.assertIn("talk_300 is not in App Store Connect. Nothing was written.", log)
+        self.assertEqual(self.writes(APPLE_HOST), [])
+        self.assertEqual(self.apple.uploads, [])
+
+    def test_upload_then_the_same_file_writes_nothing(self):
+        path = self.shot()
+        key, _ = self.ready(shot=None)
+        code, log = self.run_script("screenshot", path, "--only", "talk_300")
+        self.assertEqual(code, 0, log)
+        self.assertIn("screenshot talk-time-review.png  1206×2622", log)
+        self.assertIn("upload the App Review screenshot", log)
+        self.assertNotIn("upload.example.test", log)
+        self.assertNotIn("upload-secret-token", log)
+        self.assertNotIn("should-be-stripped", log)
+        self.assertEqual([item[0] for item in self.writes(APPLE_HOST)], [
+            "POST", "PATCH",
+        ])
+        self.assertEqual(len(self.apple.uploads), 2)
+        shot = self.apple.screenshots[self.apple.shot_of[key]]
+        self.assertEqual(shot["state"], "COMPLETE")
+        self.assertEqual(shot["checksum"], hashlib.md5(png_bytes(*ACCEPTED)).hexdigest())
+        self.calls.clear()
+        self.apple.uploads.clear()
+        code, log = self.run_script("screenshot", path, "--only", "talk_300")
+        self.assertEqual(code, 0, log)
+        self.assertIn("  already there", log)
+        self.assertEqual(self.writes(APPLE_HOST), [])
+        self.assertEqual(self.apple.uploads, [])
+        self.assertNotIn("upload.example.test", log)
+
+    def test_a_dry_run_uploads_nothing(self):
+        self.ready(shot=None)
+        code, log = self.run_script("screenshot", self.shot(), "--only", "talk_300", "--dry-run")
+        self.assertEqual(code, 0, log)
+        self.assertIn("would upload the App Review screenshot", log)
+        self.assertIn("Dry run: nothing was written.", log)
+        self.assertEqual(self.writes(APPLE_HOST), [])
+        self.assertEqual(self.apple.uploads, [])
+
+    def test_a_different_file_or_an_unfinished_one_is_replaced(self):
+        path = self.shot()
+        key, _ = self.ready()
+        self.apple.screenshots[self.apple.shot_of[key]]["state"] = "AWAITING_UPLOAD"
+        self.apple.screenshots[self.apple.shot_of[key]]["checksum"] = hashlib.md5(png_bytes(*ACCEPTED)).hexdigest()
+        code, log = self.run_script("screenshot", path, "--only", "talk_300")
+        self.assertEqual(code, 0, log)
+        self.assertIn("replace the App Review screenshot", log)
+        self.assertEqual(self.writes(APPLE_HOST)[0], ("DELETE", f"/v1/inAppPurchaseAppStoreReviewScreenshots/shot{key}"))
+        self.assertNotIn("upload.example.test", log)
+
+        self.calls.clear()
+        self.apple.screenshots[self.apple.shot_of[key]]["checksum"] = "different"
+        self.apple.screenshots[self.apple.shot_of[key]]["state"] = "COMPLETE"
+        code, log = self.run_script("screenshot", path, "--only", "talk_300")
+        self.assertEqual(code, 0, log)
+        self.assertIn("replace the App Review screenshot", log)
+        self.assertEqual(self.writes(APPLE_HOST)[0][0], "DELETE")
+
+    def test_bad_upload_parts_stop_before_any_put(self):
+        self.ready(shot=None)
+        self.apple.bad_operations = True
+        code, log = self.run_script("screenshot", self.shot(), "--only", "talk_300")
+        self.assertEqual(code, 1, log)
+        self.assertIn("did not give a complete upload", log)
+        self.assertEqual(self.apple.uploads, [])
+        self.assertNotIn("upload.example.test", log)
+        self.assertEqual([method for method, _ in self.writes(APPLE_HOST)], ["POST"])
+
+    def test_a_screenshot_still_uploading_is_waited_on_and_not_replaced(self):
+        path = self.shot()
+        key, _ = self.ready(shot="PROCESSING")
+        self.apple.screenshots[self.apple.shot_of[key]]["checksum"] = hashlib.md5(png_bytes(*ACCEPTED)).hexdigest()
+        self.apple.polls_before_complete = 1
+        slept = []
+        self.patch(talk_products.time, "sleep", slept.append)
+        code, log = self.run_script("screenshot", path, "--only", "talk_300")
+        self.assertEqual(code, 0, log)
+        self.assertIn("  already uploading", log)
+        self.assertEqual(slept, [talk_products.SCREENSHOT_POLL_SECONDS])
+        self.assertEqual(self.writes(APPLE_HOST), [])
+        self.assertEqual(self.apple.uploads, [])
+        self.assertEqual(self.apple.screenshots[self.apple.shot_of[key]]["state"], "COMPLETE")
+
+    def test_a_jpeg_of_an_accepted_size_is_uploaded(self):
+        path = self.write_shot("talk-time-review.jpg", jpeg_bytes(*ACCEPTED))
+        self.ready(shot=None)
+        code, log = self.run_script("screenshot", path, "--only", "talk_300")
+        self.assertEqual(code, 0, log)
+        self.assertIn("screenshot talk-time-review.jpg  1206×2622", log)
+        self.assertNotIn("upload.example.test", log)
+
+    def test_screenshot_takes_neither_send_nor_activate(self):
+        code, log = self.run_script("screenshot")
+        self.assertEqual(code, 1)
+        self.assertIn("screenshot takes the PNG or JPEG", log)
+        code, log = self.run_script("screenshot", "x.png", "--send", "yes")
+        self.assertEqual(code, 1)
+        self.assertIn("neither --activate, nor --send, nor --version", log)
+        self.assertEqual(self.calls, [])
+
+    def test_review_dry_run_prints_the_rules_and_writes_nothing(self):
+        self.ready_ten()
+        self.ios()
+        code, log = self.run_script("review", "--dry-run")
+        self.assertEqual(code, 0, log)
+        for rule in talk_products.RULES:
+            self.assertIn(rule, log)
+        self.assertIn("These are the first consumables, so they join iOS 1.44.0.", log)
+        self.assertIn("  would create an iOS review submission", log)
+        self.assertIn("  would add iOS 1.44.0", log)
+        self.assertIn("  would add talk_300", log)
+        self.assertIn("  would add talk_3000", log)
+        self.assertIn("  would send it", log)
+        self.assertIn("Dry run: nothing was written.", log)
+        self.assertIn("Sending needs --send yes.", log)
+        self.assertEqual(self.writes(APPLE_HOST), [])
+
+    def test_review_without_send_yes_writes_nothing(self):
+        self.ready_ten()
+        self.ios()
+        code, log = self.run_script("review")
+        self.assertEqual(code, 1, log)
+        self.assertIn("Sending needs --send yes. Nothing was written.", log)
+        self.assertIn("  would send it", log)
+        self.assertEqual(self.writes(APPLE_HOST), [])
+        code, log = self.run_script("review", "--send", "no")
+        self.assertEqual(code, 1)
+        self.assertIn("review sends only with --send yes", log)
+        code, log = self.run_script("review", "--only", "talk_300")
+        self.assertEqual(code, 1)
+        self.assertIn("neither a file, nor --only, nor --activate", log)
+        self.assertEqual(self.writes(APPLE_HOST), [])
+
+    def test_send_yes_creates_the_submission_and_adds_the_version_and_the_ten(self):
+        seeded = self.ready_ten()
+        version_id = self.ios()
+        code, log = self.run_script("review", "--send", "yes")
+        self.assertEqual(code, 0, log)
+        self.assertIn("Sent. WAITING_FOR_REVIEW", log)
+        self.assertNotIn("would ", log)
+        methods = [method for method, _ in self.writes(APPLE_HOST)]
+        self.assertEqual(methods, ["POST", "POST", *["POST"] * 10, "PATCH"])
+        [submission] = self.apple.submissions.values()
+        self.assertEqual(submission["state"], "WAITING_FOR_REVIEW")
+        self.assertEqual(submission["items"][0], {"appStoreVersion": version_id})
+        self.assertEqual(submission["items"][1:], [{"inAppPurchaseVersion": version} for _, version in seeded])
+
+    def test_a_dry_run_does_not_send_even_with_send_yes(self):
+        self.ready_ten()
+        self.ios()
+        code, log = self.run_script("review", "--dry-run", "--send", "yes")
+        self.assertEqual(code, 0, log)
+        self.assertIn("Dry run: nothing was written.", log)
+        self.assertEqual(self.writes(APPLE_HOST), [])
+
+    def test_an_approved_non_consumable_still_joins_the_version(self):
+        self.ready_ten()
+        self.ios()
+        self.apple.states["100"] = "APPROVED"
+        code, log = self.run_script("review", "--dry-run")
+        self.assertEqual(code, 0, log)
+        self.assertIn("These are the first consumables, so they join iOS 1.44.0.", log)
+        self.assertIn("  would add iOS 1.44.0", log)
+
+    def test_an_approved_consumable_goes_without_a_version(self):
+        seeded = self.ready_ten()
+        self.apple.iaps["200"] = {"productId": f"{talk_products.BUNDLE}.old_talk", "name": "Old",
+                                  "inAppPurchaseType": "CONSUMABLE", "reviewNote": "", "familySharable": False}
+        self.apple.states["200"] = "APPROVED"
+        code, log = self.run_script("review", "--send", "yes")
+        self.assertEqual(code, 0, log)
+        self.assertIn("A consumable is already approved, so these ten go on their own, with no app version.", log)
+        [submission] = [item for item in self.apple.submissions.values() if item["state"] == "WAITING_FOR_REVIEW"]
+        self.assertEqual(submission["items"], [{"inAppPurchaseVersion": version} for _, version in seeded])
+        self.assertNotIn("appStoreVersion", log)
+        self.assertFalse(any("appStoreVersion" in item for item in submission["items"]))
+
+    def test_a_price_or_a_description_that_differs_is_not_a_refusal(self):
+        self.ready(cents=1099, description="A different sentence.")
+        for minutes in talk_products.MINUTES[1:]:
+            self.ready(minutes)
+        self.ios()
+        code, log = self.run_script("review", "--dry-run")
+        self.assertEqual(code, 0, log)
+        self.assertIn("talk_300 USA price is US$10.99, not US$9.99", log)
+        self.assertIn("talk_300 description differs from this script's", log)
+        self.assertIn("  would send it", log)
+        self.assertEqual(self.writes(APPLE_HOST), [])
+
+    def test_one_that_is_not_ready_stops_the_run_with_nothing_written(self):
+        seeded = {minutes: self.ready(minutes) for minutes in talk_products.MINUTES}
+        self.ios()
+        del self.apple.shot_of[seeded[300][0]]
+        self.apple.localizations[f"l{seeded[600][0]}"]["description"] = "  "
+        self.apple.schedules.pop(seeded[900][0])
+        code, log = self.run_script("review", "--send", "yes")
+        self.assertEqual(code, 1, log)
+        self.assertIn("talk_300 has no complete App Review screenshot", log)
+        self.assertIn("talk_600 has no en-US description", log)
+        self.assertIn("talk_900 has no current USA price", log)
+        self.assertIn("3 not ready for App Review. Nothing was written.", log)
+        self.assertEqual(self.writes(APPLE_HOST), [])
+
+    def test_no_build_or_a_version_already_in_review_writes_nothing(self):
+        self.ready_ten()
+        self.ios(build=None)
+        code, log = self.run_script("review", "--send", "yes")
+        self.assertEqual(code, 1, log)
+        self.assertIn("iOS 1.44.0 has no build. Nothing was written.", log)
+        self.assertEqual(self.writes(APPLE_HOST), [])
+
+        self.apple.app_versions.clear()
+        self.ios(state="WAITING_FOR_REVIEW")
+        code, log = self.run_script("review", "--send", "yes")
+        self.assertEqual(code, 1, log)
+        self.assertIn("an iOS version is already in review", log)
+        self.assertEqual(self.writes(APPLE_HOST), [])
+
+    def test_two_ready_versions_need_version(self):
+        self.ready_ten()
+        self.ios("1.44.0")
+        self.ios("1.45.0")
+        code, log = self.run_script("review", "--send", "yes")
+        self.assertEqual(code, 1, log)
+        self.assertIn("2 iOS versions are ready (1.44.0, 1.45.0). Pass --version.", log)
+        self.assertEqual(self.writes(APPLE_HOST), [])
+        code, log = self.run_script("review", "--send", "yes", "--version", "1.45.0")
+        self.assertEqual(code, 0, log)
+        self.assertIn("add iOS 1.45.0", log)
+        self.assertNotIn("add iOS 1.44.0", log)
+
+    def test_an_unsent_submission_that_holds_only_the_version_is_reused(self):
+        seeded = self.ready_ten()
+        version_id = self.ios(state="READY_FOR_REVIEW")
+        submission_id = self.submission(items=[{"appStoreVersion": version_id},
+                                               {"inAppPurchaseVersion": seeded[0][1]}])
+        code, log = self.run_script("review", "--send", "yes")
+        self.assertEqual(code, 0, log)
+        self.assertIn("reuse the unsent review submission", log)
+        self.assertNotIn("create an iOS review submission", log)
+        self.assertNotIn("add iOS 1.44.0", log)
+        self.assertNotIn("add talk_300\n", log)
+        self.assertIn("add talk_600\n", log)
+        methods = [method for method, path in self.writes(APPLE_HOST)]
+        self.assertNotIn(("POST", "/v1/reviewSubmissions"), self.writes(APPLE_HOST))
+        self.assertEqual(methods, ["POST"] * 9 + ["PATCH"])
+        self.assertEqual(self.apple.submissions[submission_id]["state"], "WAITING_FOR_REVIEW")
+        self.assertEqual(self.apple.submissions[submission_id]["items"][0], {"appStoreVersion": version_id})
+
+    def test_an_unsent_submission_holding_a_stranger_writes_nothing(self):
+        self.ready_ten()
+        self.ios()
+        self.submission(items=[{"inAppPurchaseVersion": "stranger"}])
+        code, log = self.run_script("review", "--send", "yes")
+        self.assertEqual(code, 1, log)
+        self.assertIn("holds something other than these ten. Nothing was written.", log)
+        self.assertEqual(self.writes(APPLE_HOST), [])
+
+        self.apple.submissions.clear()
+        self.submission(items=[{"other": True}])
+        code, log = self.run_script("review", "--send", "yes")
+        self.assertEqual(code, 1, log)
+        self.assertIn("holds something else. Nothing was written.", log)
+        self.assertEqual(self.writes(APPLE_HOST), [])
+
+    def test_items_only_refuses_an_unsent_submission_that_holds_the_app_version(self):
+        self.ready_ten()
+        self.apple.iaps["200"] = {"productId": f"{talk_products.BUNDLE}.old_talk", "name": "Old",
+                                  "inAppPurchaseType": "CONSUMABLE", "reviewNote": "", "familySharable": False}
+        self.apple.states["200"] = "APPROVED"
+        version_id = self.ios()
+        self.submission(items=[{"appStoreVersion": version_id}])
+        code, log = self.run_script("review", "--send", "yes")
+        self.assertEqual(code, 1, log)
+        self.assertIn("already holds the app version", log)
+        self.assertEqual(self.writes(APPLE_HOST), [])
+
+    def test_the_other_review_slot_may_already_be_in_review(self):
+        self.ready_ten()
+        self.ios()
+        self.submission(state="IN_REVIEW", items=[{"inAppPurchaseVersion": "someone-else"}])
+        code, log = self.run_script("review", "--dry-run")
+        self.assertEqual(code, 0, log)
+        self.assertIn("would add iOS 1.44.0", log)
+        self.assertEqual(self.writes(APPLE_HOST), [])
+
+    def test_the_slot_these_need_being_taken_writes_nothing(self):
+        self.ready_ten()
+        version_id = self.ios(state="IN_REVIEW")
+        self.submission(state="IN_REVIEW", items=[{"appStoreVersion": version_id}])
+        code, log = self.run_script("review", "--send", "yes")
+        self.assertEqual(code, 1, log)
+        self.assertIn("already in review in the slot these need", log)
+        self.assertEqual(self.writes(APPLE_HOST), [])
 
 
 if __name__ == "__main__":
