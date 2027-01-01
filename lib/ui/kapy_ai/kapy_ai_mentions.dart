@@ -7,6 +7,7 @@ import '../../data/folders.dart';
 import '../../data/note.dart';
 import 'kapy_ai_chats.dart' show KapyAiSearchField;
 import 'kapy_ai_parts.dart';
+import 'kapy_call_inset.dart';
 
 /// One row @ and Add offer: what it picks, and the quiet line beside it.
 typedef KapyMentionOffer = ({KapyMention mention, String detail});
@@ -363,6 +364,7 @@ Future<KapyMention?> showKapyMentionSheet(
 }) => showModalBottomSheet<KapyMention>(
   context: context,
   routeSettings: const TypingPopupSettings(),
+  useSafeArea: (KapyCallInset.of(context)?.extra ?? 0) > 0,
   isScrollControlled: true,
   showDragHandle: true,
   builder: (context) => _MentionSheet(source: source, kind: kind),

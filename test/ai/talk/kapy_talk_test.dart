@@ -1143,6 +1143,36 @@ void main() {
       }
     }
 
+    test(
+      'the call meter follows speech and playback and goes quiet on a stall',
+      () {
+        fakeAsync((async) {
+          final it = talk();
+          unawaited(it.start());
+          async.flushMicrotasks();
+          connection.say({'t': 'ready', 'usage': usage});
+          expect(it.voiceLevel.level, 0);
+          hear(sound(120));
+          hear(voice(200));
+          expect(it.voiceLevel.kapy, isFalse);
+          expect(it.voiceLevel.level, greaterThan(0));
+          async.elapse(const Duration(milliseconds: 200));
+          expect(it.voiceLevel.level, 0);
+          it.mute(true);
+          hear(voice(200));
+          expect(it.voiceLevel.level, 0);
+          connection.voiceIn.add((turn: 1, pcm: sound(300, -12)));
+          async.elapse(const Duration(milliseconds: 50));
+          expect(it.voiceLevel.kapy, isTrue);
+          expect(it.voiceLevel.level, greaterThan(0));
+          async.elapse(const Duration(milliseconds: 400));
+          expect(it.voiceLevel.level, 0);
+          unawaited(it.end());
+          async.flushMicrotasks();
+        });
+      },
+    );
+
     Future<KapyTalk> paused() async {
       final it = talk();
       await it.start();

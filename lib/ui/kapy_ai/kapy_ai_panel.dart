@@ -32,6 +32,7 @@ import '../side_panel.dart';
 import '../window_pane.dart';
 import '../touch_reach.dart';
 import '../touch_sheet.dart';
+import 'kapy_call_inset.dart';
 import 'kapy_ai_attach.dart';
 import 'kapy_ai_chats.dart';
 import 'kapy_ai_conversation.dart';
@@ -67,6 +68,7 @@ class KapyAiPanelController extends ChangeNotifier {
   String? _draft;
 
   bool get isOpen => _open;
+  ModalBottomSheetRoute<void>? sheet;
 
   /// The note open beside the panel. Nothing tags it: a question reads it
   /// first when it is about it, and a change goes to it ([KapyAi.ask]).
@@ -1059,7 +1061,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _header(),
-                      _callStrip(),
+                      if (AppPlatform.hasPointer) _callStrip(),
                       Expanded(
                         child: Padding(
                           // Docked, everything under the header stops 12 short
@@ -1261,7 +1263,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _largeHeader(),
-                    _callStrip(),
+                    if (AppPlatform.hasPointer) _callStrip(),
                     if (talk != null)
                       Expanded(
                         child: ListenableBuilder(
@@ -1724,7 +1726,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
             ),
           ),
         ),
-        _callStrip(),
+        if (AppPlatform.hasPointer) _callStrip(),
         Expanded(
           child: chat == null || chat.messages.isEmpty
               ? const SizedBox.shrink()
@@ -2643,7 +2645,10 @@ class _KapyAiDockState extends State<KapyAiDock> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([widget.controller, widget.kapyAi]),
     builder: (context, _) {
-      final open = widget.controller.isOpen && widget.kapyAi.enabled;
+      final open =
+          widget.controller.isOpen &&
+          widget.controller.sheet == null &&
+          widget.kapyAi.enabled;
       final fits = kapyAiLargeFits(context);
       final large = open && widget.controller.isLarge && fits;
       final panel = KeyedSubtree(
@@ -2838,12 +2843,10 @@ ModalBottomSheetRoute<void> showKapyAiSheet(
   panel,
 }) {
   final palette = context.palette;
-  final statusBar = MediaQuery.paddingOf(context).top;
   final navigator = Navigator.of(context);
   final localizations = MaterialLocalizations.of(context);
   final route = ModalBottomSheetRoute<void>(
-    builder: (_) =>
-        _KapyAiSheet(rest: rest, statusBar: statusBar, panel: panel),
+    builder: (_) => _KapyAiSheet(rest: rest, panel: panel),
     capturedThemes: InheritedTheme.capture(
       from: context,
       to: navigator.context,
@@ -2867,14 +2870,9 @@ ModalBottomSheetRoute<void> showKapyAiSheet(
 }
 
 class _KapyAiSheet extends StatefulWidget {
-  const _KapyAiSheet({
-    required this.rest,
-    required this.statusBar,
-    required this.panel,
-  });
+  const _KapyAiSheet({required this.rest, required this.panel});
 
   final bool rest;
-  final double statusBar;
   final Widget Function(VoidCallback close, VoidCallback expand, bool compact)
   panel;
 
@@ -2951,7 +2949,9 @@ class _KapyAiSheetState extends State<_KapyAiSheet> {
             final height = math.max(box.maxHeight, above * kapyAiSheetRest);
             final under = math.max(
               0.0,
-              widget.statusBar - (above - box.maxHeight),
+              (KapyCallInset.of(context)?.top ??
+                      MediaQueryData.fromView(View.of(context)).padding.top) -
+                  (above - box.maxHeight),
             );
             return ClipRRect(
               key: const ValueKey('kapy-ai-sheet'),

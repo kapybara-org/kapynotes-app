@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -8,6 +9,7 @@ import 'package:kapy_notes/ai/talk/talk_protocol.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/audio/in_app_sound.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/system_transparency.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_call_strip.dart';
 import 'package:kapy_notes/core/share_inbox.dart';
@@ -23,6 +25,8 @@ import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/editor/voice_chip.dart';
+import 'package:kapy_notes/ui/floating_glass.dart';
+import 'package:kapy_notes/ui/touch_sheet.dart';
 import 'package:kapy_notes/ui/meetings/meeting_transcript.dart';
 import 'package:kapy_notes/ui/page_row_chip.dart';
 import 'package:kapy_notes/ui/voice_note_dialog.dart';
@@ -30,6 +34,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../fake_kapy_ai.dart';
 import '../../support/ask_bar.dart';
+import '../../support/note_driver.dart';
 import '../../support/onboarding_account.dart';
 import '../../support/store_updates.dart';
 import '../../test_fonts.dart';
@@ -185,14 +190,14 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<KapyTalk> call(WidgetTester tester) async {
+  Future<KapyTalk> call(WidgetTester tester, {bool ready = true}) async {
     final talk = KapyTalk(
       connect: () async => connection,
       audio: FakeAudio(),
       host: _Host(),
     );
     await talk.start();
-    connection.say({'t': 'ready', 'usage': _usage});
+    if (ready) connection.say({'t': 'ready', 'usage': _usage});
     // The controller tells the app of each change in the talk.
     talk.addListener(ai.set);
     ai
@@ -219,6 +224,333 @@ void main() {
     }
     await tester.pumpAndSettle();
   }
+
+  for (final layout in [
+    (
+      name: 'small Android',
+      size: const Size(320, 640),
+      platform: TargetPlatform.android,
+      padding: const FakeViewPadding(top: 24),
+    ),
+    (
+      name: 'wide iPhone',
+      size: const Size(430, 932),
+      platform: TargetPlatform.iOS,
+      padding: const FakeViewPadding(top: 59, bottom: 34),
+    ),
+    (
+      name: 'sideways',
+      size: const Size(844, 390),
+      platform: TargetPlatform.iOS,
+      padding: const FakeViewPadding(left: 59, right: 59, bottom: 21),
+    ),
+    _layouts[1],
+  ]) {
+    testWidgets(
+      '${layout.name}: the pill clears the cutout and gives each action its own target',
+      (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = 3.2;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await pump(tester, layout);
+        final talk = await call(tester);
+        final pill = tester.getRect(_strip);
+        expect(pill.top, layout.padding.top + 6);
+        expect(
+          pill.width,
+          (layout.size.width - layout.padding.left - layout.padding.right - 24)
+              .clamp(0, 440),
+        );
+        expect(pill.center.dx, layout.size.width / 2);
+        expect(tester.getSize(_show).width, greaterThan(pill.width / 2));
+        for (final button in [_mute, _end]) {
+          expect(tester.getSize(button), const Size.square(44));
+          expect(button.hitTestable(), findsOneWidget);
+        }
+        expect(
+          tester.getRect(_end).left - tester.getRect(_mute).right,
+          greaterThanOrEqualTo(12),
+        );
+        for (final record in [false, true]) {
+          final hold = record ? talk.giveWay : talk.holdOff;
+          hold(true);
+          await tester.pump();
+          expect(
+            find.text(
+              record ? 'Muted while you record' : 'Muted while this plays',
+            ),
+            findsOneWidget,
+          );
+          await tester.tap(_mute);
+          await tester.pump();
+          expect(talk.muted, isFalse);
+          hold(false);
+          await tester.pump();
+        }
+        await finish(tester, talk);
+      },
+      variant: TargetPlatformVariant.only(layout.platform),
+    );
+  }
+
+  testWidgets(
+    'sideways with the keyboard up, the rail fits beside the pill and the note below',
+    (tester) async {
+      await pump(tester, _layouts.last, signedIn: true);
+      final talk = await call(tester);
+      tester.view.physicalSize = const Size(844, 390);
+      tester.view.viewPadding = const FakeViewPadding(
+        left: 47,
+        right: 47,
+        bottom: 21,
+      );
+      tester.view.padding = const FakeViewPadding(left: 47, right: 47);
+      await tester.pumpAndSettle();
+      await tester.showNoteKeyboard();
+      tester.view.viewInsets = const FakeViewPadding(bottom: 194);
+      await tester.pumpAndSettle();
+      final editor = tester.getRect(noteField);
+      final pill = tester.getRect(_strip);
+      final rail = find.byKey(const ValueKey('rail-notes'));
+      expect(tester.getRect(rail).right, lessThan(pill.left));
+      expect(
+        find.byKey(const ValueKey('rail-account')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(editor.top, greaterThanOrEqualTo(pill.bottom));
+      expect(
+        editor.height,
+        greaterThanOrEqualTo(2 * NoteDriver(tester).rowHeight),
+      );
+      expect(_end.hitTestable(), findsOneWidget);
+      await finish(tester, talk);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  testWidgets(
+    'a ringing call ends in one tap with motion and transparency reduced',
+    (tester) async {
+      AppPlatform.debugAppleVersionOverride = 26;
+      addTearDown(() => AppPlatform.debugAppleVersionOverride = null);
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        SystemTransparency.channel,
+        (_) async => true,
+      );
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(
+          SystemTransparency.channel,
+          null,
+        ),
+      );
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(
+            disableAnimations: true,
+            highContrast: true,
+          );
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await pump(tester, _layouts.last);
+      final talk = await call(tester, ready: false);
+      expect(find.text('Ringing Kapy…'), findsOneWidget);
+      expect(tester.widget<FloatingGlass>(_strip).look, GlassLook.outlined);
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      await tester.pumpAndSettle();
+      expect(tester.widget<FloatingGlass>(_strip).look, GlassLook.solid);
+      await tester.tap(_end);
+      await tester.pump();
+      expect(_strip, findsNothing);
+      expect(connection.kinds.where((kind) => kind == 'end'), hasLength(1));
+      await finish(tester, talk);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  testWidgets(
+    'one pill stays over the keyboard, filters, tabs, Settings and a tall sheet',
+    (tester) async {
+      await pump(
+        tester,
+        _layouts.last,
+        tasks: true,
+        calendars: await boardSource(tester),
+        signedIn: true,
+      );
+      final back = find.text('Back').first;
+      final before = tester.getRect(back);
+      final talk = await call(tester);
+      final pill = tester.getRect(_strip);
+      void clear(Finder header) {
+        expect(tester.getRect(_strip), pill);
+        expect(_show.hitTestable(), findsOneWidget);
+        expect(_end.hitTestable(), findsOneWidget);
+        expect(tester.getRect(header).top, greaterThanOrEqualTo(pill.bottom));
+      }
+
+      expect(tester.getRect(back).top, before.top + 72);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pumpAndSettle();
+      clear(back);
+      Toast.show(tester.element(back), 'Note saved');
+      await tester.pumpAndSettle();
+      clear(find.text('Note saved'));
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+      Finder key(String name) => find.byKey(ValueKey(name));
+      await tester.dragFrom(const Offset(176, 380), const Offset(0, 122));
+      await tester.pumpAndSettle();
+      clear(key('phone-filter-row'));
+      for (final tab in ['calendar', 'tasks', 'notes']) {
+        await tester.tap(key('bar-$tab'));
+        await tester.pumpAndSettle();
+        clear(key('phone-account').last);
+      }
+      await tester.tap(key('phone-account').last);
+      await tester.pumpAndSettle();
+      clear(find.text('Settings').last);
+      final context = tester.element(find.text('Settings').last);
+      showTouchSheet<void>(
+        context,
+        builder: (_) => const SizedBox.expand(key: ValueKey('tall')),
+      );
+      await tester.pumpAndSettle();
+      clear(key('tall'));
+      await tester.tap(_show);
+      await tester.pumpAndSettle();
+      expect(_view, findsOneWidget);
+      expect(_strip, findsNothing);
+      await putAway(tester, _layouts.last);
+      clear(key('tall'));
+      await tester.tap(_end);
+      await tester.pumpAndSettle();
+      expect(_strip, findsNothing);
+      expect(key('tall'), findsOneWidget);
+      await finish(tester, talk);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  testWidgets(
+    'the pill over a chat returns to the same sheet and shows live call state',
+    (tester) async {
+      await pump(tester, _layouts.last);
+      final talk = await call(tester);
+      await tester.pump(const Duration(seconds: 2));
+      expect(
+        find.descendant(of: _strip, matching: find.text('0:02')),
+        findsOneWidget,
+      );
+      connection.say({'t': 'state', 'state': 'paused'});
+      await tester.pump();
+      expect(find.text('Paused'), findsOneWidget);
+      connection.say({'t': 'state', 'state': 'listening'});
+      await tester.tap(_show);
+      await tester.pumpAndSettle();
+      final sheet = find.byKey(const ValueKey('kapy-ai-sheet'));
+      final original = tester.element(sheet);
+      await tester.tap(find.byKey(const ValueKey('kapy-talk-type')));
+      await tester.pumpAndSettle();
+      expect(_end.hitTestable(), findsOneWidget);
+      await tester.tap(_show);
+      await tester.pumpAndSettle();
+      expect(tester.element(sheet), same(original));
+      expect(_view, findsOneWidget);
+      expect(_strip, findsNothing);
+      await finish(tester, talk);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  testWidgets(
+    'notes scroll below the header and keep their place as the call ends',
+    (tester) async {
+      AppPlatform.debugAppleVersionOverride = 26;
+      addTearDown(() => AppPlatform.debugAppleVersionOverride = null);
+      for (var i = 0; i < 24; i++) {
+        notes.create(body: 'Stop $i\nDirections for tomorrow');
+      }
+      await pump(tester, _layouts.last);
+      await tester.tap(find.text('Back').first);
+      await tester.pumpAndSettle();
+      final talk = await call(tester);
+      expect(tester.widget<FloatingGlass>(_strip).look, GlassLook.glass);
+      final title = find.byKey(const ValueKey('phone-account'));
+      final first = find.text('Stop 23');
+      final list = find.descendant(
+        of: find.byKey(const ValueKey('sidebar-note-list')),
+        matching: find.byType(ListView),
+      );
+      final scroll = Scrollable.of(tester.element(first)).position;
+      final top = tester.getRect(title).top;
+      expect(top, greaterThanOrEqualTo(tester.getRect(_strip).bottom));
+      expect(
+        tester.getRect(list).top,
+        greaterThanOrEqualTo(tester.getRect(title).bottom),
+      );
+      scroll.jumpTo(160);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(list).top,
+        greaterThanOrEqualTo(tester.getRect(title).bottom),
+      );
+      expect(first.hitTestable(), findsNothing);
+      expect(tester.getRect(title).top, top);
+      final at = scroll.pixels;
+      await tester.tap(_end);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.getRect(title).top, inExclusiveRange(top - 72, top));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(title).top, top - 72);
+      expect(scroll.pixels, at);
+      await finish(tester, talk);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  testWidgets('a call that loses the connection keeps its time and End', (
+    tester,
+  ) async {
+    await pump(tester, _layouts.last);
+    final retry = Completer<FakeConnection>();
+    var first = true;
+    final talk = KapyTalk(
+      connect: () {
+        if (!first) return retry.future;
+        first = false;
+        return Future.value(connection);
+      },
+      audio: FakeAudio(),
+      host: _Host(),
+    );
+    await talk.start();
+    connection.say({
+      't': 'ready',
+      'usage': _usage,
+      'talk': '0b7f5f2e-6a43-4d2c-9a3e-6f0d2c1a9b11',
+      'n': 1,
+    });
+    talk.addListener(ai.set);
+    ai
+      ..talkShown = talk
+      ..set();
+    await tester.pumpAndSettle();
+    connection.drop();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Reconnecting'), findsOneWidget);
+    expect(find.text('0:01'), findsOneWidget);
+    expect(_end.hitTestable(), findsOneWidget);
+    retry.complete(FakeConnection());
+    await tester.pumpAndSettle();
+    expect(find.text('Reconnecting'), findsNothing);
+    await finish(tester, talk);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   for (final fromStrip in [true, false]) {
     testWidgets(
@@ -336,7 +668,10 @@ void main() {
       expect(talk.muted, isTrue);
       expect(connection.sent.last, {'t': 'mute', 'muted': true});
       expect(
-        find.descendant(of: _mute, matching: find.text('Muted')),
+        find.descendant(
+          of: AppPlatform.hasPointer ? _mute : _show,
+          matching: find.text('Muted'),
+        ),
         findsOneWidget,
       );
       await tester.tap(_mute);
