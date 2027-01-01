@@ -44,7 +44,6 @@ class LinuxTalkAudio implements TalkAudio {
   /// default once more onto this same stream.
   final _microphone = StreamController<Uint8List>();
   StreamSubscription<List<int>>? _frames;
-  bool _captureGone = false;
   bool _closed = false;
 
   /// The reopen after a capture ended. A frame from it clears this, so a
@@ -110,13 +109,7 @@ class LinuxTalkAudio implements TalkAudio {
     final previous = _capture;
     await _frames?.cancel();
     _capture = capture;
-    _captureGone = false;
     unawaited(ffmpegErrors(capture));
-    unawaited(
-      capture.exitCode.then((_) {
-        if (identical(_capture, capture)) _captureGone = true;
-      }),
-    );
     _frames = capture.stdout.listen(
       (chunk) {
         if (chunk.isEmpty || _microphone.isClosed) return;
