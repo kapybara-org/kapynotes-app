@@ -37,6 +37,11 @@ on:
       - 'release/**'
   pull_request:
   workflow_dispatch:
+    inputs:
+      windows_only:
+        description: Windows job only
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -140,10 +145,17 @@ jobs:
       - run: flutter test integration_test/edit_today_test.dart -d windows
         timeout-minutes: 10
 
-      # The Recording bar stays away while Kapy Notes is in front, and is back
-      # once another app is (KAP-1103).
-      - run: flutter test integration_test/meeting_control_windows_test.dart -d windows
-        timeout-minutes: 10
+      # Proof only, not part of the pull request: the same test twenty times,
+      # so a pass is not the one lucky focus (KAP-1132).
+      - name: Recording bar, twenty times
+        timeout-minutes: 25
+        run: |
+          $ErrorActionPreference = 'Stop'
+          1..20 | ForEach-Object {
+            Write-Host "Recording bar run $_ of 20"
+            flutter test integration_test/meeting_control_windows_test.dart -d windows
+            if ($LASTEXITCODE -ne 0) { throw "Recording bar run $_ failed" }
+          }
 
       # The release build opens a visible window on a monitor from every saved
       # state that once left only a taskbar button, on a 150% primary beside a
@@ -158,6 +170,7 @@ jobs:
         run: .\tool\ci\windows_startup.ps1 -Exe build\windows\x64\runner\Release\kapy_notes.exe
 
   macos:
+    if: github.event.inputs.windows_only != 'true'
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
@@ -222,6 +235,7 @@ jobs:
   # plugins accept, and its glibc (2.35) is the floor every package inherits:
   # build on a newer one and the app stops starting on 22.04 and Debian 12.
   linux:
+    if: github.event.inputs.windows_only != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -435,6 +449,7 @@ jobs:
   # 24.04 machine without libfuse2, which is what the static runtime is for.
   linux-smoke:
     needs: linux
+    if: github.event.inputs.windows_only != 'true' && needs.linux.result == 'success'
     strategy:
       fail-fast: false
       matrix:
