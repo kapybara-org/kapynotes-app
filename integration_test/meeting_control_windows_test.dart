@@ -5,6 +5,7 @@
 // through the app's lifecycle, which only a real window gets.
 //
 //   flutter test integration_test/meeting_control_windows_test.dart -d windows
+import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
 
@@ -64,18 +65,35 @@ class _Windows {
     return bar != 0 && _isVisible(bar) != 0;
   }
 
-  late final _mouse = _user32
+  late final _key = _user32
       .lookupFunction<
-        Void Function(Uint32, Uint32, Uint32, Uint32, UintPtr),
-        void Function(int, int, int, int, int)
-      >('mouse_event');
+        Void Function(Uint8, Uint8, Uint32, UintPtr),
+        void Function(int, int, int, int)
+      >('keybd_event');
 
-  void toFront(int window) => _toFront(window);
+  var _alt = false;
 
-  /// Soon after any input, Windows lets a background app come to the front
-  /// only if that input was its own. An event that moves and presses nothing
-  /// counts as one.
-  void allowToFront() => _mouse(0, 0, 0, 0, 0);
+  /// Windows lets a background app come forward only if the last input was
+  /// its own. Holding Alt is that input. An event that moves and presses
+  /// nothing is not, so the front never moves and the check reads whatever
+  /// window is left as Kapy Notes.
+  void holdAlt() {
+    if (_alt) return;
+    _key(0x12, 0x38, 0, 0);
+    _alt = true;
+  }
+
+  void releaseAlt() {
+    if (!_alt) return;
+    _key(0x12, 0x38, 2, 0);
+    _alt = false;
+  }
+
+  void toFront(int window) {
+    holdAlt();
+    _toFront(window);
+    releaseAlt();
+  }
 }
 
 void main() {
@@ -84,6 +102,7 @@ void main() {
   testWidgets('the Recording bar steps aside while Kapy Notes is in front, '
       'and is back once another app is', (tester) async {
     final windows = _Windows();
+    addTearDown(windows.releaseAlt);
     final audio = FakeMeetingAudio();
     final folders = Directory.systemTemp.createTempSync('windows-control');
     addTearDown(() => folders.deleteSync(recursive: true));
@@ -106,24 +125,33 @@ void main() {
       recorder.dispose();
     });
 
-    /// Pumps until [done], for at most 15 seconds.
-    Future<void> until(bool Function() done, String what) async {
-      for (var i = 0; i < 150 && !done(); i++) {
+    /// Pumps until [done], for at most 15 seconds. The last result is what
+    /// counts: calling [done] again in the assertion would move the front a
+    /// second time and fail a pass it had just seen.
+    Future<void> until(FutureOr<bool> Function() done, String what) async {
+      var ok = await done();
+      for (var i = 0; i < 150 && !ok; i++) {
         await tester.pump(const Duration(milliseconds: 100));
+        ok = await done();
       }
       // ignore: avoid_print
       print(
         'MEETING_CONTROL $what: shown ${panel.isShown}, '
         'window visible ${windows.barVisible}, '
-        'app ${tester.binding.lifecycleState}',
+        'app ${tester.binding.lifecycleState}, '
+        'front ${windows.front()}',
       );
-      expect(done(), isTrue, reason: what);
+      expect(ok, isTrue, reason: what);
     }
 
     /// Asks for the front the way the app does, as a person's click would.
     Future<void> kapyToFront() async {
-      windows.allowToFront();
-      await windowManager.focus();
+      windows.holdAlt();
+      try {
+        await windowManager.focus();
+      } finally {
+        windows.releaseAlt();
+      }
     }
 
     /// What was reached still holds two seconds later.
@@ -156,7 +184,10 @@ void main() {
     await windowManager.ensureInitialized();
 
     // The test binding forgets the app's lifecycle as a test starts, and
-    // Windows tells it again only when it changes: another app comes first.
+    // Windows tells it again only when the front changes. Coming back before
+    // that loss is told leaves the binding empty, and no later wait hears a
+    // resumed that was never sent. A window that is merely not the other app
+    // is not Kapy Notes.
     final other = await Process.start('powershell', [
       '-NoProfile',
       '-Command',
@@ -168,18 +199,20 @@ void main() {
     addTearDown(other.kill);
     await until(() => windows.named(_otherTitle) != 0, 'another app');
     final otherWindow = windows.named(_otherTitle);
-    windows.toFront(otherWindow);
-    await until(() => windows.front() == otherWindow, 'the other app first');
-    await kapyToFront();
+    await until(() async {
+      if (!await windowManager.isFocused()) await kapyToFront();
+      return await windowManager.isFocused();
+    }, 'Kapy Notes can come forward');
     await until(() {
-      final front = windows.front();
-      return front != 0 && front != otherWindow;
-    }, 'Kapy Notes first');
-    await until(
-      () => tester.binding.lifecycleState == AppLifecycleState.resumed,
-      'Kapy Notes in front',
-    );
-    final kapy = windows.front();
+      if (windows.front() != otherWindow) windows.toFront(otherWindow);
+      return windows.front() == otherWindow &&
+          tester.binding.lifecycleState == AppLifecycleState.inactive;
+    }, 'the other app is in front, and said');
+    await until(() async {
+      if (!await windowManager.isFocused()) await kapyToFront();
+      return await windowManager.isFocused() &&
+          tester.binding.lifecycleState == AppLifecycleState.resumed;
+    }, 'Kapy Notes in front');
 
     // The question is the bar's alone, so it shows over Kapy Notes too.
     audio.startCall(_call);
@@ -200,8 +233,10 @@ void main() {
     );
     await stays(false);
 
-    windows.toFront(otherWindow);
-    await until(() => windows.front() == otherWindow, 'the other app in front');
+    await until(() {
+      if (windows.front() != otherWindow) windows.toFront(otherWindow);
+      return windows.front() == otherWindow;
+    }, 'the other app in front');
     await until(
       () => panel.isShown && windows.barVisible,
       'the bar back over the other app',
@@ -211,8 +246,10 @@ void main() {
 
     other.kill();
     await other.exitCode;
-    await kapyToFront();
-    await until(() => windows.front() == kapy, 'Kapy Notes in front again');
+    await until(() async {
+      if (!await windowManager.isFocused()) await kapyToFront();
+      return await windowManager.isFocused();
+    }, 'Kapy Notes in front again');
     await until(
       () => !panel.isShown && !windows.barVisible,
       'the bar stepped aside again',
