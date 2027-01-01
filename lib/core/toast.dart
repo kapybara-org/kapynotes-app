@@ -156,9 +156,8 @@ class Toast {
   @visibleForTesting
   static bool debugAnimateLifetimeInTests = false;
 
-  /// How long a plain toast stays, the bar along its foot draining
-  /// meanwhile. Every toast's time waits while the pointer is on it or focus
-  /// is inside it, and its × closes it at once.
+  /// How long a plain toast stays. Every toast's time waits while the
+  /// pointer is on it or focus is inside it, and its × closes it at once.
   static const Duration plainLifetime = Duration(seconds: 3);
 
   /// How long a toast with an action stays, whatever the action: time
@@ -586,10 +585,16 @@ class _ToastBodyState extends State<_ToastBody> with TickerProviderStateMixin {
     final radius = BorderRadius.circular(
       desktop ? AppRadii.pill : AppRadii.surface,
     );
-    final surfaceColor = Color.alphaBlend(
-      palette.textPrimary.withValues(alpha: dark ? 0.055 : 0.035),
-      palette.surfaceBackground,
-    );
+    final surfaceColor = dark
+        ? palette.controlBackground
+        : Color.lerp(
+            palette.surfaceBackground,
+            palette.controlBackground,
+            0.45,
+          )!;
+    final fillColor = dark
+        ? Color.lerp(surfaceColor, palette.surfaceBackground, 0.75)!
+        : palette.controlBackground;
 
     final media = MediaQuery.of(context);
     final place = Toast._place(media);
@@ -748,6 +753,41 @@ class _ToastBodyState extends State<_ToastBody> with TickerProviderStateMixin {
       );
     }
 
+    Widget surface(Widget child, {double? elapsed}) => Container(
+      key: const ValueKey('toast-surface'),
+      padding: desktop
+          ? const EdgeInsets.fromLTRB(10, 8, 8, 8)
+          : const EdgeInsets.fromLTRB(16, 4, 4, 4),
+      decoration: BoxDecoration(
+        color: elapsed == null ? surfaceColor : null,
+        gradient: elapsed == null
+            ? null
+            : LinearGradient(
+                begin: AlignmentDirectional.centerStart,
+                end: AlignmentDirectional.centerEnd,
+                colors: [fillColor, fillColor, surfaceColor, surfaceColor],
+                stops: [0, elapsed, elapsed, 1],
+              ),
+        borderRadius: radius,
+        border: Border.all(
+          color: desktop
+              ? palette.controlBorder.withValues(alpha: dark ? 0.95 : 0.72)
+              : palette.edge,
+          width: 0.75,
+        ),
+      ),
+      child: child,
+    );
+    final lifetime = _lifetimeController;
+    final card = lifetime == null || _stays || media.disableAnimations
+        ? surface(content)
+        : AnimatedBuilder(
+            key: const ValueKey('toast-countdown'),
+            animation: lifetime,
+            builder: (_, child) => surface(child!, elapsed: lifetime.value),
+            child: content,
+          );
+
     // The card takes every tap on it, so none lands on what is under it,
     // and it keeps clear of what can be tapped instead.
     return Positioned(
@@ -806,42 +846,7 @@ class _ToastBodyState extends State<_ToastBody> with TickerProviderStateMixin {
                           // the next line added here from arriving underlined.
                           child: DefaultTextStyle(
                             style: FloatingSurface.textStyle(context),
-                            child: Stack(
-                              fit: StackFit.passthrough,
-                              children: [
-                                Container(
-                                  key: const ValueKey('toast-surface'),
-                                  padding: desktop
-                                      ? const EdgeInsets.fromLTRB(10, 8, 8, 8)
-                                      : const EdgeInsets.fromLTRB(16, 4, 4, 4),
-                                  decoration: BoxDecoration(
-                                    color: surfaceColor,
-                                    borderRadius: radius,
-                                    border: Border.all(
-                                      color: desktop
-                                          ? palette.controlBorder.withValues(
-                                              alpha: dark ? 0.95 : 0.72,
-                                            )
-                                          : palette.edge,
-                                      width: 0.75,
-                                    ),
-                                  ),
-                                  child: content,
-                                ),
-                                if (_lifetimeController case final lifetime?
-                                    when !_stays &&
-                                        !MediaQuery.disableAnimationsOf(
-                                          context,
-                                        ))
-                                  _Countdown(
-                                    lifetime: lifetime,
-                                    radius: radius,
-                                    color: palette.textTertiary.withValues(
-                                      alpha: dark ? 0.55 : 0.45,
-                                    ),
-                                  ),
-                              ],
-                            ),
+                            child: card,
                           ),
                         ),
                       ),
@@ -915,55 +920,6 @@ class _ToastPlaceState extends State<ToastPlace> {
       child: Center(child: widget.child),
     );
   }
-}
-
-/// The thin bar along a toast's foot that shows the time left, draining
-/// toward the ×. A toast leaves it out while the person has motion turned
-/// down, as one that stays for a screen reader has no time to show.
-class _Countdown extends StatelessWidget {
-  const _Countdown({
-    required this.lifetime,
-    required this.radius,
-    required this.color,
-  });
-
-  final Animation<double> lifetime;
-  final BorderRadius radius;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => Positioned.fill(
-    // Inside the card's hairline.
-    left: 0.75,
-    top: 0.75,
-    right: 0.75,
-    bottom: 0.75,
-    child: IgnorePointer(
-      child: ExcludeSemantics(
-        child: ClipRRect(
-          borderRadius: radius,
-          child: Align(
-            alignment: Alignment.bottomCenter,
-            child: SizedBox(
-              height: 2,
-              child: AnimatedBuilder(
-                animation: lifetime,
-                builder: (context, _) => Align(
-                  alignment: AlignmentDirectional.centerEnd,
-                  child: FractionallySizedBox(
-                    key: const ValueKey('toast-countdown'),
-                    widthFactor: 1 - lifetime.value,
-                    heightFactor: 1,
-                    child: ColoredBox(color: color),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
 }
 
 class _InRoom extends SingleChildLayoutDelegate {
