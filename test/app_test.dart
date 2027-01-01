@@ -134,6 +134,7 @@ import 'kapy_icon_finder.dart';
 import 'images/fake_camera.dart';
 import 'note_editor_test.dart' show sendShortcut;
 import 'quick_capture_test.dart' show stubLaunchIntent;
+import 'support/ask_bar.dart' show openPageFilters;
 import 'support/back_forward.dart';
 import 'support/clock.dart';
 import 'support/confirm_buttons.dart';
@@ -499,42 +500,20 @@ Future<void> pickPageAction(WidgetTester tester, String value) async {
   await tester.pumpAndSettle();
 }
 
-/// Opens a phone's filter row, which starts put away until View in the ask
-/// bar's box asks for it (KAP-1000). A wide layout has no bar: its row is
-/// always there.
 Future<void> openPhoneFilters(WidgetTester tester) async {
-  if (find.byKey(const ValueKey('phone-filter-row')).evaluate().isNotEmpty) {
-    return;
+  if (find.byKey(const ValueKey('phone-filter-row')).evaluate().isEmpty &&
+      find.byKey(const ValueKey('notes-view')).evaluate().isEmpty) {
+    await openPageFilters(tester);
   }
-  // The regular layout keeps its search well, with the filter button beside
-  // it.
-  final button = find.byKey(const ValueKey('phone-filters'));
-  if (button.evaluate().isNotEmpty) {
-    await tester.tap(button);
-    await tester.pumpAndSettle();
-    return;
-  }
-  final bar = find.byKey(const ValueKey('kapy-ask-bar'));
-  if (bar.evaluate().isEmpty) return;
-  await tester.tap(bar);
-  await tester.pumpAndSettle();
-  await tester.tap(find.byKey(const ValueKey('kapy-ask-view')));
-  await tester.pumpAndSettle();
 }
 
-/// Puts a phone's filter row away again, through the ask box's View.
 Future<void> putPhoneFiltersAway(WidgetTester tester) async {
-  if (find.byKey(const ValueKey('phone-filter-row')).evaluate().isEmpty) {
-    return;
+  if (find.byKey(const ValueKey('phone-filter-row')).evaluate().isNotEmpty) {
+    await openPageFilters(tester);
   }
-  await tester.tap(find.byKey(const ValueKey('kapy-ask-bar')));
-  await tester.pumpAndSettle();
-  await tester.tap(find.byKey(const ValueKey('kapy-ask-view')));
-  await tester.pumpAndSettle();
 }
 
-/// The Filtered chip a phone's Notes shows under its title while a filter
-/// narrows the list and the row is put away (KAP-1000).
+/// The selected pill under the title while a filter narrows the list.
 Finder get phoneFilteredChip => find.byKey(const ValueKey('notes-filter-chip'));
 
 /// Chooses [show] in the View menu beside the rail, or a phone's filter.
@@ -3130,14 +3109,9 @@ void main() {
       final popover = find.byKey(const ValueKey('notes-filter-popover'));
       expect(popover, findsOneWidget);
       expect(tester.getSize(popover).width, 262);
-      // Titled as the ask box's View that opens it (KAP-1000).
-      expect(
-        find.descendant(of: popover, matching: find.text('View')),
-        findsOneWidget,
-      );
       expect(
         find.descendant(of: popover, matching: find.text('Filter')),
-        findsNothing,
+        findsOneWidget,
       );
       expect(find.byKey(const ValueKey('notes-filter-menu')), findsNothing);
       expect(find.text('Show'), findsOneWidget);
@@ -13942,8 +13916,52 @@ void main() {
     expect(find.text('Hidden Notes is empty'), findsNothing);
   });
 
+  testWidgets('pull filters never reveals locked notes or their tags', (
+    tester,
+  ) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    await notes.load();
+    notes.create(body: 'Plans');
+    final private = notes.create(body: 'Private note');
+    final tags = TagStore(store);
+    final secret = tags.create('Secret')!;
+    tags.addTag(private.id, secret.id);
+    notes.hide(private.id);
+    final gate = _HiddenGate(allowUnlock: false);
+    await pumpApp(
+      tester,
+      size: const Size(390, 844),
+      tags: tags,
+      hiddenNotesGate: gate,
+    );
+    await showNotesList(tester);
+    await tester.drag(
+      find.widgetWithText(NoteRow, 'Plans'),
+      const Offset(0, 140),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('phone-filter-row')), findsOneWidget);
+    expect(find.byKey(ValueKey('phone-tag-${secret.id}')), findsNothing);
+    expect(gate.unlockCalls, 0);
+    await showInFilter(tester, NotesShow.hidden);
+    expect(gate.unlockCalls, 1);
+    expect(find.text('Private note'), findsNothing);
+    gate.allowUnlock = true;
+    await showInFilter(tester, NotesShow.hidden);
+    expect(gate.unlockCalls, 2);
+    expect(find.widgetWithText(NoteRow, 'Private note'), findsOneWidget);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pumpAndSettle();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(find.text('Private note'), findsNothing);
+    expect(find.byKey(ValueKey('phone-tag-${secret.id}')), findsNothing);
+  });
+
   testWidgets('a phone reaches Hidden and Archive from the filter, with no '
-      'footer button or pull-down for them', (tester) async {
+      'footer button for them', (tester) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     await notes.load();
@@ -13973,6 +13991,7 @@ void main() {
     expect(find.byKey(const ValueKey('phone-account')), findsNothing);
     expect(find.byKey(const ValueKey('home-title-notes')), findsNothing);
 
+    await openPhoneFilters(tester);
     await tester.tap(find.byKey(const ValueKey('sidebar-notes-filter')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('notes-filter-archive')));
@@ -13986,17 +14005,9 @@ void main() {
     expect(find.byKey(const ValueKey('home-title-notes')), findsNothing);
   });
 
-  /// View in the ask bar's box, which shows a phone's filter row or puts it
-  /// away (KAP-1000).
-  Future<void> tapView(WidgetTester tester) async {
-    await tester.tap(find.byKey(const ValueKey('kapy-ask-bar')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('kapy-ask-view')));
-    await tester.pumpAndSettle();
-  }
-
-  testWidgets("a phone keeps its filter row out of the way until the ask "
-      "box's View asks for it, and the list takes the room", (tester) async {
+  testWidgets('pulling down shows the filters and the list takes the room', (
+    tester,
+  ) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     await notes.load();
@@ -14011,7 +14022,11 @@ void main() {
         .getRect(find.widgetWithText(NoteRow, 'A quiet list'))
         .top;
 
-    await tapView(tester);
+    await tester.drag(
+      find.widgetWithText(NoteRow, 'A quiet list'),
+      const Offset(0, 100),
+    );
+    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('kapy-ask-box')), findsNothing);
     expect(row, findsOneWidget);
     expect(find.byKey(const ValueKey('sidebar-notes-filter')), findsOneWidget);
@@ -14021,12 +14036,342 @@ void main() {
       reason: 'the row moved the list down',
     );
 
-    await tapView(tester);
+    await putPhoneFiltersAway(tester);
     expect(row, findsNothing);
   });
 
+  for (final count in [2, 2000]) {
+    testWidgets(
+      'pull filters with $count notes: track, settle and scroll away',
+      (tester) async {
+        AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        store.data['notes.v1'] = [
+          for (var i = 0; i < count; i++)
+            {
+              'id': 'note-$i',
+              'body': 'Note $i',
+              'createdAt': 1000 + i,
+              'updatedAt': 1000 + i,
+            },
+        ];
+        await pumpApp(tester, size: const Size(390, 844));
+        await showNotesList(tester);
+        final first = find.byType(NoteRow).first;
+        final list = Scrollable.of(tester.element(first)).position;
+        final row = find.byKey(const ValueKey('phone-filter-row'));
+        final top = tester.getTopLeft(first).dy;
+        expect(row, findsNothing);
+        final start = tester.getCenter(first);
+        Future<TestGesture> drag(double dy) async {
+          final gesture = await tester.startGesture(start);
+          await gesture.moveBy(Offset(0, dy.sign * 24));
+          await tester.pump();
+          await gesture.moveBy(Offset(0, dy.sign * 5));
+          await gesture.moveBy(Offset(0, dy));
+          await tester.pump();
+          return gesture;
+        }
+
+        final short = await drag(14);
+        final part = tester.getTopLeft(first).dy - top;
+        expect(part, inInclusiveRange(5, 20));
+        await short.up();
+        await tester.pumpAndSettle();
+        expect(row, findsNothing);
+        expect(tester.getTopLeft(first).dy, top);
+
+        final pull = await drag(34);
+        expect(tester.getTopLeft(first).dy - top, inInclusiveRange(25, 40));
+        await pull.up();
+        await tester.pumpAndSettle();
+        final height = tester.getSize(row).height;
+        expect(tester.getTopLeft(first).dy, closeTo(top + height, 0.1));
+        expect(tester.testTextInput.isVisible, isFalse);
+        expect(
+          find.byKey(const ValueKey('notes-filter-popover')),
+          findsNothing,
+        );
+        expect(find.byKey(const ValueKey('kapy-ask-box')), findsNothing);
+
+        final up = await drag(-18);
+        expect(tester.getTopLeft(first).dy - top, inInclusiveRange(20, 38));
+        expect(list.pixels, 0);
+        await up.moveBy(const Offset(0, -110));
+        await tester.pump();
+        expect(row, findsNothing);
+        if (count > 2) expect(list.pixels, greaterThan(65));
+        await up.up();
+        await tester.pumpAndSettle();
+        if (count > 2) {
+          final back = await drag(190);
+          await back.up();
+          await tester.pumpAndSettle();
+          expect(list.pixels, 0);
+          expect(
+            row,
+            findsNothing,
+            reason: 'returning to the top is not a pull',
+          );
+        }
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.iOS,
+        TargetPlatform.android,
+      }),
+    );
+  }
+
+  testWidgets('empty Notes can pull or use the title without motion', (
+    tester,
+  ) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await pumpApp(
+      tester,
+      size: const Size(390, 844),
+      textScaler: const TextScaler.linear(2),
+    );
+    await showNotesList(tester);
+    final title = find.byKey(const ValueKey('phone-filter-title'));
+    final row = find.byKey(const ValueKey('phone-filter-row'));
+    final node = tester.getSemantics(title);
+    expect(
+      node,
+      isSemantics(isButton: true, hasTapAction: true, hint: 'Show filters'),
+    );
+    node.owner!.performAction(node.id, SemanticsAction.tap);
+    await tester.pump();
+    expect(row, findsOneWidget);
+    expect(tester.getSize(title).height, greaterThanOrEqualTo(44));
+    await tester.dragFrom(const Offset(170, 440), const Offset(0, -120));
+    await tester.pumpAndSettle();
+    expect(row, findsNothing);
+    await tester.dragFrom(const Offset(170, 440), const Offset(0, 120));
+    await tester.pumpAndSettle();
+    expect(row, findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('sidebar-notes-filter')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('notes-filter-popover')), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.drag(row, const Offset(0, -120));
+    await tester.pumpAndSettle();
+    expect(row, findsNothing);
+  });
+
+  testWidgets('pull filters at large text: combine tags and clear in one tap', (
+    tester,
+  ) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    await notes.load();
+    final note = notes.create(body: 'Both tags');
+    final tags = TagStore(store);
+    final ids = [
+      for (final name in ['Work', 'Travel']) tags.create(name)!.id,
+    ];
+    for (final id in ids) {
+      tags.addTag(note.id, id);
+    }
+    await pumpApp(
+      tester,
+      size: const Size(320, 720),
+      tags: tags,
+      textScaler: const TextScaler.linear(2),
+    );
+    await showNotesList(tester);
+    await tester.drag(find.byType(NoteRow).first, const Offset(0, 160));
+    await tester.pumpAndSettle();
+    Future<void> press(String key) async {
+      final target = find.byKey(ValueKey(key));
+      await tester.ensureVisible(target);
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await press('sidebar-notes-filter');
+    await press('notes-filter-tags');
+    for (final id in ids) {
+      await press('tag-filter-$id');
+    }
+    await press('tag-filter-all');
+    await press('notes-filter-back');
+    await press('notes-filter-done');
+    expect(find.byType(NoteRow), findsOneWidget);
+    expect(find.text('+1'), findsOneWidget);
+    expect(find.text('Work'), findsOneWidget);
+    expect(find.textContaining('Filtered:'), findsNothing);
+    final name = find.byKey(const ValueKey('notes-filter-chip-open'));
+    final before = tester.getRect(phoneFilteredChip);
+    await putPhoneFiltersAway(tester);
+    expect(tester.getRect(phoneFilteredChip), before);
+    expect(tester.getSize(name).shortestSide, greaterThanOrEqualTo(44));
+    expect(tester.getSemantics(name).label, contains('Travel'));
+    expect(tester.getSemantics(name).label, contains('Work'));
+    final clear = find.byKey(const ValueKey('notes-filter-chip-clear'));
+    expect(tester.getSize(clear).shortestSide, greaterThanOrEqualTo(44));
+    expect(
+      tester.getSemantics(clear),
+      isSemantics(
+        isButton: true,
+        label: 'Clear all filters',
+        hasTapAction: true,
+      ),
+    );
+    await tester.tap(clear);
+    await tester.pumpAndSettle();
+    expect(phoneFilteredChip, findsNothing);
+  });
+
+  testWidgets(
+    'a long tag picked beyond the edge stays visible on a narrow phone',
+    (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await notes.load();
+      final note = notes.create(body: 'Plan');
+      final tags = TagStore(store);
+      const longName = 'A long journey across the ocean';
+      final choices = [
+        for (final name in ['Travel', 'Work', 'House', 'Design', longName])
+          tags.create(name)!,
+      ];
+      for (final tag in choices) {
+        tags.addTag(note.id, tag.id);
+      }
+      await pumpApp(
+        tester,
+        size: const Size(320, 720),
+        tags: tags,
+        textScaler: const TextScaler.linear(2),
+      );
+      await showNotesList(tester);
+      await openPhoneFilters(tester);
+      final tag = find.byKey(ValueKey('phone-tag-${choices.last.id}'));
+      expect(tester.getRect(tag).left, greaterThan(320));
+      await tester.ensureVisible(tag);
+      await tester.pumpAndSettle();
+      await tester.tap(tag);
+      await tester.pumpAndSettle();
+      final clear = find.byKey(const ValueKey('notes-filter-chip-clear'));
+      expect(find.text(longName), findsOneWidget);
+      expect(tester.getRect(phoneFilteredChip).left, 20);
+      expect(tester.getRect(clear).right, lessThan(320));
+      expect(tester.getSemantics(clear).label, 'Clear $longName');
+      await putPhoneFiltersAway(tester);
+      await tester.tap(tag);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('phone-filter-row')), findsOneWidget);
+      expect(find.text(longName), findsOneWidget);
+      await tester.tap(clear);
+      await tester.pumpAndSettle();
+      expect(phoneFilteredChip, findsNothing);
+    },
+  );
+
+  testWidgets('one selected pill combines No tag and media and clears all', (
+    tester,
+  ) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    await notes.load();
+    final note = notes.create(body: 'Work meeting');
+    notes.create(body: 'Phone call');
+    final tags = TagStore(store);
+    tags.addTag(note.id, tags.create('Work')!.id);
+    await pumpApp(tester, size: const Size(390, 844), tags: tags);
+    await showNotesList(tester);
+    await openPhoneFilters(tester);
+    Future<void> press(String key) async {
+      await tester.tap(find.byKey(ValueKey(key)));
+      await tester.pumpAndSettle();
+    }
+
+    await press('sidebar-notes-filter');
+    await press('media-filter-Video');
+    await press('notes-filter-tags');
+    await press('tag-filter-none');
+    await press('notes-filter-done');
+    final name = find.byKey(const ValueKey('notes-filter-chip-open'));
+    expect(tester.getSemantics(name).label, 'No tag, Voice, Image');
+    expect(find.text('No tag'), findsOneWidget);
+    expect(find.text('+2'), findsOneWidget);
+    await putPhoneFiltersAway(tester);
+    expect(find.text('No tag'), findsOneWidget);
+    expect(find.text('+2'), findsOneWidget);
+    await press('notes-filter-chip-clear');
+    expect(phoneFilteredChip, findsNothing);
+    expect(find.byType(NoteRow), findsNWidgets(2));
+  });
+
+  for (final size in [const Size(680, 840), const Size(1100, 800)]) {
+    testWidgets('pull filters in the touch list at $size', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await notes.load();
+      final note = notes.create(body: 'Spring trip');
+      final tags = TagStore(store);
+      final tag = tags.create('Travel')!;
+      tags.addTag(note.id, tag.id);
+      final folders = FolderStore(store);
+      await folders.load();
+      await pumpApp(tester, size: size, tags: tags, folders: folders);
+      final row = find.byKey(const ValueKey('phone-filter-row'));
+      final trip = find.widgetWithText(NoteRow, 'Spring trip');
+      expect(row, findsNothing);
+      await tester.drag(trip, const Offset(0, 120));
+      await tester.pumpAndSettle();
+      expect(row, findsOneWidget);
+      await tester.tap(find.byKey(ValueKey('phone-tag-${tag.id}')));
+      await tester.pumpAndSettle();
+      final selected = tester.getRect(phoneFilteredChip);
+      expect(
+        find.descendant(of: phoneFilteredChip, matching: find.text('Travel')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: row, matching: find.text('Travel')),
+        findsNothing,
+      );
+      expect(selected.center.dy, tester.getRect(row).center.dy);
+      await tester.drag(trip, const Offset(0, -120));
+      await tester.pumpAndSettle();
+      expect(row, findsNothing);
+      expect(phoneFilteredChip, findsOneWidget);
+      expect(tester.getRect(phoneFilteredChip), selected);
+      await tester.tap(find.byKey(const ValueKey('notes-filter-chip-open')));
+      await tester.pumpAndSettle();
+      expect(row, findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('notes-filter-chip-clear')));
+      await tester.pumpAndSettle();
+      expect(phoneFilteredChip, findsNothing);
+      if (size.shortestSide < 720) {
+        await putPhoneFiltersAway(tester);
+        expect(row, findsNothing);
+      } else {
+        final work = folders.create('Work')!;
+        folders.file([note.id], work.id);
+        prefs.foldersShown = true;
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ValueKey('notebook-row-${work.id}')));
+        await tester.pumpAndSettle();
+        await tester.drag(
+          find.byKey(const ValueKey('notebook-page')),
+          const Offset(0, 120),
+        );
+        await tester.pumpAndSettle();
+        expect(row, findsOneWidget);
+      }
+    });
+  }
+
   testWidgets('a phone keeps its filter row open while a filter narrows the '
-      'list, and with the row put away a Filtered chip says so, opens the '
+      'list, and with the row put away the selected tag opens the '
       'row again and clears the filter', (tester) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -14043,22 +14388,61 @@ void main() {
     final chip = find.byKey(const ValueKey('notes-filter-chip'));
     expect(chip, findsNothing);
 
-    await tester.tap(find.byKey(ValueKey('phone-tag-${travel.id}')));
+    final tag = find.byKey(ValueKey('phone-tag-${travel.id}'));
+    final tripRow = find.widgetWithText(NoteRow, 'Trip to Kochi');
+    final before = tester.getBottomLeft(rowShown).dy;
+    await tester.tap(tag);
     await tester.pumpAndSettle();
     expect(rowShown, findsOneWidget, reason: 'the row stays while it narrows');
-    expect(chip, findsNothing, reason: 'the open row says it itself');
+    expect(find.text('Trip'), findsOneWidget);
+    expect(find.textContaining('Filtered:'), findsNothing);
+    expect(tester.getBottomLeft(rowShown).dy, before);
+    expect(tester.getRect(chip).center.dy, tester.getRect(rowShown).center.dy);
+    final openRect = tester.getRect(chip);
+    final filteredTop = tester.getTopLeft(tripRow).dy;
+    expect(
+      chip,
+      findsOneWidget,
+      reason: 'clear stays available with the row open',
+    );
 
-    await tapView(tester);
+    await tester.drag(
+      find.widgetWithText(NoteRow, 'Trip to Kochi'),
+      const Offset(0, -160),
+    );
+    await tester.pumpAndSettle();
     expect(rowShown, findsNothing);
     expect(chip, findsOneWidget);
+    expect(tester.getRect(chip), openRect);
+    expect(tester.getTopLeft(tripRow).dy, filteredTop);
+    expect(find.text('Trip'), findsOneWidget);
+    final name = find.byKey(const ValueKey('notes-filter-chip-open'));
+    expect(tester.getSize(name).shortestSide, greaterThanOrEqualTo(44));
+    expect(
+      tester.getSemantics(name),
+      isSemantics(
+        isSelected: true,
+        isButton: true,
+        label: 'Trip',
+        hint: 'Show filters',
+        hasTapAction: true,
+      ),
+    );
     expect(find.widgetWithText(NoteRow, 'Groceries'), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('notes-filter-chip-open')));
     await tester.pumpAndSettle();
     expect(rowShown, findsOneWidget);
-    expect(chip, findsNothing);
+    expect(chip, findsOneWidget);
 
-    await tapView(tester);
+    await tester.tap(find.byKey(const ValueKey('notes-filter-chip-clear')));
+    await tester.pumpAndSettle();
+    expect(chip, findsNothing);
+    expect(rowShown, findsOneWidget);
+    expect(find.widgetWithText(NoteRow, 'Groceries'), findsOneWidget);
+    await tester.tap(find.byKey(ValueKey('phone-tag-${travel.id}')));
+    await tester.pumpAndSettle();
+    await putPhoneFiltersAway(tester);
     await tester.tap(find.byKey(const ValueKey('notes-filter-chip-clear')));
     await tester.pumpAndSettle();
     expect(chip, findsNothing);
@@ -15571,13 +15955,13 @@ void main() {
         tester.testTextInput.log.clear();
 
         Future<void> choose(String show) async {
+          await openPhoneFilters(tester);
           await tester.tap(find.byKey(const ValueKey('sidebar-notes-filter')));
           await tester.pumpAndSettle();
           await tester.tap(find.byKey(ValueKey('notes-filter-$show')));
           await tester.pumpAndSettle();
         }
 
-        // The ask bar's box, which View is in, takes the keyboard itself.
         await openPhoneFilters(tester);
         expect(tester.testTextInput.isVisible, isFalse);
         tester.testTextInput.log.clear();
@@ -16433,7 +16817,7 @@ void main() {
         expect(scroller, findsNothing);
         expect(find.widgetWithText(NoteRow, 'Groceries'), findsNothing);
         expect(find.byKey(const ValueKey('pinned-page')), findsOneWidget);
-        // One search, the ask bar at its foot, whose View opens the filters.
+        // One search, the ask bar at its foot.
         expect(find.byKey(const ValueKey('sidebar-search-box')), findsNothing);
         expect(find.byKey(const ValueKey('kapy-ask-bar')), findsOneWidget);
         expect(
@@ -17137,8 +17521,8 @@ void main() {
         expect(notesTitle, findsOneWidget);
       }
 
-      testWidgets('Notes keeps its filter through Tasks and the sidebar, and a '
-          'tap on its title changes nothing', (tester) async {
+      testWidgets('Notes keeps its filter through Tasks, the sidebar and a '
+          'tap on its title', (tester) async {
         final tags = TagStore(store);
         await pumpHome(tester, tags: tags);
         await filterByTag(tester, tags);
@@ -17566,7 +17950,9 @@ void main() {
               // Filter in the ask bar's box opens it (KAP-1000).
               await tester.tap(find.byKey(const ValueKey('kapy-ask-bar')));
               await tester.pumpAndSettle();
-              await tester.tap(find.byKey(const ValueKey('kapy-ask-view')));
+              await tester.tap(
+                find.byKey(const ValueKey('kapy-ask-task-filter')),
+              );
             } else {
               await tester.tap(find.byKey(ValueKey(opener)));
             }
@@ -19683,8 +20069,9 @@ void main() {
       expect(find.byType(NoteEditor), findsOneWidget);
     });
 
-    testWidgets('the ask bar opens the ask box, and a pull down opens nothing '
-        '(KAP-1049)', (tester) async {
+    testWidgets('the ask bar opens the ask box, a pull only shows filters', (
+      tester,
+    ) async {
       notes.create(body: 'Groceries');
       await pumpApp(tester, size: const Size(393, 852));
       await showNotesList(tester);
@@ -19704,6 +20091,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(box, findsNothing);
+      expect(find.byKey(const ValueKey('phone-filter-row')), findsOneWidget);
     });
 
     testWidgets('Drawings is rows under Recent, each led by its thumbnail', (
@@ -22203,6 +22591,22 @@ void main() {
       );
       await tester.pump();
       return gesture;
+    }
+
+    for (final level in ['Pinned', 'a folder', 'Archive']) {
+      testWidgets('pull filters on $level', (tester) async {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+        await open(tester, level);
+        final row = find.byKey(const ValueKey('phone-filter-row'));
+        final note = find.widgetWithText(NoteRow, rows[level]!);
+        expect(row, findsNothing);
+        await tester.drag(note, const Offset(0, 120));
+        await tester.pumpAndSettle();
+        expect(row, findsOneWidget);
+        await tester.drag(note, const Offset(0, -120));
+        await tester.pumpAndSettle();
+        expect(row, findsNothing);
+      });
     }
 
     testWidgets("Android's Back on Pinned lets the picks go first, then "

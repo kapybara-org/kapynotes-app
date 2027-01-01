@@ -59,7 +59,7 @@ Future<Future<KapyAskOutcome?>> _open(
   WidgetTester tester, {
   KapyAi? ai,
   List<KapyPageSuggestion> suggestions = _suggestions,
-  String? viewLabel = 'View',
+  bool taskFilter = false,
   KapyNamedNote? note,
   KapyAskPeriod? period,
   String words = '',
@@ -109,7 +109,7 @@ Future<Future<KapyAskOutcome?>> _open(
     host,
     kapyAi: ai,
     suggestions: suggestions,
-    viewLabel: viewLabel,
+    taskFilter: taskFilter,
     dictation: dictation,
     note: note,
     period: period,
@@ -308,12 +308,10 @@ void main() {
   });
 
   group('the box before typing', () {
-    testWidgets('offers Chats, View and the page’s suggestions', (
-      tester,
-    ) async {
+    testWidgets('offers Chats and the page’s suggestions', (tester) async {
       await _open(tester, ai: _ai());
       expect(find.byKey(const ValueKey('kapy-ask-chats')), findsOneWidget);
-      expect(find.byKey(const ValueKey('kapy-ask-view')), findsOneWidget);
+      expect(find.byKey(const ValueKey('kapy-ask-task-filter')), findsNothing);
       for (final suggestion in _suggestions) {
         expect(find.text(suggestion.text), findsOneWidget);
       }
@@ -351,7 +349,7 @@ void main() {
       expect((asked.pick, asked.onScreen), ('arjun', null));
     });
 
-    testWidgets('Chats and View close the box, and the keyboard, first', (
+    testWidgets('Chats and Filter close the box, and the keyboard, first', (
       tester,
     ) async {
       var outcome = await _open(tester, ai: _ai());
@@ -360,8 +358,8 @@ void main() {
       expect(await outcome, isA<KapyAskChats>());
       expect(tester.testTextInput.isVisible, isFalse);
 
-      outcome = await _open(tester, ai: _ai());
-      await tester.tap(find.byKey(const ValueKey('kapy-ask-view')));
+      outcome = await _open(tester, ai: _ai(), taskFilter: true);
+      await tester.tap(find.byKey(const ValueKey('kapy-ask-task-filter')));
       await tester.pump();
       // Closing: the field has let the keyboard go before anything opens.
       expect(
@@ -369,12 +367,12 @@ void main() {
         isNot(isA<EditableText>()),
       );
       await tester.pumpAndSettle();
-      expect(await outcome, isA<KapyAskView>());
+      expect(await outcome, isA<KapyAskTaskFilter>());
     });
 
-    testWidgets('a page with no filters has no View', (tester) async {
-      await _open(tester, ai: _ai(), viewLabel: null);
-      expect(find.byKey(const ValueKey('kapy-ask-view')), findsNothing);
+    testWidgets('Tasks alone offers Filter', (tester) async {
+      await _open(tester, ai: _ai(), taskFilter: true);
+      expect(find.text('Filter'), findsOneWidget);
     });
 
     testWidgets('a tap on the page behind puts it away with nothing', (
@@ -491,7 +489,7 @@ void main() {
       expect(find.byKey(const ValueKey('kapy-ask-chats')), findsNothing);
       expect(find.byKey(const ValueKey('kapy-ai-model-button')), findsNothing);
       expect(find.byKey(const ValueKey('kapy-ai-attach')), findsNothing);
-      expect(find.byKey(const ValueKey('kapy-ask-view')), findsOneWidget);
+      expect(find.byKey(const ValueKey('kapy-ask-task-filter')), findsNothing);
     });
 
     testWidgets('return opens the first match, and nothing is asked', (
@@ -879,8 +877,8 @@ void main() {
   // which must be the whole target, not the words or the chip drawn in it.
   testWidgets("each button's node is the whole 44 pt target", (tester) async {
     final semantics = tester.ensureSemantics();
-    await _open(tester, ai: _ai());
-    for (final label in ['Chats', 'View']) {
+    await _open(tester, ai: _ai(), taskFilter: true);
+    for (final label in ['Chats', 'Filter']) {
       final size = tester.getSemantics(find.bySemanticsLabel(label)).rect.size;
       expect(size.height, greaterThanOrEqualTo(44), reason: label);
     }
@@ -997,23 +995,35 @@ void main() {
       expect(asides.width, 0);
     });
   });
-  testWidgets('at 320 wide and 3× text, Chats and View wrap rather than '
+  testWidgets('at 320 wide and 3× text, Chats and Filter wrap rather than '
       'run over the box', (tester) async {
-    await _open(tester, ai: _ai(), textScale: 3, size: const Size(320, 852));
+    await _open(
+      tester,
+      ai: _ai(),
+      taskFilter: true,
+      textScale: 3,
+      size: const Size(320, 852),
+    );
     expect(tester.takeException(), isNull);
     final chats = tester.getRect(find.byKey(const ValueKey('kapy-ask-chats')));
-    final view = tester.getRect(find.byKey(const ValueKey('kapy-ask-view')));
-    expect(view.top, greaterThanOrEqualTo(chats.bottom));
+    final filter = tester.getRect(
+      find.byKey(const ValueKey('kapy-ask-task-filter')),
+    );
+    expect(filter.top, greaterThanOrEqualTo(chats.bottom));
     expect(chats.left, greaterThanOrEqualTo(12));
-    expect(view.right, lessThanOrEqualTo(320 - 12));
+    expect(filter.right, lessThanOrEqualTo(320 - 12));
   });
 
-  testWidgets('at the usual size, Chats and View share a line', (tester) async {
-    await _open(tester, ai: _ai());
+  testWidgets('at the usual size, Chats and Filter share a line', (
+    tester,
+  ) async {
+    await _open(tester, ai: _ai(), taskFilter: true);
     final chats = tester.getRect(find.byKey(const ValueKey('kapy-ask-chats')));
-    final view = tester.getRect(find.byKey(const ValueKey('kapy-ask-view')));
-    expect(view.top, chats.top);
-    expect(view.left, chats.right + 8);
+    final filter = tester.getRect(
+      find.byKey(const ValueKey('kapy-ask-task-filter')),
+    );
+    expect(filter.top, chats.top);
+    expect(filter.left, chats.right + 8);
   });
 
   // KAP-1010: the model's name is the one thing in the box's last row that

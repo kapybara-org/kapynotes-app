@@ -599,10 +599,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// list's other filters do.
   bool _pinnedOnly = false;
 
-  /// Whether a phone's filter row is showing. It starts put away, so the list
-  /// keeps the room, and the button beside the search brings it back.
-  bool _phoneFiltersOpen = false;
-
   /// The notes whose editor found a calculation, answered or hidden, which
   /// are the only ones that offer to hide or show them (KAP-601).
   final Set<String> _calculating = {};
@@ -9052,37 +9048,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     phone: phone,
   );
 
-  /// A phone's list, while a filter narrows it and the filter row is put
-  /// away: "Filtered: …" under the title, which opens the row; null while
-  /// nothing does. Archive, Hidden Notes and Recently deleted are pages of
-  /// their own there, which their titles name, so the chip leaves them out,
-  /// and Drawings has no media to narrow.
-  Widget? _phoneFilterChip() {
-    final media = _space == LibrarySpace.drawings ? null : _mediaFilter;
-    final tags = widget.tags == null ? null : _tagsNarrowed;
-    if (!NotesFilterChip.shows(
-      show: NotesShow.all,
-      media: media,
-      tags: tags,
-      when: _when,
-    )) {
-      return null;
-    }
-    return NotesFilterChip(
-      show: NotesShow.all,
-      media: media,
-      tags: tags,
-      when: _when,
-      onClear: _clearNarrowing,
-      onOpen: () => setState(() => _phoneFiltersOpen = true),
-    );
-  }
-
-  Widget? _notesFilterChip(LibrarySpace space) {
+  Widget? _notesFilterChip(LibrarySpace space, {bool page = false}) {
+    final show = page ? NotesShow.all : _show;
     final media = space == LibrarySpace.drawings ? null : _mediaFilter;
     final tags = widget.tags == null ? null : _tagsNarrowed;
     if (!NotesFilterChip.shows(
-      show: _show,
+      show: show,
       media: media,
       tags: tags,
       when: _when,
@@ -9090,11 +9061,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       return null;
     }
     return NotesFilterChip(
-      show: _show,
+      show: show,
       media: media,
       tags: tags,
       when: _when,
-      onClear: _clearFilter,
+      onClear: page ? _clearNarrowing : _clearFilter,
     );
   }
 
@@ -10566,7 +10537,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                           : () => _createNote(drawing: true),
                       engine: widget.engines.engine,
                       now: widget.notes.now,
-                      filterChip: _notesFilterChip(space),
+                      filterChip: _notesFilterChip(
+                        space,
+                        page: AppPlatform.isMobile,
+                      ),
+                      controls: AppPlatform.isMobile && !_foldersShown
+                          ? _notesControls(space, phone: true)
+                          : null,
                       grouping: widget.prefs.notesGrouping,
                       previews: widget.prefs.notesPreviews,
                       ownDay: widget.days == null ? null : _ownDayOf,
@@ -12499,8 +12476,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       folderId: folderId,
       filed: filed,
       notes: _filtered(filed),
-      filterChip: _notesFilterChip(LibrarySpace.notes),
+      filterChip: _notesFilterChip(
+        LibrarySpace.notes,
+        page: AppPlatform.isMobile,
+      ),
       view: _notesControls(LibrarySpace.notes, onFolder: true),
+      pullFilters: AppPlatform.isMobile
+          ? _notesControls(LibrarySpace.notes, phone: true, onFolder: true)
+          : null,
       group: _groupForPage,
       noteTile: sidebar.noteTile,
       onOpen: _openFolder,
@@ -13240,7 +13223,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             : note != null
             ? kapyNoteSuggestions(person: person, post: _canMakePost(note))
             : kapyPageSuggestions(page, _pageFacts(ai)),
-        viewLabel: note == null && period == null ? _askViewLabel : null,
+        taskFilter:
+            note == null &&
+            period == null &&
+            _phoneTab == PhoneTab.tasks &&
+            _taskController != null,
         dictation: _dictation,
         listen: listen,
         note: note == null ? null : (id: note.id, title: note.name),
@@ -13269,8 +13256,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       case KapyAskTalk(:final noteId):
         final ai = _kapyAi;
         if (ai != null) unawaited(_startTalk(ai, noteId));
-      case KapyAskView():
-        _openPageFilters();
+      case KapyAskTaskFilter():
+        _tasksPage.currentState?.openFilters();
       case KapyAskPicked(:final CommandChoice choice, :final typed):
         // A note it found: Back from that note opens the box again with
         // what was typed, as Quick find did (KAP-488).
@@ -13329,32 +13316,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ],
       child: menu,
     );
-  }
-
-  /// What the box's View or Filter names: the filters of Notes' list, of a
-  /// notebook, Pinned, Drawings, Shared and Archive's pages, and Tasks', and
-  /// none on Calendar or the notebooks' tree, which have none.
-  String? get _askViewLabel => switch (_phoneTab) {
-    PhoneTab.notes
-        when _windowLayout == WindowLayout.phone ||
-            !_foldersHeading ||
-            _phoneLevel != null =>
-      'View',
-    PhoneTab.tasks when _taskController != null => 'Filter',
-    _ => null,
-  };
-
-  /// View or Filter from the box: the page's own filters, as their button
-  /// opened them, and on Notes put them away again.
-  void _openPageFilters() {
-    switch (_phoneTab) {
-      case PhoneTab.notes:
-        setState(() => _phoneFiltersOpen = !_phoneFiltersOpen);
-      case PhoneTab.tasks:
-        _tasksPage.currentState?.openFilters();
-      case PhoneTab.calendar:
-        break;
-    }
   }
 
   /// A question from the bar: a new chat, its answer rising over the page
@@ -13915,10 +13876,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final notes = tree ? _folderNotes : inFolder ?? _phoneHomeNotes;
     final page = (folder != null && !tree) || _drawingsOnly || _sharedPage;
     final pinnedPage = !folders && _showingPinnedOnly;
-    // A phone's pages have no search well: the ask bar at their foot finds
-    // and asks, and its View opens the filters (KAP-1000). The regular
-    // layout, with no bar, keeps its well.
     final bar = _windowLayout == WindowLayout.phone;
+    final filterable = !tree || folder != null;
     return Sidebar(
       key: _sharedPage
           ? const ValueKey('shared-page')
@@ -14035,20 +13994,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       onNewDrawing: () => _createNote(drawing: true),
       engine: widget.engines.engine,
       now: widget.notes.now,
-      controls: tree ? null : _notesControls(_space, phone: true),
+      controls: filterable ? _notesControls(_space, phone: true) : null,
       searchField: !bar,
-      filterChip: bar ? _phoneFilterChip() : null,
+      filterChip: filterable ? _notesFilterChip(_space, page: true) : null,
       waitingLine: _phoneHome && !page && !tree && !pinnedPage
           ? _waitingLine()
           : null,
-      filtersOpen: _phoneFiltersOpen,
       filtersActive: filtersNarrowed(
         show: _show,
         media: _space == LibrarySpace.drawings ? null : _mediaFilter,
         tags: _tagFilter,
       ),
-      onFiltersToggled: () =>
-          setState(() => _phoneFiltersOpen = !_phoneFiltersOpen),
       pinnedOnly: pinnedPage,
       // Only Home's Pinned has View all, which opens the whole list, as its
       // card did, with nothing narrowing it.

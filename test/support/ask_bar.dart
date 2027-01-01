@@ -13,11 +13,19 @@ Future<void> openAskBox(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-/// The tab's own filters through the ask bar: View on Notes, which shows
-/// its filter row, and Filter on Tasks, which opens its menu.
 Future<void> openPageFilters(WidgetTester tester) async {
+  final title = find.byKey(const ValueKey('phone-filter-title'));
+  await tester.tap(
+    title.evaluate().isEmpty
+        ? find.byKey(const ValueKey('phone-filters'))
+        : title,
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> openTaskFilters(WidgetTester tester) async {
   await openAskBox(tester);
-  await tester.tap(find.byKey(const ValueKey('kapy-ask-view')));
+  await tester.tap(find.byKey(const ValueKey('kapy-ask-task-filter')));
   await tester.pumpAndSettle();
 }
 

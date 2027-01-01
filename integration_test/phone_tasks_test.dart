@@ -381,7 +381,7 @@ void main() {
     );
     await tester.enterText(askField, '');
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('kapy-ask-view')));
+    await tester.tap(find.byKey(const ValueKey('kapy-ask-task-filter')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('tasks-filter-menu-all')), findsOneWidget);
     expect(find.byKey(ValueKey('tasks-filter-menu-$lisbon')), findsOneWidget);
