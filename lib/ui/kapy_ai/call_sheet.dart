@@ -162,7 +162,9 @@ Future<CallReport?> showCallFeedback(
   required Future<bool> Function()? openReview,
 }) async {
   StoreRatingScope.maybeOf(context)?.holdBack();
-  final open = feedback.offerReview ? openReview : null;
+  // A computer has no store page, so five stars thanks the person and the
+  // card closes. A phone still offers the store when a review is due.
+  final open = AppPlatform.isMobile && feedback.offerReview ? openReview : null;
   final rating = _Rating(openReview: open, notNow: feedback.notNow);
   final report = AppPlatform.isMobile
       ? await _ratingDialog<CallReport>(context, (_) => rating)
@@ -283,6 +285,8 @@ class _StoreButtonState extends State<_StoreButton> {
   }
 }
 
+const _computerThanks = Duration(milliseconds: 900);
+
 class _Rating extends StatefulWidget {
   const _Rating({required this.openReview, required this.notNow});
   final Future<bool> Function()? openReview;
@@ -296,9 +300,11 @@ class _RatingState extends State<_Rating> {
   int _stars = 0;
   final _problems = <CallProblem>{};
   final _comment = TextEditingController();
+  Timer? _thanks;
 
   @override
   void dispose() {
+    _thanks?.cancel();
     _comment.dispose();
     super.dispose();
   }
@@ -338,7 +344,17 @@ class _RatingState extends State<_Rating> {
                         ));
                         return;
                       }
+                      _thanks?.cancel();
                       setState(() => _stars = n);
+                      if (n == 5 && !AppPlatform.isMobile) {
+                        _thanks = Timer(_computerThanks, () {
+                          if (!mounted ||
+                              ModalRoute.isCurrentOf(context) != true) {
+                            return;
+                          }
+                          Navigator.pop(context);
+                        });
+                      }
                     },
                     child: SizedBox.square(
                       dimension: 52,
@@ -370,7 +386,9 @@ class _RatingState extends State<_Rating> {
           for (final problem in CallProblem.values)
             Semantics(
               checked: _problems.contains(problem),
+              button: true,
               child: InkWell(
+                key: ValueKey('call-problem-${problem.name}'),
                 onTap: () => setState(() {
                   if (!_problems.add(problem)) _problems.remove(problem);
                 }),
@@ -427,6 +445,7 @@ class _RatingState extends State<_Rating> {
           ),
           const SizedBox(height: 16),
           FilledButton(
+            key: const ValueKey('call-send'),
             style: FilledButton.styleFrom(
               backgroundColor: p.accentFill,
               foregroundColor: p.onAccent,
@@ -455,20 +474,22 @@ class _RatingState extends State<_Rating> {
           ),
         ],
         if (open != null) _StoreButton(open: open),
-        TextButton(
-          style: TextButton.styleFrom(foregroundColor: p.textSecondary),
-          onPressed: () {
-            if (!report && open != null) widget.notNow();
-            Navigator.pop(context);
-          },
-          child: Text(
-            _stars == 5 && open == null
-                ? 'Done'
-                : report
-                ? 'Cancel'
-                : 'Not now',
+        if (!(_stars == 5 && !AppPlatform.isMobile))
+          TextButton(
+            key: const ValueKey('call-dismiss'),
+            style: TextButton.styleFrom(foregroundColor: p.textSecondary),
+            onPressed: () {
+              if (!report && open != null) widget.notNow();
+              Navigator.pop(context);
+            },
+            child: Text(
+              _stars == 5 && open == null
+                  ? 'Done'
+                  : report
+                  ? 'Cancel'
+                  : 'Not now',
+            ),
           ),
-        ),
       ],
     );
   }

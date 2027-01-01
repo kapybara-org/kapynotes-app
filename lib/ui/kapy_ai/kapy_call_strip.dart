@@ -87,7 +87,14 @@ class _KapyCallStripState extends State<KapyCallStrip> {
             onEnd: widget.onEnd,
           );
         }
-        final where = status ?? time!;
+        // The phone's pill has a second line for the status. This chip has
+        // one, and the time stays in it: a reconnect or a pause must not
+        // hide how long the call has gone on.
+        final where = time == null
+            ? status!
+            : status == null
+            ? time
+            : '$time · $status';
         return Padding(
           key: const ValueKey('kapy-call-strip'),
           padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
