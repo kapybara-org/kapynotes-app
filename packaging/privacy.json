@@ -11,6 +11,15 @@
       ]
     },
     {
+      "category": "CUSTOMER_SUPPORT",
+      "purposes": [
+        "APP_FUNCTIONALITY"
+      ],
+      "dataProtections": [
+        "DATA_LINKED_TO_YOU"
+      ]
+    },
+    {
       "category": "DEVICE_ID",
       "purposes": [
         "APP_FUNCTIONALITY"

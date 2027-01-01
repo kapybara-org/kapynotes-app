@@ -1,5 +1,6 @@
 import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/meeting_notes.dart';
@@ -239,6 +240,82 @@ void main() {
     expect(recorder.asked, ['pause', 'resume', 'stop']);
     await tester.pump(MeetingControl.startedFor);
   });
+
+  for (final width in [320.0, 360.0, 393.0, 412.0]) {
+    for (final scale in [1.0, 2.0]) {
+      for (final off in [false, true]) {
+        testWidgets('on a phone $width wide, at ${scale * 100}% text, '
+            '${off ? 'off' : 'on'} the record: the three stay whole, in '
+            'the note and pressable', (tester) async {
+          tester.view
+            ..physicalSize = Size(width, 800)
+            ..devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          await recordingOf(_meeting());
+          if (off) offTheRecord();
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: KapyTheme.light(),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(scale)),
+                child: child!,
+              ),
+              home: Scaffold(
+                body: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: MeetingNoteRecord(
+                      control: control,
+                      meeting: _meeting(),
+                      phone: true,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          expect(tester.takeException(), isNull);
+          for (final name in [
+            'note-meeting-off-the-record',
+            'note-meeting-stop',
+            'note-meeting-stop-and-delete',
+          ]) {
+            final chip = tester.getRect(key(name));
+            expect(chip.left, greaterThanOrEqualTo(20), reason: name);
+            expect(chip.right, lessThanOrEqualTo(width - 20), reason: name);
+            final words = find.descendant(
+              of: key(name),
+              matching: find.byType(Text),
+            );
+            final paragraph = tester.renderObject<RenderParagraph>(
+              find.descendant(of: words, matching: find.byType(RichText)),
+            );
+            expect(
+              paragraph.size.height,
+              greaterThanOrEqualTo(16 * scale - 0.01),
+              reason: '$name reads whole',
+            );
+            final text = tester.getRect(words);
+            expect(chip.contains(text.topLeft), isTrue, reason: name);
+            expect(
+              chip.contains(text.bottomRight - const Offset(0.01, 0.01)),
+              isTrue,
+              reason: name,
+            );
+            expect(key(name).hitTestable(), findsOneWidget, reason: name);
+          }
+          await tester.tap(key('note-meeting-off-the-record'));
+          await tester.tap(key('note-meeting-stop-and-delete'));
+          expect(recorder.asked, [off ? 'resume' : 'pause', 'delete']);
+          await tester.pump(MeetingControl.startedFor);
+          await tester.pump(const Duration(seconds: 10));
+        });
+      }
+    }
+  }
 
   testWidgets('off the record reads in a lighter amber when dark', (
     tester,
