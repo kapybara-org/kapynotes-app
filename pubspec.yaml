@@ -240,16 +240,14 @@ dependencies:
   # every platform, BSD-3-Clause. Already in the build through another
   # package; named here because this is a direct use.
   qr: ^3.0.2
-  # Link a device: reading a square code from a phone's camera frames, on the
-  # phone itself. A pure-Dart port of ZXing, BSD-3-Clause, with no native
-  # code and nothing that reaches the network (unlike mobile_scanner, whose
-  # Android side sends ML Kit's usage to Google). Only phones build the
-  # scanner; computers show codes and never scan.
-  zxing2: ^0.2.4
+  # Link a device: ZXing-C++ reads camera frames on the phone, without ML Kit.
+  flutter_zxing: 4.2.0
 # The Apple halves of sherpa_onnx carry a 26 MB (iOS) or 56 MB (macOS) native
 # library the app never uses there: Apple's own on-device recogniser does the
 # job. These stand-ins have no native code. See packages/apple_stubs/README.md.
 dependency_overrides:
+  flutter_zxing:
+    path: packages/flutter_zxing
   sherpa_onnx_ios:
     path: packages/apple_stubs/sherpa_onnx_ios
   sherpa_onnx_macos:
@@ -368,6 +366,8 @@ flutter:
     # (lib/audio/noise_removal.dart).
     - assets/audio/DPDFNet-LICENSE.txt
     - assets/audio/voices/
+    - path: packages/flutter_zxing/licenses/
+      platforms: [android, ios]
   fonts:
     - family: Shantell Sans
       fonts:

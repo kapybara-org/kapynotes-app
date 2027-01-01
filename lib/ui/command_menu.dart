@@ -582,6 +582,12 @@ class _CommandMenuState extends State<CommandMenu> {
   late List<_Line> _lines = _build(_field.text);
   late int _highlight = _rows.firstOrNull ?? 0;
 
+  /// Where the pointer was when the rows last appeared under it, and whether
+  /// it has moved since. A pointer that has not moved must not light a row
+  /// the list builds under it.
+  Offset? _pointerAt;
+  bool _pointerMoved = false;
+
   SettingsIndex? _settings;
 
   /// What the results are narrowed to: a phone's pills change it.
@@ -630,6 +636,8 @@ class _CommandMenuState extends State<CommandMenu> {
     setState(() {
       _lines = _build(_field.text);
       _rowKeys.clear();
+      _pointerAt = null;
+      _pointerMoved = false;
       final again = _rows.where((row) => _lines[row].title == picked);
       _highlight = again.firstOrNull ?? _rows.firstOrNull ?? 0;
     });
@@ -1322,37 +1330,13 @@ class _CommandMenuState extends State<CommandMenu> {
           _Scope.drawings => 'No drawings match',
         }),
       _Line.heading(make ? 'Make' : 'Use “$text”'),
-      if (widget.tasks != null && (make ? _scope == _Scope.tasks : true))
-        _Line.row(
-          icon: KapyIcons.tasksOutlined,
-          title: make ? 'New task “$text”' : 'New task: $text',
-          keycap: _keycap(ShortcutAction.newTask),
-          choice: NewTaskChoice(text),
-        ),
-      if (!make || _shows(_Scope.notes))
-        _Line.row(
-          icon: KapyIcons.noteOutlined,
-          leading: make
-              ? KapyIcon(
-                  KapyIcons.addRounded,
-                  size: 18,
-                  color: context.palette.accent,
-                )
-              : null,
-          title: make ? 'New note “$text”' : 'New note: $text',
-          keycap: _newNoteKey,
-          choice: NewNoteChoice(text),
-        ),
-      if (_newNotebookName(
-            text,
-            nothingMatches: !anything && settings.isEmpty,
-          )
-          case final name?)
-        _Line.row(
-          icon: KapyIcons.folderAddOutlined,
-          title: widget.phone ? 'New notebook “$name”' : 'New notebook: $name',
-          choice: NewNotebookChoice(name),
-        ),
+      for (final made in _creates(
+        text,
+        make: make,
+        context: context,
+        nothingMatches: !anything && settings.isEmpty,
+      ))
+        made,
       if (make && _scope == _Scope.drawings)
         _Line.row(
           icon: KapyIcons.penRounded,
@@ -1402,10 +1386,79 @@ class _CommandMenuState extends State<CommandMenu> {
     ];
   }
 
+  /// New note leads, then New task, then New notebook, as on a phone. In
+  /// the Tasks scope New task stays first.
+  List<_Line> _creates(
+    String text, {
+    required bool make,
+    required BuildContext context,
+    required bool nothingMatches,
+  }) {
+    final task = widget.tasks != null && (make ? _scope == _Scope.tasks : true)
+        ? _Line.row(
+            icon: KapyIcons.tasksOutlined,
+            title: make ? 'New task “$text”' : 'New task: $text',
+            keycap: _keycap(ShortcutAction.newTask),
+            choice: NewTaskChoice(text),
+          )
+        : null;
+    final note = !make || _shows(_Scope.notes)
+        ? _Line.row(
+            icon: KapyIcons.noteOutlined,
+            leading: make
+                ? KapyIcon(
+                    KapyIcons.addRounded,
+                    size: 18,
+                    color: context.palette.accent,
+                  )
+                : null,
+            title: make ? 'New note “$text”' : 'New note: $text',
+            keycap: _newNoteKey,
+            choice: NewNoteChoice(text),
+          )
+        : null;
+    final notebook = switch (_newNotebookName(
+      text,
+      nothingMatches: nothingMatches,
+    )) {
+      final name? => _Line.row(
+        icon: KapyIcons.folderAddOutlined,
+        title: widget.phone ? 'New notebook “$name”' : 'New notebook: $name',
+        choice: NewNotebookChoice(name),
+      ),
+      _ => null,
+    };
+    return [
+      for (final row
+          in _scope == _Scope.tasks
+              ? [task, note, notebook]
+              : [note, task, notebook])
+        ?row,
+    ];
+  }
+
+  /// A pointer lights a row only after it has moved. One resting where a
+  /// row is built must not pick that row.
+  void _pointed(Offset position, int index) {
+    if (!_pointerMoved) {
+      final at = _pointerAt;
+      if (at == null) {
+        _pointerAt = position;
+        return;
+      }
+      if ((position - at).distance <= 1) return;
+      _pointerMoved = true;
+    }
+    if (_highlight == index) return;
+    setState(() => _highlight = index);
+  }
+
   void _search(String query) {
     setState(() {
       _lines = _build(query);
       _rowKeys.clear();
+      _pointerAt = null;
+      _pointerMoved = false;
       _highlight = _rows.firstOrNull ?? 0;
     });
     if (_scroll.hasClients) _scroll.jumpTo(0);
@@ -2051,7 +2104,8 @@ class _CommandMenuState extends State<CommandMenu> {
     final below = phone && task != null ? widget.taskLabel(task) : detail;
     final inset = phone ? 16.0 : 12.0;
     return MouseRegion(
-      onEnter: (_) => setState(() => _highlight = index),
+      onEnter: (event) => _pointed(event.position, index),
+      onHover: (event) => _pointed(event.position, index),
       child: GestureDetector(
         key: _rowKeys.putIfAbsent(index, GlobalKey.new),
         behavior: HitTestBehavior.opaque,

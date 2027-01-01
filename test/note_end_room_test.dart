@@ -550,7 +550,7 @@ void main() {
         TextSelection.collapsed(offset: _long.length),
       );
       final bar = tester.getRect(find.byKey(_bar));
-      expect(bar.bottom, moreOrLessEquals(_phone.height - _keyboard));
+      expect(bar.bottom, moreOrLessEquals(_phone.height - _keyboard - 6));
       final caret = driver
           .caretRect(driver.value.selection.extent)
           .shift(driver.toGlobal(Offset.zero));
@@ -613,7 +613,10 @@ void main() {
       ).state.bringIntoView(TextPosition(offset: _long.length));
       await tester.pumpAndSettle();
       final shown = _position(tester).viewportDimension;
-      expect(_end(tester), moreOrLessEquals(shown));
+      final handleRoom = defaultTargetPlatform == TargetPlatform.android
+          ? 12
+          : 0;
+      expect(_end(tester), moreOrLessEquals(shown - handleRoom));
       tester.view.viewInsets = FakeViewPadding.zero;
       await tester.pump();
       final grown = _position(tester).viewportDimension;

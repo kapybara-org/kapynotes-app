@@ -291,8 +291,7 @@ void main() {
 
       // KAP-904: the page under the bar at rest, for KAPY-35 and Sanjay:
       // Notes, then Tasks at its top, scrolled to its end under the shrunk
-      // bar, and with the full bar back there. Its list stops at the bar's
-      // top and fades out over it, as Notes' does.
+      // bar, and with the full bar back there. Both lists run behind it.
       await rest();
       await screenshot('glass-notes-$name', device: true);
       await tester.tap(find.byKey(const ValueKey('bar-tasks')));

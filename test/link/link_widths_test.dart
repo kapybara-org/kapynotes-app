@@ -93,8 +93,8 @@ void main() {
 
       await tap(find.byKey(const ValueKey('onboarding-sign-in')));
       await tap(find.byKey(const ValueKey('sign-in-with-device')));
-      expectWhole(tester, 'Linking from a computer?');
-      await tap(find.text('Linking from a computer?'));
+      expectWhole(tester, 'Show a code to type');
+      await tap(find.text('Show a code to type'));
       expectWhole(tester, 'Show the square code');
 
       flows.join.value = LinkView(
@@ -148,12 +148,11 @@ void main() {
       expect(find.byType(LinkDevicePane), findsOneWidget);
 
       const line =
-          'On your new phone, tap “Sign in”, then “With '
-          'your other device”';
+          'On your new phone, tap “Sign in with another device” and scan this code.';
       // A thin column would break words apart; the line keeps a reading
       // width, beside the code or under it.
       expect(tester.getSize(find.text(line)).width, greaterThan(200));
-      expectWhole(tester, 'Type a code instead');
+      expectWhole(tester, 'Type a code');
     });
 
     testWidgets('$w px: a wrong typed code leaves a fresh code of this '
@@ -169,7 +168,7 @@ void main() {
       await tester.pumpAndSettle();
       final link = flows.approval;
 
-      await tester.tap(find.text('Type a code instead'));
+      await tester.tap(find.text('Type a code'));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const ValueKey('link-code-field')),
@@ -208,7 +207,7 @@ void main() {
       await tester.tap(row);
       await tester.pumpAndSettle();
       final link = flows.approval;
-      await tester.tap(find.text('Type a code instead'));
+      await tester.tap(find.text('Type a code'));
       await tester.pumpAndSettle();
 
       Future<void> typeAndAsk() async {
@@ -259,7 +258,7 @@ void main() {
       await tester.ensureVisible(row);
       await tester.tap(row);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Type a code instead'));
+      await tester.tap(find.text('Type a code'));
       await tester.pumpAndSettle();
       final input = find.byKey(const ValueKey('link-code-field'));
       await tester.enterText(input, '8ZTSW8SECFTX');

@@ -1,8 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme.dart';
 import '../../core/toast.dart';
-import '../kapy_ai/kapy_ai_parts.dart';
+import '../floating_glass.dart';
 import '../sheet_grabber.dart';
 import '../touch_sheet.dart';
 import 'editor_context_menu.dart';
@@ -59,6 +61,8 @@ class PhoneFormatBar extends StatefulWidget {
   final VoidCallback onDismissKeyboard;
 
   static const double height = 44;
+  static const double _fade = 12;
+  static const double _divider = 5;
   static const double _target = 44;
   static const double _tile = 38;
 
@@ -68,6 +72,19 @@ class PhoneFormatBar extends StatefulWidget {
 
 class _PhoneFormatBarState extends State<PhoneFormatBar> {
   final _scroll = ScrollController();
+
+  double get _leadWidth => widget.actions.firstOrNull?.lead == true
+      ? PhoneFormatBar._target + PhoneFormatBar._divider
+      : 0;
+
+  double _buttonWidth(double viewport) {
+    const target = PhoneFormatBar._target;
+    final room = viewport - _leadWidth;
+    final count = widget.actions.length - (_leadWidth > 0 ? 1 : 0);
+    if (room >= count * target || room < target) return target;
+    final visible = (room / target - 0.5).floor() + 0.5;
+    return room / visible;
+  }
 
   @override
   void dispose() {
@@ -90,69 +107,113 @@ class _PhoneFormatBarState extends State<PhoneFormatBar> {
     if (index < 0) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scroll.hasClients) return;
-      final position = _scroll.position;
-      final left = index * PhoneFormatBar._target;
-      final right = left + PhoneFormatBar._target;
-      if (left < position.pixels) {
-        _scroll.jumpTo(left);
-      } else if (right > position.pixels + position.viewportDimension) {
-        _scroll.jumpTo(right - position.viewportDimension);
+      final position = _scroll.positions.last;
+      final width = _buttonWidth(position.viewportDimension);
+      final left = _leadWidth > 0 && index > 0
+          ? _leadWidth + (index - 1) * width
+          : index * width;
+      final right =
+          left +
+          (_leadWidth > 0 && index == 0 ? PhoneFormatBar._target : width);
+      final start = math.max(0.0, left - PhoneFormatBar._fade);
+      final end = math.min(
+        position.maxScrollExtent,
+        right + PhoneFormatBar._fade - position.viewportDimension,
+      );
+      if (start < position.pixels) {
+        _scroll.jumpTo(start);
+      } else if (end > position.pixels) {
+        _scroll.jumpTo(end);
       }
     });
+  }
+
+  Shader _fade(Rect bounds) {
+    final position = _scroll.positions.last;
+    final band = math.min(PhoneFormatBar._fade, bounds.width / 2);
+    final start = math.min(position.extentBefore, band) / bounds.width;
+    final end = math.min(position.extentAfter, band) / bounds.width;
+    const clear = Color(0x00FFFFFF);
+    const solid = Color(0xFFFFFFFF);
+    return LinearGradient(
+      colors: [if (start > 0) clear, solid, solid, if (end > 0) clear],
+      stops: [if (start > 0) 0, start, 1 - end, if (end > 0) 1],
+    ).createShader(bounds);
   }
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
-    // Notices keep above it, at the same width, rather than cover it.
     return ToastClearance(
-      child: TapRegion(
-        groupId: widget.tapGroup,
-        child: Container(
-          key: const ValueKey('phone-format-bar'),
-          height: PhoneFormatBar.height + bottomInset,
-          padding: EdgeInsets.only(bottom: bottomInset),
-          decoration: BoxDecoration(
-            color: palette.kapyMenu,
-            border: Border(top: BorderSide(color: palette.separator)),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: SingleChildScrollView(
-                  key: const ValueKey('phone-format-scroll'),
-                  controller: _scroll,
-                  scrollDirection: Axis.horizontal,
-                  physics: const ClampingScrollPhysics(),
-                  child: Row(
-                    children: [
-                      for (final action in widget.actions) ...[
-                        _BarButton(key: ValueKey(action.key), action: action),
-                        if (action.lead)
-                          Container(
-                            width: 1,
-                            height: 22,
-                            margin: const EdgeInsets.symmetric(horizontal: 2),
-                            color: palette.separator,
-                          ),
-                      ],
-                    ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        child: TapRegion(
+          groupId: widget.tapGroup,
+          child: FloatingGlass(
+            key: const ValueKey('phone-format-bar'),
+            role: GlassRole.bar,
+            look: GlassLook.of(context),
+            child: SizedBox(
+              height: PhoneFormatBar.height,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: ListenableBuilder(
+                      listenable: _scroll,
+                      builder: (context, row) => ShaderMask(
+                        blendMode: BlendMode.dstIn,
+                        shaderCallback: (bounds) => _fade(bounds),
+                        child: row,
+                      ),
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final width = _buttonWidth(constraints.maxWidth);
+                          return SingleChildScrollView(
+                            key: const ValueKey('phone-format-scroll'),
+                            controller: _scroll,
+                            scrollDirection: Axis.horizontal,
+                            physics: const ClampingScrollPhysics(),
+                            child: Row(
+                              children: [
+                                for (final action in widget.actions) ...[
+                                  _BarButton(
+                                    key: ValueKey(action.key),
+                                    action: action,
+                                    width: action.lead
+                                        ? PhoneFormatBar._target
+                                        : width,
+                                  ),
+                                  if (action.lead)
+                                    Container(
+                                      width: PhoneFormatBar._divider - 4,
+                                      height: 22,
+                                      margin: const EdgeInsets.symmetric(
+                                        horizontal: 2,
+                                      ),
+                                      color: palette.separator,
+                                    ),
+                                ],
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ),
                   ),
-                ),
+                  Container(width: 1, height: 22, color: palette.separator),
+                  _BarButton(
+                    key: const ValueKey('dismiss-keyboard'),
+                    width: 48,
+                    action: FormatBarAction(
+                      key: 'dismiss-keyboard',
+                      label: 'Hide keyboard',
+                      icon: KapyIcons.keyboardOutlined,
+                      onPressed: widget.onDismissKeyboard,
+                    ),
+                  ),
+                ],
               ),
-              Container(width: 1, height: 22, color: palette.separator),
-              _BarButton(
-                key: const ValueKey('dismiss-keyboard'),
-                width: 48,
-                action: FormatBarAction(
-                  key: 'dismiss-keyboard',
-                  label: 'Hide keyboard',
-                  icon: KapyIcons.keyboardOutlined,
-                  onPressed: widget.onDismissKeyboard,
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -161,7 +222,7 @@ class _PhoneFormatBarState extends State<PhoneFormatBar> {
 }
 
 class _BarButton extends StatelessWidget {
-  const _BarButton({super.key, required this.action, this.width = 44});
+  const _BarButton({super.key, required this.action, required this.width});
 
   final FormatBarAction action;
   final double width;
@@ -171,7 +232,7 @@ class _BarButton extends StatelessWidget {
     final palette = context.palette;
     final foreground = action.active || action.lead
         ? palette.tonalForeground
-        : palette.textSecondary;
+        : palette.textPrimary;
     final color = action.onPressed == null
         ? foreground.withValues(alpha: 0.32)
         : foreground;
@@ -204,6 +265,7 @@ class _BarButton extends StatelessWidget {
               child: action.icon == null
                   ? Text(
                       action.glyph!,
+                      textScaler: TextScaler.noScaling,
                       style: TextStyle(
                         color: color,
                         fontSize: 21,

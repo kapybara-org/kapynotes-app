@@ -4,6 +4,8 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
+import 'package:flutter/rendering.dart'
+    show BoxHitTestEntry, BoxHitTestResult, RenderProxyBox;
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -29,6 +31,7 @@ import '../editor/note_editor.dart' show NoteEditorState;
 import '../focus_ring.dart';
 import '../kapy_ai/kapy_ai_panel.dart' show KapyAiDock;
 import '../kapy_ai/kapy_ask_bar.dart' show KapyBarRoom;
+import '../phone_bar_edge.dart';
 import '../sidebar.dart' show FadingFoot;
 import '../note_day_scope.dart';
 import '../notes_list.dart' show PhoneFilteredChip;
@@ -42,7 +45,6 @@ import '../reminders/when_route.dart';
 import '../side_panel.dart';
 import '../split_view.dart' show PageStart, PastPane;
 import '../sidebar_timestamp.dart';
-import '../window_pane.dart';
 import 'task_choice.dart';
 import 'task_composer.dart';
 import 'task_choice_cards.dart';
@@ -237,12 +239,19 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
   /// Whether, as last laid out, an open task takes the page.
   bool _taken = false;
 
-  /// Running from the click on a row that opened its task's Details over
-  /// the page, as long as a second click would make it a double-click. One
-  /// that lands on the Details as they slide in over the row edits the
-  /// row's words, as it would have on the row.
+  /// The list's width when Details have pushed its right end in, its left
+  /// edge unmoved. Null while the list keeps its centred column.
+  double? _listBeside;
+
+  /// Running from the click on a row that opened its task's Details, as
+  /// long as a second click would make it a double-click. Over the page,
+  /// one that lands on the Details as they slide in edits the row's words.
+  /// In the column that has pushed the list's right end in, only one on
+  /// the strip of that row the panel has just covered does, and it is
+  /// [_openedRect], where the row stood as it was clicked.
   Timer? _opening;
   String? _openedBy;
+  Rect? _openedRect;
 
   /// The composer's description and time, kept until the task is added.
   final _description = TextEditingController();
@@ -925,14 +934,24 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       final page = LayoutBuilder(
         builder: (context, constraints) {
           final phone = widget.phone;
+          // Details push only the right end in. The left edge stays where
+          // the centred column's was, so nothing under the pointer moves
+          // sideways.
+          final column = _columnIn(constraints.maxWidth);
+          final pushed = phone ? null : _listBeside;
+          final room = widget.sheet ? 0.0 : PhoneBarRoom.of(context);
           final width = phone
               ? math.max(0.0, constraints.maxWidth - 42)
-              : _columnIn(constraints.maxWidth);
+              : pushed ?? column;
           final list = SingleChildScrollView(
             controller: widget.scrollController,
             padding: EdgeInsets.only(
               top: phone ? 0 : 20,
-              bottom: phone ? 120 : math.max(48, KapyBarRoom.of(context)),
+              bottom: room > 0
+                  ? room + 16
+                  : phone
+                  ? 120
+                  : math.max(48, KapyBarRoom.of(context)),
             ),
             child: Column(
               key: _findPage,
@@ -943,9 +962,13 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                   alignment: Alignment.topLeft,
                   child: Padding(
                     padding: EdgeInsets.only(
-                      left: (constraints.maxWidth - width) / 2,
+                      left:
+                          (constraints.maxWidth -
+                              (pushed == null ? width : column)) /
+                          2,
                     ),
                     child: SizedBox(
+                      key: const ValueKey('task-list'),
                       width: width,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -980,11 +1003,10 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               ],
             ),
           );
-          // A phone's list stops at the bar's top and fades out there, as
-          // Notes' does, so the bar floats over the page alone.
           final scroll = phone && !widget.sheet
               ? SafeArea(
                   top: false,
+                  bottom: room == 0,
                   left: false,
                   right: false,
                   child: FadingFoot(child: list),
@@ -998,7 +1020,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               Positioned.fill(
                 child: IgnorePointer(
                   child: Padding(
-                    padding: const EdgeInsets.only(bottom: 40),
+                    padding: EdgeInsets.only(bottom: 40 + room),
                     child: const Center(
                       child: _NoTasks('No tasks yet', blank: true),
                     ),
@@ -1061,7 +1083,40 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               box.maxWidth - PageStart.settledOf(context),
               was: _onePage,
             );
-            final taken = _onePage && box.hasBoundedHeight;
+            final noteAsked =
+                panel != null &&
+                note != null &&
+                panel.shown &&
+                !KapyAiDock.isOpenBeside(context);
+            final noteBeside =
+                panel != null &&
+                noteAsked &&
+                room - panel.width >= _listBesideNote;
+            // The list's centred column. Where Details push it, only its
+            // right end comes in, 24 clear of the panel, and its left edge
+            // stays. That holds while it keeps at least 420 at normal text,
+            // more at larger text by the same measure a page uses for one
+            // column. Narrower, the details take the page. Where the panel
+            // already stands clear of the column, and with a note open
+            // beside the list, the list stays as it is. No panel lies over
+            // the list.
+            final listColumn = _columnIn(room);
+            final pushed = room - _detailsWidth - 24 - (room - listColumn) / 2;
+            final clear =
+                details != null && _pageRoomBeside(room, _detailsWidth);
+            final noteHolds = details != null && noteBeside;
+            final canKeep =
+                details != null &&
+                !noteHolds &&
+                !clear &&
+                pushed >= _listLeast(context);
+            final taken =
+                box.hasBoundedHeight &&
+                (_onePage ||
+                    (details != null && !noteHolds && !clear && !canKeep));
+            // Under a taken page the list stays at its centred width, so
+            // the way back finds it where it was.
+            _listBeside = !taken && canKeep ? pushed : null;
             final keysTaken = taken && details != null;
             if (keysTaken != _taken) {
               _taken = keysTaken;
@@ -1073,29 +1128,17 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                 });
               }
             }
-            final noteAsked =
-                panel != null &&
-                note != null &&
-                panel.shown &&
-                !KapyAiDock.isOpenBeside(context);
-            final noteBeside =
-                panel != null &&
-                noteAsked &&
-                room - panel.width >= _listBesideNote;
             // One panel holds the right edge at a time. A task's Details or Kapy
             // AI, opened over the note, take it while they are open, and the
             // note comes back as they close.
             final noteShown = noteAsked && details == null;
-            // A task opened never moves the list. Its Details stand in a column
-            // at the right edge in the note's place, as wide, or where the
-            // page's column ends short of them, over the page's empty side;
-            // elsewhere they lie over the page's right side, as the note does
-            // in a narrow window.
+            // A task's Details stand in a column at the right edge: in the
+            // note's place, clear of the list's column, or having pushed the
+            // list's right end in. Narrower than the list can keep, they
+            // take the page.
             final inNotesPlace = !taken && details != null && noteBeside;
             final column =
-                !taken &&
-                (inNotesPlace ||
-                    details != null && _pageRoomBeside(room, _detailsWidth));
+                !taken && details != null && (inNotesPlace || clear || canKeep);
             final columnWidth = panel != null && inNotesPlace
                 ? panel.width
                 : _detailsWidth;
@@ -1181,53 +1224,43 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                     child: main,
                   )
                 : main;
-            // Over the page, nothing dims it: a click on a task still in view
-            // opens that one, and a second click on it changes its words.
-            // Where only a sliver would show beside them, they take it all.
-            // Given all the height it asks for, as inside a scroll view, the
-            // page has no edge to hold a panel at, and stands alone.
+            // A click on a task still in view opens that one, and a second
+            // click on it changes its words, including one that lands on the
+            // panel as it takes the row's right end. Given all the height it
+            // asks for, as inside a scroll view, the page has no edge to
+            // hold a panel at, and stands alone.
             if (!box.hasBoundedHeight) {
               _detailsFill = false;
+              _listBeside = null;
               return listed;
             }
-            final fill =
-                room - _detailsWidth - 2 * WindowPane.inset <
-                _leastBesideDetails;
-            _detailsFill = details != null && (taken || !column && fill);
-            final body = SidePanelDock(
-              beside: false,
-              width: fill ? room : _detailsWidth + WindowPane.inset,
-              overlayKey: const ValueKey('task-panel-overlay'),
-              hidesUnder: true,
-              panel: column ? null : _takesSecondClick(editor),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Semantics(
-                    container: true,
-                    sortKey: const OrdinalSortKey(0),
-                    child: !column
-                        ? listed
-                        : inNotesPlace
-                        ? Padding(
-                            padding: EdgeInsets.only(right: columnWidth),
-                            child: listed,
-                          )
-                        : ClipRect(
-                            clipper: RightCut(columnWidth),
-                            child: listed,
-                          ),
+            _detailsFill = details != null && taken;
+            final body = Stack(
+              fit: StackFit.expand,
+              children: [
+                Semantics(
+                  container: true,
+                  sortKey: const OrdinalSortKey(0),
+                  child: !column
+                      ? listed
+                      : inNotesPlace
+                      ? Padding(
+                          padding: EdgeInsets.only(right: columnWidth),
+                          child: listed,
+                        )
+                      : clear
+                      ? ClipRect(clipper: RightCut(columnWidth), child: listed)
+                      : listed,
+                ),
+                if (column && editor != null)
+                  Positioned(
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                    width: columnWidth,
+                    child: canKeep ? _coveredStrip(editor) : editor,
                   ),
-                  if (column && editor != null)
-                    Positioned(
-                      top: 0,
-                      right: 0,
-                      bottom: 0,
-                      width: columnWidth,
-                      child: editor,
-                    ),
-                ],
-              ),
+              ],
             );
             // Escape anywhere in the page or the note puts the note away, once
             // whatever had the key first, a menu or Details, has let it go.
@@ -1512,9 +1545,10 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       // opened put themselves away, so the words change in view.
       onEdit: onTick == null ? null : () => _editInPlace(item.id),
       onEdited: (words) => _endEdit(item, words),
-      onOpen: () {
+      onOpen: (rect) {
         _openSheet(item);
         if (onTick == null) return;
+        _openedRect = rect;
         _openedBy = item.id;
         _opening?.cancel();
         _opening = Timer(kDoubleTapTimeout, () {
@@ -1535,9 +1569,27 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     });
   }
 
-  /// [editor] over the page, where a click that lands on it as it slides in
-  /// is a double-click's second on the row that opened it. Unless it is
-  /// [over] the page, clicks reach what's under as ever.
+  /// [editor] in the column that has pushed the list's right end in. A
+  /// second click on the strip of the opened row the panel has just covered
+  /// edits that row; everywhere else on the panel a click works at once.
+  /// The strip stays wrapped after that window, so the timer's rebuild does
+  /// not throw away a menu the panel has open. Where the panel stood clear
+  /// or in the note's place, nothing is swallowed.
+  Widget _coveredStrip(Widget editor) {
+    final id = _openedBy;
+    final row = _openedRect;
+    if (id == null || row == null) return editor;
+    final live = _opening?.isActive ?? false;
+    return _CoveredRowStrip(
+      row: row,
+      onSecond: live ? () => _editInPlace(id) : null,
+      child: editor,
+    );
+  }
+
+  /// [editor] over the page, where a click that lands on it as it opens is a
+  /// double-click's second on the row that opened it. Unless it is [over]
+  /// the page, clicks reach what's under as ever.
   Widget? _takesSecondClick(Widget? editor, {bool over = true}) {
     if (editor == null) return null;
     final opening = over && (_opening?.isActive ?? false);
@@ -2967,7 +3019,10 @@ class _TaskRow extends StatefulWidget {
   /// Null on a note shared to view only: the circle is faint and takes no
   /// click.
   final VoidCallback? onTick;
-  final VoidCallback onOpen;
+
+  /// The row was clicked, with the rect it stood in, so a second click on
+  /// the strip of it a panel has just covered can still edit its words.
+  final ValueChanged<Rect?> onOpen;
 
   @override
   State<_TaskRow> createState() => _TaskRowState();
@@ -2991,7 +3046,12 @@ class _TaskRowState extends State<_TaskRow> {
       return;
     }
     _clicked = Timer(kDoubleTapTimeout, () {});
-    widget.onOpen();
+    final box = context.findRenderObject();
+    widget.onOpen(
+      box is RenderBox && box.hasSize
+          ? box.localToGlobal(Offset.zero) & box.size
+          : null,
+    );
   }
 
   @override
@@ -4247,12 +4307,81 @@ double _countWidth(BuildContext context, String text, TextStyle style) {
 /// note lies over the list instead of squeezing it.
 const double _listBesideNote = 560;
 
+/// The panel, taking a second click only where it has just covered the
+/// opened row: that strip edits the row, and every other click reaches the
+/// panel at once.
+class _CoveredRowStrip extends SingleChildRenderObjectWidget {
+  const _CoveredRowStrip({
+    required this.row,
+    required this.onSecond,
+    required super.child,
+  });
+
+  /// Where the opened row stood, in global coordinates, as it was clicked.
+  final Rect row;
+
+  /// Set while a second click on the strip could still be the double-click
+  /// that opened the panel. Null after that, and the strip passes every click.
+  final VoidCallback? onSecond;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderCoveredRowStrip(row, onSecond);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderCoveredRowStrip renderObject,
+  ) {
+    renderObject
+      ..row = row
+      ..onSecond = onSecond;
+  }
+}
+
+class _RenderCoveredRowStrip extends RenderProxyBox {
+  _RenderCoveredRowStrip(this.row, this.onSecond);
+
+  Rect row;
+  VoidCallback? onSecond;
+
+  bool _onStrip(Offset position) {
+    final panel = localToGlobal(Offset.zero) & size;
+    final strip = row.intersect(panel);
+    if (strip.isEmpty) return false;
+    return strip.contains(localToGlobal(position));
+  }
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (onSecond == null || !_onStrip(position)) {
+      return super.hitTest(result, position: position);
+    }
+    result.add(BoxHitTestEntry(this, position));
+    return true;
+  }
+
+  @override
+  void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
+    // A child that is hit adds this box to the path too. Only a down on the
+    // strip itself, while the double-click window is open, edits the row.
+    final second = onSecond;
+    if (event is PointerDownEvent &&
+        second != null &&
+        _onStrip(entry.localPosition)) {
+      second();
+    }
+  }
+}
+
 /// How wide a task's Details are at the window's right edge.
 const double _detailsWidth = 300;
 
-/// The least of the page left in view beside Details over it; narrower,
-/// they take the page's whole width.
-const double _leastBesideDetails = 120;
+/// The least the list keeps when Details push its right end in: 420 at
+/// normal text, more at larger text by the same measure a page uses to
+/// become one column.
+double _listLeast(BuildContext context) =>
+    420 * math.max(1, MediaQuery.textScalerOf(context).scale(13) / 13);
 
 /// The width of a computer's page column, centred in a page [width] wide.
 double _columnIn(double width) => math.max(0.0, math.min(680.0, width - 48));

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1158,8 +1159,10 @@ void main() {
     await type(tester, 'buy stamps');
 
     expect(groupHeading('Notes'), findsNothing);
+    expect(row('New note: buy stamps'), findsOneWidget);
+    expect(row('New task: buy stamps'), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    expect((chosen! as NewTaskChoice).text, 'buy stamps');
+    expect((chosen! as NewNoteChoice).text, 'buy stamps');
   });
 
   testWidgets('settings are found by what they are called, and Return opens '
@@ -1468,13 +1471,83 @@ void main() {
       await pumpMenu(tester, askKapyAi: true);
       await type(tester, 'buy stamps');
 
-      // Nothing matched, so the rows are New task, New note, then Ask,
+      // Nothing matched, so the rows are New note, New task, then Ask,
       // rising from the field.
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       expect((chosen! as AskKapyAiChoice).text, 'buy stamps');
+    });
+
+    String? litTitle(WidgetTester tester) {
+      final lit = find.byWidgetPredicate((widget) {
+        final key = widget.key;
+        return widget is Container &&
+            key is ValueKey<String> &&
+            key.value.startsWith('command-menu-row-') &&
+            widget.decoration is BoxDecoration &&
+            (widget.decoration! as BoxDecoration).color != null;
+      });
+      if (lit.evaluate().isEmpty) return null;
+      final key = tester.widget(lit).key! as ValueKey<String>;
+      return key.value.substring('command-menu-row-'.length);
+    }
+
+    testWidgets('an unmatched query lights New note first, then New task', (
+      tester,
+    ) async {
+      await setUpNotes(tester);
+      await pumpMenu(tester, askKapyAi: true);
+      await type(tester, 'buy stamps');
+
+      final note = tester.getCenter(row('New note: buy stamps'));
+      final task = tester.getCenter(row('New task: buy stamps'));
+      expect(note.dy, greaterThan(task.dy), reason: 'New note sits nearest the field');
+      expect(litTitle(tester), 'New note: buy stamps');
+    });
+
+    testWidgets('in Tasks, New task stays first and lit', (tester) async {
+      await setUpNotes(tester);
+      await pumpMenu(tester, space: LibrarySpace.tasks);
+      await tester.tap(find.byKey(const ValueKey('command-scope-tasks')));
+      await tester.pumpAndSettle();
+      await type(tester, 'buy stamps');
+
+      expect(
+        tester.getCenter(row('New task: buy stamps')).dy,
+        greaterThan(tester.getCenter(row('New note: buy stamps')).dy),
+      );
+      expect(litTitle(tester), 'New task: buy stamps');
+    });
+
+    testWidgets('a pointer that has not moved does not light the row it '
+        'rests on', (tester) async {
+      await setUpNotes(tester);
+      await pumpMenu(tester, askKapyAi: true);
+      const query = 'buy stamps';
+      await type(tester, query);
+      final note = row('New note: $query');
+      final task = row('New task: $query');
+      final first = tester.getCenter(note).dy > tester.getCenter(task).dy
+          ? 'New note: $query'
+          : 'New task: $query';
+      final second = first.startsWith('New note')
+          ? 'New task: $query'
+          : 'New note: $query';
+      final resting = tester.getCenter(row(second));
+
+      await type(tester, '');
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: resting);
+      addTearDown(mouse.removePointer);
+      await tester.pump();
+      await type(tester, query);
+
+      expect(litTitle(tester), first, reason: 'a resting pointer picks nothing');
+      await mouse.moveTo(tester.getCenter(row(second)) + const Offset(0, 8));
+      await tester.pump();
+      expect(litTitle(tester), second, reason: 'a pointer that moved does');
     });
 
     testWidgets('Tab asks from anywhere, and its row says so', (tester) async {

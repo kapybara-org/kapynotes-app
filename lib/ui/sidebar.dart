@@ -54,6 +54,7 @@ import 'note_lift.dart';
 import 'notebook_actions.dart' show NotebookNameField, phonePinsShown;
 import 'notebook_cover.dart' show lookOf;
 import 'notebooks_sidebar.dart' show NotebooksSidebar, SidebarMenuButton;
+import 'phone_bar_edge.dart';
 import 'phone_home_header.dart' show PhoneTitleBar;
 import 'phone_note_filters.dart';
 import 'recaps/recap_rail.dart';
@@ -607,6 +608,9 @@ class Sidebar extends StatelessWidget {
         child: InkLayer(
           child: SafeArea(
             right: false,
+            bottom:
+                PhoneBarRoom.of(context) == 0 ||
+                (notes.isEmpty && notebookCards.isEmpty && !_foldersTab),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -2583,7 +2587,10 @@ extension on Sidebar {
       }
       if (_timeline case final timeline?) {
         byDay(timeline);
-        return _fading(context, _list(rows, revealAt: revealAt, held: held));
+        return _fading(
+          context,
+          _list(context, rows, revealAt: revealAt, held: held),
+        );
       }
       final grouped = groupNotes(
         groups.mine,
@@ -2609,7 +2616,7 @@ extension on Sidebar {
       }
     }
 
-    return _fading(context, _list(rows, revealAt: revealAt));
+    return _fading(context, _list(context, rows, revealAt: revealAt));
   }
 
   /// How far under the list's top its first heading sits: past the list's
@@ -2621,12 +2628,25 @@ extension on Sidebar {
   /// The list of [rows]. A desktop's opens again at its top as View all
   /// swaps it for the pinned notes and back; a pin or an unpin on its own
   /// keeps the list's place.
-  Widget _list(List<WidgetBuilder> rows, {int? revealAt, List<_Held>? held}) {
+  Widget _list(
+    BuildContext context,
+    List<WidgetBuilder> rows, {
+    int? revealAt,
+    List<_Held>? held,
+  }) {
+    final room = PhoneBarRoom.of(context);
     final list = ListView.builder(
       key: ValueKey(!phone && pinnedOnly),
       physics: phone ? const AlwaysScrollableScrollPhysics() : null,
       // A phone's list clears the floating bar and its +.
-      padding: EdgeInsets.only(top: _listTop, bottom: phone ? 120 : 40),
+      padding: EdgeInsets.only(
+        top: _listTop,
+        bottom: room > 0
+            ? room + 16
+            : phone
+            ? 120
+            : 40,
+      ),
       itemCount: rows.length,
       addAutomaticKeepAlives: false,
       itemBuilder: (context, index) => rows[index](context),
@@ -2686,9 +2706,8 @@ extension on Sidebar {
   Widget _fading(BuildContext context, Widget list) => FadingFoot(child: list);
 }
 
-/// [child], a list, fading into the page's colour over its last 64 points,
-/// so its rows run out softly where it ends: beside the rail, and on a
-/// phone just over the bar, which then floats over the page alone.
+/// [child] fading into the page beside the rail. A phone's floating bar
+/// draws its own edge as it grows and shrinks.
 class FadingFoot extends StatelessWidget {
   const FadingFoot({super.key, required this.child});
 
@@ -2696,6 +2715,7 @@ class FadingFoot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (PhoneBarRoom.of(context) > 0) return child;
     final ground = context.palette.sidebarColor;
     return Stack(
       fit: StackFit.passthrough,

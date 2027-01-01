@@ -70,6 +70,7 @@ class NoteField extends StatefulWidget {
     this.onKeyboardRoom,
     this.coveredBelow = 0,
     this.bleed = EdgeInsets.zero,
+    this.handleClearance,
     this.onFloatingCursor,
   });
 
@@ -192,6 +193,7 @@ class NoteField extends StatefulWidget {
   /// scroll out of it: under the window's row and the bar at the page's
   /// foot, which they slide beneath, where the page fades them out.
   final EdgeInsets bleed;
+  final double? handleClearance;
 
   @override
   State<NoteField> createState() => NoteFieldState();
@@ -1979,9 +1981,31 @@ class NoteFieldState extends State<NoteField>
       ..selectionEndpoints = _endpoints(selection);
     final start = _endInView(box, selection.start);
     final end = _endInView(box, selection.end);
-    _startHandleShows.value = _handlesWanted && start;
-    _endHandleShows.value = _handlesWanted && end;
+    final bottom = box.size.height - _handleRoom + 0.5;
+    _startHandleShows.value =
+        _handlesWanted &&
+        start &&
+        (widget.handleClearance == null ||
+            overlay.selectionEndpoints.first.point.dy <= bottom);
+    _endHandleShows.value =
+        _handlesWanted &&
+        end &&
+        (widget.handleClearance == null ||
+            overlay.selectionEndpoints.last.point.dy <= bottom);
     _toolbarShows.value = start || end;
+  }
+
+  double get _handleRoom {
+    final gap = widget.handleClearance;
+    final overlay = _overlay;
+    final controls = overlay?.selectionControls;
+    if (gap == null || !_handlesWanted || overlay == null || controls == null) {
+      return 0;
+    }
+    final height = overlay.lineHeightAtEnd;
+    final type = _handleType(_value.selection, TextSelectionHandleType.right);
+    final anchor = controls.getHandleAnchor(type, height);
+    return math.max(0, controls.getHandleSize(height).height - anchor.dy - gap);
   }
 
   /// Whether the end of the selection at [offset] is in view.
@@ -2537,15 +2561,20 @@ class NoteFieldState extends State<NoteField>
       return;
     }
     final before = scroll.position.viewportDimension;
+    final handleRoom = _handleRoom;
     layout.revealOnLayout = (constraints) {
       final height = constraints.viewportMainAxisExtent;
       final grown = height - before;
       final at = constraints.scrollOffset;
       if (grown <= 0) return null;
-      final end = layout.endOffset(constraints, below: _keyboardAhead(height));
+      final end = layout.endOffset(
+        constraints,
+        below: _keyboardAhead(height) + _handleRoom,
+      );
       if (at <= end) return null;
       _tellScrolled();
-      return math.max(end, at - grown);
+      final released = math.max(0.0, handleRoom - _handleRoom);
+      return at - grown <= end + released ? end : at - grown;
     };
   }
 
@@ -2665,7 +2694,7 @@ class NoteFieldState extends State<NoteField>
   double _roomBelow(double height) {
     final covered = _coveredIn(height);
     final shown = math.max(0.0, height - covered);
-    return covered + math.max(0.0, shown / 2 - layout.rowHeight);
+    return covered + math.max(_handleRoom, shown / 2 - layout.rowHeight);
   }
 
   /// Holds the room the keyboard took last time from the first frame, and
@@ -2807,7 +2836,8 @@ class NoteFieldState extends State<NoteField>
     final scroll = widget.scrollController;
     if (!scroll.hasClients) return false;
     final scrollPosition = scroll.position;
-    final ahead = _keyboardAhead(scrollPosition.viewportDimension);
+    final ahead =
+        _keyboardAhead(scrollPosition.viewportDimension) + _handleRoom;
     if (position.offset >= _text.length) {
       return layout.jumpToEnd(scrollPosition, below: ahead);
     }

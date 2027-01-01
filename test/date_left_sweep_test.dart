@@ -5,6 +5,7 @@
 // never moves it to the other side.
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
@@ -18,6 +19,7 @@ import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/ui/day_strip.dart';
 import 'package:kapy_notes/ui/note_tabs.dart';
+import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'test_fonts.dart';
@@ -139,5 +141,83 @@ void main() {
         });
       }
     }
+  }
+
+  // A note with sums puts the calculator in the row, and six tabs take the
+  // rest. The arrows stay on every step from 1200 down to where a window
+  // on that computer still has them: 400 on Linux, 410 on a Mac, 460 on
+  // Windows.
+  for (final (platform, floor) in [
+    (TargetPlatform.linux, 400),
+    (TargetPlatform.macOS, 410),
+    (TargetPlatform.windows, 460),
+  ]) {
+    testWidgets(
+      'on ${platform.name}, a sums note with six tabs keeps the day arrows '
+      'from 1200 down to $floor',
+      (tester) async {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(1400, 900);
+        addTearDown(tester.view.reset);
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+              const MethodChannel('kapynotes/window_material'),
+              (call) async => false,
+            );
+        final store = _Store();
+        store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
+        store.data[Onboarding.setupKey] = true;
+        final notes = NotesStore(store, now: () => DateTime(2026, 12, 30, 10));
+        await tester.runAsync(() async {
+          await notes.load();
+          for (var i = 1; i <= 5; i++) {
+            notes.create(body: 'Tab note $i');
+          }
+          notes.create(body: 'Solar Payment Split\nPanels = 4200 eur');
+        });
+        final prefs = LayoutPrefs(store)..load();
+        if (!prefs.sidebarVisible) prefs.toggleSidebar();
+        await tester.pumpWidget(
+          KapyNotesApp(
+            store: store,
+            notes: notes,
+            rates: RatesRepository(store),
+            prefs: prefs,
+            shortcuts: ShortcutPrefs(store)..load(),
+          ),
+        );
+        await tester.pumpAndSettle();
+        Finder rowOf(String name) => find
+            .ancestor(
+              of: find.textContaining(name, findRichText: true),
+              matching: find.byType(NoteRow),
+            )
+            .first;
+        for (var i = 1; i <= 5; i++) {
+          await tester.tap(
+            rowOf('Tab note $i'),
+            buttons: kMiddleMouseButton,
+            kind: PointerDeviceKind.mouse,
+          );
+          await tester.pumpAndSettle();
+        }
+        final row = tester.widget<NoteTabRow>(find.byType(NoteTabRow));
+        expect(row.tabs, hasLength(6));
+        expect(
+          row.tabs.firstWhere((tab) => tab.id == row.activeId).title,
+          'Solar Payment Split',
+        );
+
+        final back = find.byKey(const ValueKey('day-strip-back'));
+        for (var width = 1200; width >= floor; width -= 10) {
+          tester.view.physicalSize = Size(width.toDouble(), 900);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: '$width overflowed');
+          expect(back, findsOneWidget, reason: 'no arrows at $width');
+        }
+      },
+    );
   }
 }

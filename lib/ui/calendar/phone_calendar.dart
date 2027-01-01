@@ -12,6 +12,7 @@ import '../../core/theme.dart';
 import '../compact_icon_button.dart';
 import '../notes_list.dart' show listCardEdge;
 import '../page_turn.dart' show SidewaysDragOwner;
+import '../phone_bar_edge.dart';
 import '../sheet_grabber.dart';
 import '../sidebar.dart' show FadingFoot, PhoneListTitle;
 import '../touch_sheet.dart';
@@ -180,6 +181,7 @@ class _PhoneCalendarState extends State<PhoneCalendar> {
     final intro = source != null && offersCalendarIntro(source);
     if (intro) _introShown = true;
     final toPlan = widget.agenda.toPlan(today);
+    final room = PhoneBarRoom.of(context);
     return Column(
       key: const ValueKey('phone-calendar'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -233,12 +235,10 @@ class _PhoneCalendarState extends State<PhoneCalendar> {
           height: AppHairline.of(context),
           color: context.palette.separator,
         ),
-        // The day stops at the bar's top and fades out there, as
-        // Notes' and Tasks' lists do, so the bar floats over the
-        // page alone.
         Expanded(
           child: SafeArea(
             top: false,
+            bottom: room == 0,
             left: false,
             right: false,
             child: FadingFoot(
@@ -251,6 +251,7 @@ class _PhoneCalendarState extends State<PhoneCalendar> {
                 agenda: widget.agenda,
                 actions: widget.actions,
                 style: CalendarDayStyle.phone,
+                bottom: room + 16,
                 intro: intro
                     ? CalendarIntro(
                         source: source,

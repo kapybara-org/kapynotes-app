@@ -17,7 +17,7 @@ import 'package:kapy_notes/ui/kapy_ai/kapy_ask_bar.dart' show KapyPageBar;
 import 'package:kapy_notes/ui/calendar/calendar_day.dart' show CalendarDay;
 import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
 import 'package:kapy_notes/ui/settings_dialog.dart' show SettingsDialog;
-import 'package:kapy_notes/ui/sidebar.dart' show FadingFoot;
+import 'package:kapy_notes/ui/phone_bar_edge.dart';
 import 'package:kapy_notes/ui/spaces_rail.dart'
     show PhoneSpaces, PhoneTab, SpacesRail;
 import 'package:material_ui/material_ui.dart';
@@ -375,7 +375,9 @@ void main() {
 
     testWidgets('on Linux the way to the list and New lead the first line, '
         'in the corner over the rail, as in a wide window, with the tabs '
-        'in a row of their own and nothing gone into More', (tester) async {
+        'in a row of their own; Kapy AI or the calendar may be in More', (
+      tester,
+    ) async {
       await narrow(tester);
       expect(ownRow, findsOneWidget);
       final list = tester.getRect(key('page-show-list'));
@@ -386,12 +388,22 @@ void main() {
         tester.getRect(key('page-new')).right,
         lessThanOrEqualTo(tester.getRect(find.byType(SpacesRail)).right + 16),
       );
-      for (final shown in [
-        'note-calculations',
-        'page-calendar',
-        'page-kapy-ai',
+      expect(key('note-calculations'), findsOneWidget);
+      // The arrows keep the row. Only Kapy AI or the calendar may have
+      // stepped into More so they can.
+      for (final (shown, inMore) in [
+        ('page-calendar', 'page-more-show-calendar'),
+        ('page-kapy-ai', 'page-more-kapy-ai'),
       ]) {
-        expect(key(shown), findsOneWidget, reason: shown);
+        if (key(shown).evaluate().isNotEmpty) continue;
+        await openMore(tester);
+        expect(
+          key(inMore),
+          findsOneWidget,
+          reason: '$shown is neither in the row nor in More',
+        );
+        await tester.tapAt(Offset.zero);
+        await tester.pumpAndSettle();
       }
     }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
@@ -584,10 +596,8 @@ void main() {
       expect(felt, hasLength(2), reason: 'a tap on a day is silent');
     }, variant: onIPhone);
 
-    // KAP-913: the day ran on under the bar and showed through its glass,
-    // as Tasks' list did before KAP-904.
     testWidgets(
-      "Calendar's day stops at the bar's top and fades out there, "
+      "Calendar's day runs under the bar to the screen edge, "
       "as Notes' and Tasks' lists do",
       (tester) async {
         await phone(tester, platform: debugDefaultTargetPlatformOverride!);
@@ -597,11 +607,9 @@ void main() {
         // is its top.
         final barTop = tester.getTopLeft(key('kapy-ask-bar')).dy;
         final day = find.byType(CalendarDay);
-        expect(tester.getBottomLeft(day).dy, barTop);
-        expect(
-          find.ancestor(of: day, matching: find.byType(FadingFoot)),
-          findsOneWidget,
-        );
+        expect(tester.getBottomLeft(day).dy, 852);
+        expect(tester.getTopLeft(find.byType(PhoneBarEdge)).dy, barTop - 16);
+        expect(tester.widget<CalendarDay>(day).bottom, 852 - barTop + 16);
       },
       variant: const TargetPlatformVariant({
         TargetPlatform.iOS,
