@@ -39,6 +39,10 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
   /// queue is done, back here, so a new call does not open sound the old
   /// one then switches off.
   private let teardown = DispatchQueue(label: "kapynotes.talk.teardown")
+  /// How many times close has been asked. hear notes it when asked and
+  /// answers false if it has changed when its turn comes, so it does not
+  /// open the microphone of a call that is already over.
+  private var closes = 0
   /// The connecting ring, on its own player so a cut-in of the voice leaves it.
   private var ringer: AVAudioPlayerNode?
   private var ringBuffer: AVAudioPCMBuffer?
@@ -81,8 +85,13 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
     let arguments = call.arguments as? [String: Any]
     switch call.method {
     case "hear":
+      let seen = closes
       afterTeardown { [weak self] in
-        result(self?.hear() ?? false)
+        guard let self, self.closes == seen else {
+          result(false)
+          return
+        }
+        result(self.hear())
       }
     case "play":
       guard let turn = arguments?["turn"] as? Int,
@@ -451,6 +460,7 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
   /// With `recording`, the app still records, or plays a recording or a
   /// video, and keeps the phone's sound.
   func close(recording: Bool = false) {
+    closes += 1
     stopEngine(andWait: false)
     stoppedTurn = -1
     #if os(iOS)

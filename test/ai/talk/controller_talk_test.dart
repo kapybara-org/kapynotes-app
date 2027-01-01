@@ -504,6 +504,49 @@ void main() {
     expect(platform.path, isNotNull);
     expect(inAppSound.callOn, isFalse);
   });
+
+  test('End, then a voice note, starts though close failed', () async {
+    final ai = await build();
+    ai.startTalk(_ThrowingClose(), connect: () async => connection);
+    await pumpEventQueue();
+    ai.hangUp();
+    await pumpEventQueue();
+
+    final platform = _HeldRecordPlatform();
+    final original = RecordPlatform.instance;
+    RecordPlatform.instance = platform;
+    addTearDown(() => RecordPlatform.instance = original);
+    final recorder = VoiceRecorder();
+    addTearDown(recorder.dispose);
+
+    await recorder.start('${Directory.systemTemp.path}/failed-close.m4a');
+    expect(platform.path, isNotNull);
+    expect(inAppSound.callOn, isFalse);
+  });
+
+  test('End, then a voice note, starts though close never answers', () async {
+    final ai = await build();
+    ai.startTalk(_SilentClose(), connect: () async => connection);
+    await pumpEventQueue();
+    ai.hangUp();
+
+    final platform = _HeldRecordPlatform();
+    final original = RecordPlatform.instance;
+    RecordPlatform.instance = platform;
+    addTearDown(() => RecordPlatform.instance = original);
+    final recorder = VoiceRecorder();
+    addTearDown(recorder.dispose);
+
+    final starting = recorder.start(
+      '${Directory.systemTemp.path}/silent-close.m4a',
+    );
+    await pumpEventQueue();
+    expect(platform.path, isNull);
+
+    await starting;
+    expect(platform.path, isNotNull);
+    expect(inAppSound.callOn, isFalse);
+  });
 }
 
 /// A call's sound whose close answers only once [gate] completes.
@@ -515,6 +558,20 @@ class _LateClose extends FakeAudio {
     await gate.future;
     await super.close(tone: tone);
   }
+}
+
+/// A call's sound whose close fails.
+class _ThrowingClose extends FakeAudio {
+  @override
+  Future<void> close({Uint8List? tone}) async {
+    throw StateError('close failed');
+  }
+}
+
+/// A call's sound whose close never answers.
+class _SilentClose extends FakeAudio {
+  @override
+  Future<void> close({Uint8List? tone}) => Completer<void>().future;
 }
 
 class _CountingAudio extends FakeAudio {

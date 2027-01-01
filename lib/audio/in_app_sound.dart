@@ -7,8 +7,9 @@ import 'package:flutter/foundation.dart';
 /// its microphone off while one plays or records, and Kapy says nothing into
 /// a recording. A player or recorder started during a call leaves the phone's
 /// sound to the call, which taking it would pause. The call counts as holding
-/// the sound until its close has answered, so a voice note, a recording or a
-/// new call starts only after that.
+/// the sound until its close has answered, or for 3 seconds if that close
+/// fails or never answers, so a voice note, a recording or a new call starts
+/// only after that, and is never blocked for good.
 final inAppSound = InAppSound();
 
 class InAppSound {
@@ -37,11 +38,23 @@ class InAppSound {
   Future<void>? _lettingGo;
   Future<void>? _held;
 
-  /// The call holds the sound until [close] has answered.
+  /// The call holds the sound until [close] has answered. A close that fails
+  /// is swallowed, and one that has not answered after 3 seconds is given up,
+  /// so a later voice note, recording or call is not blocked.
   void holdsUntil(Future<void> close) {
     if (identical(_held, close)) return;
     _held = close;
-    final lettingGo = close.whenComplete(() {
+    final done = Completer<void>();
+    final timer = Timer(const Duration(seconds: 3), () {
+      if (!done.isCompleted) done.complete();
+    });
+    unawaited(
+      close.then((_) {}, onError: (_) {}).whenComplete(() {
+        timer.cancel();
+        if (!done.isCompleted) done.complete();
+      }),
+    );
+    final lettingGo = done.future.whenComplete(() {
       if (!identical(_held, close)) return;
       _held = null;
       _lettingGo = null;
