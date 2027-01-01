@@ -130,7 +130,7 @@ import '../ai/kapy_ai.dart';
 import '../ai/kapy_attachment.dart' show kapyAttachmentMaxBytes;
 import '../ai/period_scope.dart';
 import '../ai/talk/call_feedback.dart';
-import '../ai/talk/kapy_talk.dart' show TalkOpening;
+import '../ai/talk/kapy_talk.dart' show TalkOpening, TalkStop;
 import '../ai/talk/platform_talk_audio.dart';
 import '../ai/recording_translation.dart' show RecentLanguages;
 import '../recaps/recap_maker.dart';
@@ -986,7 +986,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _kapyAiWasOn = _kapyAiOn;
     _kapyAi?.addListener(_onKapyAi);
     _kapyAi?.checkTalk();
-    if (AppPlatform.isMobile) unawaited(_callFeedback.retry());
+    unawaited(_callFeedback.retry());
     if (_kapyAi != null) unawaited(_shares.tellKapyAi(on: _kapyAiOn));
     _kapyPanel.addListener(_onKapyPanel);
     widget.callNavigation?.attach(
@@ -1278,7 +1278,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     if (state == AppLifecycleState.resumed) {
       _kapyAi?.checkTalk();
-      if (AppPlatform.isMobile) unawaited(_callFeedback.retry());
+      unawaited(_callFeedback.retry());
       _kapyAi?.talk?.cameBack();
       if (AppPlatform.isDesktop) {
         _windowBack();
@@ -7301,9 +7301,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// The search fields' words follow the Settings switch, so they are drawn
   /// again when it changes.
   void _onKapyAi() {
-    final owner = AppPlatform.isMobile
-        ? _callFeedback.ended(_kapyAi?.talk)
-        : null;
+    final owner = _callFeedback.ended(_kapyAi?.talk);
     if (owner != null) {
       Toast.hold(true);
       WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -8221,7 +8219,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// A call that stopped by itself in its strip, as talk time used up does:
-  /// the strip goes, and a toast says why.
+  /// the strip goes, and a toast says why. A goodbye with a saved chat
+  /// points there, the same way End does.
   void _onCallStopped() {
     if (!(widget.callNavigation?.showsPill ??
         (!_kapyPanel.isOpen || _kapyPanel.callAside))) {
@@ -8239,10 +8238,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ? dayCallProblem(stop, talk.usage, said: said)
           : kapyTalkProblem(stop, talk.usage);
       final chatId = ai.hangUp();
-      if (problem == null) return;
+      final saved = !day && stop == TalkStop.ended && chatId != null;
+      if (problem == null && !saved) return;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        _callToast(problem.title, ai, chatId);
+        _callToast(problem?.title ?? 'Talk saved in Chats', ai, chatId);
       });
       WidgetsBinding.instance.ensureVisualUpdate();
     });

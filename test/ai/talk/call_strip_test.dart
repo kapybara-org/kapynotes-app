@@ -552,6 +552,48 @@ void main() {
     await finish(tester, talk);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
+  testWidgets(
+    'on a computer a lost connection keeps the time in the chip and End',
+    (tester) async {
+      await pump(tester, _layouts.first);
+      final retry = Completer<FakeConnection>();
+      var first = true;
+      final talk = KapyTalk(
+        connect: () {
+          if (!first) return retry.future;
+          first = false;
+          return Future.value(connection);
+        },
+        audio: FakeAudio(),
+        host: _Host(),
+      );
+      await talk.start();
+      connection.say({
+        't': 'ready',
+        'usage': _usage,
+        'talk': '0b7f5f2e-6a43-4d2c-9a3e-6f0d2c1a9b11',
+        'n': 1,
+      });
+      talk.addListener(ai.set);
+      ai
+        ..talkShown = talk
+        ..set();
+      await tester.pumpAndSettle();
+      connection.drop();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Kapy · 0:01 · Reconnecting'), findsOneWidget);
+      expect(_end.hitTestable(), findsOneWidget);
+      retry.complete(FakeConnection());
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Reconnecting'), findsNothing);
+      expect(find.textContaining('Kapy · 0:'), findsOneWidget);
+      expect(_end.hitTestable(), findsOneWidget);
+      await finish(tester, talk);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
   for (final fromStrip in [true, false]) {
     testWidgets(
       'ending from the ${fromStrip ? 'strip' : 'call'} gives the saved chat its full time after rating',
@@ -621,6 +663,62 @@ void main() {
       variant: TargetPlatformVariant.only(TargetPlatform.iOS),
     );
   }
+
+  testWidgets(
+    'ending a signed-in call on a computer shows the rating card',
+    (tester) async {
+      await pump(tester, _layouts.first, signedIn: true);
+      final talk = await call(tester);
+      ai.talkChat = 'chat-1';
+      Toast.debugAnimateLifetimeInTests = true;
+      addTearDown(() => Toast.debugAnimateLifetimeInTests = false);
+      await tester.tap(_end);
+      await tester.pump();
+      expect(find.text('Talk saved in Chats'), findsNothing);
+      await tester.pumpAndSettle();
+      expect(find.text('How was your call?'), findsOneWidget);
+      expect(find.textContaining('Rate Kapy Notes'), findsNothing);
+      expect(find.textContaining('Would you rate us'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('call-star-5')));
+      await tester.pump();
+      expect(find.text('Thank you.'), findsOneWidget);
+      expect(find.text('Done'), findsNothing);
+      await tester.pump(const Duration(milliseconds: 900));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 260));
+      await tester.pump();
+      expect(find.byType(Dialog), findsNothing);
+      expect(find.text('How was your call?'), findsNothing);
+      expect(find.text('Talk saved in Chats'), findsOneWidget);
+      await finish(tester, talk);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
+  testWidgets(
+    'a server goodbye on a computer ends the call and shows the rating card',
+    (tester) async {
+      await pump(tester, _layouts.first, signedIn: true);
+      final talk = await call(tester);
+      ai.talkChat = 'chat-1';
+      connection.say({'t': 'end', 'reason': 'ended', 'usage': _usage});
+      connection.drop();
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(talk.stopped, TalkStop.ended);
+      expect(find.text('How was your call?'), findsOneWidget);
+      expect(find.textContaining('Rate Kapy Notes'), findsNothing);
+      expect(_strip, findsNothing);
+      await tester.tap(find.byKey(const ValueKey('call-dismiss')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+      expect(find.text('How was your call?'), findsNothing);
+      expect(find.text('Talk saved in Chats'), findsOneWidget);
+      await finish(tester, talk);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
 
   for (final layout in _layouts) {
     testWidgets('on ${layout.name} the call goes on in its strip while its '
