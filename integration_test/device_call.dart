@@ -7,7 +7,11 @@
 //           answers, then changes that server's defaults while Kapy speaks,
 //           then takes its microphone away. It changes nothing of the host's
 //           sound.
-//   Android: the harness watches stdout for DEVICE-CALL lines.
+//   Android: the harness watches stdout for DEVICE-CALL lines. With
+//           KAPYNOTES_DEVICE_SHOTS set, it also reads media.audio_flinger
+//           just before the call, at about 1, 3 and 5 seconds of ringing,
+//           and a second after the ring stops. The call rings about 7
+//           seconds before Kapy answers, so two rounds go by.
 //   Mac:     flutter drive --target integration_test/device_call.dart -d macos
 //
 // The account has a user id and a null token, so the rating card opens and
@@ -15,7 +19,6 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -46,6 +49,7 @@ import '../test/support/store_updates.dart';
 import '../test/sync/fake_server.dart' show FakeAuth;
 import 'offline_binding.dart';
 import 'rates_support.dart';
+import 'screenshot.dart';
 
 class _Store extends LocalStore {
   _Store() : super(fileName: 'device-call.json');
@@ -257,6 +261,162 @@ void callLine(String line) {
   debugPrint('DEVICE-CALL $line');
 }
 
+/// The ring is proved from the output, not the log. Silent before the call,
+/// sound in both rounds with the trill's gaps at about 1, 3 and 5 seconds,
+/// and silent again within a second of the ring stopping.
+void _expectAndroidRing(String before, List<String> during, String after) {
+  final quiet = _Out(before);
+  expect(quiet.voice, isNull, reason: 'a voice track was already playing');
+  expect(
+    quiet.standby || quiet.wroteMs > 1000 || !quiet.loud,
+    isTrue,
+    reason: 'the output was not silent before the call: $before',
+  );
+  var gaps = 0;
+  int? firstFrames;
+  int? lastFrames;
+  for (final reading in during) {
+    final out = _Out(reading);
+    final voice = out.voice;
+    expect(voice, isNotNull, reason: 'the ring track was not playing: $reading');
+    expect(out.loud, isTrue, reason: 'the ring was silent: $reading');
+    expect(voice!.underruns, 0, reason: 'the ring underran: $reading');
+    expect(
+      voice.frames,
+      greaterThan(0),
+      reason: 'the ring played no frames: $reading',
+    );
+    firstFrames ??= voice.frames;
+    lastFrames = voice.frames;
+    if (out.hasGap) gaps++;
+  }
+  expect(
+    gaps,
+    greaterThanOrEqualTo(2),
+    reason: 'the trill gaps were not in the output: $during',
+  );
+  expect(
+    lastFrames!,
+    greaterThan(firstFrames!),
+    reason: 'the ring track did not keep playing',
+  );
+  final stopped = _Out(after);
+  expect(
+    stopped.voice,
+    isNull,
+    reason: 'the ring was still playing after it stopped: $after',
+  );
+  expect(
+    stopped.settled,
+    isTrue,
+    reason: 'sound was still coming out after the ring: $after',
+  );
+}
+
+class _Out {
+  _Out(this.raw);
+
+  final String raw;
+
+  late final bool standby = raw.contains('standby=yes');
+  late final int wroteMs =
+      int.tryParse(RegExp(r'wroteMs=(\d+)').firstMatch(raw)?.group(1) ?? '') ??
+      0;
+  late final int powerAgeMs =
+      int.tryParse(
+        RegExp(r'powerAgeMs=(\d+)').firstMatch(raw)?.group(1) ?? '',
+      ) ??
+      -1;
+  late final List<double> power = _powers(raw);
+  late final List<_Voice> tracks = _voices(raw);
+
+  double get peak {
+    var best = -999.0;
+    for (final sample in power) {
+      if (sample > best) best = sample;
+    }
+    return best;
+  }
+
+  bool get live => powerAgeMs >= 0 && powerAgeMs < 3000;
+
+  bool get loud => live && peak > -75;
+
+  /// No power line has begun in the last second. This image keeps the last
+  /// bursts, so a loud tail is the ring that already ended, not sound still
+  /// coming out.
+  bool get settled => powerAgeMs < 0 || powerAgeMs >= 1000;
+
+  /// One 50 ms bin at least 12 dB under the peak, after a louder bin. This
+  /// image prints the trill's 0.20 s gap as a single bin.
+  bool get hasGap {
+    if (!loud) return false;
+    final quiet = peak - 12;
+    var seenLoud = false;
+    for (final sample in power) {
+      if (sample > quiet) {
+        seenLoud = true;
+      } else if (seenLoud) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool get tailQuiet {
+    if (power.isEmpty) return true;
+    final from = power.length <= 8 ? 0 : power.length - 8;
+    for (var i = from; i < power.length; i++) {
+      if (power[i] > -75) return false;
+    }
+    return true;
+  }
+
+  _Voice? get voice {
+    for (final track in tracks) {
+      if (track.usage == 2 && track.active) return track;
+    }
+    return null;
+  }
+
+  static List<double> _powers(String raw) {
+    final found = RegExp(r'power=([^ ]*)').firstMatch(raw)?.group(1) ?? '';
+    if (found.isEmpty) return const [];
+    return [
+      for (final part in found.split(','))
+        part == '-inf' ? -999.0 : (double.tryParse(part) ?? -999.0),
+    ];
+  }
+
+  static List<_Voice> _voices(String raw) {
+    final found = RegExp(r'tracks=(\S*)').firstMatch(raw)?.group(1) ?? '';
+    if (found.isEmpty) return const [];
+    final tracks = <_Voice>[];
+    for (final part in found.split(',')) {
+      final bits = part.split(':');
+      if (bits.length != 4) continue;
+      tracks.add(
+        _Voice(
+          int.parse(bits[0]),
+          bits[1] == 'yes',
+          int.parse(bits[2]),
+          int.parse(bits[3]),
+        ),
+      );
+    }
+    return tracks;
+  }
+}
+
+class _Voice {
+  _Voice(this.usage, this.active, this.frames, this.underruns);
+
+  final int usage;
+  final bool active;
+  final int frames;
+  final int underruns;
+}
+
 void main() {
   offlineBinding().framePolicy =
       LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
@@ -346,6 +506,16 @@ void main() {
       if (Platform.isLinux && Platform.environment['PULSE_SERVER'] != null) {
         await _preparePrivateSound();
       }
+      String? beforeRing;
+      if (Platform.isAndroid) {
+        expect(
+          hostReadsScreens,
+          isTrue,
+          reason: 'the ring is proved from the sound that comes out',
+        );
+        beforeRing = await deviceReading('flinger');
+        callLine('ring-before $beforeRing');
+      }
       await tester.tap(find.byKey(const ValueKey('kapy-talk')));
       await wait(800);
       final talk = ai.talk!;
@@ -385,7 +555,27 @@ void main() {
         }
       }
 
+      final duringRing = <String>[];
+      if (Platform.isAndroid) {
+        final ringing = DateTime.now();
+        for (final at in [1000, 3000, 5000]) {
+          final left = at - DateTime.now().difference(ringing).inMilliseconds;
+          if (left > 0) await wait(left);
+          final reading = await deviceReading('flinger');
+          duringRing.add(reading);
+          callLine('ring-at ${at}ms $reading');
+        }
+        final left = 7000 - DateTime.now().difference(ringing).inMilliseconds;
+        if (left > 0) await wait(left);
+      }
+
       connection.say({'t': 'ready', 'usage': _usage});
+      if (Platform.isAndroid) {
+        await wait(1000);
+        final after = await deviceReading('flinger');
+        callLine('ring-after $after');
+        _expectAndroidRing(beforeRing!, duringRing, after);
+      }
       connection.say({'t': 'state', 'state': 'speaking'});
       connection.say({
         't': 'say',
