@@ -27,6 +27,7 @@ import 'package:window_manager/window_manager.dart';
 
 import '../test/ai/ai_fakes.dart';
 import '../test/ai/talk/talk_fakes.dart';
+import '../test/support/onboarding_account.dart';
 import '../test/support/store_updates.dart';
 import 'rates_support.dart';
 
@@ -124,6 +125,9 @@ void main() {
     store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
     final notes = NotesStore(store);
     await notes.load();
+    final account = signedOutAccount(store, notes);
+    await account.restore();
+    await account.signIn(email: 'caller@example.com', password: 'x');
     notes.create(body: 'Test plan');
     final prefs = LayoutPrefs(store)
       ..load()
@@ -154,6 +158,7 @@ void main() {
         prefs: prefs,
         shortcuts: ShortcutPrefs(store)..load(),
         kapyAi: ai,
+        account: account,
       ),
     );
     Future<void> tap(String name) async {
@@ -207,6 +212,7 @@ void main() {
     await tap('kapy-talk-end');
     await _until(() => next.got('end'), 'End');
     expect(talk.stopped, TalkStop.ended);
+    await tap('call-dismiss');
 
     final second = ai.startTalk(platformTalkAudio()!);
     await _until(() => peers.length == 3 && peers.last.got('start'), 'redial');
@@ -217,5 +223,6 @@ void main() {
     await _until(() => second.lines.last.text == 'Goodbye', 'goodbye');
     last.send({'t': 'end', 'reason': 'ended'});
     await _until(() => second.stopped == TalkStop.ended, 'server hang-up');
+    await tap('call-dismiss');
   });
 }
