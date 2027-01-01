@@ -63,6 +63,8 @@ class JustAudioBackend implements VoicePlayerBackend {
   /// Whether playing is still wanted once the phone's sound is had.
   bool _wanted = false;
 
+  Future<Duration?> loadAsset(String asset) => _live.setAsset(asset);
+
   /// just_audio_windows answers the load with no length and reports it a
   /// moment later, once the file has opened (KAP-398).
   @override
@@ -79,6 +81,7 @@ class JustAudioBackend implements VoicePlayerBackend {
     _wanted = true;
     if (!inAppSound.callOn) {
       final session = await AudioSession.instance;
+      if (!_wanted) return;
       final had = await session.setActive(true);
       if (!_wanted) return;
       if (!had) {

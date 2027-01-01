@@ -77,13 +77,13 @@ class KapyAiStore {
   /// picks another. Kept on this device, with the other talk settings.
   String get talkVoice {
     final voice = _settings['talkVoice'];
-    return voice is String && talkVoices.contains(voice)
+    return voice is String && talkVoices.containsKey(voice)
         ? voice
-        : talkVoices.first;
+        : talkVoices.keys.first;
   }
 
   set talkVoice(String value) {
-    if (talkVoices.contains(value)) _set('talkVoice', value);
+    if (talkVoices.containsKey(value)) _set('talkVoice', value);
   }
 
   /// Whether the server lets this account talk, as it last said, and when

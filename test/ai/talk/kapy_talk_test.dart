@@ -184,9 +184,9 @@ void main() {
       await it.end();
 
       connection.sent.clear();
-      final voiced = talk(voice: 'Clive');
+      final voiced = talk(voice: talkVoices.keys.last);
       await voiced.start();
-      expect(connection.sent.first['voice'], 'Clive');
+      expect(connection.sent.first['voice'], talkVoices.keys.last);
       await voiced.end();
     },
   );
