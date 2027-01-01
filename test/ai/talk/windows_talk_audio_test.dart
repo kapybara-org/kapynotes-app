@@ -82,6 +82,7 @@ void main() {
       permission = () => allowed.future;
       final talk = call();
       final starting = talk.start();
+      await pumpEventQueue();
       await talk.end();
       allowed.complete(true);
       await starting;
