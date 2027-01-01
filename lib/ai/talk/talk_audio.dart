@@ -1,6 +1,10 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+class TalkMicrophoneRefused implements Exception {
+  const TalkMicrophoneRefused();
+}
+
 /// The sound of a talk: the microphone in, Kapy's voice out, on one device
 /// at once, with the voice taken back out of what the microphone hears.
 ///
