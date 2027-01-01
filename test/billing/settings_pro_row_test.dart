@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:kapy_notes/ai/talk/platform_talk_audio.dart';
 import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/billing/entitlements.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -329,7 +330,9 @@ void main() {
       release(account);
     });
 
-    testWidgets('on Windows, talk time is not offered', (tester) async {
+    testWidgets('on Windows, talk time follows whether this device can talk', (
+      tester,
+    ) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
       final account = await pumpSettings(
@@ -338,9 +341,19 @@ void main() {
         answer: proWithTalk,
       );
 
-      expect(find.byKey(const ValueKey('add-on-talk')), findsNothing);
-      expect(find.text(AddOnsGroup.whereWithTalk), findsNothing);
-      expect(find.text(AddOnsGroup.where), findsOneWidget);
+      if (platformTalks) {
+        expect(find.text('On your phone'), findsNWidgets(2));
+        expect(
+          find.byKey(const ValueKey('add-on-choose-talk')),
+          findsOneWidget,
+        );
+        expect(find.text(AddOnsGroup.whereWithTalk), findsOneWidget);
+        expect(find.text(AddOnsGroup.where), findsNothing);
+      } else {
+        expect(find.byKey(const ValueKey('add-on-talk')), findsNothing);
+        expect(find.text(AddOnsGroup.whereWithTalk), findsNothing);
+        expect(find.text(AddOnsGroup.where), findsOneWidget);
+      }
       release(account);
     });
 

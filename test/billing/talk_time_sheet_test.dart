@@ -6,6 +6,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:kapy_notes/ai/talk/platform_talk_audio.dart';
 import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/billing/entitlements.dart';
 import 'package:kapy_notes/billing/plan_terms.dart';
@@ -15,6 +16,7 @@ import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/sync/sync_api.dart';
 import 'package:kapy_notes/ui/billing/pro_sheet.dart';
+import 'package:kapy_notes/ui/billing/talk_time_format.dart';
 import 'package:kapy_notes/ui/billing/talk_time_ruler.dart';
 import 'package:kapy_notes/ui/billing/talk_time_sheet.dart';
 import 'package:material_ui/material_ui.dart';
@@ -1153,7 +1155,9 @@ void main() {
       expect(find.byKey(const ValueKey('pro-pack-voice_1000')), findsOneWidget);
     }, variant: _phone);
 
-    testWidgets('on Windows, talk time is not offered', (tester) async {
+    testWidgets('on Windows, talk time follows whether this device can talk', (
+      tester,
+    ) async {
       await pumpPage(tester, size: const Size(1200, 1000), open: false);
       await tester.pumpWidget(
         MaterialApp(
@@ -1162,7 +1166,19 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('pro-pack-talk')), findsNothing);
+      if (platformTalks) {
+        expect(find.byKey(const ValueKey('pro-pack-talk')), findsOneWidget);
+        expect(find.text('Talk time'), findsOneWidget);
+        expect(find.text(talkTimeAddOnDetail), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('pro-pack-storage_5gb')),
+          findsNothing,
+        );
+      } else {
+        expect(find.byKey(const ValueKey('pro-pack-talk')), findsNothing);
+        expect(find.text('Talk time'), findsNothing);
+        expect(find.text(talkTimeAddOnDetail), findsNothing);
+      }
     }, variant: _windows);
 
     testWidgets('on a computer, talk time alone, bought in the browser', (
