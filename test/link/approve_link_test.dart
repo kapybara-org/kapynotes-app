@@ -514,6 +514,60 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    testWidgets('Close uses the page colours and dismisses the square', (
+      tester,
+    ) async {
+      await openPage(tester);
+      final close = find.byKey(const ValueKey('link-back'));
+      final p = tester.element(close).palette;
+      final button = tester.widget<IconButton>(close);
+      expect(button.tooltip, 'Close');
+      expect((button.icon as KapyIcon).color, p.textSecondary);
+      expect(button.style!.backgroundColor!.resolve({}), p.controlBackground);
+      await tester.tap(close);
+      await tester.pumpAndSettle();
+      expect(find.byType(LinkCodeTile), findsNothing);
+    });
+
+    for (final (width, scale, stacked) in [
+      (390.0, 1.0, false),
+      (320.0, 1.0, true),
+      (390.0, 1.6, true),
+    ]) {
+      testWidgets('equal secondary actions at width $width and scale $scale', (
+        tester,
+      ) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await openPage(tester);
+        tester.view.physicalSize = Size(width, 844);
+        await tester.pumpAndSettle();
+        Rect action(String label) {
+          final finder = find.widgetWithText(FilledButton, label);
+          final button = tester.widget<FilledButton>(finder);
+          final p = tester.element(finder).palette;
+          expect(
+            button.style!.backgroundColor!.resolve({}),
+            p.controlBackground,
+          );
+          expect(button.style!.foregroundColor!.resolve({}), p.textPrimary);
+          return tester.getRect(finder);
+        }
+
+        final scan = action('Scan a code');
+        final type = action('Type a code');
+        expect(scan.size, type.size);
+        expect(scan.height, greaterThanOrEqualTo(44));
+        expect(type.bottom, greaterThan(800));
+        if (stacked) {
+          expect(scan.bottom, lessThan(type.top));
+        } else {
+          expect(scan.right, lessThan(type.left));
+          expect(scan.top, type.top);
+        }
+      });
+    }
+
     testWidgets('"Type a code" reads clearly under the camera in '
         'light', (tester) async {
       fakeCamera(fakeLinkUrl);

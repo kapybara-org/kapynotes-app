@@ -80,7 +80,10 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('K7QM 2XD9 T4RB'), findsOneWidget);
-      expect(find.byType(LinkTimePie), findsNothing);
+      expect(
+        tester.getTopLeft(find.byType(LinkTimePie)).dy,
+        greaterThan(tester.getBottomLeft(find.text('K7QM 2XD9 T4RB')).dy),
+      );
 
       await tester.tap(find.text('Show the square code'));
       await tester.pumpAndSettle();
@@ -215,6 +218,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(link.calls, ['show']);
       expect(find.text('K7QM 2XD9 T4RB'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.byType(LinkTimePie)).dy,
+        greaterThan(tester.getBottomLeft(find.text('K7QM 2XD9 T4RB')).dy),
+      );
       expect(
         find.text(
           'On your other device, open Settings › Link a device, choose “Type a code” and enter this code.',

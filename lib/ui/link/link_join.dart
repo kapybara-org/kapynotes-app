@@ -426,7 +426,7 @@ class _JoinLinkScreenState extends State<JoinLinkScreen> {
                               ],
                             ),
                           )
-                        : ranOut || typed || view.code == null
+                        : ranOut || view.code == null
                         ? null
                         : Align(
                             alignment: Alignment.topCenter,
@@ -763,17 +763,14 @@ class _Centred extends StatelessWidget {
 
 /// The scanner's way back: a chevron on a dark round, over the camera.
 class LinkRoundBack extends StatelessWidget {
-  const LinkRoundBack({super.key, required this.onPressed, this.close = false});
+  const LinkRoundBack({super.key, required this.onPressed});
 
   final VoidCallback onPressed;
-
-  /// An ✕ rather than ‹, where the scanner is the page's first screen.
-  final bool close;
 
   @override
   Widget build(BuildContext context) => Semantics(
     button: true,
-    label: close ? 'Close' : 'Back',
+    label: 'Back',
     child: GestureDetector(
       key: const ValueKey('link-back'),
       onTap: onPressed,
@@ -785,8 +782,8 @@ class LinkRoundBack extends StatelessWidget {
           shape: BoxShape.circle,
         ),
         alignment: Alignment.center,
-        child: KapyIcon(
-          close ? KapyIcons.closeRounded : KapyIcons.chevronLeftRounded,
+        child: const KapyIcon(
+          KapyIcons.chevronLeftRounded,
           size: 18,
           color: Colors.white,
         ),

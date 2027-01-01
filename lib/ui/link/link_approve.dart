@@ -1179,11 +1179,26 @@ class _LinkScanPageState extends State<LinkScanPage>
     height: 44,
     child: Row(
       children: [
-        if (close || camera) ...[
+        if (camera) ...[
           const SizedBox(width: 12),
-          LinkRoundBack(
-            onPressed: close ? _close : () => _show(_Phone.square),
-            close: close,
+          LinkRoundBack(onPressed: () => _show(_Phone.square)),
+        ] else if (close) ...[
+          const SizedBox(width: 6),
+          IconButton(
+            key: const ValueKey('link-back'),
+            tooltip: 'Close',
+            onPressed: _close,
+            style: IconButton.styleFrom(
+              backgroundColor: context.palette.controlBackground,
+              minimumSize: const Size.square(32),
+              padding: EdgeInsets.zero,
+              shape: const CircleBorder(),
+            ),
+            icon: KapyIcon(
+              KapyIcons.closeRounded,
+              size: 16,
+              color: context.palette.textSecondary,
+            ),
           ),
         ] else
           LinkBackButton(onPressed: () => _show(_Phone.square), phone: true),
@@ -1216,17 +1231,57 @@ class _LinkScanPageState extends State<LinkScanPage>
             ),
           ),
         ),
-        LinkQuietButton(
-          key: const ValueKey('link-scan-code'),
-          label: 'Scan a code',
-          onPressed: () => _show(_Phone.scanner),
-          phone: true,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
+          child: LayoutBuilder(builder: _alternatives),
         ),
-        _typeInstead(),
-        const SizedBox(height: 8),
       ],
     ),
   );
+
+  Widget _alternatives(BuildContext context, BoxConstraints constraints) {
+    final p = context.palette;
+    final style = FilledButton.styleFrom(
+      backgroundColor: p.controlBackground,
+      foregroundColor: p.textPrimary,
+      minimumSize: const Size(0, 44),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      textStyle: chromeStyle(
+        size: 16,
+        line: 20,
+        weight: AppWeight.medium,
+        color: p.textPrimary,
+      ),
+    );
+    final scan = FilledButton(
+      key: const ValueKey('link-scan-code'),
+      style: style,
+      onPressed: () => _show(_Phone.scanner),
+      child: const Text('Scan a code'),
+    );
+    final type = FilledButton(
+      key: const ValueKey('link-type-instead'),
+      style: style,
+      onPressed: () => _show(_Phone.typed),
+      child: const Text('Type a code'),
+    );
+    if (constraints.maxWidth < 288 ||
+        MediaQuery.textScalerOf(context).scale(16) > 20) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [scan, const SizedBox(height: 10), type],
+      );
+    }
+    return Row(
+      children: [
+        Expanded(child: scan),
+        const SizedBox(width: 12),
+        Expanded(child: type),
+      ],
+    );
+  }
 
   Widget _scanner(String? error) {
     final p = context.palette;

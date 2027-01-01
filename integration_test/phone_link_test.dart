@@ -147,6 +147,7 @@ void main() {
         await tap(tester, find.byKey(const ValueKey('link-show-code')));
         final code = flows.join.value.code!;
         expect(find.text(code.typed), findsOneWidget);
+        expect(find.byType(LinkTimePie), findsOneWidget);
         expect(find.byType(LinkCodeTile), findsNothing);
         if (Platform.isAndroid) expect(await secure(), isTrue);
         await screenshot('link-typed-code-$look');
