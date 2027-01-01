@@ -90,11 +90,11 @@ jobs:
     needs: names
     if: (github.event_name == 'workflow_dispatch' && inputs.platforms != 'ios') || github.event.label.name == 'phones'
     runs-on: ubuntu-26.04
-    # The two steps with limits of their own add up to 75 minutes, which
+    # The two steps with limits of their own add up to 105 minutes, which
     # leaves room around them for the setup, and for the steps after them to
     # save the log and upload what it took, its progress file included, even
     # when one of them is stopped.
-    timeout-minutes: 90
+    timeout-minutes: 110
     env:
       # The emulator's options, for the step that boots it and for
       # phone_screenshots.sh, which boots a fresh one with them when the first
@@ -148,15 +148,16 @@ jobs:
       - name: Screenshots on an Android 16 emulator
         # A green run took 33 to 40 minutes (KAP-131), and 54.5 by 26 Dec
         # 2026 as the phone tests grew, when the Ask Kapy bar's full run ran
-        # out at 55 with every test passing; 65 leaves room for a runner
-        # about 20% slower than that. A file that hangs gives up after 12
+        # out at 55 with every test passing. On 1 January 2027 the step ran
+        # out at 65 after every file had passed, so 85 leaves that room
+        # again. A file that hangs gives up after 12
         # minutes. A file the emulator spoils before its tests finish runs
         # once more within the first 35. An emulator that goes unhealthy or
         # offline is replaced by a fresh one up to twice, each in about a
         # minute and a half, and the run ends with "Unhealthy emulator" or
         # "Lost emulator" when that can't save it, so a rerun gets another
         # runner instead of the step running out its time (KAP-908).
-        timeout-minutes: 65
+        timeout-minutes: 85
         env:
           PHONE_APP: build/app/outputs/flutter-apk/app-debug.apk
           PHONE_FIRST_FILE_MINUTES: 12
