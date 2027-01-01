@@ -373,7 +373,9 @@ String _flingerLine(String dump) {
       ? ''
       : '${DateTime.now().difference(newest).inMilliseconds}';
   final tracksAt = thread.indexOf('Tracks of which');
-  final tracksEnd = tracksAt < 0 ? -1 : thread.indexOf('Effect Chains', tracksAt);
+  final tracksEnd = tracksAt < 0
+      ? -1
+      : thread.indexOf('Effect Chains', tracksAt);
   final trackText = tracksAt < 0
       ? ''
       : thread.substring(tracksAt, tracksEnd < 0 ? null : tracksEnd);
@@ -389,9 +391,7 @@ String _flingerLine(String dump) {
       'power=${_power50(thread, newest).join(',')} tracks=${tracks.join(',')}';
 }
 
-final _powerStamp = RegExp(
-  r'(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})\.(\d+)',
-);
+final _powerStamp = RegExp(r'(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})\.(\d+)');
 
 /// When the newest 50 ms power line began, or null when this image printed none.
 DateTime? _newestPower(String thread) {

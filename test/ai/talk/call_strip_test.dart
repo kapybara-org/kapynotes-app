@@ -664,36 +664,34 @@ void main() {
     );
   }
 
-  testWidgets(
-    'ending a signed-in call on a computer shows the rating card',
-    (tester) async {
-      await pump(tester, _layouts.first, signedIn: true);
-      final talk = await call(tester);
-      ai.talkChat = 'chat-1';
-      Toast.debugAnimateLifetimeInTests = true;
-      addTearDown(() => Toast.debugAnimateLifetimeInTests = false);
-      await tester.tap(_end);
-      await tester.pump();
-      expect(find.text('Talk saved in Chats'), findsNothing);
-      await tester.pumpAndSettle();
-      expect(find.text('How was your call?'), findsOneWidget);
-      expect(find.textContaining('Rate Kapy Notes'), findsNothing);
-      expect(find.textContaining('Would you rate us'), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('call-star-5')));
-      await tester.pump();
-      expect(find.text('Thank you.'), findsOneWidget);
-      expect(find.text('Done'), findsNothing);
-      await tester.pump(const Duration(milliseconds: 900));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 260));
-      await tester.pump();
-      expect(find.byType(Dialog), findsNothing);
-      expect(find.text('How was your call?'), findsNothing);
-      expect(find.text('Talk saved in Chats'), findsOneWidget);
-      await finish(tester, talk);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
-  );
+  testWidgets('ending a signed-in call on a computer shows the rating card', (
+    tester,
+  ) async {
+    await pump(tester, _layouts.first, signedIn: true);
+    final talk = await call(tester);
+    ai.talkChat = 'chat-1';
+    Toast.debugAnimateLifetimeInTests = true;
+    addTearDown(() => Toast.debugAnimateLifetimeInTests = false);
+    await tester.tap(_end);
+    await tester.pump();
+    expect(find.text('Talk saved in Chats'), findsNothing);
+    await tester.pumpAndSettle();
+    expect(find.text('How was your call?'), findsOneWidget);
+    expect(find.textContaining('Rate Kapy Notes'), findsNothing);
+    expect(find.textContaining('Would you rate us'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('call-star-5')));
+    await tester.pump();
+    expect(find.text('Thank you.'), findsOneWidget);
+    expect(find.text('Done'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 900));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 260));
+    await tester.pump();
+    expect(find.byType(Dialog), findsNothing);
+    expect(find.text('How was your call?'), findsNothing);
+    expect(find.text('Talk saved in Chats'), findsOneWidget);
+    await finish(tester, talk);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   testWidgets(
     'a server goodbye on a computer ends the call and shows the rating card',
