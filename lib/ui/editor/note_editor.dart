@@ -25,7 +25,7 @@ import 'package:flutter/gestures.dart'
         kSecondaryButton,
         kTouchSlop;
 import 'package:flutter/rendering.dart'
-    show RenderAbstractViewport, RenderProxyBox;
+    show BoxHitTestResult, RenderAbstractViewport, RenderProxyBox;
 import 'package:flutter/scheduler.dart' show SchedulerPhase;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -5979,6 +5979,7 @@ class NoteEditorState extends State<NoteEditor>
   void _closeKeptCell(int pointer, Offset position) {
     if (_keptCellPress != pointer) return;
     _forgetKeptCell();
+    if (_pageHold != null && _pageStopped) return;
     if (mounted && _editingCell != null) _cellTappedOutside(position);
   }
 
@@ -8704,7 +8705,9 @@ class NoteEditorState extends State<NoteEditor>
                   (recognizer) => recognizer.onTap = _pageTapped,
                 ),
         },
-        child: note,
+        child: AppPlatform.isMobile
+            ? _StopFling(scroll: _scrollController, child: note)
+            : note,
       ),
     );
   }
@@ -13254,6 +13257,34 @@ class RenderReportsHeight extends RenderProxyBox {
     _reported = height;
     WidgetsBinding.instance.addPostFrameCallback((_) => onHeight(height));
   }
+}
+
+class _StopFling extends SingleChildRenderObjectWidget {
+  const _StopFling({required this.scroll, required super.child});
+
+  final FieldScrollController scroll;
+
+  @override
+  _RenderStopFling createRenderObject(BuildContext context) =>
+      _RenderStopFling(scroll);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderStopFling renderObject,
+  ) => renderObject.scroll = scroll;
+}
+
+class _RenderStopFling extends RenderProxyBox {
+  _RenderStopFling(this.scroll);
+
+  FieldScrollController scroll;
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) =>
+      scroll.flinging
+      ? size.contains(position)
+      : super.hitTest(result, position: position);
 }
 
 /// An upright drag by a finger or on a trackpad that starts where no scroll
