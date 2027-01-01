@@ -105,6 +105,16 @@ String writingLeft(Duration left) =>
             'time, so the recording isn’t kept.',
 );
 
+/// What [deleted] says, in the overlay, a notification, and the page row
+/// alike, so the three never disagree.
+({String title, String sub}) deletedWords(ControlDeleted deleted) =>
+    deleted.nothingHeard
+    ? nothingHeardWords(onlyMicrophone: deleted.onlyMicrophone)
+    : (
+        title: 'Deleted',
+        sub: 'Nothing from this call is kept: no sound, no words, no notes.',
+      );
+
 /// What a recording says while it hears nothing: see
 /// [ControlLive.nothingHeard].
 const String nothingHeardYet = 'Not hearing anything yet';
@@ -1098,23 +1108,11 @@ class MeetingControlFace extends StatelessWidget {
       ),
       const SizedBox(width: 12),
       Expanded(
-        child: deleted.nothingHeard
-            ? _Words(
-                title: nothingHeardWords(
-                  onlyMicrophone: deleted.onlyMicrophone,
-                ).title,
-                sub: nothingHeardWords(
-                  onlyMicrophone: deleted.onlyMicrophone,
-                ).sub,
-                wraps: true,
-              )
-            : const _Words(
-                title: 'Deleted',
-                sub:
-                    'Nothing from this call is kept: no sound, no words, no '
-                    'notes.',
-                wraps: true,
-              ),
+        child: _Words(
+          title: deletedWords(deleted).title,
+          sub: deletedWords(deleted).sub,
+          wraps: true,
+        ),
       ),
     ],
   );

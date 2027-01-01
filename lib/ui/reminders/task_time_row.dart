@@ -10,10 +10,13 @@ import 'reminder_time.dart';
 /// A task's When row in its sheet or panel: "When", then "Today at 15:00"
 /// with a ✕ that takes the time away and keeps the day (Remove time); a
 /// task on a day without an hour reads its day and "Add a time", its ✕
-/// taking the day too (Remove from calendar); one with no day offers
-/// Today, Tomorrow and Pick a day… where [onPlan] is given, else "Add a
-/// time": in one row beside When where the three fit there, else in one
-/// row of their own under it (KAP-1051). A bell leads a time that reminds,
+/// taking the day too (Remove from calendar), the day kept whole: beside
+/// When where the day and the chip fit, else on their own line under it,
+/// and the chip below the day only where even that line is too narrow.
+/// One with no day offers Today, Tomorrow and Pick a day… where [onPlan]
+/// is given, else "Add a time": in one row beside When where the three
+/// fit there, else in one row of their own under it (KAP-1051). A bell
+/// leads a time that reminds,
 /// crossed out while this device can't ([off]). Tapping the row opens
 /// When. Without [onTap] the row only
 /// reads, as in a note shared to view only. Under a time, Show in Calendar
@@ -173,13 +176,13 @@ class TaskTimeRow extends StatelessWidget {
         ),
       ],
       (null, final day?) => [
-        Flexible(
-          child: Text(
-            reminderDay(day, today: today),
-            key: const ValueKey('task-time-day'),
-            textAlign: TextAlign.end,
-            style: words(palette.textPrimary, tabular: true),
-          ),
+        Text(
+          reminderDay(day, today: today),
+          key: const ValueKey('task-time-day'),
+          maxLines: 1,
+          softWrap: false,
+          textAlign: TextAlign.end,
+          style: words(palette.textPrimary, tabular: true),
         ),
         if (onTap case final open?) ...[
           const SizedBox(width: 8),
@@ -205,7 +208,7 @@ class TaskTimeRow extends StatelessWidget {
     };
     final placed = time != null || day != null;
     final lead = phone ? 32.0 : 26.0;
-    Widget bar(Widget? trailing, {Widget? below}) {
+    Widget bar(Widget? trailing, {Widget? below, bool keepValue = true}) {
       final minHeight = BoxConstraints(minHeight: phone ? 52 : 40);
       final row = Row(
         children: [
@@ -221,8 +224,8 @@ class TaskTimeRow extends StatelessWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                ...value,
-                if (placed && onClear != null) ...[
+                if (keepValue) ...value,
+                if (keepValue && placed && onClear != null) ...[
                   SizedBox(width: phone ? 0 : 2),
                   Transform.translate(
                     offset: Offset(phone ? 8 : 2, 0),
@@ -329,6 +332,75 @@ class TaskTimeRow extends StatelessWidget {
         builder: (context, box) => beside <= box.maxWidth
             ? bar(all(wrap: false))
             : bar(null, below: all(wrap: needs > box.maxWidth - lead)),
+      );
+    }
+    if (time == null && day != null) {
+      final dayLabel = reminderDay(day, today: today);
+      final dayStyle = words(palette.textPrimary, tabular: true);
+      final chipStyle = TextRole.secondary.inColor(
+        palette.textPrimary,
+        weight: AppWeight.medium,
+      );
+      final hasChip = onTap != null;
+      final chipWidth = hasChip
+          ? 2 * (phone ? 12.0 : 9.0) +
+                (phone ? 14.0 : 12.0) +
+                4 +
+                width('Add a time', chipStyle)
+          : 0.0;
+      final clearWidth = onClear == null
+          ? 0.0
+          : (phone ? 44.0 : 24.0) + (phone ? 0.0 : 2.0);
+      final dayWidth = width(dayLabel, dayStyle);
+      final group = dayWidth + (hasChip ? 8 + chipWidth : 0) + clearWidth;
+      final beside =
+          lead + width('When', words(palette.textSecondary)) + 12 + group;
+      return LayoutBuilder(
+        builder: (context, box) {
+          if (beside <= box.maxWidth) return bar(null);
+          final under = box.maxWidth - lead;
+          final wrapChip = hasChip && group > under;
+          final open = onTap;
+          final add = open == null
+              ? null
+              : chip(
+                  const ValueKey('task-time-add'),
+                  'Add a time',
+                  open,
+                  icon: CalendarRowIcons.clock,
+                );
+          final dayText = Text(
+            dayLabel,
+            key: const ValueKey('task-time-day'),
+            maxLines: 1,
+            softWrap: false,
+            style: dayStyle,
+          );
+          final tail = onClear == null
+              ? null
+              : Padding(
+                  padding: EdgeInsets.only(left: phone ? 0 : 2),
+                  child: clear,
+                );
+          final dayLine = Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              dayText,
+              if (!wrapChip && add != null) ...[const SizedBox(width: 8), add],
+              ?tail,
+            ],
+          );
+          return bar(
+            null,
+            keepValue: false,
+            below: !wrapChip || add == null
+                ? dayLine
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [dayLine, const SizedBox(height: 6), add],
+                  ),
+          );
+        },
       );
     }
     final show = onShowInCalendar;
