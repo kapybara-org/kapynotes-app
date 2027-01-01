@@ -12,6 +12,7 @@
 #include "login_item.h"
 #include "meeting_audio.h"
 #include "meeting_control_panel.h"
+#include "talk_audio.h"
 #include "rich_clipboard.h"
 #include "screen_capture.h"
 #include "spell_check.h"
@@ -68,6 +69,7 @@ class FlutterWindow : public Win32Window {
   // engine goes, so a recording's pieces are closed and the control's view is
   // let go of first.
   std::unique_ptr<MeetingAudio> meeting_audio_;
+  std::unique_ptr<TalkAudio> talk_audio_;
   std::unique_ptr<MeetingControlPanel> meeting_control_panel_;
 
   // Snap Layouts on the window buttons Dart draws.
