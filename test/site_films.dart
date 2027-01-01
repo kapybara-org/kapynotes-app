@@ -678,10 +678,7 @@ Future<void> record(WidgetTester t) async {
     expect(scheduled.time?.minute, week ? 780 : 840);
     if (week) {
       expect(key('calendar-task-${scheduled.id}'), findsOneWidget);
-      expect(
-        t.widget<Text>(key('calendar-side-when-${scheduled.id}')).data,
-        '13:00',
-      );
+      expect(key('calendar-side-${scheduled.id}'), findsNothing);
     }
     if (phone) {
       expect(tasks.singleWhere((task) => task.item.words == cake).time, isNull);
@@ -718,7 +715,13 @@ void main() {
       film = name;
       week = name.startsWith('week');
       phone = name.endsWith('phone');
-      _now = DateTime(2027, 1, 8, name == 'calendar-phone' ? 13 : 10, 15);
+      _now = DateTime(
+        2027,
+        1,
+        week ? 6 : 8,
+        name == 'calendar-phone' ? 13 : 10,
+        15,
+      );
       final platform = phone ? TargetPlatform.iOS : TargetPlatform.macOS;
       debugDefaultTargetPlatformOverride = platform;
       AppPlatform.debugTargetPlatformOverride = platform;

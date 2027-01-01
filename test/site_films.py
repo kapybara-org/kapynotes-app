@@ -19,7 +19,7 @@ for folder in (sheets, films):
 specs = {
     "calendar-wide": ("hero/page-calendar.png", (0, 44, 1832, 1196), 18, [0, 32, 48, 59, 60, 79]),
     "calendar-phone": ("hero/phone-calendar.png", (0, 0, 780, 1688), 22, [0, 13, 23, 35, 43, 47, 48, 79]),
-    "week-wide": ("pages/calendar/week.webp", (124, 262, 2084, 1316), 15, [0, 30, 50, 79]),
+    "week-wide": ("pages/calendar/week.webp", (124, 262, 2084, 1338), 15, [0, 30, 50, 79]),
     "todos-wide": ("hero/page-todos.png", (224, 264, 1384, 784), 14, [0, 30, 79]),
     "todos-phone": ("hero/phone-todos.png", (32, 314, 716, 1076), 14, [0, 79]),
     "voice-wide": ("pages/voice-notes/post-1440.webp", (40, 32, 1090, 344), 14, [0, 30, 79]),

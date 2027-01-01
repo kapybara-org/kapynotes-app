@@ -39,8 +39,9 @@ hour is 14:00; the app sets it, not a parser in the title field. Type
 the title and tap Add. The widget host supplies text, not an OS keyboard.
 The whole screen plays in the hero. The feature picture ends above the
 Add button, so it uses only `still-phone-day.png`, never an overlay.
-The week is filmed on Friday so the dropped task stays in Today with
-13:00 beside it. Voice crops the actual waveform, transcript and first
+The week is filmed on Wednesday 6. Dropping Ask Ana on Friday at 13:00
+removes it from Today and brings the Weekend heading into view at the
+foot of the sidebar. Voice crops the actual waveform, transcript and first
 two chips without scrolling, then cuts to the returned LinkedIn draft.
 On the phone the larger text setting preserves the draft's line breaks.
 The Mac hero drops the rail and window lights because the site supplies
