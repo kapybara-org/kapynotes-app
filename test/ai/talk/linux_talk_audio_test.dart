@@ -60,6 +60,8 @@ void main() {
       return process;
     },
     installed: () async => true,
+    defaults: () async => null,
+    events: () => const Stream.empty(),
   );
 
   setUp(() => started = []);
@@ -146,5 +148,160 @@ void main() {
     await it.close();
     expect(started.every((process) => process.killed), isTrue);
     expect(started.last.killedWith, ProcessSignal.sigkill);
+  });
+
+  test('a new default source is opened onto the same stream', () async {
+    final events = StreamController<String>();
+    var info = 'Default Sink: speakers\nDefault Source: mic-a\n';
+    final it = LinuxTalkAudio(
+      start: (arguments) async {
+        final process = _Ffmpeg(arguments);
+        started.add(process);
+        return process;
+      },
+      installed: () async => true,
+      defaults: () async => info,
+      events: () => events.stream,
+    );
+    final sound = await it.hear();
+    final heard = <Uint8List>[];
+    sound.listen(heard.add);
+    started.first.out.add([1]);
+    await pumpEventQueue();
+    info = 'Default Sink: speakers\nDefault Source: mic-b\n';
+    events.add("Event 'change' on server #0");
+    await pumpEventQueue();
+    expect(started, hasLength(2));
+    expect(started.first.killed, isTrue);
+    expect(started.last.arguments, contains('default'));
+    started.last.out.add([2]);
+    await pumpEventQueue();
+    expect(heard, [
+      [1],
+      [2],
+    ]);
+    await it.close();
+    await events.close();
+  });
+
+  test('a new default sink restarts the player and the ring', () async {
+    final events = StreamController<String>();
+    var info = 'Default Sink: speakers\nDefault Source: mic-a\n';
+    final it = LinuxTalkAudio(
+      start: (arguments) async {
+        final process = _Ffmpeg(arguments);
+        started.add(process);
+        return process;
+      },
+      installed: () async => true,
+      defaults: () async => info,
+      events: () => events.stream,
+    );
+    await it.hear();
+    it.ring(Uint8List(48));
+    it.play(1, Uint8List(48));
+    await pumpEventQueue();
+    final before = started.length;
+    expect(before, greaterThan(1));
+    info = 'Default Sink: headphones\nDefault Source: mic-a\n';
+    events.add("Event 'change' on sink #1");
+    await pumpEventQueue();
+    expect(started.length, greaterThan(before));
+    expect(
+      started.where((process) => process.killed).length,
+      greaterThanOrEqualTo(2),
+    );
+    expect(started.last.arguments, contains('-stream_loop'));
+    await it.close();
+    await events.close();
+  });
+
+  test('a microphone that will not reopen ends the stream', () async {
+    final events = StreamController<String>();
+    var info = 'Default Sink: speakers\nDefault Source: mic-a\n';
+    var fail = false;
+    final it = LinuxTalkAudio(
+      start: (arguments) async {
+        if (fail && arguments.contains('default')) {
+          throw StateError('no microphone');
+        }
+        final process = _Ffmpeg(arguments);
+        started.add(process);
+        return process;
+      },
+      installed: () async => true,
+      defaults: () async => info,
+      events: () => events.stream,
+    );
+    final sound = await it.hear();
+    var done = false;
+    sound.listen((_) {}, onDone: () => done = true);
+    fail = true;
+    info = 'Default Sink: speakers\nDefault Source: mic-b\n';
+    events.add("Event 'change' on server #0");
+    await pumpEventQueue();
+    expect(done, isTrue);
+    await it.close();
+    await events.close();
+  });
+
+  test('a capture that ends twice closes the stream', () async {
+    final it = LinuxTalkAudio(
+      start: (arguments) async {
+        final process = _Ffmpeg(arguments);
+        started.add(process);
+        return process;
+      },
+      installed: () async => true,
+      defaults: () async => 'Default Sink: speakers\nDefault Source: mic-a\n',
+      events: () => const Stream.empty(),
+    );
+    final sound = await it.hear();
+    var done = false;
+    sound.listen((_) {}, onDone: () => done = true);
+    await started.first.out.close();
+    await pumpEventQueue();
+    expect(started, hasLength(2));
+    expect(done, isFalse);
+    await started.last.out.close();
+    await pumpEventQueue();
+    expect(done, isTrue);
+    await it.close();
+  });
+
+  test('carryOn opens the microphone again', () async {
+    final it = LinuxTalkAudio(
+      start: (arguments) async {
+        final process = _Ffmpeg(arguments);
+        started.add(process);
+        return process;
+      },
+      installed: () async => true,
+      defaults: () async => 'Default Sink: speakers\nDefault Source: mic-a\n',
+      events: () => const Stream.empty(),
+    );
+    await it.hear();
+    final first = started.single;
+    first.kill();
+    await pumpEventQueue();
+    expect(await it.carryOn(), isTrue);
+    expect(started, hasLength(2));
+    expect(first.killed, isTrue);
+    await it.close();
+  });
+
+  test('pactl keeps the sound server and speaks C', () {
+    final env = pactlEnvironment({
+      'PULSE_SERVER': 'unix:/tmp/kapy-pulse',
+      'XDG_RUNTIME_DIR': '/run/user/1',
+      'LC_ALL': 'en_US.UTF-8',
+      'LANG': 'en_US.UTF-8',
+      'PATH': '/usr/bin',
+    });
+    expect(env['PULSE_SERVER'], 'unix:/tmp/kapy-pulse');
+    expect(env['XDG_RUNTIME_DIR'], '/run/user/1');
+    expect(env['PATH'], '/usr/bin');
+    expect(env['LC_ALL'], 'C');
+    expect(env['LANG'], 'C');
   });
 }

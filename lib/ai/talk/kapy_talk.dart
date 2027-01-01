@@ -282,7 +282,18 @@ class KapyTalk extends ChangeNotifier {
     if (_stopped != null) return;
     _soundStarted = _now();
     _subscriptions
-      ..add(sound.listen(_onSound))
+      ..add(
+        sound.listen(
+          _onSound,
+          onDone: () {
+            // The microphone's stream ended: on Linux the default device
+            // changed and would not open again. A phone still holding the
+            // sound stays paused, so a false carryOn is not an end.
+            if (_stopped != null) return;
+            _finish(TalkStop.noMicrophone);
+          },
+        ),
+      )
       ..add(
         _audio.presses.listen(
           (press) => switch (press) {
