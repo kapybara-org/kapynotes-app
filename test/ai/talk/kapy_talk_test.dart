@@ -134,21 +134,26 @@ void main() {
     });
   });
 
-  test('a mute drops the buffered voice before it can go out', () async {
-    final it = talk();
-    await it.start();
-    connection.say({'t': 'ready', 'usage': usage});
-    audio.mic.add(sound(80, -20));
-    it.mute(true);
-    audio.mic.add(sound(500, -20));
-    it.mute(false);
-    audio.mic.add(sound(500));
-    expect(
-      connection.sound.expand((bytes) => bytes).every((v) => v == 0),
-      isTrue,
-    );
-    await it.end();
-  });
+  test(
+    'a mute drops sound not yet sent, and nothing said while muted goes out',
+    () async {
+      final it = talk();
+      await it.start();
+      connection.say({'t': 'ready', 'usage': usage});
+      // 40 ms is held, not yet a voice. Mute drops it. What is said while
+      // muted never goes out either.
+      audio.mic.add(sound(40, -20));
+      it.mute(true);
+      audio.mic.add(sound(500, -20));
+      it.mute(false);
+      audio.mic.add(sound(500));
+      expect(
+        connection.sound.expand((bytes) => bytes).every((v) => v == 0),
+        isTrue,
+      );
+      await it.end();
+    },
+  );
 
   test(
     'starts with the language and the context, then sends what the microphone hears',
@@ -1157,12 +1162,13 @@ void main() {
       for (var at = 0; !connection.kinds.contains('resume'); at += 640) {
         audio.mic.add(Uint8List.sublistView(speech, at, at + 640));
       }
-      // What came before the voice kept, then the voice: all from after the
-      // pause began, a second and a half of it.
+      // What came before the voice kept, then the voice, all from after the
+      // pause began: a second and a half, plus the 300 ms sent at once when
+      // the voice is found (that burst is taken back out of the next silence).
       final kept = connection.sound
           .skip(sent)
           .fold<int>(0, (n, f) => n + f.length);
-      expect(kept, inInclusiveRange(47360, 48640));
+      expect(kept, inInclusiveRange(56320, 57600));
       // From here on, sound goes as it comes.
       final after = connection.sound.length;
       audio.mic.add(Uint8List(640));

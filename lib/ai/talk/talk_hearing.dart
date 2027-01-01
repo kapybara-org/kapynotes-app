@@ -22,8 +22,16 @@ class TalkHearing {
 
   /// The room's noise is the quietest moment of the last eight seconds.
   static const int _floorBlocks = 400;
-  static const int _leadBlocks = 5;
-  static const int _tailBlocks = 15;
+
+  /// Sound kept before a voice is found, then sent at once: 300 ms.
+  static const int _leadBlocks = 15;
+
+  /// Real sound kept after the voice stops: one second.
+  static const int _tailBlocks = 50;
+
+  /// The room is not known for the first 100 ms, so a first word needs no quiet run-up.
+  static const int _roomBlocks = 5;
+
   static const int _shortestPeriod = 40;
   static const int _longestPeriod = 200;
   double _extraMargin = 0;
@@ -32,7 +40,16 @@ class TalkHearing {
   final Int16List _partial = Int16List(_block);
   int _partialLength = 0;
   final List<double> _voicedLevels = [];
-  final List<Uint8List> _lead = [];
+
+  /// Real sound not yet sent, oldest first, at most [_leadBlocks].
+  final List<_Kept> _kept = [];
+
+  /// Blocks sent beyond the clock, taken back out of the next long silence.
+  int _ahead = 0;
+
+  /// Real sound is going out.
+  bool _open = false;
+
   int _tail = 0;
   int _speechBlocks = 0;
   int _quietBlocks = 0;
@@ -51,13 +68,7 @@ class TalkHearing {
       if (_partialLength == _block) {
         _partialLength = 0;
         _blockHeard();
-        if (send != null) {
-          _lead.add(Uint8List.fromList(_partial.buffer.asUint8List()));
-          if (_speechBlocks > 0) _tail = _leadBlocks + _tailBlocks;
-          final delayed = _lead.length > _leadBlocks ? _lead.removeAt(0) : null;
-          send(_tail > 0 && delayed != null ? delayed : Uint8List(_block * 2));
-          if (_tail > 0) _tail--;
-        }
+        if (send != null) _sendBlock(send);
       }
     }
   }
@@ -65,6 +76,54 @@ class TalkHearing {
   /// Something other than the person was taken for them: a voice must stand
   /// further above the room until the next quiet spell.
   void harder() => _extraMargin = 6;
+
+  void _sendBlock(void Function(Uint8List) send) {
+    _kept.add(
+      _Kept(
+        Uint8List.fromList(
+          _partial.buffer.asUint8List(
+            _partial.offsetInBytes,
+            _partial.lengthInBytes,
+          ),
+        ),
+      ),
+    );
+    if (_kept.length > _leadBlocks) _kept.removeAt(0);
+    if (_speechBlocks > 0) _tail = _tailBlocks;
+    final passing = _speechBlocks > 0 || _tail > 0;
+    if (_speechBlocks == 0 && _tail > 0) _tail--;
+    if (passing && !_open) {
+      _open = true;
+      var bytes = 0;
+      for (final kept in _kept) {
+        if (!kept.sent) bytes += kept.pcm.length;
+      }
+      final burst = Uint8List(bytes);
+      var at = 0;
+      var blocks = 0;
+      for (final kept in _kept) {
+        if (kept.sent) continue;
+        burst.setRange(at, at + kept.pcm.length, kept.pcm);
+        at += kept.pcm.length;
+        kept.sent = true;
+        blocks++;
+      }
+      send(blocks == 0 ? Uint8List(_block * 2) : burst);
+      if (blocks > 1) _ahead += blocks - 1;
+      return;
+    }
+    if (passing) {
+      _kept.last.sent = true;
+      send(_kept.last.pcm);
+      return;
+    }
+    _open = false;
+    if (_ahead > 0) {
+      _ahead--;
+      return;
+    }
+    send(Uint8List(_block * 2));
+  }
 
   void _blockHeard() {
     var sum = 0.0;
@@ -78,7 +137,7 @@ class TalkHearing {
     _levels.add(level);
     if (_levels.length > _floorBlocks) _levels.removeAt(0);
     final room = _levels.reduce(math.min);
-    final floor = _levels.length <= _leadBlocks ? math.min(-68.0, room) : room;
+    final floor = _levels.length <= _roomBlocks ? math.min(-68.0, room) : room;
     final threshold = math.max(
       floor + sensitivity.marginDb + _extraMargin,
       sensitivity.minimumDb,
@@ -152,4 +211,10 @@ class TalkHearing {
     }
     return cross > 0 && cross * cross >= .55 * .55 * a * b;
   }
+}
+
+class _Kept {
+  _Kept(this.pcm);
+  final Uint8List pcm;
+  bool sent = false;
 }
