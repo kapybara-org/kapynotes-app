@@ -118,6 +118,7 @@ class VoiceRecorder implements VoiceRecorderBackend {
 
   @override
   Future<void> start(String path) async {
+    await inAppSound.untilFree();
     if (!AppPlatform.isMobile) {
       await _live.start(config, path: path);
     } else {

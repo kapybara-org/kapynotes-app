@@ -278,6 +278,8 @@ class DictationController extends ChangeNotifier {
       _stopEvents = engine.stops.listen((_) => _liveFailed = true);
     }
     inAppSound.records(this, true);
+    await inAppSound.untilFree();
+    if (_cancelledWhileStarting(composer)) return;
     try {
       await _backend!.start(path);
     } catch (error) {

@@ -35,7 +35,9 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
   /// `stop()` and deactivating the session sit on the simulator's main
   /// thread once voice processing is on. The method channel runs there, and
   /// a picture of the screen after End waits on that same thread, so close
-  /// queues the slow part and returns.
+  /// queues the slow part and returns. The channel answers only once that
+  /// queue is done, back here, so a new call does not open sound the old
+  /// one then switches off.
   private let teardown = DispatchQueue(label: "kapynotes.talk.teardown")
   /// The connecting ring, on its own player so a cut-in of the voice leaves it.
   private var ringer: AVAudioPlayerNode?
@@ -79,7 +81,9 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
     let arguments = call.arguments as? [String: Any]
     switch call.method {
     case "hear":
-      result(hear())
+      afterTeardown { [weak self] in
+        result(self?.hear() ?? false)
+      }
     case "play":
       guard let turn = arguments?["turn"] as? Int,
         let pcm = arguments?["pcm"] as? FlutterStandardTypedData
@@ -95,7 +99,7 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
       result(player?.isPlaying ?? false)
     case "close":
       close(recording: (call.arguments as? [String: Any])?["recording"] as? Bool ?? false)
-      result(nil)
+      afterTeardown { result(nil) }
     case "carryOn":
       result(carryOn())
     #if os(iOS)
@@ -111,6 +115,15 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
     #endif
     default:
       result(FlutterMethodNotImplemented)
+    }
+  }
+
+  /// A teardown still going is waited for on its own queue, so this thread
+  /// stays free for the picture after End. [answer] runs back here once that
+  /// queue is done: close answers then, and hear waits its turn behind it.
+  private func afterTeardown(_ answer: @escaping () -> Void) {
+    teardown.async {
+      DispatchQueue.main.async(execute: answer)
     }
   }
 
@@ -426,7 +439,6 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
     turnStarts = [:]
     guard let stopping else { return }
     let stop = {
-      try? stopping.inputNode.setVoiceProcessingEnabled(false)
       stopping.stop()
     }
     if andWait {
