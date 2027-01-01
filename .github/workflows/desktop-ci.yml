@@ -37,6 +37,11 @@ on:
       - 'release/**'
   pull_request:
   workflow_dispatch:
+    inputs:
+      windows_only:
+        description: Run only the Windows job
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -53,6 +58,11 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Call audio before installing a microphone
+        run: |
+          cmake -S tool/ci/talk_audio -B build/talk_audio
+          cmake --build build/talk_audio --config Release
+          build/talk_audio/Release/talk_audio_test.exe
 
       # `jni` arrives transitively and compiles as an FFI plugin on Windows,
       # where its CMake looks for a JVM. The runner image ships one, but pin it
@@ -82,6 +92,7 @@ jobs:
       # The one test that needs Windows itself: the memory probe calls kernel32,
       # and only a Windows host shows that it reads a real number.
       - run: flutter test test/core/device_memory_windows_test.dart
+      - run: flutter test test/ai/talk/windows_talk_audio_test.dart
 
       # The same flags release.sh passes on every other platform: an
       # obfuscated snapshot with its symbols split out, and Kapy AI on.
@@ -132,7 +143,10 @@ jobs:
         timeout-minutes: 10
         run: .\tool\ci\windows_microphone.ps1
 
+      - run: build/talk_audio/Release/talk_audio_test.exe --cable
       - run: flutter test integration_test/voice_recording_test.dart -d windows
+        timeout-minutes: 20
+      - run: flutter test integration_test/talk_windows.dart -d windows
         timeout-minutes: 20
 
       # A past day's note, typed in with Windows' own keyboard input, moves to
@@ -158,6 +172,7 @@ jobs:
         run: .\tool\ci\windows_startup.ps1 -Exe build\windows\x64\runner\Release\kapy_notes.exe
 
   macos:
+    if: ${{ !inputs.windows_only }}
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
@@ -222,6 +237,7 @@ jobs:
   # plugins accept, and its glibc (2.35) is the floor every package inherits:
   # build on a newer one and the app stops starting on 22.04 and Debian 12.
   linux:
+    if: ${{ !inputs.windows_only }}
     strategy:
       fail-fast: false
       matrix:

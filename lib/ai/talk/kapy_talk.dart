@@ -270,12 +270,15 @@ class KapyTalk extends ChangeNotifier {
   Future<void> start() async {
     if (_phase != TalkPhase.opening || _stopped != null) return;
     if (!await _audio.allowed()) return _finish(TalkStop.microphoneDenied);
+    if (_stopped != null) return;
     // The sound first, the socket after: a phone locked the moment Call is
     // pressed keeps an app with its sound running awake, and puts one still
     // waiting on the network to sleep.
     final Stream<Uint8List> sound;
     try {
       sound = await _audio.hear();
+    } on TalkMicrophoneRefused {
+      return _finish(TalkStop.microphoneDenied);
     } on Object {
       return _finish(TalkStop.noMicrophone);
     }

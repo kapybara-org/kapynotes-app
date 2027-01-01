@@ -15,7 +15,7 @@ const String snapMicrophoneOff =
 /// listens to: a computer's sound input settings, or on a phone, Kapy Notes'
 /// own page in Settings, where its microphone is allowed. Resolves to false
 /// when nothing could be opened, so the caller can say where to look.
-Future<bool> openMicrophoneSettings() async {
+Future<bool> openMicrophoneSettings({bool permissionDenied = false}) async {
   try {
     if (AppPlatform.isMobile) {
       await const CameraPhone().openSettings();
@@ -27,7 +27,13 @@ Future<bool> openMicrophoneSettings() async {
       );
     }
     if (AppPlatform.isWindows) {
-      return await launchUrl(Uri.parse('ms-settings:sound'));
+      return await launchUrl(
+        Uri.parse(
+          permissionDenied
+              ? 'ms-settings:privacy-microphone'
+              : 'ms-settings:sound',
+        ),
+      );
     }
     if (AppPlatform.isLinux) return await _openLinuxSoundSettings();
   } catch (error) {

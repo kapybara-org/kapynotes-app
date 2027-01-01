@@ -8,8 +8,8 @@ import '../../audio/in_app_sound.dart';
 import '../../core/platform.dart';
 import 'talk_audio.dart';
 
-/// A talk's sound through the app's own code on Android, iOS and macOS
-/// (TalkAudio.kt, TalkAudio.swift): the microphone and Kapy's voice as a
+/// A talk's sound through the app's own code on Android, iOS, macOS and
+/// Windows: the microphone and Kapy's voice as a
 /// call has them, so the system takes the voice back out of what the
 /// microphone hears.
 class ChannelTalkAudio implements TalkAudio {
@@ -36,6 +36,9 @@ class ChannelTalkAudio implements TalkAudio {
   Future<bool> allowed() async {
     final allowed = _allowed;
     if (allowed != null) return allowed();
+    if (AppPlatform.isWindows) {
+      return await _channel.invokeMethod<bool>('allowed') ?? false;
+    }
     final recorder = AudioRecorder();
     try {
       return await recorder.hasPermission();
@@ -47,8 +50,16 @@ class ChannelTalkAudio implements TalkAudio {
   @override
   Future<Stream<Uint8List>> hear() async {
     _listenForPresses();
-    final opened = await _channel.invokeMethod<bool>('hear');
-    if (opened != true) throw StateError('the microphone did not open');
+    try {
+      if (await _channel.invokeMethod<bool>('hear') != true) {
+        throw StateError('the microphone did not open');
+      }
+    } on PlatformException catch (error) {
+      if (error.code == 'microphoneRefused') {
+        throw const TalkMicrophoneRefused();
+      }
+      rethrow;
+    }
     return _sound.receiveBroadcastStream().map(
       (frame) => frame is Uint8List ? frame : Uint8List(0),
     );
@@ -162,7 +173,7 @@ class ChannelTalkAudio implements TalkAudio {
 
   @override
   Future<void> close({Uint8List? tone}) async {
-    if (tone != null) {
+    if (tone != null && !AppPlatform.isWindows) {
       final turn = _turn;
       if (turn != null) await stop(turn);
       play(talkToneTurn, tone);
@@ -173,6 +184,7 @@ class ChannelTalkAudio implements TalkAudio {
     // The iPhone's sound is given back with the talk, which would end a
     // recording made or played meanwhile.
     await _channel.invokeMethod<void>('close', {
+      if (AppPlatform.isWindows && tone != null) 'tone': tone,
       'recording': inAppSound.recording.value || inAppSound.playing.value,
     });
   }

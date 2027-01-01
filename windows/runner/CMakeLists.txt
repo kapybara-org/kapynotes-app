@@ -21,6 +21,8 @@ add_executable(${BINARY_NAME} WIN32
   "synthetic_keys.cpp"
   "system_region.cpp"
   "system_share.cpp"
+  "talk_audio.cpp"
+  "talk_device.cpp"
   "main.cpp"
   "meeting_audio.cpp"
   "meeting_control_panel.cpp"
@@ -71,6 +73,7 @@ target_link_libraries(${BINARY_NAME} PRIVATE "mfplat.lib" "mfreadwrite.lib" "mfu
 # sleep and wake notice (powrprof), an app's name from its exe (version) and
 # its icon as PNG through a memory stream (shlwapi).
 target_link_libraries(${BINARY_NAME} PRIVATE "mmdevapi.lib" "powrprof.lib" "version.lib" "shlwapi.lib")
+target_link_libraries(${BINARY_NAME} PRIVATE "strmiids.lib")
 # The Windows Runtime, for the MSIX package's startup task (startup_task.cpp).
 target_link_libraries(${BINARY_NAME} PRIVATE "windowsapp.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
