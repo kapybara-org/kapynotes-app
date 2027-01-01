@@ -7,6 +7,13 @@ import 'package:kapy_notes/ai/talk/talk_hearing.dart';
 
 import 'talk_fakes.dart';
 
+int _at(List<int> sent, List<int> needle) {
+  for (var i = 0; i + needle.length <= sent.length; i++) {
+    if (listEquals(sent.sublist(i, i + needle.length), needle)) return i;
+  }
+  return -1;
+}
+
 void main() {
   test('changing rumble and whine do not count as a voice', () {
     for (final hz in [30, 2000]) {
@@ -31,8 +38,9 @@ void main() {
     final voice = sound(240, -44);
     final gate = TalkHearing();
     gate.hear(voice, send: sent.addAll);
-    gate.hear(sound(100), send: sent.addAll);
-    expect(sent.sublist(100 * 32), voice);
+    // The whole word is out before the voice has finished arriving. A hold
+    // of 300 ms would still be sitting on it.
+    expect(_at(sent, voice), greaterThanOrEqualTo(0));
   });
 
   test('noise and a distant voice cannot duck Kapy or reach the listener', () {
@@ -64,7 +72,7 @@ void main() {
         for (final frame in [sound(500), speech, sound(500)]) {
           gate.hear(frame, send: sent.addAll);
         }
-        return listEquals(sent.sublist(600 * 32, 900 * 32), speech);
+        return _at(sent, speech) >= 0;
       }
 
       expect(heard(TalkSensitivity.normal, -44), isTrue);
@@ -113,5 +121,35 @@ void main() {
       ..harder()
       ..hear(sound(100, -45));
     expect(hearing.speech, Duration.zero);
+  });
+
+  test('a voice goes out with its start, then about a second of what follows, '
+      'and a long silence puts the stream back with the clock', () {
+    final gate = TalkHearing();
+    final sent = <int>[];
+    var total = 0;
+    void take(Uint8List pcm) => gate.hear(
+      pcm,
+      send: (bytes) {
+        sent.addAll(bytes);
+        total += bytes.length;
+      },
+    );
+    final quiet = sound(500);
+    final speech = sound(400, -20);
+    final tail = sound(1000);
+    final rest = sound(1000);
+    take(quiet);
+    take(speech);
+    final once = _at(sent, speech);
+    expect(once, greaterThanOrEqualTo(0));
+    expect(_at(sent.sublist(once + speech.length), speech), -1);
+    final atTail = sent.length;
+    take(tail);
+    expect(listEquals(sent.sublist(atTail), tail), isTrue);
+    final beforeRest = total;
+    take(rest);
+    expect(total, quiet.length + speech.length + tail.length + rest.length);
+    expect(total, lessThan(beforeRest + rest.length));
   });
 }
