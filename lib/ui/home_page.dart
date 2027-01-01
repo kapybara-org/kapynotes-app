@@ -13838,16 +13838,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       asks: _kapyAiOn,
       unread: _kapyUnread && _kapyAiOn,
       onOpen: _tapAskBar,
-      end: kapyAskBarEnd(
-        dictate: _dictation != null,
-        call: _kapyAiOn && platformTalks && (_kapyAi?.talkOffered ?? false),
-        onDictate: () => unawaited(_openAskBox(listen: true)),
-        onCall: () {
-          final ai = _kapyAi;
-          if (ai == null) return;
-          unawaited(_startTalk(ai, _kapyNoteOnScreen));
-        },
-      ),
+      onDictate: _dictation == null
+          ? null
+          : () => unawaited(_openAskBox(listen: true)),
+      onCall: _kapyAiOn && platformTalks && (_kapyAi?.talkOffered ?? false)
+          ? () {
+              final ai = _kapyAi;
+              if (ai == null) return;
+              unawaited(_startTalk(ai, _kapyNoteOnScreen));
+            }
+          : null,
     ),
     // On Tasks a tap on the + adds a task, on Calendar it adds something
     // at a time on the day shown, and a hold opens New as anywhere else.

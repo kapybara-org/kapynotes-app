@@ -105,28 +105,24 @@ String kapyAskWords({required bool asks, required bool short}) => asks
     ? (short ? 'Search or ask' : 'Search or ask Kapy')
     : (short ? 'Search' : 'Search notes, tasks and events');
 
-/// The bar on every phone tab, over the tabs (KAP-1000, B1): quiet glass with
-/// the magnifier, its words, and [end], the mic, at the end. A tap anywhere
-/// but [end] opens the box.
 class KapyAskBar extends StatelessWidget {
   const KapyAskBar({
     super.key,
     required this.asks,
     required this.onOpen,
-    this.end,
+    this.onDictate,
+    this.onCall,
     this.unread = false,
   });
 
   /// Whether Kapy AI can be asked; without it the bar only searches.
   final bool asks;
 
-  /// Whether an answer was put away before it was read: a dot on the
-  /// magnifier until it is opened again.
   final bool unread;
   final VoidCallback onOpen;
 
-  /// What ends the bar, the mic, kept as one slot so it can change alone.
-  final Widget? end;
+  final VoidCallback? onDictate;
+  final VoidCallback? onCall;
 
   static const double height = 48;
 
@@ -140,7 +136,17 @@ class KapyAskBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final end = this.end;
+    final dictate = onDictate;
+    final call = dictate != null ? onCall : null;
+    final unreadDot = Container(
+      key: const ValueKey('kapy-ask-bar-dot'),
+      width: 7,
+      height: 7,
+      decoration: BoxDecoration(
+        color: palette.textPrimary,
+        shape: BoxShape.circle,
+      ),
+    );
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.3,
       child: FloatingGlass(
@@ -151,6 +157,11 @@ class KapyAskBar extends StatelessWidget {
           type: MaterialType.transparency,
           child: Row(
             children: [
+              if (call != null)
+                Padding(
+                  padding: const EdgeInsets.only(left: 4),
+                  child: _BarButton(onPressed: dictate!, plain: true),
+                ),
               Expanded(
                 child: Semantics(
                   button: true,
@@ -169,36 +180,31 @@ class KapyAskBar extends StatelessWidget {
                       constraints: const BoxConstraints(minHeight: height),
                       alignment: Alignment.centerLeft,
                       padding: EdgeInsets.only(
-                        left: 16,
-                        right: end == null ? 16 : 10,
+                        left: call == null ? 16 : 4,
+                        right: dictate == null ? 16 : 6,
                       ),
                       child: Row(
                         spacing: 10,
                         children: [
-                          Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              KapyIcon(
-                                KapyIcons.searchRounded,
-                                size: 18,
-                                color: palette.textSecondary,
-                              ),
-                              if (unread)
-                                Positioned(
-                                  top: -2,
-                                  right: -3,
-                                  child: Container(
-                                    key: const ValueKey('kapy-ask-bar-dot'),
-                                    width: 7,
-                                    height: 7,
-                                    decoration: BoxDecoration(
-                                      color: palette.textPrimary,
-                                      shape: BoxShape.circle,
-                                    ),
-                                  ),
+                          if (call == null)
+                            Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                KapyIcon(
+                                  KapyIcons.searchRounded,
+                                  size: 18,
+                                  color: palette.textSecondary,
                                 ),
-                            ],
-                          ),
+                                if (unread)
+                                  Positioned(
+                                    top: -2,
+                                    right: -3,
+                                    child: unreadDot,
+                                  ),
+                              ],
+                            )
+                          else if (unread)
+                            unreadDot,
                           Expanded(
                             child: _Words(
                               asks: asks,
@@ -211,8 +217,14 @@ class KapyAskBar extends StatelessWidget {
                   ),
                 ),
               ),
-              if (end != null)
-                Padding(padding: const EdgeInsets.only(right: 6), child: end),
+              if (dictate != null)
+                Padding(
+                  padding: const EdgeInsets.only(right: 2),
+                  child: _BarButton(
+                    onPressed: call ?? dictate,
+                    call: call != null,
+                  ),
+                ),
             ],
           ),
         ),
@@ -805,86 +817,42 @@ class KapyNotePill extends StatelessWidget {
   }
 }
 
-/// What ends the resting bar: the mic, and Call Kapy beside it when a call
-/// is offered. Nothing when there is no mic: the call sits beside it.
-Widget? kapyAskBarEnd({
-  required bool dictate,
-  required bool call,
-  required VoidCallback onDictate,
-  required VoidCallback onCall,
-}) {
-  if (!dictate) return null;
-  final mic = KapyAskMic(onPressed: onDictate);
-  if (!call) return mic;
-  return Row(
-    mainAxisSize: MainAxisSize.min,
-    spacing: 4,
-    children: [
-      KapyAskCall(onPressed: onCall),
-      mic,
-    ],
-  );
-}
-
-/// Call Kapy, beside the mic. One tap starts the call the opened bar starts.
-class KapyAskCall extends StatelessWidget {
-  const KapyAskCall({super.key, required this.onPressed});
+class _BarButton extends StatelessWidget {
+  const _BarButton({
+    required this.onPressed,
+    this.call = false,
+    this.plain = false,
+  });
 
   final VoidCallback onPressed;
+  final bool call;
+  final bool plain;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     return Tooltip(
-      message: 'Call Kapy',
-      child: Material(
-        color: palette.controlBackground,
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          key: const ValueKey('kapy-ask-bar-call'),
-          onTap: onPressed,
-          child: SizedBox.square(
-            dimension: 36,
-            child: Center(
-              child: KapyIcon(
-                KapyIcons.callOutlined,
-                size: 18,
-                color: palette.textPrimary,
+      message: call ? 'Call Kapy' : 'Speak',
+      child: InkWell(
+        key: ValueKey(call ? 'kapy-ask-bar-call' : 'kapy-ask-bar-mic'),
+        onTap: onPressed,
+        customBorder: const CircleBorder(),
+        child: SizedBox.square(
+          dimension: 44,
+          child: Center(
+            child: Ink(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: plain ? null : palette.controlBackground,
+                shape: BoxShape.circle,
               ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The mic at the end of the bar: one tap opens the box listening.
-class KapyAskMic extends StatelessWidget {
-  const KapyAskMic({super.key, required this.onPressed});
-
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Tooltip(
-      message: 'Speak',
-      child: Material(
-        color: palette.controlBackground,
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          key: const ValueKey('kapy-ask-bar-mic'),
-          onTap: onPressed,
-          child: SizedBox.square(
-            dimension: 36,
-            child: Center(
-              child: KapyIcon(
-                KapyIcons.micRounded,
-                size: 18,
-                color: palette.textPrimary,
+              child: Center(
+                child: KapyIcon(
+                  call ? KapyIcons.callOutlined : KapyIcons.micRounded,
+                  size: 18,
+                  color: plain ? palette.textSecondary : palette.textPrimary,
+                ),
               ),
             ),
           ),
@@ -1573,14 +1541,16 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                     onModel: () => setState(() => _picking = !_picking),
                     onPlan: widget.onUpgrade,
                     mic: mic,
+                    offersCall: widget.talks && _period == null,
                     action: widget.talks && !canSend && _period == null
                         ? KapyTalkButton(
                             round: true,
                             extent: 36,
                             iconSize: 18,
                             onPressed: () {
-                              if (!ai.inCall && recordingHoldsTalk(context))
+                              if (!ai.inCall && recordingHoldsTalk(context)) {
                                 return;
+                              }
                               _close(KapyAskTalk(noteId: _note?.id));
                             },
                           )

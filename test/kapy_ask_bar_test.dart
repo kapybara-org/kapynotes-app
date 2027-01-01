@@ -206,7 +206,8 @@ void main() {
       required bool asks,
       double width = 361,
       double textScale = 1,
-      Widget? end,
+      VoidCallback? onDictate,
+      VoidCallback? onCall,
       bool unread = false,
       VoidCallback? onOpen,
     }) async {
@@ -221,7 +222,8 @@ void main() {
                 height: KapyAskBar.height,
                 child: KapyAskBar(
                   asks: asks,
-                  end: end,
+                  onDictate: onDictate,
+                  onCall: onCall,
                   unread: unread,
                   onOpen: onOpen ?? () {},
                 ),
@@ -286,50 +288,61 @@ void main() {
       expect(words(tester), 'Search');
     });
 
-    testWidgets('Call Kapy sits beside the mic, and is absent without a call', (
-      tester,
-    ) async {
-      var called = 0;
-      await pump(
-        tester,
-        asks: true,
-        end: kapyAskBarEnd(
-          dictate: true,
-          call: true,
-          onDictate: () {},
+    testWidgets(
+      'the words separate dictation and Call, including at large text',
+      (tester) async {
+        var called = 0;
+        var dictated = 0;
+        var opened = 0;
+        await pump(
+          tester,
+          asks: true,
+          unread: true,
+          width: 288,
+          textScale: 2,
+          onOpen: () => opened++,
+          onDictate: () => dictated++,
           onCall: () => called++,
-        ),
-      );
-      expect(find.byTooltip('Call Kapy'), findsOneWidget);
-      expect(find.text('Starting'), findsNothing);
-      final call = find.byKey(const ValueKey('kapy-ask-bar-call'));
-      final mic = find.byKey(const ValueKey('kapy-ask-bar-mic'));
-      expect(tester.getTopLeft(call).dx, lessThan(tester.getTopLeft(mic).dx));
-      await tester.tap(call);
-      expect(called, 1);
-
-      await pump(
-        tester,
-        asks: true,
-        end: kapyAskBarEnd(
-          dictate: true,
-          call: false,
-          onDictate: () {},
-          onCall: () {},
-        ),
-      );
-      expect(find.byKey(const ValueKey('kapy-ask-bar-call')), findsNothing);
-      expect(find.byKey(const ValueKey('kapy-ask-bar-mic')), findsOneWidget);
-      expect(
-        kapyAskBarEnd(
-          dictate: false,
-          call: true,
-          onDictate: () {},
-          onCall: () {},
-        ),
-        isNull,
-      );
-    });
+        );
+        expect(find.byTooltip('Call Kapy'), findsOneWidget);
+        expect(find.text('Starting'), findsNothing);
+        final call = find.byKey(const ValueKey('kapy-ask-bar-call'));
+        final mic = find.byKey(const ValueKey('kapy-ask-bar-mic'));
+        final words = find.byKey(const ValueKey('kapy-ask-bar-words'));
+        final dot = find.byKey(const ValueKey('kapy-ask-bar-dot'));
+        expect(tester.getRect(mic).right, lessThan(tester.getRect(dot).left));
+        expect(tester.getRect(dot).right, lessThan(tester.getRect(words).left));
+        expect(
+          tester.getRect(words).right,
+          lessThan(tester.getRect(call).left),
+        );
+        await tester.tap(words);
+        await tester.tapAt(
+          tester.getRect(mic).centerRight + const Offset(1, 0),
+        );
+        await tester.tap(dot);
+        expect((opened, dictated, called), (3, 0, 0));
+        for (final button in [mic, call]) {
+          expect(tester.getSize(button), const Size.square(44));
+          await tester.tapAt(
+            tester.getRect(button).topLeft + const Offset(1, 1),
+          );
+          await tester.tapAt(
+            tester.getRect(button).bottomRight - const Offset(1, 1),
+          );
+        }
+        expect((opened, dictated, called), (3, 2, 2));
+        await pump(tester, asks: true, onDictate: () {});
+        expect(call, findsNothing);
+        expect(
+          tester.getRect(mic).left,
+          greaterThan(tester.getRect(words).right),
+        );
+        await pump(tester, asks: true, onCall: () {});
+        expect(call, findsNothing);
+        expect(mic, findsNothing);
+      },
+    );
 
     testWidgets('a tap opens the box; the mic is its own slot', (tester) async {
       var opened = 0;
@@ -338,7 +351,7 @@ void main() {
         tester,
         asks: true,
         onOpen: () => opened++,
-        end: KapyAskMic(onPressed: () => spoke++),
+        onDictate: () => spoke++,
       );
       await tester.tap(find.byKey(const ValueKey('kapy-ask-bar-words')));
       expect(opened, 1);
@@ -346,7 +359,7 @@ void main() {
       expect((opened, spoke), (1, 1));
       expect(
         tester.getSize(find.byKey(const ValueKey('kapy-ask-bar-mic'))),
-        const Size(36, 36),
+        const Size.square(44),
       );
     });
 
@@ -888,7 +901,7 @@ void main() {
             ],
           ),
         );
-        await tester.tap(find.byKey(const ValueKey('kapy-ai-attach')));
+        await tester.tap(find.byKey(const ValueKey('kapy-ai-add')));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Photos'));
         await tester.pumpAndSettle();

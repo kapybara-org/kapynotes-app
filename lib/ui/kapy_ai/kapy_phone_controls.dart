@@ -22,6 +22,7 @@ class KapyPhoneControls extends StatelessWidget {
     required this.onModel,
     required this.onPlan,
     required this.mic,
+    required this.offersCall,
     required this.action,
   });
 
@@ -33,6 +34,7 @@ class KapyPhoneControls extends StatelessWidget {
   final VoidCallback onModel;
   final VoidCallback? onPlan;
   final Widget? mic;
+  final bool offersCall;
   final Widget? action;
 
   Future<void> _add(BuildContext context) async {
@@ -175,6 +177,7 @@ class KapyPhoneControls extends StatelessWidget {
         onPressed: () => _add(context),
       ),
     );
+    final start = [add, if (offersCall && mic != null) _target(mic!)];
     final end = [
       if (usage != null)
         _target(
@@ -185,7 +188,7 @@ class KapyPhoneControls extends StatelessWidget {
             onPlan: onPlan,
           ),
         ),
-      if (mic case final button?) _target(button),
+      if (!offersCall && mic != null) _target(mic!),
       if (action case final button?) _target(button),
     ];
     return LayoutBuilder(
@@ -193,10 +196,10 @@ class KapyPhoneControls extends StatelessWidget {
         final separate =
             name != null &&
             KapyAiModelButton.nameWidth(context, name) >
-                row.maxWidth - (1 + end.length) * 44;
+                row.maxWidth - (start.length + end.length) * 44;
         final controls = Row(
           children: [
-            add,
+            ...start,
             Expanded(
               child: separate || model == null
                   ? const SizedBox.shrink()

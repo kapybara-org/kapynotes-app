@@ -1,6 +1,7 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/audio/dictation.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/note.dart';
@@ -8,6 +9,7 @@ import 'package:kapy_notes/ui/kapy_ai/kapy_ai_mentions.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'audio/dictation_test.dart' show FakeMicrophone, FakeTranscriber;
 import 'fake_kapy_ai.dart';
 import 'test_fonts.dart';
 
@@ -20,6 +22,8 @@ Future<FakeKapyAi> _pump(
   required TargetPlatform platform,
   required Size size,
   KapyModel model = KapyModel.cloud,
+  DictationController? mic,
+  VoidCallback? onCall,
 }) async {
   AppPlatform.debugTargetPlatformOverride = platform;
   addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -44,6 +48,8 @@ Future<FakeKapyAi> _pump(
             height: 600,
             child: KapyAiPanel(
               kapyAi: ai,
+              dictation: mic,
+              onTalk: onCall == null ? null : (_) => onCall(),
               controller: controller,
               noteOf: (id) => (title: 'Note $id', archived: false),
               onOpenNote: (_) {},
@@ -110,6 +116,50 @@ const _tablet = Size(1024, 768);
 
 void main() {
   setUpAll(loadTestFonts);
+
+  testWidgets('Call, Ask and Stop share one target, away from dictation', (
+    tester,
+  ) async {
+    final dictation = DictationController(
+      recorder: FakeMicrophone.new,
+      device: FakeTranscriber('device'),
+    );
+    addTearDown(dictation.dispose);
+    var calls = 0;
+    final ai = await _pump(
+      tester,
+      platform: TargetPlatform.iOS,
+      size: const Size(320, 568),
+      mic: dictation,
+      onCall: () => calls++,
+    );
+    final mic = find.byKey(_key('dictation-mic'));
+    final add = find.byKey(_key('kapy-ai-add'));
+    final ring = find.byKey(_key('kapy-ai-credits-ring'));
+    final call = find.byKey(_key('kapy-talk'));
+    final position = tester.getCenter(call);
+    final input = tester.getCenter(mic);
+    expect(input.dx - tester.getCenter(add).dx, 44);
+    expect(tester.getCenter(ring).dx, greaterThan(input.dx + 44));
+    expect(position.dx - tester.getCenter(ring).dx, 44);
+    for (final control in [mic, add, ring, call]) {
+      final area = _area(tester, control);
+      expect(area.width, closeTo(44, 0.2), reason: '$control');
+      expect(area.height, closeTo(44, 0.2), reason: '$control');
+    }
+    await tester.tapAt(position + const Offset(21, 0));
+    expect(calls, 1);
+    await tester.enterText(_field, 'Tomorrow');
+    await tester.pump();
+    expect(tester.getCenter(find.byKey(_key('kapy-ai-send'))), position);
+    expect(tester.getCenter(mic), input);
+    await tester.enterText(_field, '');
+    ai.writing = (chatId: 'c', text: 'Answering');
+    ai.set(answering: true);
+    await tester.pump();
+    expect(tester.getCenter(find.byKey(_key('kapy-ai-stop'))), position);
+    expect(tester.getCenter(mic), input);
+  });
 
   testWidgets(
     'a small phone keeps the credit card and menu above the keyboard',

@@ -2256,7 +2256,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   /// so the two share a centre.
   static const double _composerRadius = WindowPane.radius - WindowPane.inset;
 
-  Widget _primaryAction(String? noteId, bool canSend) {
+  Widget _primaryAction(String? noteId, bool canSend, {bool phone = false}) {
     final palette = context.palette;
     return _ai.streamed != null
         ? _stopButton(
@@ -2266,7 +2266,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
               borderRadius: BorderRadius.circular(AppRadii.control),
             ),
           )
-        : _talkSlot(round: false, noteId: noteId) ??
+        : _talkSlot(round: phone, noteId: noteId) ??
               Tooltip(
                 message: 'Ask',
                 child: Material(
@@ -2418,7 +2418,8 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                             ),
                             null => null,
                           },
-                          action: _primaryAction(noteId, canSend),
+                          offersCall: widget.onTalk != null,
+                          action: _primaryAction(noteId, canSend, phone: true),
                         )
                       else
                         SizedBox(
