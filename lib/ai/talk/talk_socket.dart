@@ -4,9 +4,26 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:package_info_plus/package_info_plus.dart';
+
 import '../../sync/sync_api.dart'
-    show deviceHeader, protocolHeader, protocolVersion;
+    show appHeader, deviceHeader, protocolHeader, protocolVersion;
 import 'talk_protocol.dart';
+
+/// This build, as [appHeader] carries it. Null when it can't be read: the
+/// server then offers no call.
+Future<String?> appVersion() async {
+  try {
+    final info = await PackageInfo.fromPlatform();
+    final version = RegExp(r'^\d+\.\d+\.\d+').stringMatch(info.version);
+    if (version == null) return null;
+    return RegExp(r'^\d+$').hasMatch(info.buildNumber)
+        ? '$version+${info.buildNumber}'
+        : version;
+  } on Exception {
+    return null;
+  }
+}
 
 /// Why a talk couldn't open: what the server said before the socket did.
 sealed class TalkRefused implements Exception {
@@ -118,11 +135,14 @@ class WebSocketTalkConnection implements TalkConnection {
       List<int>.generate(16, (_) => Random.secure().nextInt(256)),
     );
     try {
+      final version = await appVersion();
       final request = await http.getUrl(url).timeout(timeout);
       request.headers
         ..set('authorization', 'Bearer $token')
         ..set(deviceHeader, deviceId)
-        ..set(protocolHeader, '$protocolVersion')
+        ..set(protocolHeader, '$protocolVersion');
+      if (version != null) request.headers.set(appHeader, version);
+      request.headers
         ..set('connection', 'Upgrade')
         ..set('upgrade', 'websocket')
         ..set('sec-websocket-version', '13')

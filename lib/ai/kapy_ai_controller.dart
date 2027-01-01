@@ -37,7 +37,7 @@ import '../speech/live_translation.dart';
 import '../speech/transcriber.dart';
 import '../sync/config.dart';
 import '../sync/key_store.dart';
-import '../sync/sync_api.dart' show protocolHeader, protocolVersion;
+import '../sync/sync_api.dart' show appHeader, protocolHeader, protocolVersion;
 import '../ui/editor/change_wash.dart';
 import 'answer_calc.dart';
 import 'answer_engine.dart';
@@ -72,7 +72,8 @@ import 'talk/kapy_talk.dart';
 import 'talk/talk_audio.dart';
 import 'talk/talk_hearing.dart';
 import 'talk/talk_protocol.dart';
-import 'talk/talk_socket.dart';
+import 'talk/talk_socket.dart'
+    show TalkConnector, WebSocketTalkConnection, appVersion;
 import 'task_note.dart';
 import 'task_note_media.dart';
 import 'tool_helper.dart';
@@ -486,12 +487,14 @@ class KapyAiController extends KapyAi {
     }
     _askingTalk = true;
     try {
+      final version = await appVersion();
       final response = await _web
           .get(
             _apiBaseUrl.resolve(talkUsagePath),
             headers: {
               'authorization': 'Bearer $token',
               protocolHeader: '$protocolVersion',
+              appHeader: ?version,
             },
           )
           .timeout(const Duration(seconds: 20));
