@@ -7294,17 +7294,23 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         ? _callFeedback.ended(_kapyAi?.talk)
         : null;
     if (owner != null) {
+      Toast.hold(true);
       WidgetsBinding.instance.addPostFrameCallback((_) async {
-        if (!mounted ||
-            _kapyAi?.inCall == true ||
-            widget.account?.user?.id != owner) {
-          return;
+        final CallReport? report;
+        try {
+          if (!mounted ||
+              _kapyAi?.inCall == true ||
+              widget.account?.user?.id != owner) {
+            return;
+          }
+          report = await showCallFeedback(
+            context,
+            feedback: _callFeedback,
+            openReview: widget.storeUpdates?.openReviewPage,
+          );
+        } finally {
+          Toast.hold(false);
         }
-        final report = await showCallFeedback(
-          context,
-          feedback: _callFeedback,
-          openReview: widget.storeUpdates?.openReviewPage,
-        );
         if (mounted && report != null && widget.account?.user?.id == owner) {
           await _callFeedback.save(owner, report);
         }

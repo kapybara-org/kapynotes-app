@@ -30,6 +30,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../fake_kapy_ai.dart';
 import '../../support/ask_bar.dart';
+import '../../support/onboarding_account.dart';
+import '../../support/store_updates.dart';
 import '../../test_fonts.dart';
 import '../../ui/calendar_harness.dart' show boardSource;
 import '../ai_fakes.dart';
@@ -136,6 +138,7 @@ void main() {
     _Layout layout, {
     CalendarSource? calendars,
     bool tasks = false,
+    bool signedIn = false,
   }) async {
     AppPlatform.debugTargetPlatformOverride = layout.platform;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -146,6 +149,13 @@ void main() {
     tester.view.viewPadding = layout.padding;
     addTearDown(tester.view.reset);
     await notes.load();
+    final account = signedIn ? signedOutAccount(store, notes) : null;
+    if (account != null) {
+      await tester.runAsync(() async {
+        await account.restore();
+        await account.signIn(email: 'caller@example.com', password: 'x');
+      });
+    }
     final prefs = LayoutPrefs(store)..load();
     TaskLibrary? library;
     if (tasks) {
@@ -164,6 +174,10 @@ void main() {
         prefs: prefs,
         shortcuts: ShortcutPrefs(store)..load(),
         kapyAi: ai,
+        account: account,
+        storeUpdates: signedIn
+            ? fakeStoreUpdates(store, launch: (_) async => false)
+            : null,
         calendars: calendars,
         tasks: library,
       ),
@@ -204,6 +218,76 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('kapy-ai-close')).last);
     }
     await tester.pumpAndSettle();
+  }
+
+  for (final fromStrip in [true, false]) {
+    testWidgets(
+      'ending from the ${fromStrip ? 'strip' : 'call'} gives the saved chat its full time after rating',
+      (tester) async {
+        await pump(tester, _layouts.last, signedIn: true);
+        final talk = await call(tester);
+        ai.talkChat = 'chat-1';
+        if (!fromStrip) {
+          await tester.tap(_show);
+          await tester.pumpAndSettle();
+          connection
+            ..say({'t': 'final', 'turn': 1, 'text': 'What was my budget?'})
+            ..say({'t': 'say', 'turn': 1, 'text': '900 for flights.'})
+            ..say({
+              't': 'done',
+              'turn': 1,
+              'reply': '900 for flights.',
+              'changes': [],
+              'actions': [],
+              'cut': false,
+            });
+          await tester.pump();
+        }
+        Toast.debugAnimateLifetimeInTests = true;
+        addTearDown(() => Toast.debugAnimateLifetimeInTests = false);
+        await tester.tap(
+          fromStrip ? _end : find.byKey(const ValueKey('kapy-talk-end')),
+        );
+        await tester.pump();
+        final saved = find.text('Talk saved in Chats');
+        expect(saved, findsNothing);
+        await tester.pumpAndSettle();
+        expect(find.text('How was your call?'), findsOneWidget);
+        await tester.tap(
+          find.byKey(ValueKey('call-star-${fromStrip ? 2 : 5}')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.textContaining('Rate Kapy Notes'));
+        await tester.pumpAndSettle();
+        expect(
+          find.widgetWithText(Dialog, 'Could not open the App Store'),
+          findsOneWidget,
+        );
+        await tester.pump(const Duration(seconds: 12));
+        expect(saved, findsNothing);
+        await tester.tap(find.text(fromStrip ? 'Cancel' : 'Not now'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 60));
+        expect(saved, findsNothing);
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pump();
+        await tester.pump();
+        expect(saved, findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 7900));
+        expect(find.text('Open').hitTestable(), findsOneWidget);
+        if (fromStrip) {
+          await tester.pump(const Duration(milliseconds: 200));
+          expect(saved, findsNothing);
+        } else {
+          await tester.tap(find.text('Open'));
+          await tester.pumpAndSettle();
+          expect(saved, findsNothing);
+          expect(find.byKey(const ValueKey('kapy-ai-sheet')), findsOneWidget);
+        }
+        await finish(tester, talk);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    );
   }
 
   for (final layout in _layouts) {

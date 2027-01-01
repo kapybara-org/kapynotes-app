@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -5,7 +7,6 @@ import '../../ai/talk/call_feedback.dart';
 import '../../ai/talk/talk_hearing.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
-import '../../core/toast.dart';
 import '../editor/editor_context_menu.dart';
 import '../floating_glass.dart';
 import '../store_rating_scope.dart';
@@ -138,6 +139,23 @@ Future<TalkSensitivity?> pickCallSensitivity(
   ),
 );
 
+Future<T?> _ratingDialog<T>(BuildContext context, WidgetBuilder builder) {
+  final route = DialogRoute<T>(
+    context: context,
+    barrierColor: context.palette.scrim,
+    builder: (context) => Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      shape: const RoundedRectangleBorder(),
+      insetPadding: const EdgeInsets.all(24),
+      constraints: const BoxConstraints(maxWidth: 340),
+      child: _CallSurface(child: builder(context)),
+    ),
+  );
+  unawaited(Navigator.of(context, rootNavigator: true).push(route));
+  return route.completed;
+}
+
 Future<CallReport?> showCallFeedback(
   BuildContext context, {
   required CallFeedback feedback,
@@ -145,108 +163,124 @@ Future<CallReport?> showCallFeedback(
 }) async {
   StoreRatingScope.maybeOf(context)?.holdBack();
   final open = feedback.offerReview ? openReview : null;
-  final report = await _show<CallReport>(
-    context,
-    _Rating(openReview: open, notNow: feedback.notNow),
-  );
+  final rating = _Rating(openReview: open, notNow: feedback.notNow);
+  final report = AppPlatform.isMobile
+      ? await _ratingDialog<CallReport>(context, (_) => rating)
+      : await _show<CallReport>(context, rating);
   if (report?.stars != 5) return report;
   if (!context.mounted || open == null) return null;
-  await showDialog<void>(
-    context: context,
-    barrierColor: context.palette.scrim,
-    builder: (context) {
-      final p = context.palette;
-      return Dialog(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        shape: const RoundedRectangleBorder(),
-        insetPadding: const EdgeInsets.all(24),
-        constraints: const BoxConstraints(maxWidth: 340),
-        child: _CallSurface(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Thank you.',
-                textAlign: TextAlign.center,
-                style: surfaceTitleStyle(p),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Would you rate us on $_storeName?',
-                textAlign: TextAlign.center,
-                style: chromeStyle(
-                  size: 16,
-                  line: 22,
-                  weight: AppWeight.regular,
-                  color: p.textSecondary,
-                ),
-              ),
-              const SizedBox(height: 20),
-              FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: p.accentFill,
-                  foregroundColor: p.onAccent,
-                  minimumSize: const Size(0, 52),
-                  shape: const StadiumBorder(),
-                  textStyle: chromeStyle(
-                    size: 17,
-                    line: 23,
-                    weight: AppWeight.semibold,
-                    color: p.onAccent,
-                  ),
-                ),
-                icon: KapyIcon(
-                  AppPlatform.isIOS ? KapyIcons.appStore : KapyIcons.playStore,
-                  size: 28,
-                  color: p.onAccent,
-                ),
-                label: const Text(
-                  'Rate Kapy Notes',
-                  textAlign: TextAlign.center,
-                ),
-                onPressed: () async {
-                  if (await _openStore(context, open) &&
-                      context.mounted &&
-                      ModalRoute.isCurrentOf(context) == true) {
-                    Navigator.pop(context);
-                  }
-                },
-              ),
-              const SizedBox(height: 4),
-              TextButton(
-                style: TextButton.styleFrom(foregroundColor: p.textSecondary),
-                onPressed: () {
-                  feedback.notNow();
-                  Navigator.pop(context);
-                },
-                child: const Text('Not now'),
-              ),
-            ],
+  await _ratingDialog<void>(context, (context) {
+    final p = context.palette;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Thank you.',
+          textAlign: TextAlign.center,
+          style: surfaceTitleStyle(p),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Would you rate us on $_storeName?',
+          textAlign: TextAlign.center,
+          style: chromeStyle(
+            size: 16,
+            line: 22,
+            weight: AppWeight.regular,
+            color: p.textSecondary,
           ),
         ),
-      );
-    },
-  );
+        const SizedBox(height: 20),
+        _StoreButton(open: open, primary: true),
+        const SizedBox(height: 4),
+        TextButton(
+          style: TextButton.styleFrom(foregroundColor: p.textSecondary),
+          onPressed: () {
+            feedback.notNow();
+            Navigator.pop(context);
+          },
+          child: const Text('Not now'),
+        ),
+      ],
+    );
+  });
   return null;
 }
 
 String get _storeName => AppPlatform.isIOS ? 'the App Store' : 'Google Play';
 
-Future<bool> _openStore(
-  BuildContext context,
-  Future<bool> Function() open,
-) async {
-  final opened = await open();
-  if (!opened && context.mounted) {
-    Toast.show(
-      context,
-      'Could not open $_storeName',
-      icon: KapyIcons.errorOutlined,
-      isError: true,
+class _StoreButton extends StatefulWidget {
+  const _StoreButton({required this.open, this.primary = false});
+
+  final Future<bool> Function() open;
+  final bool primary;
+
+  @override
+  State<_StoreButton> createState() => _StoreButtonState();
+}
+
+class _StoreButtonState extends State<_StoreButton> {
+  bool _failed = false;
+
+  Future<void> _open() async {
+    final opened = await widget.open();
+    if (!mounted) return;
+    if (opened && widget.primary && ModalRoute.isCurrentOf(context) == true) {
+      Navigator.pop(context);
+    } else {
+      setState(() => _failed = !opened);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (widget.primary)
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: p.accentFill,
+              foregroundColor: p.onAccent,
+              minimumSize: const Size(0, 52),
+              shape: const StadiumBorder(),
+              textStyle: chromeStyle(
+                size: 17,
+                line: 23,
+                weight: AppWeight.semibold,
+                color: p.onAccent,
+              ),
+            ),
+            icon: KapyIcon(
+              AppPlatform.isIOS ? KapyIcons.appStore : KapyIcons.playStore,
+              size: 28,
+              color: p.onAccent,
+            ),
+            label: const Text('Rate Kapy Notes', textAlign: TextAlign.center),
+            onPressed: _open,
+          )
+        else
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: p.textPrimary),
+            onPressed: _open,
+            child: Text(
+              'Rate Kapy Notes on $_storeName',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        if (_failed)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              'Could not open $_storeName',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+      ],
     );
   }
-  return opened;
 }
 
 class _Rating extends StatefulWidget {
@@ -420,15 +454,7 @@ class _RatingState extends State<_Rating> {
             ),
           ),
         ],
-        if (open != null)
-          TextButton(
-            style: TextButton.styleFrom(foregroundColor: p.textPrimary),
-            onPressed: () => _openStore(context, open),
-            child: Text(
-              'Rate Kapy Notes on $_storeName',
-              textAlign: TextAlign.center,
-            ),
-          ),
+        if (open != null) _StoreButton(open: open),
         TextButton(
           style: TextButton.styleFrom(foregroundColor: p.textSecondary),
           onPressed: () {

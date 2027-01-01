@@ -9,6 +9,7 @@ import 'package:kapy_notes/ai/talk/talk_hearing.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/store_updates.dart';
+import 'package:kapy_notes/ui/floating_glass.dart';
 import 'package:kapy_notes/ui/kapy_ai/call_sheet.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -31,8 +32,11 @@ void main() {
   });
   tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
 
-  Future<BuildContext> page(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(390, 844);
+  Future<BuildContext> page(
+    WidgetTester tester, {
+    Size size = const Size(390, 844),
+  }) async {
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
@@ -40,6 +44,70 @@ void main() {
     );
     return tester.element(find.byType(Scaffold));
   }
+
+  for (final (platform, size) in [
+    (TargetPlatform.iOS, const Size(390, 844)),
+    (TargetPlatform.android, const Size(360, 800)),
+    (TargetPlatform.iOS, const Size(1024, 768)),
+    (TargetPlatform.macOS, const Size(1280, 800)),
+  ]) {
+    testWidgets('the rating stays centred as it grows on $platform at $size', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      final context = await page(tester, size: size);
+      showCallFeedback(
+        context,
+        feedback: feedback,
+        openReview: () async => true,
+      );
+      await tester.pumpAndSettle();
+      final surface = find.byType(FloatingGlass);
+      final first = tester.getRect(surface);
+      expect(first.center, size.center(Offset.zero));
+      expect(first.width, AppPlatform.isMobile ? lessThanOrEqualTo(340) : 420);
+      await tester.tap(find.byKey(const ValueKey('call-star-2')));
+      await tester.pumpAndSettle();
+      final expanded = tester.getRect(surface);
+      expect(expanded.center, first.center);
+      expect(expanded.height, greaterThan(first.height));
+      expect(find.text('What went wrong?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+    }, variant: TargetPlatformVariant.only(platform));
+  }
+
+  testWidgets(
+    'at large text on a small phone the keyboard leaves the field and Send reachable',
+    (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final context = await page(tester, size: const Size(320, 568));
+      showCallFeedback(
+        context,
+        feedback: feedback,
+        openReview: () async => true,
+      ).then((value) => answer = value);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('call-star-3')));
+      await tester.pumpAndSettle();
+      final field = find.byType(TextField);
+      await tester.ensureVisible(field);
+      await tester.enterText(field, 'Missed a word');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+      await tester.pumpAndSettle();
+      expect(field.hitTestable(), findsOneWidget);
+      final send = find.text('Send feedback');
+      await tester.ensureVisible(send);
+      await tester.pumpAndSettle();
+      expect(tester.getBottomRight(send).dy, lessThan(288));
+      await tester.tap(send);
+      await tester.pumpAndSettle();
+      expect(answer?.comment, 'Missed a word');
+      expect(answer?.stars, 3);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
 
   Future<void> open(WidgetTester tester, int stars) async {
     final context = await page(tester);
@@ -111,7 +179,8 @@ void main() {
           ? TargetPlatform.iOS
           : TargetPlatform.android;
       await open(tester, 2);
-      expect(find.byType(Dialog), findsNothing);
+      expect(find.widgetWithText(Dialog, 'How was your call?'), findsOneWidget);
+      expect(find.text('Would you rate us on $name?'), findsNothing);
       expect(find.text('Rate Kapy Notes'), findsNothing);
       await tester.enterText(find.byType(TextField), 'First word missing');
       final link = find.widgetWithText(TextButton, 'Rate Kapy Notes on $name');
@@ -170,7 +239,8 @@ void main() {
     expect(find.byType(TextField), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('call-star-5')));
     await tester.pumpAndSettle();
-    expect(find.byType(Dialog), findsNothing);
+    expect(find.widgetWithText(Dialog, 'How was your call?'), findsOneWidget);
+    expect(find.textContaining('Would you rate us'), findsNothing);
     expect(find.text('Rate Kapy Notes'), findsNothing);
     expect(find.text('Done'), findsOneWidget);
     expect(visits, isEmpty);
