@@ -28,6 +28,9 @@ class FakeHost implements TalkHost {
   final asked = <String>[];
   final answers = <(String, TalkDone)>[];
 
+  /// While set, the next context includes one hidden note.
+  bool hiddenOpen = false;
+
   @override
   String? lang = 'en';
 
@@ -41,6 +44,13 @@ class FakeHost implements TalkHost {
             'title': 'Groceries',
             'text': '- [ ] milk',
             'edited': '2026-12-20T10:00:00.000Z',
+          },
+        if (hiddenOpen)
+          {
+            'title': 'Private',
+            'text': 'a hidden note',
+            'edited': '2026-12-20T10:00:00.000Z',
+            'hidden': true,
           },
       ],
       'target': null,
@@ -808,12 +818,34 @@ void main() {
   });
 
   test(
-    'Hidden Notes closing tells the server to forget what read them',
+    'Hidden Notes closing tells the server once, and the next context has no hidden note',
     () async {
+      host.hiddenOpen = true;
       final it = talk();
       await it.start();
+      final started = connection.sent.first['context']! as Map;
+      expect(
+        (started['notes']! as List).any((note) => note['hidden'] == true),
+        isTrue,
+      );
+
+      host.hiddenOpen = false;
       it.hiddenClosed();
-      expect(connection.sent.last, {'t': 'scope', 'hidden': false});
+
+      expect(
+        [
+          for (final message in connection.sent)
+            if (message['t'] == 'scope') message,
+        ],
+        [
+          {'t': 'scope', 'hidden': false},
+        ],
+      );
+      final sent = connection.sent.last;
+      expect(sent['t'], 'context');
+      final notes = (sent['context']! as Map)['notes']! as List;
+      expect(notes.any((note) => note['hidden'] == true), isFalse);
+      expect(notes.any((note) => note['title'] == 'Private'), isFalse);
     },
   );
 

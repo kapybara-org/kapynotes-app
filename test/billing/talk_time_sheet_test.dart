@@ -23,6 +23,7 @@ import 'billing_fakes.dart';
 
 final _phone = TargetPlatformVariant.only(TargetPlatform.iOS);
 final _computer = TargetPlatformVariant.only(TargetPlatform.macOS);
+final _windows = TargetPlatformVariant.only(TargetPlatform.windows);
 
 void main() {
   late FakeSession session;
@@ -82,7 +83,10 @@ void main() {
     final platform = debugDefaultTargetPlatformOverride;
     AppPlatform.debugTargetPlatformOverride = platform;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
-    if (platform == TargetPlatform.macOS) store.supported = false;
+    if (platform == TargetPlatform.macOS ||
+        platform == TargetPlatform.windows) {
+      store.supported = false;
+    }
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -1148,6 +1152,18 @@ void main() {
       expect(find.byKey(const ValueKey('pro-pack-talk')), findsNothing);
       expect(find.byKey(const ValueKey('pro-pack-voice_1000')), findsOneWidget);
     }, variant: _phone);
+
+    testWidgets('on Windows, talk time is not offered', (tester) async {
+      await pumpPage(tester, size: const Size(1200, 1000), open: false);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.light(),
+          home: Scaffold(body: ProSheet(billing: billing)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('pro-pack-talk')), findsNothing);
+    }, variant: _windows);
 
     testWidgets('on a computer, talk time alone, bought in the browser', (
       tester,

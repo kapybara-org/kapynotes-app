@@ -329,6 +329,21 @@ void main() {
       release(account);
     });
 
+    testWidgets('on Windows, talk time is not offered', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final account = await pumpSettings(
+        tester,
+        purchases: FakePurchaseStore(supported: false),
+        answer: proWithTalk,
+      );
+
+      expect(find.byKey(const ValueKey('add-on-talk')), findsNothing);
+      expect(find.text(AddOnsGroup.whereWithTalk), findsNothing);
+      expect(find.text(AddOnsGroup.where), findsOneWidget);
+      release(account);
+    });
+
     testWidgets('on a computer, talk time is chosen there too', (tester) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
