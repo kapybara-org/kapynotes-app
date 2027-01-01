@@ -5,7 +5,7 @@ import subprocess
 import sys
 
 import numpy as np
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 
 raw = Path(os.environ["FILMS"])
@@ -18,15 +18,15 @@ for folder in (sheets, films):
 
 specs = {
     "calendar-wide": ("hero/page-calendar.png", (0, 44, 1832, 1196), 18, [0, 32, 48, 59, 60, 79]),
-    "calendar-phone": ("hero/phone-calendar.png", (0, 442, 780, 860), 20, [0, 18, 26, 34, 46, 54, 60, 79]),
-    "week-wide": ("pages/calendar/week.webp", (124, 262, 2084, 1316), 15, [0, 30, 40, 59]),
+    "calendar-phone": ("hero/phone-calendar.png", (0, 0, 780, 1688), 22, [0, 13, 23, 35, 43, 47, 48, 79]),
+    "week-wide": ("pages/calendar/week.webp", (124, 262, 2084, 1316), 15, [0, 30, 50, 79]),
     "todos-wide": ("hero/page-todos.png", (224, 264, 1384, 784), 14, [0, 30, 79]),
     "todos-phone": ("hero/phone-todos.png", (32, 314, 716, 1076), 14, [0, 79]),
     "voice-wide": ("pages/voice-notes/post-1440.webp", (40, 32, 1090, 344), 14, [0, 30, 79]),
     "voice-phone": ("pages/voice-notes/post-390.webp", (24, 26, 636, 342), 14, [0, 30, 79]),
 }
 day_file = "pages/calendar/phone-day.webp"
-day_crop = (112, 364, 552, 609)
+day_crop = (112, 118, 552, 982)
 
 
 def box(rect):
@@ -57,11 +57,11 @@ def voice(im, phone, draft, size):
     elif phone:
         strip((42, 156, 738, 328), 0, 506)
         strip((42, 532, 738, 700), 126, 568)
-        strip((24, 1332, 714, 1420), 260, 576)
+        strip((18, 1332, 656, 1420), 260, 576)
     else:
         strip((28, 168, 748, 316), 0, 634)
         strip((28, 418, 748, 512), 132, 870)
-        strip((24, 1070, 626, 1158), 252, 628)
+        strip((18, 1074, 576, 1154), 252, 628)
     return card
 
 
@@ -69,13 +69,6 @@ def scene(name, index, crop, original):
     im = Image.open(raw / name / f"{index}.png").convert("RGB")
     if name.startswith("voice"):
         return voice(im, name.endswith("phone"), index == 40, crop[2:])
-    if name == "calendar-phone" and 18 <= index < 60:
-        if index in (18, 26):
-            detail = Image.new("RGB", crop[2:], "white")
-            detail.paste(im.crop((0, 902, 780, 1688)))
-            return detail
-        top = 808 if index == 34 else 410
-        return im.crop((0, top, 780, top + 860))
     if name == "week-wide":
         im = fit(im, original.size)
     elif name.endswith("wide"):
@@ -83,7 +76,12 @@ def scene(name, index, crop, original):
         im.paste(original.crop((0, 40, 52, 88)).convert("RGB"), (0, 40))
     else:
         status = (0, 0, 780, 90)
-        im.paste(ImageChops.multiply(original.crop(status).convert("RGB"), im.crop(status)))
+        bar = original.crop(status).convert("RGB")
+        if name == "calendar-phone":
+            bar.paste("white", (0, 0, 270, 90))
+            font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 34)
+            ImageDraw.Draw(bar).text((142, 76), "13:15", fill="black", font=font, anchor="ms")
+        im.paste(ImageChops.multiply(bar, im.crop(status)))
     return im
 
 
@@ -93,7 +91,7 @@ def encode(path, frames, size, quality):
         "-pix_fmt", "rgb24", "-framerate", "20", "-i", "-", "-an", "-c:v", "libx264",
         "-threads", "3", "-preset", "slow", "-crf", str(quality), "-pix_fmt", "yuv420p",
         "-colorspace", "smpte170m", "-color_range", "tv", "-movflags", "+faststart",
-        *(["-sc_threshold", "0", "-refs", "12"] if path.stem == "calendar-phone" else []), path,
+        *(["-sc_threshold", "0", "-refs", "4"] if path.stem == "calendar-phone" else []), path,
     ]
     with subprocess.Popen(command, stdin=subprocess.PIPE) as proc:
         for index in range(80):
@@ -147,6 +145,23 @@ def placement(asset, crop, backing, last):
                 originalDiff=diff(reference.crop(box(crop)), patch), stillDiff=fit_diff)
 
 
+def phone_day(last):
+    day = Image.open(assets / day_file).convert("RGBA")
+    screen = fit(last, (552, round(last.height * 552 / last.width)))
+    top = day.crop((112, 42, 664, 118)).convert("RGB")
+    top.paste("white", (54, 32, 151, 58))
+    top.paste("white", (385, 32, 516, 58))
+    day.paste(ImageChops.multiply(top, screen.crop((0, 0, 552, 76))), (112, 42))
+    area = (0, 76, 552, 1058)
+    result = placement(day_file, day_crop, day, screen.crop(area))
+    result.update(scaledFrame=screen.size, sourceCrop=[0, 76, 552, 982], staticOnly=True)
+    return result
+
+
+def budget(name):
+    return (180 if name == "calendar-phone" else 120 if name.endswith("phone") else 240) * 1024
+
+
 def build(name, asset, crop, quality, samples):
     original = Image.open(assets / asset).convert("RGBA")
     path = films / (name + ".mp4")
@@ -165,7 +180,7 @@ def build(name, asset, crop, quality, samples):
 
     frames = {i: lambda i=i: pixels(i) for i in indices}
     encode(path, frames, crop[2:], quality)
-    limit = (120 if name.endswith("phone") else 240) * 1024
+    limit = budget(name)
     print(name, path.stat().st_size, "of", limit, flush=True)
     thumbs = []
     for i, im in enumerate(decode(path, crop[2:])):
@@ -180,10 +195,7 @@ def build(name, asset, crop, quality, samples):
             thumbs.append(preview)
     placements = [placement(asset, crop, backing, im)]
     if name == "calendar-phone":
-        day = Image.open(assets / day_file).convert("RGBA")
-        day.paste(fit(backing.crop((0, 94, 780, 442)), (552, 246)), (112, 118))
-        day.paste(fit(backing.crop((0, 1302, 780, 1482)), (552, 127)), (112, 973))
-        placements.append(placement(day_file, day_crop, day, im))
+        placements.append(phone_day(im))
     w, h = thumbs[0].size
     cols = 4 if len(thumbs) == 8 else 2 if len(thumbs) % 2 == 0 else 1 if w > h else 3
     sheet = Image.new("RGB", ((w + 10) * cols + 10, (h + 10) * (len(thumbs) // cols) + 10), "#ddd9d5")
@@ -199,9 +211,12 @@ results = []
 for name in sys.argv[3:] or specs:
     results.append(build(name, *specs[name]))
 if not sys.argv[3:]:
-    assert all(item["bytes"] <= (120 if "phone" in item["file"] else 240) * 1024 for item in results)
+    assert all(item["bytes"] <= budget(Path(item["file"]).stem) for item in results)
+    for variant, limit in (("phone", 240), ("wide", 480)):
+        assert sum((films / f"{tab}-{variant}.mp4").stat().st_size
+                   for tab in ("todos", "calendar")) <= limit * 1024
     manifest = dict(release="v1.43.1", codec="H.264", audio=False,
                     coordinates="x, y, width, height in original picture pixels; use still instead of picture",
-                    comparison="Last decoded RGB against the picture crop, 0–255; Lanczos for phone-day",
+                    comparison="Last decoded RGB against the picture crop, 0–255; for staticOnly scale with Lanczos then take sourceCrop, no video overlay",
                     films=results)
     (films / "films.json").write_text(json.dumps(manifest, indent=2) + "\n")

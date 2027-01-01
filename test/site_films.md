@@ -34,20 +34,25 @@ empty default.
 
 The PNG numbers are positions at 20 frames per second. The encoder holds
 the preceding capture between positions and through frame 79. Phone
-Calendar cuts from the task to the time picker and back to the agenda;
-the one clip fits both placements. The week ends *during* the drag.
-Voice crops the actual waveform, transcript and action row into the
-available card, then cuts to the network picker and returned draft.
+Calendar starts in the New task sheet opened by +. At 13:15 the next
+hour is 14:00; the app sets it, not a parser in the title field. Type
+the title and tap Add. The widget host supplies text, not an OS keyboard.
+The whole screen plays in the hero. The feature picture ends above the
+Add button, so it uses only `still-phone-day.png`, never an overlay.
+The week is filmed on Friday so the dropped task stays in Today with
+13:00 beside it. Voice crops the actual waveform, transcript and first
+two chips without scrolling, then cuts to the returned LinkedIn draft.
 On the phone the larger text setting preserves the draft's line breaks.
 The Mac hero drops the rail and window lights because the site supplies
-them separately. The original images supply the phone status detail,
-bezel and rounded corners.
+them separately. The original images supply the status icons, bezel and
+rounded corners. The Calendar status clock follows the 13:15 fixture.
 
 Inspect `output/sheets/` after every app update. In `output/films/films.json`,
 `picture` names the original under `website/src/assets`, `still` is its
 replacement and `crop` is `[left, top, width, height]` in that picture.
 Scale the crop with the picture, not the viewport. Use the same still
 for the static and moving versions. The script decodes the MP4, inserts
-its last frame at that rectangle and checks the saved PNG. The second
-phone placement uses Lanczos scaling. A different video decoder or another
+its last frame at that rectangle and checks the saved PNG. For `staticOnly`,
+resize the last frame with Lanczos to `scaledFrame` and take `sourceCrop`
+before comparing the rectangle. A different video decoder or another
 lossy conversion may change RGB values; verify the built page too.

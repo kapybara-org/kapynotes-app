@@ -363,12 +363,14 @@ Future<void> launch(WidgetTester tester, bool todo) async {
       await add(_now, 'Groceries\n☐ Pick up groceries');
       await add(_now, 'Home\n☐ Water the plants');
     }
-    await add(
-      _now,
-      todo
-          ? 'Lisbon trip\n☐ Book the flights\n☐ Pack our bags\n☐ $train'
-          : 'Lisbon trip\n☐ $train',
-    );
+    if (todo || !phone) {
+      await add(
+        _now,
+        todo
+            ? 'Lisbon trip\n☐ Book the flights\n☐ Pack our bags\n☐ $train'
+            : 'Lisbon trip\n☐ $train',
+      );
+    }
     if (!todo && !phone) await add(_now, 'Weekend\n☐ Buy flowers');
     final control = TasksController(
       notes: notes,
@@ -529,8 +531,7 @@ Future<void> voice(WidgetTester t) async {
   );
   await t.pumpAndSettle();
   final make = key('voice-ask-make-post');
-  await t.ensureVisible(make);
-  await t.pumpAndSettle();
+  expect(make.hitTestable(), findsOneWidget);
   await shot(t, 0);
   final touch = await t.startGesture(
     t.getCenter(make),
@@ -596,43 +597,32 @@ Future<void> record(WidgetTester t) async {
     expect(find.text('Do now'), findsOneWidget);
     await shot(t, 34);
   } else if (phone) {
+    await tap(t, key('phone-new'));
+    expect(find.text('Add today at 14:00'), findsOneWidget);
+    expect(find.text(train), findsNothing);
+    await t.showKeyboard(key('when-title'));
     await shot(t, 0);
-    await tap(t, find.text(train).first);
-    await shot(t, 18);
-    await tap(t, key('task-plan-today'));
-    if (key('toast-close').evaluate().isNotEmpty) {
-      await tap(t, key('toast-close'));
+    for (int i = 1; i <= train.length; i++) {
+      t.testTextInput.enterText(train.substring(0, i));
+      await t.pump(const Duration(milliseconds: 50));
+      await shot(t, 6 + i);
     }
-    await shot(t, 26);
-    await tap(t, key('task-time-add'));
-    await shot(t, 34);
-    await tap(t, key('when-time-other'));
-    await shot(t, 42);
-    final wheel = t.widget<ListWheelScrollView>(key('when-wheel-hour'));
-    final controller = wheel.controller! as FixedExtentScrollController;
-    final scroll = controller.animateToItem(
-      controller.selectedItem + 14 - controller.selectedItem % 24,
-      duration: const Duration(milliseconds: 500),
-      curve: Curves.easeInOut,
-    );
+    expect(find.text(train), findsOneWidget);
+    final touch = await t.startGesture(t.getCenter(key('when-save')));
     await t.pump();
-    for (int i = 43; i <= 52; i++) {
+    await t.pump(const Duration(milliseconds: 100));
+    await shot(t, 43);
+    await touch.up();
+    await t.pump();
+    for (int i = 46; i <= 52; i++) {
       await t.pump(const Duration(milliseconds: 50));
       await shot(t, i);
     }
+    await t.pump(const Duration(seconds: 6));
     await t.pumpAndSettle();
-    await scroll;
-    expect(controller.selectedItem % 24, 14);
-    await shot(t, 54);
-    await tap(t, key('when-save'));
-    if (key('toast-close').evaluate().isNotEmpty) {
-      await tap(t, key('toast-close'));
-    }
-    await t.tapAt(const Offset(185, 175));
-    await t.pumpAndSettle();
-    expect(key('task-sheet'), findsNothing);
+    expect(key('when-sheet'), findsNothing);
     expect(find.text('14:00'), findsWidgets);
-    await shot(t, 60);
+    await shot(t, 53);
   } else {
     final target = find.text(week ? palace : train).first;
     if (target.hitTestable().evaluate().isEmpty) {
@@ -660,35 +650,43 @@ Future<void> record(WidgetTester t) async {
     }
     await t.pumpAndSettle();
     await shot(t, 59);
-    if (week) {
-      await g.cancel();
-      await t.pumpAndSettle();
-      return;
-    }
     await g.up();
     await g.removePointer();
     await t.pumpAndSettle();
     await shot(t, 60);
-    await t.tapAt(const Offset(132, 32));
-    await t.pump();
-    for (int i = 66; i <= 76; i++) {
-      await t.pump(const Duration(milliseconds: 50));
-      await shot(t, i);
+    if (!week) {
+      await t.tapAt(const Offset(132, 32));
+      await t.pump();
+      for (int i = 66; i <= 76; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+        await shot(t, i);
+      }
+      await t.pumpAndSettle();
+      expect(prefs.sidebarVisible, isFalse);
+      await shot(t, 79);
     }
-    await t.pumpAndSettle();
-    expect(prefs.sidebarVisible, isFalse);
-    await shot(t, 79);
   }
   if (!todo) {
     final agenda = phone
         ? t.widget<PhoneCalendar>(find.byType(PhoneCalendar)).agenda
         : t.widget<CalendarPageBody>(find.byType(CalendarPageBody)).agenda;
     final tasks = [for (final n in _notes.notes) ...agenda.openTasksIn(n.id)];
-    final time = tasks.singleWhere((task) => task.item.words == train).time;
-    expect(time?.day, DateTime(2027, 1, 8));
-    expect(time?.minute, 840);
+    final scheduled = tasks.singleWhere(
+      (task) => task.item.words == (week ? palace : train),
+    );
+    expect(scheduled.time?.day, DateTime(2027, 1, 8));
+    expect(scheduled.time?.minute, week ? 780 : 840);
+    if (week) {
+      expect(key('calendar-task-${scheduled.id}'), findsOneWidget);
+      expect(
+        t.widget<Text>(key('calendar-side-when-${scheduled.id}')).data,
+        '13:00',
+      );
+    }
     if (phone) {
       expect(tasks.singleWhere((task) => task.item.words == cake).time, isNull);
+      expect(find.text('Lunch with Priya'), findsOneWidget);
+      expect(find.text('School pickup'), findsOneWidget);
     }
   }
 }
@@ -720,7 +718,7 @@ void main() {
       film = name;
       week = name.startsWith('week');
       phone = name.endsWith('phone');
-      _now = DateTime(2027, 1, week ? 6 : 8, 10, 15);
+      _now = DateTime(2027, 1, 8, name == 'calendar-phone' ? 13 : 10, 15);
       final platform = phone ? TargetPlatform.iOS : TargetPlatform.macOS;
       debugDefaultTargetPlatformOverride = platform;
       AppPlatform.debugTargetPlatformOverride = platform;
