@@ -11,8 +11,11 @@ import 'package:kapy_notes/audio/dictation.dart';
 import 'package:kapy_notes/core/phone_keyboard.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/data/folders.dart';
+import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/recaps/recap_period.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_attach.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_mentions.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_parts.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ask_bar.dart';
 import 'package:material_ui/material_ui.dart';
@@ -72,6 +75,7 @@ Future<Future<KapyAskOutcome?>> _open(
   double keyboard = 0,
   Size size = const Size(393, 852),
   DictationController? dictation,
+  KapyMentionPlace Function()? mentionPlace,
   ValueChanged<String>? onWordsLeft,
 }) async {
   tester.view.physicalSize = size;
@@ -111,6 +115,7 @@ Future<Future<KapyAskOutcome?>> _open(
     suggestions: suggestions,
     taskFilter: taskFilter,
     dictation: dictation,
+    mentionPlace: mentionPlace,
     note: note,
     period: period,
     words: words,
@@ -660,6 +665,78 @@ void main() {
   });
 
   group('the model and attaching', () {
+    testWidgets('a note, a day and a notebook follow the question', (
+      tester,
+    ) async {
+      final today = DateTime(2026, 12, 5);
+      final note = Note(
+        id: 'n',
+        body: 'Sailing',
+        createdAt: today,
+        updatedAt: today,
+      );
+      final result = await _open(
+        tester,
+        ai: _ai(),
+        mentionPlace: () => KapyMentionPlace(
+          notes: [note],
+          today: today,
+          notesOnDay: (_) => [note],
+          folders: [
+            Folder(
+              id: 'f',
+              name: 'Trips',
+              parentId: null,
+              depth: 0,
+              createdAt: 0,
+            ),
+          ],
+          notesInFolder: (_) => [note],
+        ),
+      );
+      for (final (item, label) in [
+        ('Note', 'Sailing'),
+        ('Day', 'Today'),
+        ('Notebook', 'Trips'),
+      ]) {
+        await tester.tap(find.byKey(const ValueKey('kapy-ai-add')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(item));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(label).last);
+        await tester.pumpAndSettle();
+        expect(find.text(label), findsOneWidget);
+      }
+      await tester.enterText(_field, 'What is left?');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('kapy-ask-send')));
+      await tester.pumpAndSettle();
+      expect((await result as KapyAskQuestion).mentions.map((m) => m.label), [
+        'Sailing',
+        'Today',
+        'Trips',
+      ]);
+    });
+
+    testWidgets('a period keeps its chip and avoids unrelated picks', (
+      tester,
+    ) async {
+      await _open(
+        tester,
+        ai: _ai(),
+        period: (period: _yesterday, label: 'Yesterday'),
+        mentionPlace: () => throw StateError('unexpected'),
+      );
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-add')));
+      await tester.pumpAndSettle();
+      expect(find.text('Yesterday'), findsOneWidget);
+      for (final label in ['Note', 'Day', 'Notebook']) {
+        expect(find.text(label), findsNothing);
+      }
+      expect(find.text('File'), findsOneWidget);
+      expect(find.text('Kapy AI Cloud'), findsOneWidget);
+    });
+
     testWidgets('the model chip names the model and opens the picker', (
       tester,
     ) async {
@@ -729,7 +806,7 @@ void main() {
       );
       debugKapyAttachPicker = (context, source) async => [XFile('/tmp/a')];
       ai.attachBatches.add(const KapyAttachBatch(attached: [card]));
-      await tester.tap(find.byKey(const ValueKey('kapy-ai-attach')));
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-add')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Photos'));
       await tester.pumpAndSettle();

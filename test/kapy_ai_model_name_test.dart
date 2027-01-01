@@ -42,7 +42,7 @@ void main() {
   }) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
     tester.view
-      ..physicalSize = const Size(900, 700)
+      ..physicalSize = const Size(960, 720)
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final dictation = DictationController(
