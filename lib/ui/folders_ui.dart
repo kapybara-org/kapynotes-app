@@ -20,6 +20,7 @@ import 'notebook_actions.dart' show deleteNotebook, showCoverPopover;
 import 'notebook_cover.dart' show NotebookMark, lookOf;
 import 'notes_list.dart' show PickBox;
 import 'notes_list.dart' show NoteListRowFace, PhoneCardFace;
+import 'phone_bar_edge.dart';
 import 'sidebar.dart' show PhoneDayHeading;
 import 'tag_ui.dart' show TagPopover, notesCount;
 import 'touch_sheet.dart';
@@ -471,7 +472,7 @@ class _FoldersTabState extends State<FoldersTab> {
     }
     return ListView.builder(
       key: const ValueKey('folders-tab'),
-      padding: const EdgeInsets.only(top: 4, bottom: 40),
+      padding: EdgeInsets.only(top: 4, bottom: 40 + PhoneBarRoom.of(context)),
       itemCount: rows.length,
       itemBuilder: (context, index) => rows[index](context),
     );

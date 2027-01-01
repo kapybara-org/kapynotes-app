@@ -29,6 +29,7 @@ import '../editor/note_editor.dart' show NoteEditorState;
 import '../focus_ring.dart';
 import '../kapy_ai/kapy_ai_panel.dart' show KapyAiDock;
 import '../kapy_ai/kapy_ask_bar.dart' show KapyBarRoom;
+import '../phone_bar_edge.dart';
 import '../sidebar.dart' show FadingFoot;
 import '../note_day_scope.dart';
 import '../notes_list.dart' show PhoneFilteredChip;
@@ -933,6 +934,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
           // sideways.
           final column = _columnIn(constraints.maxWidth);
           final pushed = phone ? null : _listBeside;
+          final room = widget.sheet ? 0.0 : PhoneBarRoom.of(context);
           final width = phone
               ? math.max(0.0, constraints.maxWidth - 42)
               : pushed ?? column;
@@ -940,7 +942,11 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
             controller: widget.scrollController,
             padding: EdgeInsets.only(
               top: phone ? 0 : 20,
-              bottom: phone ? 120 : math.max(48, KapyBarRoom.of(context)),
+              bottom: room > 0
+                  ? room + 16
+                  : phone
+                  ? 120
+                  : math.max(48, KapyBarRoom.of(context)),
             ),
             child: Column(
               key: _findPage,
@@ -992,11 +998,10 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               ],
             ),
           );
-          // A phone's list stops at the bar's top and fades out there, as
-          // Notes' does, so the bar floats over the page alone.
           final scroll = phone && !widget.sheet
               ? SafeArea(
                   top: false,
+                  bottom: room == 0,
                   left: false,
                   right: false,
                   child: FadingFoot(child: list),
@@ -1010,7 +1015,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               Positioned.fill(
                 child: IgnorePointer(
                   child: Padding(
-                    padding: const EdgeInsets.only(bottom: 40),
+                    padding: EdgeInsets.only(bottom: 40 + room),
                     child: const Center(
                       child: _NoTasks('No tasks yet', blank: true),
                     ),

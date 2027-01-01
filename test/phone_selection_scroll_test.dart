@@ -33,7 +33,7 @@ Offset _at(NoteDriver note, String words) {
   return note.toGlobal(box.toRect().center);
 }
 
-/// On the page between the note's lines and the bar over the keyboard.
+/// Just above the bar, where a long note still shows past the field's edge.
 Offset _overTheBar(WidgetTester tester) =>
     tester.getRect(find.byType(PhoneFormatBar)).topCenter - const Offset(0, 4);
 
@@ -248,38 +248,70 @@ void main() {
       expect(_copy, findsNothing);
     }, variant: _phones);
 
-    testWidgets('on the bare page over the bar, a scroll keeps the words and '
-        'a tap lets them go', (tester) async {
+    testWidgets('on a line over the bar, a scroll keeps the words and '
+        'a tap puts the caret there', (tester) async {
       final note = await openOnPhone(tester, noteLines(200), 0);
-      final bare = _overTheBar(tester);
-      expect(bare.dy, greaterThan(_bottomOf(note)));
+      final spot = _overTheBar(tester);
+      expect(spot.dy, greaterThan(_bottomOf(note)));
       await _doubleTap(tester, _at(note, 'Line 8 '));
-      await _scroll(tester, bare, -100);
+      await _scroll(tester, spot, -100);
       expect(note.state.widget.scrollController.offset, greaterThan(50));
       expectLit(note, 'Line');
       expect(_copy, findsOneWidget);
-      await tester.tapAt(bare);
+      final position = note.state.positionAt(spot);
+      await tester.tapAt(spot);
       await _settle(tester);
-      expect(note.state.widget.focusNode.hasFocus, isFalse);
+      expect(note.state.widget.focusNode.hasFocus, isTrue);
+      expect(note.value.selection, TextSelection.fromPosition(position));
+      final caret = note.toGlobal(note.caretRect(position).bottomCenter);
+      expect(caret.dy, lessThanOrEqualTo(_bottomOf(note)));
       expect(_copy, findsNothing);
     }, variant: _phones);
 
-    testWidgets('a tap on the bare page that stops a fling keeps the words', (
-      tester,
-    ) async {
-      final note = await openOnPhone(tester, noteLines(200), 0);
+    testWidgets('past the last line, a tap over the bar puts the keyboard '
+        'away', (tester) async {
+      final note = await openOnPhone(tester, noteLines(3), 0);
       final bare = _overTheBar(tester);
+      expect(note.state.showsLineAt(bare), isFalse);
+      await _doubleTap(tester, _at(note, 'Line 2 '));
+      expectLit(note, 'Line');
+      await tester.tapAt(bare);
+      await _settle(tester);
+      expect(note.state.widget.focusNode.hasFocus, isFalse);
+      expect(note.selectionColor, isNull);
+      expect(_copy, findsNothing);
+    }, variant: _phones);
+
+    Future<void> stopFling(WidgetTester tester, {required bool overBar}) async {
+      final note = await openOnPhone(tester, noteLines(200), 0);
+      final spot = overBar ? _overTheBar(tester) : low;
       await _doubleTap(tester, _at(note, 'Line 8 '));
-      await tester.flingFrom(bare, const Offset(0, -200), 3000);
+      final selection = note.value.selection;
+      await tester.flingFrom(spot, const Offset(0, -200), 3000);
       await tester.pump(const Duration(milliseconds: 100));
       final scroll = note.state.widget.scrollController;
       expect(scroll.position.isScrollingNotifier.value, isTrue);
-      await tester.tapAt(bare);
+      final before = scroll.offset;
+      await tester.tapAt(spot);
       final stopped = scroll.offset;
+      expect(stopped, before);
       await _settle(tester);
       expect(scroll.offset, stopped);
+      expect(note.value.selection, selection);
       expectLit(note, 'Line');
-    }, variant: _phones);
+    }
+
+    testWidgets(
+      'a tap on a line over the bar that stops a fling keeps the words',
+      (tester) => stopFling(tester, overBar: true),
+      variant: _phones,
+    );
+
+    testWidgets(
+      'a tap in the field that stops a fling keeps the words',
+      (tester) => stopFling(tester, overBar: false),
+      variant: _phones,
+    );
 
     testWidgets('with only the caret, a scroll puts the keyboard away', (
       tester,
@@ -442,6 +474,24 @@ void main() {
       expect(_selected(field(tester).controller!.value), 'Tent');
       expect(field(tester).focusNode!.hasFocus, isTrue);
     }, variant: _phones);
+
+    testWidgets(
+      'a tap that stops a fling leaves the cell and its words alone',
+      (tester) async {
+        final note = await openInCell(tester);
+        final scroll = note.state.widget.scrollController;
+        await tester.flingFrom(low, const Offset(0, -60), 1000);
+        await tester.pump(const Duration(milliseconds: 30));
+        expect(scroll.position.isScrollingNotifier.value, isTrue);
+        await tester.tapAt(low);
+        final stopped = scroll.offset;
+        await _settle(tester);
+        expect(scroll.offset, stopped);
+        expect(_selected(field(tester).controller!.value), 'Tent');
+        expect(field(tester).focusNode!.hasFocus, isTrue);
+      },
+      variant: _phones,
+    );
 
     testWidgets('and so does one from the bare page over the bar, where a tap '
         'closes the cell', (tester) async {

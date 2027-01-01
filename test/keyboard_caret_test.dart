@@ -97,11 +97,10 @@ Rect _caret(WidgetTester tester) {
       .shift(driver.toGlobal(Offset.zero));
 }
 
-/// Where the note stops showing: the top of the formatting bar, which sits
-/// on the keyboard.
+/// Where the caret must stay: above the floating formatting bar.
 double _shownBottom(WidgetTester tester) {
   final bar = tester.getRect(find.byKey(_bar));
-  expect(bar.bottom, closeTo(_keyboardTop, 0.01));
+  expect(bar.bottom, closeTo(_keyboardTop - 6, 0.01));
   return bar.top;
 }
 
@@ -152,6 +151,28 @@ void main() {
     final field = tester.getRect(noteField);
     return Offset(field.left + 40, field.bottom - 12);
   }
+
+  testWidgets('the page continues behind the bar but the low selection '
+      'and its handles stay above it', (tester) async {
+    await open(tester, _lines(80));
+    await tester.longPressAt(nearTheBottom(tester));
+    await tester.pumpAndSettle();
+    await _keyboardTo(tester, _keyboard);
+    final driver = NoteDriver(tester);
+    expect(driver.state.handlesWanted, isTrue);
+    expect(driver.value.selection.isCollapsed, isFalse);
+    final field = tester.getRect(noteField);
+    final bottom = driver.boxesFor(driver.value.selection).last.bottom;
+    final handle = defaultTargetPlatform == TargetPlatform.iOS ? 10.5 : 22.0;
+    expect(
+      field.top + bottom + handle,
+      lessThanOrEqualTo(_shownBottom(tester)),
+    );
+    expect(
+      field.bottom + tester.widget<NoteField>(noteField).bleed.bottom,
+      _keyboardTop,
+    );
+  }, variant: phones);
 
   for (final markdown in [true, false]) {
     final mode = markdown ? 'markdown on' : 'markdown off';

@@ -12,6 +12,8 @@ at its exact upload size, and each folder is in upload order.
 | `play-store/feature-graphic.png` | 1024 × 500, no alpha | Feature graphic |
 | `play-store/icon-512.png` | 512 × 512, no alpha | Store icon, `assets/branding/iphone-light.svg` drawn by `tool/generate_brand_icons.py` |
 
+`talk-time-review.png`, beside these folders, is the in-app purchase App Review screenshot. It is not a listing graphic. The listing workflows read only `app-store/` and `play-store/`.
+
 The Store listing workflow uploads these with the copy:
 `packaging/upload_play.py listing` pushes `play-store/` with
 `packaging/play_listing.json`, and `packaging/asc_listing.py version` pushes

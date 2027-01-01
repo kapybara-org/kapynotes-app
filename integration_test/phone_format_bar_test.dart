@@ -216,14 +216,14 @@ void main() {
     expect(find.byKey(_bar), findsOneWidget, reason: '$reason hid the bar');
   }
 
-  testWidgets('the bar sits on the real keyboard', (tester) async {
+  testWidgets('the bar floats above the real keyboard', (tester) async {
     await open(tester, 'Trip budget');
     final bar = tester.getRect(find.byKey(_bar));
     final keyboardTop =
         tester.view.physicalSize.height / tester.view.devicePixelRatio -
         tester.view.viewInsets.bottom / tester.view.devicePixelRatio;
     expect(bar.height, 44);
-    expect(bar.bottom, closeTo(keyboardTop, 1));
+    expect(bar.bottom, closeTo(keyboardTop - 6, 1));
     await screenshot('format-bar-on-keyboard', device: true);
   });
 
