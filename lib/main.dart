@@ -31,6 +31,7 @@ import 'core/font_licenses.dart';
 import 'core/login_item.dart';
 import 'core/platform.dart';
 import 'core/quick_capture.dart';
+import 'core/reader_licenses.dart';
 import 'core/region_time.dart';
 import 'core/startup_log.dart';
 import 'core/theme.dart';
@@ -77,6 +78,7 @@ Future<void> main([List<String> args = const []]) async {
   StartupLog.mark('main');
   QuickCapture.startedWith(args);
   registerFontLicenses();
+  registerReaderLicenses();
   registerVadLicense();
   registerNoiseModelLicense();
   // After the binding has claimed the view-focus callback, so it wraps the

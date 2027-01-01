@@ -215,6 +215,67 @@ void main() {
     );
   });
 
+  test(
+    'a phone signs in with a typed code and can then link other devices',
+    () async {
+      Future<_Device> fresh({required bool phone}) async {
+        final device = _Device(
+          base,
+          name: phone ? 'Test iPhone' : 'Test Mac',
+          agent: phone
+              ? 'KapyNotes/1.44.0 (iPhone; ios)'
+              : 'KapyNotes/1.44.0 (Macintosh; macos)',
+          platform: phone ? 'ios' : 'macos',
+        );
+        await device.notes.load();
+        await device.account.restore();
+        expect(device.account.state, AccountState.signedOut);
+        return device;
+      }
+
+      Future<void> pair(_Device owner, _Device device, LinkVia via) async {
+        final approve = owner.account.links!.approving();
+        final join = device.account.links!.joining();
+        if (via == LinkVia.theyScanned) {
+          await approve.offer();
+          expect(await join.readScanned(approve.value.code!.url), isTrue);
+        } else {
+          await join.show();
+          final code = join.value.code!;
+          if (via == LinkVia.typed) {
+            await approve.readTyped(code.typed);
+          } else {
+            expect(await approve.readScanned(code.url), isTrue);
+          }
+        }
+        final asking = await _until(
+          approve,
+          (v) => v.phase == LinkPhase.asking || v.phase == LinkPhase.failed,
+        );
+        expect(asking.phase, LinkPhase.asking);
+        expect(asking.via, via);
+        expect(device.account.state, AccountState.signedOut);
+        await approve.approve(copySettings: true);
+        await linked(
+          device,
+          await _until(
+            join,
+            (v) => v.phase == LinkPhase.done || v.phase == LinkPhase.failed,
+          ),
+        );
+        await _until(approve, (v) => v.phase == LinkPhase.done);
+      }
+
+      final phone = await fresh(phone: true);
+      await pair(mac, phone, LinkVia.typed);
+      await pair(phone, await fresh(phone: true), LinkVia.theyScanned);
+      for (final mobile in [true, false]) {
+        await pair(phone, await fresh(phone: mobile), LinkVia.scanned);
+        await pair(phone, await fresh(phone: mobile), LinkVia.typed);
+      }
+    },
+  );
+
   test('a second claim from another account voids it', () async {
     final other = Platform.environment['KAPYNOTES_LINK_E2E_TOKEN2'] ?? '';
     if (other.isEmpty) return markTestSkipped('set KAPYNOTES_LINK_E2E_TOKEN2');

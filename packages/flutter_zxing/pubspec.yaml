@@ -1,0 +1,17 @@
+name: flutter_zxing
+description: On-device QR reader for Kapy Notes on Android and iOS.
+version: 4.2.0
+publish_to: none
+
+environment:
+  sdk: ">=3.11.0 <4.0.0"
+  flutter: ">=3.41.0"
+
+dependencies:
+  code_assets: ">=1.2.1 <3.0.0"
+  ffi: ^2.1.0
+  flutter:
+    sdk: flutter
+  hooks: ">=2.0.2 <3.0.0"
+  logging: ^1.3.0
+  native_toolchain_c: ">=0.19.2 <0.20.0"
