@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kapy_notes/ai/talk/call_feedback.dart';
+import 'package:kapy_notes/sync/sync_api.dart' show appHeader;
 import 'package:kapy_notes/ai/talk/talk_hearing.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -291,6 +292,10 @@ void main() {
       expect(sent, hasLength(3));
       expect(sent.map((r) => r.body).toSet(), hasLength(1));
       expect(sent.first.url.path, '/voice/feedback');
+      expect(
+        sent.map((r) => r.headers[appHeader]),
+        everyElement('1.43.0+121'),
+      );
       final body = jsonDecode(sent.first.body) as Map;
       expect(body.remove('id'), isA<String>());
       expect(body, {
