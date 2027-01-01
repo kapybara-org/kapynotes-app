@@ -12,6 +12,7 @@ class _SettingsSidebar extends StatelessWidget {
     required this.matched,
     required this.counts,
     required this.onSelect,
+    required this.onContact,
     this.body,
     this.footer,
   });
@@ -30,6 +31,10 @@ class _SettingsSidebar extends StatelessWidget {
   /// What needs the person in each section; see [SettingsSectionMark].
   final Map<SettingsSection, int> counts;
   final ValueChanged<SettingsSection> onSelect;
+
+  /// Opens the letter. Always there, signed in or out. Hidden only while
+  /// search results take the scroll's place.
+  final VoidCallback onContact;
 
   /// In place of the account and the sections: search results, when the
   /// dialog is too narrow to show them beside the sidebar.
@@ -97,6 +102,8 @@ class _SettingsSidebar extends StatelessWidget {
                           ),
                         ],
                       ],
+                      const SizedBox(height: 14),
+                      _ContactSidebarRow(onTap: onContact),
                     ],
                   ),
                 ),
@@ -374,6 +381,67 @@ class _SidebarGroupLabel extends StatelessWidget {
 }
 
 /// One section in the sidebar: its icon, its name, and a count at the end.
+/// Contact us, under the sections. Not a section: it opens the letter.
+class _ContactSidebarRow extends StatelessWidget {
+  const _ContactSidebarRow({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final whole = textEnlarged(context);
+    return Semantics(
+      button: true,
+      label: 'Contact us',
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(6),
+        child: InkWell(
+          key: const ValueKey('settings-contact-us'),
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(6),
+          hoverColor: palette.hoverWash,
+          child: Container(
+            height: whole ? null : 28,
+            constraints: whole ? const BoxConstraints(minHeight: 28) : null,
+            padding: EdgeInsets.symmetric(
+              horizontal: 8,
+              vertical: whole ? 3 : 0,
+            ),
+            child: Row(
+              children: [
+                SizedBox.square(
+                  dimension: 16,
+                  child: Center(
+                    child: KapyIcon(
+                      KapyIcons.mailOutlined,
+                      size: 16,
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Contact us',
+                    maxLines: whole ? null : 1,
+                    overflow: whole ? null : TextOverflow.ellipsis,
+                    style: TextRole.control.inColor(
+                      palette.textPrimary,
+                      touch: false,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _SidebarRow extends StatelessWidget {
   const _SidebarRow({
     super.key,
@@ -779,6 +847,41 @@ class _SignInPill extends StatelessWidget {
 /// One section on the phone's list: its icon and name, what it is set to or
 /// what waits in it, and the chevron. Android adds the summary under it, and
 /// at large text what it is set to goes under the name too.
+/// Contact us on the phone's list, above the version.
+class _PhoneContactRow extends StatelessWidget {
+  const _PhoneContactRow({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final extent = AppPlatform.isAndroid ? 24.0 : 28.0;
+    return SettingsRow(
+      key: const ValueKey('settings-contact-us'),
+      title: 'Contact us',
+      leading: SizedBox.square(
+        dimension: extent,
+        child: Center(
+          child: KapyIcon(
+            KapyIcons.mailOutlined,
+            size: 20,
+            color: palette.textSecondary,
+          ),
+        ),
+      ),
+      onTap: onTap,
+      trailing: AppPlatform.isAndroid
+          ? null
+          : KapyIcon(
+              KapyIcons.chevronRightRounded,
+              size: SettingsMetrics.chevronSize,
+              color: palette.textTertiary,
+            ),
+    );
+  }
+}
+
 class _PhoneSectionRow extends StatelessWidget {
   const _PhoneSectionRow({
     super.key,

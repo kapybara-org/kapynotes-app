@@ -321,10 +321,16 @@ class SettingsField extends StatelessWidget {
     this.keyboardType,
     this.onSubmitted,
     this.maxLength,
+    this.maxLines = 1,
+    this.minLines,
+    this.autocorrect = false,
+    this.enableSuggestions = false,
+    this.textInputAction,
     this.inputFormatters,
     this.capitalization = TextCapitalization.none,
     this.autofill,
     this.focusNode,
+    this.inset,
   });
 
   final TextEditingController controller;
@@ -335,6 +341,14 @@ class SettingsField extends StatelessWidget {
   final TextInputType? keyboardType;
   final VoidCallback? onSubmitted;
   final int? maxLength;
+
+  /// More than one line for a letter. One, the default, keeps a field a
+  /// single line, as every field that was here already is.
+  final int? maxLines;
+  final int? minLines;
+  final bool autocorrect;
+  final bool enableSuggestions;
+  final TextInputAction? textInputAction;
   final List<TextInputFormatter>? inputFormatters;
   final TextCapitalization capitalization;
 
@@ -342,12 +356,21 @@ class SettingsField extends StatelessWidget {
   /// Keychain, Google Password Manager and the rest.
   final List<String>? autofill;
 
+  /// Where the text starts, when this field should line up with a control
+  /// that is not a text field. The outline's extra gap is left off, and the
+  /// desktop's tighter density is not applied, so the text starts at this
+  /// inset. Other fields keep the padding they already had.
+  final EdgeInsetsGeometry? inset;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final touch = !AppPlatform.hasPointer;
+    final pad =
+        inset ?? EdgeInsets.symmetric(horizontal: 12, vertical: touch ? 13 : 8);
     OutlineInputBorder ring(Color? color) => OutlineInputBorder(
       borderRadius: BorderRadius.circular(touch ? 10 : 6),
+      gapPadding: inset == null ? 4 : 0,
       borderSide: color == null
           ? BorderSide.none
           : BorderSide(color: color, width: 1.5),
@@ -360,9 +383,15 @@ class SettingsField extends StatelessWidget {
       autofocus: autofocus,
       keyboardType: keyboardType,
       autofillHints: autofill,
-      autocorrect: false,
-      enableSuggestions: false,
+      autocorrect: autocorrect,
+      enableSuggestions: enableSuggestions,
       maxLength: maxLength,
+      maxLines: maxLines,
+      minLines: minLines,
+      textInputAction: textInputAction,
+      textAlignVertical: inset != null || maxLines == null || maxLines! > 1
+          ? TextAlignVertical.top
+          : null,
       inputFormatters: inputFormatters,
       textCapitalization: capitalization,
       style: chromeStyle(
@@ -382,10 +411,8 @@ class SettingsField extends StatelessWidget {
         ),
         isDense: true,
         counterText: '',
-        contentPadding: EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: touch ? 13 : 8,
-        ),
+        visualDensity: inset == null ? null : VisualDensity.standard,
+        contentPadding: pad,
         filled: true,
         fillColor: palette.controlBackground,
         border: ring(null),

@@ -51,6 +51,7 @@ import '../speech/summarizer.dart';
 import '../speech/summary_instructions.dart';
 import '../speech/transcriber.dart';
 import '../sync/account.dart';
+import '../sync/contact.dart';
 import '../sync/config.dart';
 import '../sync/device_name.dart';
 import 'account/encryption_pane.dart';
@@ -64,6 +65,7 @@ import 'app_logo.dart';
 import 'back_forward.dart';
 import 'billing/pro_sheet.dart';
 import 'clear_of_window_buttons.dart';
+import 'contact_form.dart';
 import 'calendars_pane.dart';
 import 'check_in/check_in_time.dart';
 import 'control_surface.dart';
@@ -1221,8 +1223,18 @@ class _SettingsDialogState extends State<SettingsDialog>
   /// The search goes, because the pane it led to is now the thing on screen.
   /// A phone's sheet has no search of its own: Search on Home finds settings
   /// and opens the sheet on the one it found.
+  void _openContact() {
+    unawaited(
+      showContactForm(context, account: widget.account, version: _version),
+    );
+  }
+
   void _openResult(SettingsSearchEntry<SettingsSection> entry) {
     if (entry.elsewhere != null) return;
+    if (entry.target == contactUsTarget) {
+      _openContact();
+      return;
+    }
     _search.clear();
     // General's Advanced… is a sheet over the page rather than a page.
     if (entry.page == _advancedPage) {
@@ -1757,6 +1769,26 @@ class _SettingsDialogState extends State<SettingsDialog>
       if (CalendarScope.peek(context) case final calendars?
           when sections.contains(SettingsSection.calendars))
         ...calendarSearchEntries(calendars),
+      // Not a section. sectionLabel must not be a section's name, or the
+      // search test follows it into a pane that has no such row.
+      SettingsSearchEntry(
+        section: SettingsSection.general,
+        sectionLabel: 'Settings',
+        title: 'Contact us',
+        icon: KapyIcons.mailOutlined,
+        target: contactUsTarget,
+        keywords: const [
+          'contact',
+          'bug',
+          'report',
+          'feedback',
+          'help',
+          'support',
+          'email',
+          'write',
+        ],
+        description: 'Write to us',
+      ),
       // Settings that live where they are used. Found here, and said where.
       SettingsSearchEntry(
         section: SettingsSection.notes,
@@ -1905,6 +1937,7 @@ class _SettingsDialogState extends State<SettingsDialog>
           : null,
       counts: _sectionCounts,
       onSelect: _selectFromRail,
+      onContact: _openContact,
       body: body,
       footer:
           updates != null &&
@@ -2267,6 +2300,8 @@ class _SettingsDialogState extends State<SettingsDialog>
           ],
         ),
       ],
+      SizedBox(height: SettingsMetrics.groupGap),
+      SettingsGroup(children: [_PhoneContactRow(onTap: _openContact)]),
       if (_version.isNotEmpty)
         Padding(
           key: const ValueKey('settings-sheet-version'),

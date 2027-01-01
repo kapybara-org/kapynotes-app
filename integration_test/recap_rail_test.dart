@@ -53,6 +53,36 @@ Finder _keyed(String prefix) => find.byWidgetPredicate(
   },
 );
 
+/// How far down a row held at the list's top reaches, or null when none is.
+double? _pinFoot(WidgetTester tester) {
+  final held = _keyed('recap-held-card-');
+  if (held.evaluate().isEmpty) return null;
+  return tester.getRect(held.first).bottom;
+}
+
+/// Scrolls [target] down from under a row the list keeps pinned at its top.
+/// Reaching a month stops with its card at that top, so a tap can land on
+/// the pin instead of the icon. A person scrolls a little further, whether
+/// or not a year is open, and this does too.
+Future<void> _clearOfPin(
+  WidgetTester tester,
+  Finder list,
+  Finder target,
+) async {
+  for (var i = 0; i < 6; i++) {
+    final foot = _pinFoot(tester);
+    if (foot == null || tester.getCenter(target).dy > foot + 4) return;
+    await tester.drag(list, const Offset(0, 40));
+    await tester.pumpAndSettle();
+  }
+  final foot = _pinFoot(tester);
+  expect(
+    foot == null || tester.getCenter(target).dy > foot + 4,
+    isTrue,
+    reason: 'the month recap stays under the pinned row',
+  );
+}
+
 void main() {
   offlineBinding();
 
@@ -158,6 +188,7 @@ void main() {
       await screenshot('recap-month-open-${appearance.name}');
 
       final icon = _key('recap-icon-month-${earlier.year}-${earlier.month}-1');
+      await _clearOfPin(tester, list, icon);
       await tester.tap(icon);
       await tester.pumpAndSettle();
       expect(_key('recap-drawer'), findsOneWidget);
