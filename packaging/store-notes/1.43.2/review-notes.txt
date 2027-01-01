@@ -12,7 +12,7 @@ Block and report: Settings > Sharing (on any invitation), and a note's Share she
 NEW IN 1.43.2
 Nothing in this version asks for a new permission.
 - On an iPhone or iPad, pull down at the top of Notes to show your tags, and Hidden, Archive and Recently deleted. Swipe up and they go away. A tag you pick stays under the title with an ×.
-- Contact us, in Settings, sends a message to our mailbox, with the person's name and email, and we’ll reply by email. It does not call. Signed in, the form shows who it is from and the email we’ll reply to, and does not ask for them: the server reads that name and email from the account. Signed out, the form asks for a name and email and sends those. Success says “Sent. We’ll write back.”
+- Contact us, in Settings, sends a message to our mailbox, with the person's name and email, and we’ll reply by email. Signed in, the form shows who it is from and the email we’ll reply to, and does not ask for them: the server reads that name and email from the account. Signed out, the form asks for a name and email and sends those. Success says “Sent. We’ll write back.”
 - A new app icon.
 - Selected words in a note stay selected while you scroll.
 - Pinching a note with two fingers changes the size of its writing, 80% to 180%. It is the setting at Settings > Notes > Text size, kept on the device.

@@ -1,6 +1,6 @@
 On a phone, pull down at the top of your notes to show your tags, and Hidden, Archive and Recently deleted. Swipe up and they go away. A tag you pick stays under the title with an ×.
 
-- Contact us, in Settings, for a bug, an idea or a question. We’ll reply by email. Signed in, your name and email are already there.
+- Contact us, in Settings, for a bug, an idea or a question. We’ll reply by email.
 - Quick find offers a new notebook when nothing else matches.
-- “Subtotal Rent + Food” makes 1,500. “Pay the Rent + Food” stays words.
-- Under “Coffee: 20”, “+ 50” makes 70.
+- A sum needs no colon: under “Rent 1200” and “Food 300”, “Subtotal Rent + Food” makes 1,500.
+- In a list, “+ 50” under “Coffee: 20” makes 70.
