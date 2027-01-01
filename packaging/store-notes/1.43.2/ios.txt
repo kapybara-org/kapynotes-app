@@ -1,0 +1,26 @@
+Kapy Notes 1.43.2
+
+- On an iPhone or iPad, pull down at the top of your notes to show your tags, and Hidden, Archive and Recently deleted. Swipe up and they go away. A tag you pick stays under the title with an ×.
+- Contact us, in Settings. Tell us about a bug, an idea or a question, and we’ll reply by email. If you’re signed in, your name and the email we’ll reply to are already there.
+- Totals take in VAT and other taxes, tips, service charges and discounts. “Design: €1800”, “Hosting: €100” and “+ 20% VAT” now make 2,280. A tax, tip or discount on a subtotal counts in the total, and the same one typed twice counts once.
+- A sum with no colon now counts. Under “Rent 1200” and “Food 300”, “Subtotal Rent + Food” makes 1,500. A sentence such as “Pay the Rent + Food” stays words.
+- A plus at the start of a list line stays, and adds to the line above. Under “Coffee: 20”, “+ 50” makes 70. A “Total” or “Sum” line inside a list adds up.
+- A size such as “Bed 140 x 200” is no longer counted in the total.
+- When Quick find matches nothing, it offers to make a notebook with that name.
+- Pinch a note to make its writing bigger or smaller, from 80% to 180%. It changes Text size in Settings › Notes, so every note follows.
+- Selected words stay selected while you scroll, and the Copy menu comes back once the page is still.
+- “Add to a note” now shows the note you changed last first, under Today as well as Latest.
+- Search no longer mixes settings in with your notes just because your word is hidden inside one of theirs, as “rent” is inside “current”.
+- The Do now card in Tasks shows the task’s time.
+- A new task that goes straight to the Do now card no longer says “Added to the end of the list”.
+- “Tomorrow” stays in one piece beside When, and moves below it when there is no room.
+- Something you share to Kapy AI opens a question of its own, and a photo you never sent no longer comes along.
+- Share a link from Safari or any other app: Kapy Notes shows its title and address, with the buttons right under them.
+- One press on Stop now ends a voice note that has heard nothing.
+- A note that gets a transcript, or that you keep when a shared space ends, moves to the top straight away.
+- Import lists Apple Notes first.
+- Where Kapy Notes waits for a code by email, it now says “Not there? Look in Junk or Spam.”
+- A new app icon, with Kapy redrawn.
+- On iPad, while Day shows another day, the Calendar list shows that day’s tasks.
+- The colour dots for the themes are easier to tell apart.
+- A long notebook name shows on two lines, on its cover and under “Move to notebook”.
