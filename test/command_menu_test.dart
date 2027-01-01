@@ -124,6 +124,7 @@ void main() {
     ValueListenable<MeetingRecorderState>? recording,
     Size? size,
     double textScale = 1,
+    bool Function(String name)? canMakeNotebook,
   }) async {
     await tester.binding.setSurfaceSize(
       size ?? (phone ? const Size(393, 852) : const Size(1000, 900)),
@@ -167,6 +168,7 @@ void main() {
             from: from,
             focusMode: focusMode,
             recording: recording,
+            canMakeNotebook: canMakeNotebook,
             settingsIndex: withSettings
                 ? (lend) => SettingsDialog(
                     onIndex: lend,
@@ -658,6 +660,87 @@ void main() {
 
     await type(tester, 'sintra');
     expect(none, findsNothing);
+  });
+
+  group('a notebook when nothing matches (KAP-1115)', () {
+    const typed = 'zebracrossing';
+
+    testWidgets('offers to make one, and choosing it says so', (tester) async {
+      await setUpNotes(tester);
+      await pumpMenu(tester, canMakeNotebook: (_) => true);
+      await type(tester, typed);
+      expect(row('New notebook: $typed'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: row('New notebook: $typed'),
+          matching: findKapyIcon(KapyIcons.folderAddOutlined),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(row('New notebook: $typed'));
+      expect(chosen, isA<NewNotebookChoice>());
+      expect((chosen! as NewNotebookChoice).name, typed);
+    });
+
+    testWidgets('offers nothing when the name cannot be made', (tester) async {
+      await setUpNotes(tester);
+      await pumpMenu(tester, canMakeNotebook: (_) => false);
+      await type(tester, typed);
+      expect(find.textContaining('New notebook'), findsNothing);
+    });
+
+    testWidgets('offers nothing when a note matches', (tester) async {
+      await setUpNotes(tester);
+      await pumpMenu(tester, canMakeNotebook: (_) => true);
+      await type(tester, 'sintra');
+      expect(find.textContaining('New notebook'), findsNothing);
+    });
+
+    testWidgets('offers nothing when a setting matches', (tester) async {
+      await setUpNotes(tester);
+      await pumpMenu(
+        tester,
+        withSettings: true,
+        canMakeNotebook: (_) => true,
+      );
+      await type(tester, 'text size');
+      expect(find.text('Settings'), findsOneWidget);
+      expect(row('New note: text size'), findsOneWidget);
+      expect(find.textContaining('New notebook'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('command-scope-notes')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('New notebook'), findsNothing);
+    });
+
+    testWidgets('offers nothing in Tasks', (tester) async {
+      await setUpNotes(tester);
+      await pumpMenu(tester, canMakeNotebook: (_) => true);
+      await type(tester, typed);
+      expect(row('New notebook: $typed'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('command-scope-tasks')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('New notebook'), findsNothing);
+    });
+
+    testWidgets('offers nothing without the check Move uses', (tester) async {
+      await setUpNotes(tester);
+      await pumpMenu(tester);
+      await type(tester, typed);
+      expect(find.textContaining('New notebook'), findsNothing);
+    });
+
+    testWidgets('on a phone the offer names the notebook in quotes', (
+      tester,
+    ) async {
+      await setUpNotes(tester);
+      await pumpMenu(tester, phone: true, canMakeNotebook: (_) => true);
+      await type(tester, '  Garden notes  ');
+      expect(row('New notebook “Garden notes”'), findsOneWidget);
+      await tester.tap(row('New notebook “Garden notes”'));
+      expect(chosen, isA<NewNotebookChoice>());
+      expect((chosen! as NewNotebookChoice).name, 'Garden notes');
+    });
   });
 
   testWidgets('on a phone, a scope that matches nothing names its own kind '

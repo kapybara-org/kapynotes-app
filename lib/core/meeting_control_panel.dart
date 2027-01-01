@@ -42,7 +42,8 @@ class ControlScreen {
 /// MeetingControlView draws into. It is on screen exactly while
 /// [MeetingControl.face] shows something, the size of what it shows, at the
 /// place the person chose; on Windows and Linux it steps aside for a
-/// recording under way while Kapy Notes is in front ([_stepsAside]).
+/// recording under way, and for the notice that a silent or deleted
+/// recording just ended, while Kapy Notes is in front ([_stepsAside]).
 class MeetingControlPanel extends ChangeNotifier with WidgetsBindingObserver {
   MeetingControlPanel({
     required this.control,
@@ -83,20 +84,25 @@ class MeetingControlPanel extends ChangeNotifier with WidgetsBindingObserver {
   /// in front that isn't, through the control's channel.
   bool _front = false;
 
-  /// While Kapy Notes is in front, the recording under way is the window's
-  /// own, at the top of the page with its time and Stop, and the control
-  /// would only cover the window's title and tabs. It comes back as soon as
-  /// another app is in front, or Settings or Kapy AI made large covers the
-  /// page ([MeetingControl.pageCovered]). A Mac's control sits in the menu
-  /// bar, clear of every window.
-  bool get _stepsAside =>
-      _front &&
-      !control.pageCovered.value &&
-      control.recorder.value is InProgress &&
-      switch (control.face) {
-        ControlStarted() || ControlLive() => true,
-        _ => false,
-      };
+  /// While Kapy Notes is in front, a recording under way is the window's
+  /// own, at the top of the page with its time and Stop, and a recording
+  /// that just ended silent or deleted is the same page's notice, below
+  /// the tabs. Either overlay would only cover the window's title and
+  /// tabs, and on Linux it takes Ctrl+K and Alt+6 until the note is
+  /// clicked. It comes back as soon as another app is in front, or
+  /// Settings or Kapy AI made large covers the page
+  /// ([MeetingControl.pageCovered]). A Mac's control sits in the menu bar,
+  /// clear of every window, and never steps aside.
+  bool get _stepsAside {
+    if (!_front || control.pageCovered.value || AppPlatform.isMacOS) {
+      return false;
+    }
+    return switch (control.face) {
+      ControlStarted() || ControlLive() => control.recorder.value is InProgress,
+      ControlDeleted() => true,
+      _ => false,
+    };
+  }
 
   /// Whether the control should be on screen.
   bool get _wanted => control.face is! ControlHidden && !_stepsAside;

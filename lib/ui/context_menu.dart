@@ -5,6 +5,7 @@ import 'dart:ui' show SemanticsRole;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/platform.dart';
+import '../core/popup_keyboard.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
 import 'floating_glass.dart';
@@ -38,6 +39,7 @@ Future<T?> showKapyContextMenu<T>({
   Rect? preferredGlobalBounds,
   Rect? avoidGlobalBounds,
   bool requestFocus = true,
+  bool keepKeyboard = false,
   bool useRootNavigator = false,
   ValueSetter<MenuSpot>? onClosed,
   double minWidth = 144,
@@ -78,7 +80,8 @@ Future<T?> showKapyContextMenu<T>({
       to: navigator.context,
     ),
     barrierLabel: MaterialLocalizations.of(context).menuDismissLabel,
-    requestFocus: requestFocus,
+    requestFocus: keepKeyboard ? false : requestFocus,
+    settings: keepKeyboard ? const KeyboardAccessorySettings() : null,
     minWidth: minWidth,
     submenus: onSubmenu == null ? const {} : submenus,
     onSubmenu: onSubmenu,
@@ -210,11 +213,12 @@ class _KapyContextMenuRoute<T> extends PopupRoute<T> with ToastMenuRoute<T> {
     required this.items,
     required this.capturedThemes,
     required this.barrierLabel,
-    required bool requestFocus,
+    required super.requestFocus,
+    required super.settings,
     required this.minWidth,
     required this.submenus,
     required this.onSubmenu,
-  }) : super(requestFocus: requestFocus);
+  });
 
   final Set<T> submenus;
   final Future<bool> Function(T value, MenuSpot beside)? onSubmenu;
@@ -339,7 +343,16 @@ class _KapyContextMenuRoute<T> extends PopupRoute<T> with ToastMenuRoute<T> {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
   ) {
-    final mediaPadding = MediaQuery.paddingOf(context);
+    final padding = MediaQuery.paddingOf(context);
+    final keepKeyboard = settings is KeyboardAccessorySettings;
+    final mediaPadding = !keepKeyboard
+        ? padding
+        : padding.copyWith(
+            bottom: math.max(
+              padding.bottom,
+              MediaQuery.viewInsetsOf(context).bottom,
+            ),
+          );
     return MediaQuery.removePadding(
       context: context,
       removeTop: true,
@@ -354,7 +367,8 @@ class _KapyContextMenuRoute<T> extends PopupRoute<T> with ToastMenuRoute<T> {
           avoidBounds: avoidBounds,
           mediaPadding: mediaPadding,
         ),
-        child: KeyedSubtree(
+        child: TextFieldTapRegion(
+          enabled: keepKeyboard,
           key: surface,
           child: capturedThemes.wrap(
             KapyContextMenuSurface(

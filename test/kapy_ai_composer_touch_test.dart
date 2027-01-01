@@ -111,6 +111,35 @@ const _tablet = Size(1024, 768);
 void main() {
   setUpAll(loadTestFonts);
 
+  testWidgets(
+    'a small phone keeps the credit card and menu above the keyboard',
+    (tester) async {
+      const size = Size(320, 568);
+      await _pump(tester, platform: TargetPlatform.iOS, size: size);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 240);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(_key('kapy-ai-credits-ring')));
+      await tester.pumpAndSettle();
+      final card = tester.getRect(find.byKey(_key('kapy-ai-credits-card')));
+      expect(card.left, greaterThanOrEqualTo(8));
+      expect(card.right, lessThanOrEqualTo(size.width));
+      expect(card.bottom, lessThan(size.height - 240));
+      await tester.tapAt(const Offset(4, 4));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(_key('kapy-ai-add')));
+      await tester.pumpAndSettle();
+      final menu = tester.getRect(find.byKey(_key('kapy-context-menu')));
+      expect(menu.top, greaterThanOrEqualTo(0));
+      expect(menu.bottom, lessThan(size.height - 240));
+      final model = find.byKey(_key('kapy-ai-add-model'));
+      await tester.ensureVisible(model);
+      await tester.pumpAndSettle();
+      expect(model.hitTestable(), findsOneWidget);
+    },
+  );
+
   for (final (name, size) in [
     ('a phone on its side', _sideways),
     ('a tablet', _tablet),
@@ -125,8 +154,14 @@ void main() {
         final send = find.byKey(_key('kapy-ai-send'));
         expect(tester.getSize(add), const Size(28, 28));
         expect(tester.getSize(send), const Size(28, 28));
-        expect(tester.getSize(model).height, lessThanOrEqualTo(28));
-        for (final control in [model, add, send]) {
+        if (size == _tablet) {
+          expect(tester.getSize(model).height, lessThanOrEqualTo(28));
+        } else {
+          expect(model, findsNothing);
+          expect(find.text('From 1 credit'), findsNothing);
+          expect(find.byKey(_key('kapy-ai-attach')), findsNothing);
+        }
+        for (final control in [if (size == _tablet) model, add, send]) {
           final area = _area(tester, control);
           expect(
             area.width,
@@ -141,7 +176,10 @@ void main() {
         }
         final ring = _area(tester, find.byKey(_key('kapy-ai-credits-ring')));
         expect(ring.height, greaterThanOrEqualTo(44 - _probe));
-        expect(ring.width, greaterThanOrEqualTo(36 - _probe));
+        expect(
+          ring.width,
+          greaterThanOrEqualTo((size == _tablet ? 36 : 44) - _probe),
+        );
       });
 
       testWidgets('Stop takes the same 44 pt as Ask', (tester) async {
@@ -164,7 +202,7 @@ void main() {
           await _pump(tester, platform: TargetPlatform.iOS, size: size);
           final controls = [
             for (final name in [
-              'kapy-ai-model-button',
+              if (size == _tablet) 'kapy-ai-model-button',
               'kapy-ai-add',
               'kapy-ai-send',
               'kapy-ai-credits-ring',

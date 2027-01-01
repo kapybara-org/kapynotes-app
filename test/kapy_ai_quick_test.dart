@@ -195,7 +195,12 @@ Future<void> _attachFiles(
     for (final file in files) XFile('/tmp/${file.name}'),
   ];
   ai.attachBatches.add(KapyAttachBatch(attached: files));
-  await tester.tap(find.byKey(_attach).first);
+  if (find.byKey(_attach).evaluate().isEmpty) {
+    await tester.tap(find.byKey(const ValueKey('kapy-ai-add')));
+    await tester.pumpAndSettle();
+  } else {
+    await tester.tap(find.byKey(_attach).first);
+  }
   await tester.pumpAndSettle();
 }
 
@@ -791,7 +796,7 @@ void main() {
         for (final _ in files) XFile('/tmp/IMG_2041.jpg'),
       ];
       ai.attachBatches.add(KapyAttachBatch(attached: files));
-      await tester.tap(find.byKey(_attach));
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-add')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Photos'));
       await tester.pumpAndSettle();
@@ -884,7 +889,7 @@ void main() {
       XFile('/tmp/IMG_2041.jpg'),
     ];
     ai.attachBatches.add(KapyAttachBatch(attached: [_photo]));
-    await tester.tap(find.byKey(_attach));
+    await tester.tap(find.byKey(const ValueKey('kapy-ai-add')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Photos'));
     await tester.pumpAndSettle();

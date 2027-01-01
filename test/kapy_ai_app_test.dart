@@ -1850,7 +1850,12 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(sheetTop(tester), moreOrLessEquals(0, epsilon: 1));
-      for (final shown in [chats, newChat, picker]) {
+      expect(picker, findsNothing);
+      for (final shown in [
+        chats,
+        newChat,
+        find.byKey(const ValueKey('kapy-ai-add')),
+      ]) {
         expect(shown, findsOneWidget);
       }
       expect(find.byKey(const ValueKey('kapy-ai-chip')), findsNothing);
@@ -3615,10 +3620,13 @@ void main() {
         expectNoKeys('the bar');
         await tap(tester, bar);
         expectNoKeys('the box');
-        await tap(tester, find.byType(KapyAiModelButton));
+        await tap(tester, find.byKey(const ValueKey('kapy-ai-add')));
+        expectNoKeys('the add menu');
+        await tap(tester, find.byKey(const ValueKey('kapy-ai-add-model')));
         expect(find.byType(KapyAiPicker), findsOneWidget);
         expectNoKeys('the picker');
-        await tap(tester, find.byType(KapyAiModelButton));
+        await tap(tester, find.byKey(const ValueKey('kapy-ai-add')));
+        await tap(tester, find.byKey(const ValueKey('kapy-ai-add-model')));
         await tester.enterText(field, 'What is due Friday?');
         await tester.testTextInput.receiveAction(TextInputAction.send);
         await tester.pumpAndSettle();
@@ -3851,7 +3859,8 @@ void main() {
       ];
       await pumpPhone(tester);
       await tap(tester, bar);
-      await tap(tester, find.byKey(const ValueKey('kapy-ai-model-button')));
+      await tap(tester, find.byKey(const ValueKey('kapy-ai-add')));
+      await tap(tester, find.byKey(const ValueKey('kapy-ai-add-model')));
       await tap(
         tester,
         find.byKey(const ValueKey('kapy-ai-connect-openRouter')),

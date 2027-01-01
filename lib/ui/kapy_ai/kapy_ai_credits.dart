@@ -1,16 +1,15 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/phone_keyboard.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
-import '../checklist_pie.dart';
 import 'kapy_ai_parts.dart';
 
-/// What is left of Kapy AI Cloud's credits for the month, as a 14 px clock
-/// face filling with the share that is left. It turns clay for the last
-/// tenth and is an empty ring at none.
+/// What is left of Kapy AI Cloud's credits for the month. The arc turns
+/// clay for the last tenth and leaves just the track at none.
 ///
 /// Hovering it, or a tap where there is no pointer, opens a small card with
 /// the count in words, when the credits renew (only when the server said) and
@@ -37,7 +36,6 @@ class KapyAiCredits extends StatefulWidget {
 
 class _KapyAiCreditsState extends State<KapyAiCredits> {
   final _portal = OverlayPortalController();
-  final _link = LayerLink();
   bool _overRing = false;
   bool _overCard = false;
   bool _pinned = false;
@@ -77,74 +75,92 @@ class _KapyAiCreditsState extends State<KapyAiCredits> {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    return OverlayPortal(
+    return OverlayPortal.overlayChildLayoutBuilder(
       controller: _portal,
-      overlayChildBuilder: (context) => Stack(
-        children: [
-          if (_pinned)
-            Positioned.fill(
-              child: KeepsKeyboard(
-                child: GestureDetector(
-                  key: const ValueKey('kapy-ai-credits-barrier'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: _close,
+      overlayChildBuilder: (context, layout) {
+        final ring = MatrixUtils.transformRect(
+          layout.childPaintTransform,
+          Offset.zero & layout.childSize,
+        );
+        final size = layout.overlaySize;
+        return Stack(
+          children: [
+            if (_pinned)
+              Positioned.fill(
+                child: KeepsKeyboard(
+                  child: GestureDetector(
+                    key: const ValueKey('kapy-ai-credits-barrier'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _close,
+                  ),
+                ),
+              ),
+            Positioned(
+              bottom: size.height - ring.top + 6,
+              left: 8,
+              right: math.min(
+                size.width - ring.right,
+                math.max(8.0, size.width - 268),
+              ),
+              top: MediaQuery.paddingOf(context).top + 8,
+              child: Align(
+                alignment: Alignment.bottomRight,
+                child: MouseRegion(
+                  onEnter: (_) {
+                    _overCard = true;
+                    _update();
+                  },
+                  onExit: (_) {
+                    _overCard = false;
+                    _update();
+                  },
+                  child: SingleChildScrollView(child: _card(context)),
                 ),
               ),
             ),
-          CompositedTransformFollower(
-            link: _link,
-            targetAnchor: Alignment.topRight,
-            followerAnchor: Alignment.bottomRight,
-            offset: const Offset(0, -6),
-            child: Align(
-              alignment: Alignment.bottomRight,
-              child: MouseRegion(
-                onEnter: (_) {
-                  _overCard = true;
-                  _update();
-                },
-                onExit: (_) {
-                  _overCard = false;
-                  _update();
-                },
-                child: _card(context),
-              ),
-            ),
-          ),
-        ],
-      ),
-      child: CompositedTransformTarget(
-        link: _link,
-        child: MouseRegion(
-          onEnter: (_) {
-            _overRing = true;
-            _update();
-          },
-          onExit: (_) {
-            _overRing = false;
-            _update();
-          },
-          child: Semantics(
-            button: true,
-            label: _words,
-            child: GestureDetector(
-              key: const ValueKey('kapy-ai-credits-ring'),
-              behavior: HitTestBehavior.opaque,
-              onTap: () {
-                _pinned = !_pinned;
-                _update();
-              },
-              child: SizedBox.square(
-                dimension: 28,
-                child: Center(
-                  child: ExcludeSemantics(
-                    child: ClockPie(
-                      share: widget.limit <= 0
+          ],
+        );
+      },
+      child: MouseRegion(
+        onEnter: (_) {
+          _overRing = true;
+          _update();
+        },
+        onExit: (_) {
+          _overRing = false;
+          _update();
+        },
+        child: Semantics(
+          button: true,
+          label: _words,
+          child: GestureDetector(
+            key: const ValueKey('kapy-ai-credits-ring'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              _pinned = !_pinned;
+              _update();
+            },
+            child: SizedBox.square(
+              dimension: 28,
+              child: Center(
+                child: ExcludeSemantics(
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween(
+                      end: widget.limit <= 0
                           ? 0
                           : (widget.remaining / widget.limit).clamp(0, 1),
-                      fill: _low && widget.remaining > 0
-                          ? palette.clay
-                          : palette.textSecondary,
+                    ),
+                    duration: const Duration(milliseconds: 200),
+                    curve: Curves.easeOutCubic,
+                    builder: (context, share, _) => CustomPaint(
+                      size: const Size.square(14),
+                      painter: _CreditArc(
+                        share,
+                        palette.switchTrackOff,
+                        _low && widget.remaining > 0
+                            ? palette.clay
+                            : palette.textSecondary,
+                      ),
                     ),
                   ),
                 ),
@@ -215,4 +231,32 @@ class _KapyAiCreditsState extends State<KapyAiCredits> {
       ),
     );
   }
+}
+
+class _CreditArc extends CustomPainter {
+  const _CreditArc(this.share, this.track, this.fill);
+
+  final double share;
+  final Color track;
+  final Color fill;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final bounds = (Offset.zero & size).deflate(1);
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round
+      ..color = track;
+    const start = -math.pi / 2;
+    const sweep = 1.8 * math.pi;
+    canvas.drawArc(bounds, start, sweep, false, stroke);
+    if (share > 0) {
+      canvas.drawArc(bounds, start, sweep * share, false, stroke..color = fill);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_CreditArc old) =>
+      share != old.share || track != old.track || fill != old.fill;
 }
