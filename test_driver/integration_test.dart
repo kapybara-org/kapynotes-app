@@ -51,18 +51,27 @@ Future<void> main() async {
         case 'kapynotes.deviceAction':
           final action = '${event.extensionData?.data['action']}';
           String? error;
+          String? reading;
           try {
-            error = await _act(device, action);
+            if (action == 'flinger') {
+              reading = await _ringReading(device);
+            } else {
+              error = await _act(device, action);
+            }
           } on Object catch (thrown) {
             // Answered all the same, so the test is never left waiting.
             error = '$thrown';
           }
           if (error != null) stderr.writeln('Could not $action: $error');
-          await service.callServiceExtension(
-            'ext.kapynotes.deviceAction',
-            isolateId: event.isolate!.id,
-            args: {'action': action, 'error': ?error},
-          );
+          try {
+            await service.callServiceExtension(
+              'ext.kapynotes.deviceAction',
+              isolateId: event.isolate!.id,
+              args: {'action': action, 'error': ?error, 'reading': ?reading},
+            );
+          } on Object catch (thrown) {
+            stderr.writeln('Could not answer $action: $thrown');
+          }
       }
     });
     await service.streamListen('Extension');
@@ -314,6 +323,143 @@ on run {wanted, hubId}
   end tell
 end run
 ''';
+
+/// The output thread's signal power, and each track's usage, frames and
+/// underruns, from `adb shell dumpsys media.audio_flinger`. One line, so the
+/// test can judge the connecting ring from the sound that came out.
+Future<String> _ringReading(String device) async {
+  final result = await Process.run('adb', [
+    '-s',
+    device,
+    'shell',
+    'dumpsys',
+    'media.audio_flinger',
+  ]);
+  if (result.exitCode != 0) {
+    throw StateError('adb dumpsys: ${result.stderr}'.trim());
+  }
+  return _flingerLine('${result.stdout}');
+}
+
+/// One AudioFlinger track row. This image prints a type letter before the id,
+/// usage as hex (`2` is voice communication), and the server frame position
+/// as hex. Groups: id, active, usage, server frames, frame count, underruns.
+final _trackLine = RegExp(
+  r'^\s*(?:[A-Za-z][A-Za-z0-9]*\s+)?(\d+)\s+(yes|no)\s+\d+/\s*\d+\s+\d+\s+'
+  r'\d+\s+\S+\s+0x[0-9a-fA-F]+\s+[0-9a-fA-F]+\s+[0-9a-fA-F]+\s+\d+\s+\d+\s+'
+  r'([0-9a-fA-F]+)\s+\d+\s+\S+\s+\S+\s+\S+\s+\S+\s+\S+\s+(?:true|false)\s+'
+  r'([0-9A-Fa-f]+)\s+(\d+)\s+\d+\s+\S+\s+(\d+)',
+);
+
+String _flingerLine(String dump) {
+  final start = dump.indexOf('Output thread ');
+  final thread = start < 0
+      ? ''
+      : dump.substring(
+          start,
+          dump.indexOf('Output thread ', start + 14) == -1
+              ? null
+              : dump.indexOf('Output thread ', start + 14),
+        );
+  final standby =
+      RegExp(r'Standby:\s+(yes|no)').firstMatch(thread)?.group(1) ?? 'no';
+  final wrote =
+      RegExp(
+        r'Last write occurred \(msecs\):\s+(\d+)',
+      ).firstMatch(thread)?.group(1) ??
+      '';
+  final newest = _newestPower(thread);
+  final age = newest == null
+      ? ''
+      : '${DateTime.now().difference(newest).inMilliseconds}';
+  final tracksAt = thread.indexOf('Tracks of which');
+  final tracksEnd = tracksAt < 0 ? -1 : thread.indexOf('Effect Chains', tracksAt);
+  final trackText = tracksAt < 0
+      ? ''
+      : thread.substring(tracksAt, tracksEnd < 0 ? null : tracksEnd);
+  final tracks = <String>[];
+  for (final line in trackText.split('\n')) {
+    final match = _trackLine.firstMatch(line);
+    if (match == null) continue;
+    final usage = int.tryParse(match.group(3)!, radix: 16) ?? -1;
+    final frames = int.tryParse(match.group(4)!, radix: 16) ?? 0;
+    tracks.add('$usage:${match.group(2)}:$frames:${match.group(6)}');
+  }
+  return 'standby=$standby wroteMs=$wrote powerAgeMs=$age '
+      'power=${_power50(thread, newest).join(',')} tracks=${tracks.join(',')}';
+}
+
+final _powerStamp = RegExp(
+  r'(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})\.(\d+)',
+);
+
+/// When the newest 50 ms power line began, or null when this image printed none.
+DateTime? _newestPower(String thread) {
+  DateTime? newest;
+  var on = false;
+  for (final line in thread.split('\n')) {
+    if (line.contains('Signal power history (resolution: 50.0 ms)')) {
+      on = true;
+      continue;
+    }
+    if (!on) continue;
+    if (!line.contains('[')) {
+      if (line.trim().isEmpty) continue;
+      break;
+    }
+    final when = _powerWhen(line);
+    if (when == null) continue;
+    if (newest == null || when.isAfter(newest)) newest = when;
+  }
+  return newest;
+}
+
+/// When a 50 ms power line began, or null when the line has no stamp.
+DateTime? _powerWhen(String line) {
+  final match = _powerStamp.firstMatch(line);
+  if (match == null) return null;
+  final millis = int.parse(match.group(6)!.padRight(3, '0').substring(0, 3));
+  return DateTime(
+    DateTime.now().year,
+    int.parse(match.group(1)!),
+    int.parse(match.group(2)!),
+    int.parse(match.group(3)!),
+    int.parse(match.group(4)!),
+    int.parse(match.group(5)!),
+    millis,
+  );
+}
+
+/// The 50 ms signal power from lines within 2.5 s of the newest. Older lines
+/// are a previous sound still sitting in the history. Empty when this image
+/// printed none.
+List<String> _power50(String thread, DateTime? newest) {
+  final lines = thread.split('\n');
+  final values = <String>[];
+  var on = false;
+  for (final line in lines) {
+    if (line.contains('Signal power history (resolution: 50.0 ms)')) {
+      on = true;
+      continue;
+    }
+    if (!on) continue;
+    final bracket = RegExp(r'\[([^\]]*)\]').firstMatch(line);
+    if (bracket == null) {
+      if (line.trim().isEmpty) continue;
+      break;
+    }
+    final when = _powerWhen(line);
+    if (when == null ||
+        newest == null ||
+        newest.difference(when).inMilliseconds > 2500) {
+      continue;
+    }
+    for (final raw in bracket.group(1)!.split(RegExp(r'\s+'))) {
+      if (raw.isNotEmpty) values.add(raw);
+    }
+  }
+  return values;
+}
 
 /// Does what [action] names to [device], for a test that needs the phone
 /// itself handled (integration_test/screenshot.dart's `deviceAction`), and
