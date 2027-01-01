@@ -32,6 +32,17 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
   private var resigns: NSObjectProtocol?
   private var engine: AVAudioEngine?
   private var player: AVAudioPlayerNode?
+  /// `stop()` and deactivating the session sit on the simulator's main
+  /// thread once voice processing is on. The method channel runs there, and
+  /// a picture of the screen after End waits on that same thread, so close
+  /// queues the slow part and returns. The channel answers only once that
+  /// queue is done, back here, so a new call does not open sound the old
+  /// one then switches off.
+  private let teardown = DispatchQueue(label: "kapynotes.talk.teardown")
+  /// How many times close has been asked. hear notes it when asked and
+  /// answers false if it has changed when its turn comes, so it does not
+  /// open the microphone of a call that is already over.
+  private var closes = 0
   /// The connecting ring, on its own player so a cut-in of the voice leaves it.
   private var ringer: AVAudioPlayerNode?
   private var ringBuffer: AVAudioPCMBuffer?
@@ -74,7 +85,14 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
     let arguments = call.arguments as? [String: Any]
     switch call.method {
     case "hear":
-      result(hear())
+      let seen = closes
+      afterTeardown { [weak self] in
+        guard let self, self.closes == seen else {
+          result(false)
+          return
+        }
+        result(self.hear())
+      }
     case "play":
       guard let turn = arguments?["turn"] as? Int,
         let pcm = arguments?["pcm"] as? FlutterStandardTypedData
@@ -90,7 +108,7 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
       result(player?.isPlaying ?? false)
     case "close":
       close(recording: (call.arguments as? [String: Any])?["recording"] as? Bool ?? false)
-      result(nil)
+      afterTeardown { result(nil) }
     case "carryOn":
       result(carryOn())
     #if os(iOS)
@@ -106,6 +124,15 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
     #endif
     default:
       result(FlutterMethodNotImplemented)
+    }
+  }
+
+  /// A teardown still going is waited for on its own queue, so this thread
+  /// stays free for the picture after End. [answer] runs back here once that
+  /// queue is done: close answers then, and hear waits its turn behind it.
+  private func afterTeardown(_ answer: @escaping () -> Void) {
+    teardown.async {
+      DispatchQueue.main.async(execute: answer)
     }
   }
 
@@ -400,13 +427,16 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
     max(start, scheduled == 0 ? start : scheduled)
   }
 
-  private func stopEngine() {
+  /// [andWait] is for a media-services reset, which makes the engine again
+  /// at once. Closing does not: the slow stop is queued, so the thread that
+  /// asked is free for the picture taken after End.
+  private func stopEngine(andWait: Bool = true) {
     if let configChanges = configChanges { NotificationCenter.default.removeObserver(configChanges) }
     configChanges = nil
-    if let engine = engine {
-      engine.inputNode.removeTap(onBus: 0)
+    let stopping = engine
+    if let stopping {
+      stopping.inputNode.removeTap(onBus: 0)
       player?.stop()
-      engine.stop()
     }
     endRing()
     ringBuffer = nil
@@ -416,12 +446,22 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
     carry = Data()
     scheduled = 0
     turnStarts = [:]
+    guard let stopping else { return }
+    let stop = {
+      stopping.stop()
+    }
+    if andWait {
+      stop()
+    } else {
+      teardown.async(execute: stop)
+    }
   }
 
   /// With `recording`, the app still records, or plays a recording or a
   /// video, and keeps the phone's sound.
   func close(recording: Bool = false) {
-    stopEngine()
+    closes += 1
+    stopEngine(andWait: false)
     stoppedTurn = -1
     #if os(iOS)
       TalkActivity.shared.hide()
@@ -432,7 +472,9 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
       if let resigns = resigns { NotificationCenter.default.removeObserver(resigns) }
       resigns = nil
       if !recording {
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        teardown.async {
+          try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
       }
     #endif
   }

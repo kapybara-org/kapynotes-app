@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../audio/in_app_sound.dart';
 import 'talk_audio.dart';
 import 'talk_hearing.dart';
 import 'talk_ring.dart';
@@ -272,6 +273,10 @@ class KapyTalk extends ChangeNotifier {
 
   /// Opens the talk: the microphone, then the socket.
   Future<void> start() async {
+    if (_phase != TalkPhase.opening || _stopped != null) return;
+    // The call that just ended holds the sound until its close has answered.
+    // Opening this microphone first would let that close switch it off.
+    await inAppSound.untilFree();
     if (_phase != TalkPhase.opening || _stopped != null) return;
     if (!await _audio.allowed()) return _finish(TalkStop.microphoneDenied);
     if (_stopped != null) return;
@@ -943,13 +948,13 @@ class KapyTalk extends ChangeNotifier {
     if (_shownOutside != null) _audio.hideOutside();
     _stopRing();
     _voice.close();
-    unawaited(
-      _audio.close(
-        tone: byItself && _began != null && !_recording && !_pausedForCall
-            ? hangUpTone()
-            : null,
-      ),
+    final close = _audio.close(
+      tone: byItself && _began != null && !_recording && !_pausedForCall
+          ? hangUpTone()
+          : null,
     );
+    inAppSound.holdsUntil(close);
+    unawaited(close);
     notifyListeners();
   }
 

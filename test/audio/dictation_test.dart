@@ -482,6 +482,31 @@ void main() {
       expect(await leftBehind(), isEmpty);
     });
 
+    test('cancelled while the call lets the sound go hears the next phrase '
+        'once', () async {
+      final live = FakeLive();
+      final dictation = make(live: live);
+      final gate = Completer<void>();
+      inAppSound.holdsUntil(gate.future);
+      addTearDown(() {
+        if (!gate.isCompleted) gate.complete();
+      });
+
+      final starting = dictation.start(composer, (_, {required done}) {});
+      await pumpEventQueue();
+      await dictation.cancel(composer);
+      gate.complete();
+      await starting;
+
+      final words = <(String, bool)>[];
+      await dictation.start(composer, (w, {required done}) {
+        words.add((w, done));
+      });
+      live.phraseEvents.add(const LivePhrase(id: 0, heard: 'once'));
+      await pumpEventQueue();
+      expect(words, [('once', false)]);
+    });
+
     test('that stop part way give way to the whole recording', () async {
       final live = FakeLive();
       final dictation = make(live: live);

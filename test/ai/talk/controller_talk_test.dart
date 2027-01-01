@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -6,6 +10,8 @@ import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/talk/kapy_talk.dart';
 import 'package:kapy_notes/ai/talk/talk_hearing.dart';
 import 'package:kapy_notes/audio/in_app_sound.dart';
+import 'package:kapy_notes/audio/voice_recorder.dart';
+import 'package:record/record.dart';
 import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/data/notes_store.dart';
@@ -324,6 +330,9 @@ void main() {
     expect(ai.current, isNull);
     expect(ai.talk, isNull);
     expect(ai.inCall, isFalse);
+    // Close has answered, a moment later: the call still held the sound
+    // until then.
+    await pumpEventQueue();
     expect(inAppSound.callOn, isFalse);
     expect(talk.stopped, TalkStop.ended);
     expect(ai.hangUp(), isNull);
@@ -442,4 +451,168 @@ void main() {
     await pumpEventQueue();
     expect(talk.silent, isFalse);
   });
+
+  test('End, then at once a new call, waits until the last one has let the '
+      'sound go', () async {
+    final ai = await build();
+    final first = _LateClose();
+    addTearDown(() async {
+      if (!first.gate.isCompleted) first.gate.complete();
+      await pumpEventQueue();
+    });
+    ai.startTalk(first, connect: () async => connection);
+    await pumpEventQueue();
+    ai.hangUp();
+    expect(inAppSound.callOn, isTrue);
+
+    final next = _CountingAudio();
+    ai.startTalk(next, connect: () async => connection);
+    await pumpEventQueue();
+    expect(next.hears, 0);
+
+    first.gate.complete();
+    await pumpEventQueue();
+    expect(next.hears, 1);
+    expect(inAppSound.callOn, isTrue);
+  });
+
+  test('End, then at once a voice note, waits until the call has let the '
+      'sound go', () async {
+    final ai = await build();
+    final first = _LateClose();
+    addTearDown(() async {
+      if (!first.gate.isCompleted) first.gate.complete();
+      await pumpEventQueue();
+    });
+    ai.startTalk(first, connect: () async => connection);
+    await pumpEventQueue();
+    ai.hangUp();
+
+    final platform = _HeldRecordPlatform();
+    final original = RecordPlatform.instance;
+    RecordPlatform.instance = platform;
+    addTearDown(() => RecordPlatform.instance = original);
+    final recorder = VoiceRecorder();
+    addTearDown(recorder.dispose);
+
+    final starting = recorder.start('${Directory.systemTemp.path}/held.m4a');
+    await pumpEventQueue();
+    expect(platform.path, isNull);
+
+    first.gate.complete();
+    await starting;
+    expect(platform.path, isNotNull);
+    expect(inAppSound.callOn, isFalse);
+  });
+
+  test('End, then a voice note, starts though close failed', () async {
+    final ai = await build();
+    ai.startTalk(_ThrowingClose(), connect: () async => connection);
+    await pumpEventQueue();
+    ai.hangUp();
+    await pumpEventQueue();
+
+    final platform = _HeldRecordPlatform();
+    final original = RecordPlatform.instance;
+    RecordPlatform.instance = platform;
+    addTearDown(() => RecordPlatform.instance = original);
+    final recorder = VoiceRecorder();
+    addTearDown(recorder.dispose);
+
+    await recorder.start('${Directory.systemTemp.path}/failed-close.m4a');
+    expect(platform.path, isNotNull);
+    expect(inAppSound.callOn, isFalse);
+  });
+
+  test('End, then a voice note, starts though close never answers', () async {
+    final ai = await build();
+    ai.startTalk(_SilentClose(), connect: () async => connection);
+    await pumpEventQueue();
+    ai.hangUp();
+
+    final platform = _HeldRecordPlatform();
+    final original = RecordPlatform.instance;
+    RecordPlatform.instance = platform;
+    addTearDown(() => RecordPlatform.instance = original);
+    final recorder = VoiceRecorder();
+    addTearDown(recorder.dispose);
+
+    final starting = recorder.start(
+      '${Directory.systemTemp.path}/silent-close.m4a',
+    );
+    await pumpEventQueue();
+    expect(platform.path, isNull);
+
+    await starting;
+    expect(platform.path, isNotNull);
+    expect(inAppSound.callOn, isFalse);
+  });
+}
+
+/// A call's sound whose close answers only once [gate] completes.
+class _LateClose extends FakeAudio {
+  final Completer<void> gate = Completer<void>();
+
+  @override
+  Future<void> close({Uint8List? tone}) async {
+    await gate.future;
+    await super.close(tone: tone);
+  }
+}
+
+/// A call's sound whose close fails.
+class _ThrowingClose extends FakeAudio {
+  @override
+  Future<void> close({Uint8List? tone}) async {
+    throw StateError('close failed');
+  }
+}
+
+/// A call's sound whose close never answers.
+class _SilentClose extends FakeAudio {
+  @override
+  Future<void> close({Uint8List? tone}) => Completer<void>().future;
+}
+
+class _CountingAudio extends FakeAudio {
+  int hears = 0;
+
+  @override
+  Future<Stream<Uint8List>> hear() async {
+    hears++;
+    return super.hear();
+  }
+}
+
+/// As far as a voice note reaches the record plugin.
+class _HeldRecordPlatform extends RecordPlatform {
+  String? path;
+
+  @override
+  Future<void> create(String recorderId) async {}
+
+  @override
+  Future<void> start(
+    String recorderId,
+    RecordConfig config, {
+    required String path,
+  }) async {
+    this.path = path;
+  }
+
+  @override
+  Future<bool> isRecording(String recorderId) async => false;
+
+  @override
+  Future<Amplitude> getAmplitude(String recorderId) async =>
+      Amplitude(current: -40, max: -40);
+
+  @override
+  Stream<RecordState> onStateChanged(String recorderId) => const Stream.empty();
+
+  @override
+  Future<void> dispose(String recorderId) async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

@@ -6,7 +6,10 @@ import 'package:flutter/foundation.dart';
 /// and videos, and the recorders need to know of each other. The call holds
 /// its microphone off while one plays or records, and Kapy says nothing into
 /// a recording. A player or recorder started during a call leaves the phone's
-/// sound to the call, which taking it would pause.
+/// sound to the call, which taking it would pause. The call counts as holding
+/// the sound until its close has answered, or for 3 seconds if that close
+/// fails or never answers, so a voice note, a recording or a new call starts
+/// only after that, and is never blocked for good.
 final inAppSound = InAppSound();
 
 class InAppSound {
@@ -22,8 +25,53 @@ class InAppSound {
   /// or a video, a paused one too.
   ValueListenable<bool> get recording => _anyRecording;
 
-  /// Whether a call with Kapy goes on.
-  bool callOn = false;
+  /// Whether a call with Kapy holds the sound: while the call goes on, and
+  /// until its close has answered.
+  bool get callOn => _live || _lettingGo != null;
+
+  set callOn(bool value) => _live = value;
+
+  bool _live = false;
+
+  /// The close still letting the sound go, and the future it was given, so
+  /// telling the same close again does not replace the wait.
+  Future<void>? _lettingGo;
+  Future<void>? _held;
+
+  /// The call holds the sound until [close] has answered. A close that fails
+  /// is swallowed, and one that has not answered after 3 seconds is given up,
+  /// so a later voice note, recording or call is not blocked.
+  void holdsUntil(Future<void> close) {
+    if (identical(_held, close)) return;
+    _held = close;
+    final done = Completer<void>();
+    final timer = Timer(const Duration(seconds: 3), () {
+      if (!done.isCompleted) done.complete();
+    });
+    unawaited(
+      close.then((_) {}, onError: (_) {}).whenComplete(() {
+        timer.cancel();
+        if (!done.isCompleted) done.complete();
+      }),
+    );
+    final lettingGo = done.future.whenComplete(() {
+      if (!identical(_held, close)) return;
+      _held = null;
+      _lettingGo = null;
+    });
+    _lettingGo = lettingGo;
+  }
+
+  /// A voice note, a recording or a new call waits here, so it starts only
+  /// once the call has let the sound go. A close that began after this wait
+  /// is waited for too.
+  Future<void> untilFree() async {
+    var lettingGo = _lettingGo;
+    while (lettingGo != null) {
+      await lettingGo;
+      lettingGo = _lettingGo;
+    }
+  }
 
   /// Says whether [player] plays aloud. Told a moment later, since a player
   /// also stops as its widget goes.

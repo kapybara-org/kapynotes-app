@@ -372,6 +372,14 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
         _silentAtStart = null;
         _events = _audio.events.listen(_onEvent);
         inAppSound.records(this, true);
+        await inAppSound.untilFree();
+        if (_disposed) {
+          await _events?.cancel();
+          _events = null;
+          _folder = null;
+          await folder.delete();
+          return;
+        }
         try {
           await _audio.start(folder.path);
         } catch (_) {

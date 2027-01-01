@@ -273,11 +273,15 @@ class DictationController extends ChangeNotifier {
     final engine = live;
     final recordsItself = hearsLive && engine != null && AppPlatform.isAndroid;
     if (recordsItself) _backend = LiveVoiceRecorder(engine, from: from);
+    inAppSound.records(this, true);
+    await inAppSound.untilFree();
+    if (_cancelledWhileStarting(composer)) return;
+    // After the wait: cancelling there calls [_reset], which does not cancel
+    // these, so listening first would leave the next dictation hearing twice.
     if (hearsLive && engine != null) {
       _phraseEvents = engine.phrases.listen(_onPhrase);
       _stopEvents = engine.stops.listen((_) => _liveFailed = true);
     }
-    inAppSound.records(this, true);
     try {
       await _backend!.start(path);
     } catch (error) {
