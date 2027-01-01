@@ -125,6 +125,8 @@ bool FlutterWindow::OnCreate() {
       flutter_controller_->engine()->messenger(), GetHandle());
   meeting_audio_ = std::make_unique<MeetingAudio>(
       flutter_controller_->engine()->messenger());
+  talk_audio_ = std::make_unique<TalkAudio>(
+      flutter_controller_->engine()->messenger(), GetHandle());
   meeting_control_panel_ = std::make_unique<MeetingControlPanel>(
       flutter_controller_->engine()->messenger());
   shutdown_channel_ =
@@ -177,6 +179,7 @@ void FlutterWindow::OnDestroy() {
   screen_capture_channel_ = nullptr;
   system_share_channel_ = nullptr;
   meeting_audio_ = nullptr;
+  talk_audio_ = nullptr;
   meeting_control_panel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -226,6 +229,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
+    case TalkAudio::kReady:
+      if (talk_audio_) talk_audio_->Deliver();
+      return 0;
     case WM_QUERYENDSESSION:
       // How the installer's Restart Manager asks, and how a logoff or a
       // restart asks too. Yes — a refusal cancels the shutdown, and an

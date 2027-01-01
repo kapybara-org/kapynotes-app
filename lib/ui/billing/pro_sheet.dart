@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../ai/talk/platform_talk_audio.dart';
 import '../../billing/billing.dart';
 import '../../billing/entitlements.dart';
 import '../../billing/purchase_store.dart';
@@ -496,10 +497,12 @@ class _ProSheetState extends State<ProSheet> {
     );
   }
 
-  /// Talk time is on sale and this build can take money for it: through the
-  /// store on a phone, in the browser on a computer.
+  /// Talk time is on sale, this device can talk, and this build can take
+  /// money for it: through the store on a phone, in the browser on a computer.
   bool get _sellsTalkTime =>
-      _billing.entitlements?.talkTime != null && _billing.canPurchase;
+      platformTalks &&
+      _billing.entitlements?.talkTime != null &&
+      _billing.canPurchase;
 
   Widget _packs(BuildContext context) {
     final palette = context.palette;

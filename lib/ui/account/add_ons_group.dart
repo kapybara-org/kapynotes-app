@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../ai/talk/platform_talk_audio.dart';
 import '../../billing/billing.dart';
 import '../../billing/entitlements.dart';
 import '../../core/platform.dart';
@@ -75,7 +76,7 @@ class _AddOnsGroupState extends State<AddOnsGroup> {
     // Only a computer is sent elsewhere: a phone without its store, such as
     // a build from outside it, just doesn't sell.
     final elsewhere = !billing.canBuyPacks && AppPlatform.isDesktop;
-    final talk = plan.talkTime != null;
+    final talk = platformTalks && plan.talkTime != null;
     final where = talk ? AddOnsGroup.whereWithTalk : AddOnsGroup.where;
     final note = switch ((pro, elsewhere)) {
       (false, false) => 'Add-ons need Pro Lifetime. Each is paid once.',

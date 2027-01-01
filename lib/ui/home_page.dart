@@ -6176,11 +6176,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// What Hidden Notes hold goes with them once they lock, whichever way
-  /// they were left: a panel beside a hidden note, and its recording still
-  /// playing.
+  /// they were left: a panel beside a hidden note, its recording still
+  /// playing, and, while a talk is open, what that talk read.
   void _putHiddenAway() {
     _followVisit();
     _hushHidden();
+    _kapyAi?.talk?.hiddenClosed();
   }
 
   /// Stops a recording from Hidden Notes as they lock, playing or on its
