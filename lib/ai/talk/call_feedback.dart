@@ -1,15 +1,15 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
-import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../core/platform.dart';
 import '../../data/local_store.dart';
 import '../../data/notes_store.dart';
 import '../../data/store_rating.dart';
 import '../../sync/config.dart';
-import '../../sync/sync_api.dart' show protocolHeader, protocolVersion;
+import '../../sync/sync_api.dart' show appHeader, protocolHeader, protocolVersion;
 import 'kapy_talk.dart';
+import 'talk_socket.dart' show appVersion;
 
 enum CallProblem {
   noise('Background noise'),
@@ -60,23 +60,10 @@ class CallFeedback {
           .toList() ??
       [];
 
-  Future<String?> _version() async {
-    try {
-      final info = await PackageInfo.fromPlatform();
-      final version = RegExp(r'^\d+\.\d+\.\d+').stringMatch(info.version);
-      if (version == null) return null;
-      return RegExp(r'^\d+$').hasMatch(info.buildNumber)
-          ? '$version+${info.buildNumber}'
-          : version;
-    } on Exception {
-      return null;
-    }
-  }
-
   Future<void> save(String owner, CallReport report) async {
     if (report.stars < 1 || report.stars > 4) return;
     final key = 'callFeedback.v1.$owner';
-    final version = await _version();
+    final version = await appVersion();
     _store.putNow(key, [
       ..._queue(key),
       {
@@ -103,7 +90,7 @@ class CallFeedback {
         final next = _queue(key).firstOrNull;
         if (next == null) return;
         if (next['version'] == null) {
-          final version = await _version();
+          final version = await appVersion();
           if (version == null) return;
           next['version'] = version;
           _store.putNow(key, _queue(key));
@@ -116,6 +103,8 @@ class CallFeedback {
           headers: {
             'authorization': 'Bearer $bearer',
             protocolHeader: '$protocolVersion',
+            if (next['version'] is String)
+              appHeader: next['version'] as String,
             'content-type': 'application/json',
           },
           body: jsonEncode({

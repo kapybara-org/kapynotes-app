@@ -919,6 +919,11 @@ const int tasksPushMax = 200;
 /// Names the device a request came from. Matches `DEVICE_HEADER`.
 const String deviceHeader = 'x-kapynotes-device';
 
+/// Names this build on a call: `major.minor.patch`, and `+build` when the
+/// store build is a number. Matches `APP_HEADER`. The server offers calls
+/// only to a build that says so.
+const String appHeader = 'x-kapynotes-app';
+
 /// Which sync protocol this build speaks. Matches `PROTOCOL_HEADER` and
 /// `PROTOCOL_VERSION`: version 3 is the encrypted op log over the socket,
 /// version 4 is the same log from a build that understands [proRequiredCode],
