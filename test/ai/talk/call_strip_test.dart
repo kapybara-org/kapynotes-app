@@ -34,6 +34,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../fake_kapy_ai.dart';
 import '../../support/ask_bar.dart';
+import '../../support/note_driver.dart';
 import '../../support/onboarding_account.dart';
 import '../../support/store_updates.dart';
 import '../../test_fonts.dart';
@@ -292,6 +293,41 @@ void main() {
   }
 
   testWidgets(
+    'sideways with the keyboard up, the rail fits beside the pill and the note below',
+    (tester) async {
+      await pump(tester, _layouts.last, signedIn: true);
+      final talk = await call(tester);
+      tester.view.physicalSize = const Size(844, 390);
+      tester.view.viewPadding = const FakeViewPadding(
+        left: 47,
+        right: 47,
+        bottom: 21,
+      );
+      tester.view.padding = const FakeViewPadding(left: 47, right: 47);
+      await tester.pumpAndSettle();
+      await tester.showNoteKeyboard();
+      tester.view.viewInsets = const FakeViewPadding(bottom: 194);
+      await tester.pumpAndSettle();
+      final editor = tester.getRect(noteField);
+      final pill = tester.getRect(_strip);
+      final rail = find.byKey(const ValueKey('rail-notes'));
+      expect(tester.getRect(rail).right, lessThan(pill.left));
+      expect(
+        find.byKey(const ValueKey('rail-account')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(editor.top, greaterThanOrEqualTo(pill.bottom));
+      expect(
+        editor.height,
+        greaterThanOrEqualTo(2 * NoteDriver(tester).rowHeight),
+      );
+      expect(_end.hitTestable(), findsOneWidget);
+      await finish(tester, talk);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  testWidgets(
     'a ringing call ends in one tap with motion and transparency reduced',
     (tester) async {
       AppPlatform.debugAppleVersionOverride = 26;
@@ -431,7 +467,7 @@ void main() {
   );
 
   testWidgets(
-    'notes scroll under the glass and keep their place as the call ends',
+    'notes scroll below the header and keep their place as the call ends',
     (tester) async {
       AppPlatform.debugAppleVersionOverride = 26;
       addTearDown(() => AppPlatform.debugAppleVersionOverride = null);
@@ -445,11 +481,23 @@ void main() {
       expect(tester.widget<FloatingGlass>(_strip).look, GlassLook.glass);
       final title = find.byKey(const ValueKey('phone-account'));
       final first = find.text('Stop 23');
+      final list = find.descendant(
+        of: find.byKey(const ValueKey('sidebar-note-list')),
+        matching: find.byType(ListView),
+      );
       final scroll = Scrollable.of(tester.element(first)).position;
       final top = tester.getRect(title).top;
-      scroll.jumpTo(tester.getCenter(first).dy - tester.getCenter(_strip).dy);
+      expect(top, greaterThanOrEqualTo(tester.getRect(_strip).bottom));
+      expect(
+        tester.getRect(list).top,
+        greaterThanOrEqualTo(tester.getRect(title).bottom),
+      );
+      scroll.jumpTo(160);
       await tester.pumpAndSettle();
-      expect(tester.getRect(_strip).contains(tester.getCenter(first)), isTrue);
+      expect(
+        tester.getRect(list).top,
+        greaterThanOrEqualTo(tester.getRect(title).bottom),
+      );
       expect(first.hitTestable(), findsNothing);
       expect(tester.getRect(title).top, top);
       final at = scroll.pixels;

@@ -33,9 +33,7 @@ import 'context_menu.dart';
 import 'editor/note_footer.dart' show typingStatusText;
 import 'editor_panes.dart';
 import 'empty_state.dart';
-import 'floating_glass.dart';
 import 'folders_ui.dart';
-import 'kapy_ai/kapy_call_inset.dart';
 import 'join/joining_ui.dart' show joinedLine;
 import 'member_avatars.dart';
 import 'note_hover_preview.dart';
@@ -571,29 +569,6 @@ class Sidebar extends StatelessWidget {
   }
 
   Widget _build(BuildContext context, PhoneNoteFiltersState? filters) {
-    if (!phone) return _column(context, filters, 0);
-    return LayoutBuilder(
-      builder: (context, box) {
-        final inset = KapyCallInset.of(context);
-        final underGlass =
-            windowLayout(context) == WindowLayout.phone &&
-            inset?.extra == KapyCallInset.space &&
-            GlassLook.of(context) == GlassLook.glass;
-        final height = underGlass
-            ? box.maxHeight -
-                  MediaQuery.paddingOf(context).vertical +
-                  KapyCallInset.space
-            : 0.0;
-        return _column(context, filters, height);
-      },
-    );
-  }
-
-  Widget _column(
-    BuildContext context,
-    PhoneNoteFiltersState? filters,
-    double height,
-  ) {
     final palette = context.palette;
     final controls = this.controls;
     Widget searchButton(
@@ -767,9 +742,9 @@ class Sidebar extends StatelessWidget {
                                 final timeline? => ListenableBuilder(
                                   listenable: timeline.folds,
                                   builder: (context, _) =>
-                                      _buildBesideRail(context, height),
+                                      _buildBesideRail(context),
                                 ),
-                                null => _buildBesideRail(context, height),
+                                null => _buildBesideRail(context),
                               }),
                       ),
                     ),
@@ -1811,7 +1786,7 @@ extension on Sidebar {
   /// surface with rows straight on it: the pinned notes as tiles two across,
   /// then grey headings over one-line rows, earlier weeks, months and years
   /// folding into rows of their own. A phone's rows sit in a card a group.
-  Widget _buildBesideRail(BuildContext context, double height) {
+  Widget _buildBesideRail(BuildContext context) {
     final palette = context.palette;
     final groups = _noteGroups;
     final pinned = _shownPinned(groups);
@@ -2608,10 +2583,7 @@ extension on Sidebar {
       }
       if (_timeline case final timeline?) {
         byDay(timeline);
-        return _fading(
-          context,
-          _list(rows, height, revealAt: revealAt, held: held),
-        );
+        return _fading(context, _list(rows, revealAt: revealAt, held: held));
       }
       final grouped = groupNotes(
         groups.mine,
@@ -2637,7 +2609,7 @@ extension on Sidebar {
       }
     }
 
-    return _fading(context, _list(rows, height, revealAt: revealAt));
+    return _fading(context, _list(rows, revealAt: revealAt));
   }
 
   /// How far under the list's top its first heading sits: past the list's
@@ -2649,51 +2621,21 @@ extension on Sidebar {
   /// The list of [rows]. A desktop's opens again at its top as View all
   /// swaps it for the pinned notes and back; a pin or an unpin on its own
   /// keeps the list's place.
-  Widget _list(
-    List<WidgetBuilder> rows,
-    double height, {
-    int? revealAt,
-    List<_Held>? held,
-  }) {
-    Widget buildList(double overlap) {
-      final list = ListView.builder(
-        key: ValueKey(!phone && pinnedOnly),
-        physics: phone ? const AlwaysScrollableScrollPhysics() : null,
-        // A phone's list clears the floating bar and its +.
-        padding: EdgeInsets.only(
-          top: _listTop + overlap,
-          bottom: phone ? 120 : 40,
-        ),
-        itemCount: rows.length,
-        addAutomaticKeepAlives: false,
-        itemBuilder: (context, index) => rows[index](context),
-      );
-      final viewport = !phone
-          ? list
-          : OverflowBox(
-              alignment: Alignment.bottomCenter,
-              maxHeight: overlap > 0 ? height : null,
-              minHeight: overlap > 0 ? height : null,
-              child: ClipPath(
-                clipBehavior: overlap > 0 ? Clip.hardEdge : Clip.none,
-                clipper: _UnderCall(overlap),
-                child: list,
-              ),
-            );
-      return _SeekRow(
-        index: revealAt,
-        id: revealId,
-        inset: _headingTop,
-        overlap: overlap,
-        child: held == null
-            ? viewport
-            : _HeldHeaders(held: held, listTop: _listTop, child: viewport),
-      );
-    }
-
-    if (!phone) return buildList(0);
-    return LayoutBuilder(
-      builder: (context, box) => buildList(math.max(0, height - box.maxHeight)),
+  Widget _list(List<WidgetBuilder> rows, {int? revealAt, List<_Held>? held}) {
+    final list = ListView.builder(
+      key: ValueKey(!phone && pinnedOnly),
+      physics: phone ? const AlwaysScrollableScrollPhysics() : null,
+      // A phone's list clears the floating bar and its +.
+      padding: EdgeInsets.only(top: _listTop, bottom: phone ? 120 : 40),
+      itemCount: rows.length,
+      addAutomaticKeepAlives: false,
+      itemBuilder: (context, index) => rows[index](context),
+    );
+    return _SeekRow(
+      index: revealAt,
+      id: revealId,
+      inset: _headingTop,
+      child: held == null ? list : _HeldHeaders(held: held, child: list),
     );
   }
 
@@ -4410,34 +4352,6 @@ class PhoneFiltersButton extends StatelessWidget {
 /// open folder ([phoneFiled]).
 enum NoteRowStyle { row, tile, drawingCard, phoneCard, touch, phoneFiled }
 
-class _UnderCall extends CustomClipper<Path> {
-  const _UnderCall(this.overlap);
-
-  final double overlap;
-
-  @override
-  Path getClip(Size size) {
-    final width = math.min(
-      size.width - 2 * KapyCallInset.margin,
-      KapyCallInset.maxWidth,
-    );
-    final pill = Rect.fromLTWH(
-      (size.width - width) / 2,
-      KapyCallInset.gap,
-      width,
-      KapyCallInset.height,
-    );
-    return Path()
-      ..addRRect(
-        RRect.fromRectAndRadius(pill.deflate(1), const Radius.circular(30)),
-      )
-      ..addRect(Rect.fromLTRB(0, overlap, size.width, size.height));
-  }
-
-  @override
-  bool shouldReclip(_UnderCall oldClipper) => oldClipper.overlap != overlap;
-}
-
 /// One row in the note list.
 /// A list, [child], scrolled so the [RevealAtTop] in its row at [index]
 /// sits [inset] under its top, as its first heading does, or as near as the
@@ -4451,14 +4365,12 @@ class _SeekRow extends StatefulWidget {
     required this.index,
     required this.id,
     required this.inset,
-    required this.overlap,
     required this.child,
   });
 
   final int? index;
   final String? id;
   final double inset;
-  final double overlap;
   final Widget child;
 
   @override
@@ -4485,13 +4397,13 @@ class _SeekRowState extends State<_SeekRow> {
       if (!mounted || index == null) return;
       RenderSliverMultiBoxAdaptor? rows;
       ScrollPosition? position;
-      var covered = widget.overlap;
+      var covered = 0.0;
       void find(Element element) {
         if (element case StatefulElement(:final ScrollableState state)) {
           position ??= state.position;
         }
         if (element case StatefulElement(:final _HeldHeadersState state)) {
-          covered += state.covers;
+          covered = state.covers;
         }
         if (element.renderObject case final RenderSliverMultiBoxAdaptor list
             when rows == null) {
@@ -4527,7 +4439,7 @@ class _SeekRowState extends State<_SeekRow> {
         if (box == null || viewport == null) return;
         final top = viewport.getOffsetToReveal(box, 0).offset;
         if (fresh && _whole(viewport, at, top: top, covered: covered)) return;
-        final target = top - widget.inset - widget.overlap;
+        final target = top - widget.inset;
         final clamped = target.clamp(at.minScrollExtent, at.maxScrollExtent);
         if ((at.pixels - clamped).abs() < 0.5) return;
         at.jumpTo(clamped);
@@ -4594,14 +4506,9 @@ typedef _Held = ({int start, int end, WidgetBuilder header});
 /// nothing open too, so opening the first card or folding the last keeps the
 /// list where it was.
 class _HeldHeaders extends StatefulWidget {
-  const _HeldHeaders({
-    required this.held,
-    required this.listTop,
-    required this.child,
-  });
+  const _HeldHeaders({required this.held, required this.child});
 
   final List<_Held> held;
-  final double listTop;
   final Widget child;
 
   @override
@@ -4631,11 +4538,7 @@ class _HeldHeadersState extends State<_HeldHeaders> {
   void _look() {
     if (!mounted) return;
     RenderSliverMultiBoxAdaptor? list;
-    ScrollPosition? position;
     void find(Element element) {
-      if (element case StatefulElement(:final ScrollableState state)) {
-        position ??= state.position;
-      }
       if (element.renderObject case final RenderSliverMultiBoxAdaptor rows) {
         list = rows;
         return;
@@ -4647,7 +4550,7 @@ class _HeldHeadersState extends State<_HeldHeaders> {
     final rows = list;
     _Held? shown;
     if (rows != null) {
-      final top = math.max(0, (position?.pixels ?? 0) - widget.listTop);
+      final top = rows.constraints.scrollOffset;
       var child = rows.firstChild;
       int? first;
       while (child != null) {
