@@ -26,7 +26,9 @@ const List<double> talkSpeeds = [0.75, 1, 1.25, 1.5, 2];
 const talkVoices = {
   'Zoe': 'Bright and lively',
   'Nate': 'Quick and upbeat',
-  'Meher': 'Warm, with an Indian accent',
+  'Maya': 'Warm, with an Indian accent',
+  'Finn': 'Jolly, with a Scottish accent',
+  'Ruby': 'Teasing, with a British accent',
 };
 
 /// Bytes ahead of the PCM in every audio frame the server sends: the turn.

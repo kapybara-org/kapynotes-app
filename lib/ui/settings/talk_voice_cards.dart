@@ -117,7 +117,7 @@ class _TalkVoiceCardsState extends State<TalkVoiceCards>
       final preview = _preview = VoicePreview(
         player: widget.createPlayer?.call(),
       );
-      await preview.play(asset).timeout(const Duration(seconds: 10));
+      await preview.play(asset).timeout(const Duration(seconds: 20));
       if (request == _request) _finish();
     } catch (_) {
       if (request == _request) _finish(failed: true);

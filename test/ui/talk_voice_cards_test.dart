@@ -128,8 +128,8 @@ void main() {
     expect(voicePreviewAsset('Test', 'nl', 'it'), endsWith('/test-en.m4a'));
   });
 
-  test('all three voices ship with six playable previews', () async {
-    expect(names, hasLength(3));
+  test('all five voices ship with six playable previews', () async {
+    expect(names, hasLength(5));
     expect(previewLanguages, {'en', 'hi', 'es', 'fr', 'de', 'pt'});
     for (final name in names) {
       for (final code in previewLanguages) {
@@ -183,7 +183,7 @@ void main() {
         expect(find.text(entry.value), findsOneWidget);
       }
       expect(
-        tester.getBottomLeft(card(2)).dy,
+        tester.getBottomLeft(card(names.length - 1)).dy,
         lessThan(tester.getTopLeft(find.text('Mic sensitivity')).dy),
       );
     },
@@ -293,7 +293,7 @@ void main() {
       ai.call(true);
       await tester.pump();
       expect(clips.single.disposals, 1);
-      await tap(tester, 2);
+      await tap(tester, names.length - 1);
       expect(ai.talkVoice, names.last);
       expect(clips, hasLength(1));
       expect(find.textContaining('For your next call'), findsOneWidget);
@@ -331,6 +331,33 @@ void main() {
     expect(inAppSound.playing.value, isFalse);
     expect(tester.getSemantics(card(2)).hint, 'Play preview');
   });
+
+  testWidgets(
+    'scroll to the last card and hear the full longest preview after a slow load',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 340);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final pending = Completer<Duration?>();
+      await show(tester, make: () => _Clip()..loading = pending);
+      final last = names.length - 1;
+      expect(tester.getTopLeft(card(last)).dy, greaterThan(300));
+      await tester.ensureVisible(card(last));
+      await tap(tester, last);
+      await tester.pump(const Duration(seconds: 3));
+      const length = Duration(milliseconds: 8100);
+      pending.complete(length);
+      await tester.pump();
+      await tester.pump(length);
+      expect(clips.single.plays, 1);
+      expect(clips.single.disposals, 0);
+      expect(tester.getSemantics(card(last)).value, 'Playing');
+      clips.single.completionController.add(null);
+      await tester.pumpAndSettle();
+      expect(clips.single.disposals, 1);
+      expect(ai.talkVoice, names.last);
+    },
+  );
 
   testWidgets('Tab and Return choose a voice at large text sizes', (
     tester,
