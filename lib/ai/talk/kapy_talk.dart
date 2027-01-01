@@ -163,6 +163,10 @@ class KapyTalk extends ChangeNotifier {
   bool _reconnecting = false;
   DateTime? _lostAt;
 
+  /// Hidden Notes closed while the socket was gone. Said once, right after
+  /// the next rejoin, and not at all if the talk is already over.
+  bool _hiddenLeft = false;
+
   /// While paused after a quiet spell: what listens for the person's voice,
   /// on the phone alone, and whether it has carried the talk on.
   TalkWake? _wake;
@@ -428,6 +432,9 @@ class KapyTalk extends ChangeNotifier {
               ? null
               : {'turn': heard.turn, 'bytes': heard.bytes},
         });
+        // A close while the socket was gone, before anything else of the
+        // talk, then what Kapy may read now.
+        if (_hiddenLeft) _closedHidden();
         // Muted or not may have changed while the socket was gone.
         _send({'t': 'mute', 'muted': silent});
         _reconnecting = false;
@@ -633,7 +640,18 @@ class KapyTalk extends ChangeNotifier {
   void contextChanged() => _sendContext(_hearing);
 
   /// Hidden Notes closed: the server forgets every turn that read one.
+  /// A close while the socket is gone is kept, and said once on rejoin.
   void hiddenClosed() {
+    if (_stopped != null) return;
+    if (_connection == null) {
+      if (_talkId != null) _hiddenLeft = true;
+      return;
+    }
+    _closedHidden();
+  }
+
+  void _closedHidden() {
+    _hiddenLeft = false;
     _send({'t': 'scope', 'hidden': false});
     _sendContext(_hearing);
   }
@@ -910,6 +928,7 @@ class KapyTalk extends ChangeNotifier {
     _stopped = why;
     _phase = TalkPhase.ended;
     _reconnecting = false;
+    _hiddenLeft = false;
     _wake = null;
     _alive?.cancel();
     _deadCheck?.cancel();
