@@ -15,6 +15,7 @@ final today = DateTime(2025, 11, 19, 8);
 Future<List<String>> pumpRow(
   WidgetTester tester, {
   TaskTime? time,
+  DateTime? day,
   bool phone = true,
   bool dark = true,
   bool use24Hour = true,
@@ -35,6 +36,7 @@ Future<List<String>> pumpRow(
             width: width ?? (phone ? 352 : 260),
             child: TaskTimeRow(
               time: time,
+              day: day,
               today: today,
               phone: phone,
               off: off,
@@ -336,6 +338,91 @@ void main() {
       expect(today.top, greaterThan(when.bottom));
       expect(pick.top, greaterThan(today.top));
       expect(pick.left, moreOrLessEquals(when.left, epsilon: 1));
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('a day with no hour stays whole (KAP-1115)', () {
+    setUpAll(loadTestFonts);
+
+    Text dayText(WidgetTester tester) =>
+        tester.widget<Text>(find.byKey(const ValueKey('task-time-day')));
+
+    testWidgets('Tomorrow stays whole beside When where it fits', (
+      tester,
+    ) async {
+      await pumpRow(
+        tester,
+        phone: false,
+        dark: false,
+        day: DateTime(2025, 11, 20),
+        width: 480,
+      );
+      final when = tester.getRect(find.text('When'));
+      final day = tester.getRect(find.byKey(const ValueKey('task-time-day')));
+      final chip = tester.getRect(find.byKey(const ValueKey('task-time-add')));
+      expect(dayText(tester).data, 'Tomorrow');
+      expect(dayText(tester).maxLines, 1);
+      expect(dayText(tester).softWrap, isFalse);
+      expect(dayText(tester).overflow, isNot(TextOverflow.ellipsis));
+      expect(
+        tester
+            .renderObject<RenderParagraph>(
+              find.byKey(const ValueKey('task-time-day')),
+            )
+            .didExceedMaxLines,
+        isFalse,
+      );
+      expect(day.center.dy, moreOrLessEquals(when.center.dy, epsilon: 1));
+      expect(day.left, greaterThan(when.right));
+      expect(chip.center.dy, moreOrLessEquals(day.center.dy, epsilon: 1));
+      expect(chip.left, greaterThan(day.right));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Tomorrow goes under When, still whole, where it does not '
+        'fit beside', (tester) async {
+      await pumpRow(
+        tester,
+        phone: false,
+        dark: false,
+        day: DateTime(2025, 11, 20),
+        width: 240,
+      );
+      final when = tester.getRect(find.text('When'));
+      final day = tester.getRect(find.byKey(const ValueKey('task-time-day')));
+      final chip = tester.getRect(find.byKey(const ValueKey('task-time-add')));
+      expect(day.top, greaterThan(when.bottom));
+      expect(day.left, moreOrLessEquals(when.left, epsilon: 1));
+      expect(chip.center.dy, moreOrLessEquals(day.center.dy, epsilon: 1));
+      expect(chip.left, greaterThan(day.right));
+      expect(
+        tester
+            .renderObject<RenderParagraph>(
+              find.byKey(const ValueKey('task-time-day')),
+            )
+            .didExceedMaxLines,
+        isFalse,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Add a time drops below the day only where that line is '
+        'too narrow', (tester) async {
+      await pumpRow(
+        tester,
+        phone: false,
+        dark: false,
+        day: DateTime(2025, 11, 20),
+        width: 160,
+      );
+      final when = tester.getRect(find.text('When'));
+      final day = tester.getRect(find.byKey(const ValueKey('task-time-day')));
+      final chip = tester.getRect(find.byKey(const ValueKey('task-time-add')));
+      expect(day.top, greaterThan(when.bottom));
+      expect(chip.top, greaterThan(day.bottom));
+      expect(chip.left, moreOrLessEquals(day.left, epsilon: 1));
+      expect(find.text('Tomorrow'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

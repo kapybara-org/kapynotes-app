@@ -108,6 +108,13 @@ class NewTaskChoice extends CommandChoice {
   final String text;
 }
 
+/// Make a notebook named [name] with the create Move already uses, then
+/// open it. Offered only when no note matches and the name can be made.
+class NewNotebookChoice extends CommandChoice {
+  const NewNotebookChoice(this.name);
+  final String name;
+}
+
 class NewDrawingChoice extends CommandChoice {
   const NewDrawingChoice();
 }
@@ -191,7 +198,10 @@ class AskKapyAiChoice extends CommandChoice {
 /// listed only with [showHidden], and Archive. Hidden notes are searched
 /// only while [hiddenUnlocked], and [tasks] is null where there is no task
 /// list to search or add to. [folders] are found by name where a folder can
-/// open, and are null elsewhere. With [tags], # lists the tags to filter by, and
+/// open, and are null elsewhere. [canMakeNotebook] says whether a typed
+/// name can become a notebook, the same check Move uses: when nothing
+/// matches, the menu offers to make one. A setting that matches is a
+/// match. Null offers nothing. With [tags], # lists the tags to filter by, and
 /// [tagNote], the open note, can be tagged from the menu, and [timeNote]'s
 /// time set or changed as its menu does. A result shows the
 /// dot of the first of [marksOf]'s tags for its note: the dialog is a route
@@ -211,6 +221,7 @@ Future<CommandChoice?> showCommandMenu(
   TaskBoard? tasks,
   List<FoundMeeting>? meetings,
   FolderTree? folders,
+  bool Function(String name)? canMakeNotebook,
   bool showHidden = false,
   bool hiddenUnlocked = false,
   bool askKapyAi = false,
@@ -240,6 +251,7 @@ Future<CommandChoice?> showCommandMenu(
       tasks: tasks,
       meetings: meetings,
       folders: folders,
+      canMakeNotebook: canMakeNotebook,
       showHidden: showHidden,
       hiddenUnlocked: hiddenUnlocked,
       askKapyAi: askKapyAi,
@@ -352,6 +364,7 @@ class CommandMenu extends StatefulWidget {
     this.tasks,
     this.meetings,
     this.folders,
+    this.canMakeNotebook,
     this.showHidden = false,
     this.hiddenUnlocked = false,
     this.askKapyAi = false,
@@ -425,6 +438,10 @@ class CommandMenu extends StatefulWidget {
   /// The person's folders, which typing finds by name. Null where a folder
   /// can't open.
   final FolderTree? folders;
+
+  /// Whether a typed name can become a notebook, the same check Move uses.
+  /// Null offers no New notebook row.
+  final bool Function(String name)? canMakeNotebook;
   final bool showHidden;
   final bool hiddenUnlocked;
   final bool askKapyAi;
@@ -1035,6 +1052,18 @@ class _CommandMenuState extends State<CommandMenu> {
         : 0;
   }
 
+  /// A notebook named [text], when nothing matched and the words can be a
+  /// notebook name. A setting that matches counts, even in Notes. Null
+  /// offers nothing, including where that check is absent.
+  String? _newNotebookName(String text, {required bool nothingMatches}) {
+    final offer = widget.canMakeNotebook;
+    if (offer == null || !nothingMatches) return null;
+    if (_scope != _Scope.all && _scope != _Scope.notes) return null;
+    final name = text.trim();
+    if (name.isEmpty || !offer(name)) return null;
+    return name;
+  }
+
   /// The notes list's search as it always matched: every word, in any order,
   /// quoted phrases kept together, across My notes and Shared, and Hidden
   /// while it is unlocked. Up to [CommandMenu.perKind] of each kind, then what
@@ -1313,6 +1342,16 @@ class _CommandMenuState extends State<CommandMenu> {
           title: make ? 'New note “$text”' : 'New note: $text',
           keycap: _newNoteKey,
           choice: NewNoteChoice(text),
+        ),
+      if (_newNotebookName(
+            text,
+            nothingMatches: !anything && settings.isEmpty,
+          )
+          case final name?)
+        _Line.row(
+          icon: KapyIcons.folderAddOutlined,
+          title: widget.phone ? 'New notebook “$name”' : 'New notebook: $name',
+          choice: NewNotebookChoice(name),
         ),
       if (make && _scope == _Scope.drawings)
         _Line.row(

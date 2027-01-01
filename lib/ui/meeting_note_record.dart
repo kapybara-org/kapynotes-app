@@ -10,7 +10,7 @@ import '../data/note_days.dart';
 import '../meetings/meeting_audio.dart';
 import '../meetings/meeting_control.dart';
 import '../meetings/meeting_recorder.dart';
-import 'meeting_control.dart' show controlTime, meetingRed;
+import 'meeting_control.dart' show controlTime, deletedWords, meetingRed;
 import 'page_row_chip.dart';
 import 'split_view.dart' show PageStart;
 
@@ -92,8 +92,8 @@ class MeetingLiveChips extends StatelessWidget {
   final bool centered;
 
   /// Off the record's amber, dark enough on a light chip and light enough
-  /// on a dark one to read at 4.5:1.
-  static Color _amber(BuildContext context) =>
+  /// on a dark one to read at 4.5:1. The ended notice uses it too.
+  static Color amber(BuildContext context) =>
       context.palette.brightness == Brightness.dark
       ? const Color(0xFFE0A040)
       : const Color(0xFF8F5D14);
@@ -108,7 +108,7 @@ class MeetingLiveChips extends StatelessWidget {
       _ => Duration.zero,
     };
     final words = controlTime(time);
-    final amber = _amber(context);
+    final amber = MeetingLiveChips.amber(context);
     final chips = <Widget>[
       PageRowChip(
         key: const ValueKey('note-meeting-off-the-record'),
@@ -167,8 +167,10 @@ class MeetingLiveChips extends StatelessWidget {
 /// The recording at the top of the page, on Notes, Tasks and Calendar
 /// alike, while one goes on that the note in front ([ownInFront]) doesn't
 /// show under its meeting line: a call Kapy noticed by itself has no note
-/// until it ends. Not on a Mac whose live control is its own window, which
-/// stands over every other and can't be covered.
+/// until it ends. A recording that just ended silent or deleted stands
+/// here too, below the tabs, so the overlay can step aside and leave
+/// Ctrl+K and Alt+6 to the note. Not on a Mac whose live control is its
+/// own window, which stands over every other and can't be covered.
 class MeetingPageRow extends StatelessWidget {
   const MeetingPageRow({
     super.key,
@@ -188,11 +190,14 @@ class MeetingPageRow extends StatelessWidget {
   final Listenable? lineSight;
 
   /// Whether the row stands at the top of the page now.
-  static bool shows(MeetingControl? control, {required bool ownInFront}) =>
-      control != null &&
-      control.recorder.value is InProgress &&
-      !ownInFront &&
-      !(AppPlatform.isMacOS && !control.prefs.controlIsNotification);
+  static bool shows(MeetingControl? control, {required bool ownInFront}) {
+    if (control == null) return false;
+    if (AppPlatform.isMacOS && !control.prefs.controlIsNotification) {
+      return false;
+    }
+    if (control.face is ControlDeleted) return true;
+    return control.recorder.value is InProgress && !ownInFront;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -203,18 +208,73 @@ class MeetingPageRow extends StatelessWidget {
         if (!shows(control, ownInFront: ownInFront())) {
           return const SizedBox.shrink();
         }
+        final ended = control!.face;
         return Padding(
           key: const ValueKey('page-meeting-row'),
           padding: EdgeInsets.fromLTRB(PageStart.of(context) + 16, 6, 16, 6),
           child: Center(
-            child: MeetingLiveChips(
-              control: control!,
-              phone: !AppPlatform.hasPointer,
-              centered: true,
-            ),
+            child: ended is ControlDeleted
+                ? _EndedNotice(ended)
+                : MeetingLiveChips(
+                    control: control,
+                    phone: !AppPlatform.hasPointer,
+                    centered: true,
+                  ),
           ),
         );
       },
+    );
+  }
+}
+
+/// The short notice a silent or deleted recording leaves below the tabs.
+/// Words only: no button, and nothing here takes the keyboard, so the note
+/// keeps Ctrl+K and Alt+6.
+class _EndedNotice extends StatelessWidget {
+  const _EndedNotice(this.deleted);
+
+  final ControlDeleted deleted;
+
+  @override
+  Widget build(BuildContext context) {
+    final words = deletedWords(deleted);
+    final palette = context.palette;
+    final heard = deleted.nothingHeard;
+    return ExcludeFocus(
+      child: Row(
+        key: const ValueKey('page-meeting-notice'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: KapyIcon(
+              heard ? KapyIcons.micOffRounded : KapyIcons.deleteOutlined,
+              size: 16,
+              color: heard
+                  ? MeetingLiveChips.amber(context)
+                  : palette.dangerText,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  words.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextRole.body.inColor(palette.textPrimary),
+                ),
+                Text(
+                  words.sub,
+                  style: TextRole.secondary.inColor(palette.textSecondary),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

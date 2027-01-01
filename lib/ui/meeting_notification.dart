@@ -488,14 +488,9 @@ class MeetingNotification {
       body: failureWords(error, splitKept: splitKept),
       transient: true,
     ),
-    ControlDeleted(nothingHeard: true, :final onlyMicrophone) => DesktopNotice(
-      title: nothingHeardWords(onlyMicrophone: onlyMicrophone).title,
-      body: nothingHeardWords(onlyMicrophone: onlyMicrophone).sub,
-      transient: true,
-    ),
-    ControlDeleted() => const DesktopNotice(
-      title: 'Deleted',
-      body: 'Nothing from this call is kept: no sound, no words, no notes.',
+    final ControlDeleted deleted => DesktopNotice(
+      title: deletedWords(deleted).title,
+      body: deletedWords(deleted).sub,
       transient: true,
     ),
     final ControlWriting writing => DesktopNotice(

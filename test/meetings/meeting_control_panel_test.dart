@@ -250,12 +250,49 @@ void main() {
       calls.clear();
       recorder.value = const Ended(EndReason.silent, null);
       await tester.pumpAndSettle();
+      expect(control.face, isA<ControlDeleted>());
       expect(
-        control.face,
-        isA<ControlDeleted>(),
-        reason: 'what the window doesn’t say still shows',
+        methods(),
+        isNot(contains('show')),
+        reason: 'the page says it, below the tabs, so the overlay stays down',
       );
+      expect(panel.isShown, isFalse);
+
+      calls.clear();
+      await front(tester, false);
       expect(methods(), containsAllInOrder(['show', 'reveal']));
+      expect(panel.isShown, isTrue);
+
+      calls.clear();
+      await front(tester, true);
+      expect(methods().last, 'hide');
+      expect(panel.isShown, isFalse);
+
+      control.pageCovered.value = true;
+      await tester.pumpAndSettle();
+      expect(
+        panel.isShown,
+        isTrue,
+        reason: 'a covered page can’t show the notice, so the overlay does',
+      );
+      await tester.pump(MeetingControl.nothingHeardShownFor);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('on a Mac the menu-bar control never steps aside', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await shown(tester);
+      await front(tester, true);
+      recorder.value = recording();
+      await tester.pumpAndSettle();
+      expect(panel.isShown, isTrue);
+      recorder.value = const Ended(EndReason.silent, null);
+      await tester.pumpAndSettle();
+      expect(control.face, isA<ControlDeleted>());
+      expect(panel.isShown, isTrue);
       await tester.pump(MeetingControl.nothingHeardShownFor);
       await tester.pumpAndSettle();
     });
