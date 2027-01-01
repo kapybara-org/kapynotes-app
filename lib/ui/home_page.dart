@@ -9190,6 +9190,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         storeUpdates: widget.storeUpdates,
         desktopIntegration: widget.desktopIntegration,
         voicePrefs: widget.voicePrefs,
+        player: widget.player,
         meetingPrefs: widget.meetingPrefs,
         meetingAppIcon: widget.meetingAppIcon,
         localModels: widget.localModels,

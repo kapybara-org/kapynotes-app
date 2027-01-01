@@ -1148,7 +1148,7 @@ abstract class KapyAi extends ChangeNotifier {
   bool get talkOffered => false;
 
   /// The voice a call uses, one of [talkVoices]. Kept on the device.
-  String get talkVoice => talkVoices.first;
+  String get talkVoice => talkVoices.keys.first;
   set talkVoice(String value) {}
 
   TalkSensitivity get talkSensitivity => TalkSensitivity.normal;

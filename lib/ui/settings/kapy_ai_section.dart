@@ -205,50 +205,33 @@ extension _KapyAiSection on _SettingsDialogState {
   String _where(KapyMemories memories) =>
       memories.syncing ? 'on all your devices' : 'on $kapyThisDevice';
 
-  /// The voice a call uses. Names only: nothing about where the voice comes from.
-  _Group _voiceGroup(KapyAi ai) => _Group(null, [
-    _Setting(
+  _Group _voiceGroup(KapyAi ai) => _Group(
+    'Kapy AI voice',
+    [
+      _Setting(
+        'kapy-ai-sensitivity',
+        'Mic sensitivity',
+        keywords: const ['microphone', 'noise', 'calls', 'hearing'],
+        value: ai.talkSensitivity.label,
+        onTap: () async {
+          final choice = await pickCallSensitivity(context, ai.talkSensitivity);
+          if (mounted && choice != null) ai.talkSensitivity = choice;
+        },
+        control: SettingsValue(ai.talkSensitivity.label),
+      ),
+    ],
+    leadSetting: _Setting(
       'kapy-ai-voice',
       'Kapy AI voice',
-      keywords: talkVoices,
+      keywords: talkVoices.keys.toList(),
       value: ai.talkVoice,
-      onTap: () => unawaited(_pickTalkVoice(ai)),
-      control: SettingsValue(
-        ai.talkVoice,
-        key: const ValueKey('kapy-ai-voice'),
+      row: TalkVoiceCards(
+        ai: ai,
+        language: widget.voicePrefs?.language,
+        notes: widget.player,
       ),
     ),
-    _Setting(
-      'kapy-ai-sensitivity',
-      'Mic sensitivity',
-      keywords: const ['microphone', 'noise', 'calls', 'hearing'],
-      value: ai.talkSensitivity.label,
-      onTap: () async {
-        final choice = await pickCallSensitivity(context, ai.talkSensitivity);
-        if (mounted && choice != null) ai.talkSensitivity = choice;
-      },
-      control: SettingsValue(ai.talkSensitivity.label),
-    ),
-  ]);
-
-  Future<void> _pickTalkVoice(KapyAi ai) async {
-    final chosen = await showDialog<String>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('Kapy AI voice'),
-        children: [
-          for (final name in talkVoices)
-            SimpleDialogOption(
-              key: ValueKey('kapy-ai-voice-$name'),
-              onPressed: () => Navigator.of(context).pop(name),
-              child: Text(name),
-            ),
-        ],
-      ),
-    );
-    if (chosen == null || !mounted) return;
-    ai.talkVoice = chosen;
-  }
+  );
 
   /// What Kapy AI remembers: the switch and the list.
   _Group _memoryGroup(KapyMemories memories) {

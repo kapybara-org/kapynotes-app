@@ -367,6 +367,7 @@ flutter:
     # The licence of the model Remove noise downloads on first use
     # (lib/audio/noise_removal.dart).
     - assets/audio/DPDFNet-LICENSE.txt
+    - assets/audio/voices/
   fonts:
     - family: Shantell Sans
       fonts:
