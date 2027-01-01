@@ -699,24 +699,14 @@ class PageToolbar extends StatelessWidget {
     return null;
   }
 
-  /// An arrow form of the day that fits [room], the first that does.
-  static DayRest? _arrowsIn(BuildContext context, double room) {
-    for (final rest in DayRest.values) {
-      if (!rest.arrows) continue;
-      if (DayNavigator.restWidth(context, rest) + 8 <= room + 0.5) return rest;
-    }
-    return null;
-  }
-
   /// The day's form leading a row [width] wide on a computer, where it
-  /// leaves the open tab its name and ×, with the count of the [others]
-  /// where they are open, or a path or crumb its least, and the right end
-  /// with its [tools]. Where an arrow form fits on a row of its own beside
-  /// the right end, null: the tabs take the row under it, and the calendar
-  /// and Kapy AI stay. Where it fits only once those two have stepped into
-  /// More, it does, and they go ([_DayLead.aside]). Where even that cannot
-  /// share the row, null too. A tablet keeps its day at the right end.
-  static _DayLead? _dayLeadsRow(
+  /// leaves the tabs their least, with the count of the [others] where they
+  /// are open, or a path or crumb its least, and the right end with its
+  /// [tools]. Null too where it would share the row with the tabs only
+  /// without its arrows, and has them on a row of its own
+  /// ([_dayLeadsAbove]): the tabs then take the row under it. A tablet
+  /// keeps its day at the right end.
+  static DayRest? _dayLeadsRow(
     BuildContext context,
     double width, {
     required bool listVisible,
@@ -726,33 +716,23 @@ class PageToolbar extends StatelessWidget {
     int tools = 2,
   }) {
     if (!AppPlatform.isDesktop) return null;
-    final least = tabs
-        ? NoteTabRow.leastWidth(folded: false, others: others)
-        : MediaQuery.textScalerOf(context).scale(_leastCrumb);
-    final shared = _shared(
+    final shared = _dayLeads(
+      context,
+      _shared(context, width, listVisible: listVisible, offersNew: offersNew) -
+          _rightEndBeside(tools) -
+          (tabs
+              ? NoteTabRow.leastWidth(folded: false, others: others)
+              : MediaQuery.textScalerOf(context).scale(_leastCrumb)),
+    );
+    if (!tabs || shared == null || shared.arrows) return shared;
+    final above = _dayLeadsAbove(
       context,
       width,
       listVisible: listVisible,
       offersNew: offersNew,
+      tools: tools,
     );
-    final beside = _arrowsIn(context, shared - _rightEndBeside(tools) - least);
-    if (beside != null) return _DayLead(beside);
-    // An arrow form fits on a row of its own beside the right end, the
-    // calendar and Kapy AI staying. The tabs take the row under it, as on
-    // main, rather than those two stepping into More.
-    if (_arrowsIn(context, shared + 16 - _rightEndBeside(tools)) != null) {
-      return null;
-    }
-    // Only where even that row cannot keep the arrows: the calendar, and
-    // Kapy AI where a second tool can be told from the calculations switch,
-    // step into More before the open tab loses its name. The divider stays
-    // while a button does.
-    final kept = _arrowsIn(
-      context,
-      shared - _rightEndBeside(tools == 0 ? -1 : 0) - least,
-    );
-    if (kept == null) return null;
-    return _DayLead(kept, aside: tools >= 2 ? 2 : 1);
+    return above != null && above.arrows ? null : shared;
   }
 
   /// On a computer, the day's form leading a row of its own where it finds
@@ -768,22 +748,29 @@ class PageToolbar extends StatelessWidget {
     required bool listVisible,
     required bool offersNew,
     required int tools,
-  }) => !AppPlatform.isDesktop
-      ? null
-      // With nothing between it and the right end, the gap the tabs would
-      // keep before it is the day's own. The capsule holds the calendar
-      // and the tools, each a compact button, a divider, then More.
-      : _dayLeads(
+  }) {
+    if (!AppPlatform.isDesktop) return null;
+    // With nothing between it and the right end, the gap the tabs would
+    // keep before it is the day's own. The capsule holds the calendar
+    // and the tools, each a compact button, a divider, then More.
+    final room =
+        _shared(
           context,
-          _shared(
-                context,
-                width,
-                listVisible: listVisible,
-                offersNew: offersNew,
-              ) +
-              16 -
-              _rightEndBeside(tools),
-        );
+          width,
+          listVisible: listVisible,
+          offersNew: offersNew,
+        ) +
+        16;
+    final beside = _dayLeads(context, room - _rightEndBeside(tools));
+    if (beside != null && beside.arrows) return beside;
+    // Short of room for the arrows beside them, the buttons step into More
+    // rather than leave no way in sight to the day before or after.
+    const least = DayRest.short;
+    final moreAlone = _rightEndBeside(-1) - 5;
+    return DayNavigator.restWidth(context, least) + 8 <= room - moreAlone + 0.5
+        ? least
+        : beside;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -910,9 +897,7 @@ class PageToolbar extends StatelessWidget {
         final settledWidth = math.max(0.0, constraints.maxWidth + settledBy);
         final tools = [calculations, assistant].nonNulls.length;
         // The day leads its own row, unless it stands at the right end of
-        // the page's part of a row over the list's pane. Where its arrows
-        // fit only once the calendar and Kapy AI have stepped into More,
-        // they have.
+        // the page's part of a row over the list's pane.
         final shares = ownRow && date != null
             ? _dayLeadsRow(
                 context,
@@ -925,7 +910,7 @@ class PageToolbar extends StatelessWidget {
               )
             : null;
         // Where it has no room beside the tabs or the path, they take the
-        // row under it, and it still leads its own, the buttons staying.
+        // row under it, and it still leads its own.
         final above = shares == null && ownRow && date != null && crumb == null
             ? _dayLeadsAbove(
                 context,
@@ -935,8 +920,7 @@ class PageToolbar extends StatelessWidget {
                 tools: tools,
               )
             : null;
-        final leads = shares?.rest ?? above;
-        final aside = shares?.aside ?? 0;
+        final leads = shares ?? above;
         final leadWidth = leads == null
             ? 0.0
             : DayNavigator.restWidth(context, leads) + 8;
@@ -1077,7 +1061,6 @@ class PageToolbar extends StatelessWidget {
                         unfolds: unfolds,
                         date: date,
                         leads: leads,
-                        aside: aside,
                         ownRow: ownRow,
                       ),
                     ),
@@ -1156,7 +1139,6 @@ class PageToolbar extends StatelessWidget {
     required Widget Function(Widget child) unfolds,
     required Widget? date,
     required DayRest? leads,
-    required int aside,
     required bool ownRow,
   }) {
     final crumb = this.crumb;
@@ -1301,7 +1283,6 @@ class PageToolbar extends StatelessWidget {
                     unloadedPictures > 0,
                     members.length,
                     actions?.length,
-                    aside,
                   ),
                   builder: (context, stage) {
                     whole.value = stage == _TrailingStage.whole.index;
@@ -1313,7 +1294,6 @@ class PageToolbar extends StatelessWidget {
                         split: RowFold.split(context),
                         folded: folded,
                         stage: _TrailingStage.values[stage],
-                        aside: aside,
                       ),
                     );
                   },
@@ -1390,7 +1370,6 @@ class PageToolbar extends StatelessWidget {
     required CapsuleSplit? split,
     required bool folded,
     required _TrailingStage stage,
-    int aside = 0,
   }) {
     final updates = this.updates;
     final actions = this.actions;
@@ -1422,12 +1401,9 @@ class PageToolbar extends StatelessWidget {
         updates != null &&
         onMore != null &&
         stage.index >= _TrailingStage.updateInMore.index;
-    // The day keeping its arrows beside the open tab has already sent the
-    // calendar, and Kapy AI where it stood beside the calculations switch,
-    // into More. That is not a later stage: the tabs have not folded.
     final assistantInMore = onMore == null || assistant == null
         ? null
-        : stage.index >= _TrailingStage.assistantInMore.index || aside >= 2
+        : stage.index >= _TrailingStage.assistantInMore.index
         ? this.assistantInMore
         : null;
     final toolsInMore =
@@ -1439,7 +1415,7 @@ class PageToolbar extends StatelessWidget {
       _TrailingStage.actionsLeast => ActionsRoom.least,
       _ => ActionsRoom.whole,
     };
-    final calendarInMore = (toolsInMore || aside >= 1) && calendar != null
+    final calendarInMore = toolsInMore && calendar != null
         ? this.calendarInMore
         : null;
     final buttons = [
@@ -1711,16 +1687,6 @@ enum _PathForm {
   /// title: up to three, or the first and the last two with those between
   /// folded.
   line,
-}
-
-/// The day leading a row, and how many of the right end's compact buttons,
-/// from the calendar, have stepped into More so it can keep its arrows:
-/// the calendar, then Kapy AI. Never the calculations switch.
-class _DayLead {
-  const _DayLead(this.rest, {this.aside = 0});
-
-  final DayRest rest;
-  final int aside;
 }
 
 /// The page's path, on one line that never wraps: in the bar the root's icon

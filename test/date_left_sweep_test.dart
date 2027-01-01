@@ -144,19 +144,17 @@ void main() {
   }
 
   // A note with sums puts the calculator in the row, and six tabs take the
-  // rest (the crowded row a Linux shot of one tab does not show). At 400
-  // the day is inside the actions capsule on Mac and Windows, as on main:
-  // arrows beside that date did not fit, so they stay out. At 480 the
-  // arrows lead on every computer. On Windows there the calculator, the
-  // calendar and Kapy AI are in More, which is what lets the arrows lead.
-  for (final platform in [
-    TargetPlatform.macOS,
-    TargetPlatform.windows,
-    TargetPlatform.linux,
+  // rest. The arrows stay on every step from 1200 down to where a window
+  // on that computer still has them: 400 on Linux, 410 on a Mac, 460 on
+  // Windows.
+  for (final (platform, floor) in [
+    (TargetPlatform.linux, 400),
+    (TargetPlatform.macOS, 410),
+    (TargetPlatform.windows, 460),
   ]) {
     testWidgets(
       'on ${platform.name}, a sums note with six tabs keeps the day arrows '
-      'where they fit at 400 and 480',
+      'from 1200 down to $floor',
       (tester) async {
         AppPlatform.debugTargetPlatformOverride = platform;
         addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -212,65 +210,12 @@ void main() {
           'Solar Payment Split',
         );
 
-        final arrowsAt = switch (platform) {
-          TargetPlatform.linux => const {400, 480},
-          _ => const {480},
-        };
-        for (final width in [400, 480]) {
+        final back = find.byKey(const ValueKey('day-strip-back'));
+        for (var width = 1200; width >= floor; width -= 10) {
           tester.view.physicalSize = Size(width.toDouble(), 900);
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull, reason: '$width overflowed');
-          final at = '$width wide';
-          final actions = find.byKey(const ValueKey('page-actions'));
-          final back = find.byKey(const ValueKey('day-strip-back'));
-          final date = find.byKey(const ValueKey('day-strip-date'));
-          final calc = find.byKey(const ValueKey('note-calculations'));
-          final inCapsule = find.descendant(of: actions, matching: date);
-          if (arrowsAt.contains(width)) {
-            expect(back, findsOneWidget, reason: 'no arrows $at');
-            expect(
-              find.descendant(of: actions, matching: back),
-              findsNothing,
-              reason: 'the arrows are inside the actions capsule $at',
-            );
-            expect(
-              inCapsule,
-              findsNothing,
-              reason: 'the day is not leading $at',
-            );
-            final day = tester.getRect(date);
-            final capsule = tester.getRect(actions);
-            expect(
-              day.right,
-              lessThan(capsule.left),
-              reason: 'the day is past the actions $at',
-            );
-            expect(
-              (day.center.dy - capsule.center.dy).abs(),
-              lessThanOrEqualTo(8),
-              reason: 'the day is not on the actions\' row $at',
-            );
-          } else {
-            expect(
-              back,
-              findsNothing,
-              reason: 'arrows beside the capsule date $at',
-            );
-            expect(
-              inCapsule,
-              findsOneWidget,
-              reason: 'the day left the capsule $at',
-            );
-          }
-          // On Windows at 480 the calculator is in More with the calendar
-          // and Kapy AI. Everywhere else in this pair it stays in the row.
-          final calculatorInRow =
-              platform != TargetPlatform.windows || width != 480;
-          expect(
-            calc,
-            calculatorInRow ? findsOneWidget : findsNothing,
-            reason: 'the sums note\'s calculator $at',
-          );
+          expect(back, findsOneWidget, reason: 'no arrows at $width');
         }
       },
     );

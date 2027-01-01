@@ -470,6 +470,9 @@ void main() {
         find.byKey(const ValueKey('day-strip-back')).evaluate().isEmpty;
     expect(inside(), isFalse);
     expect(find.descendant(of: actions, matching: date), findsNothing);
+    final second = find.byKey(const ValueKey('page-tabs-row'));
+    bool onSecond() => second.evaluate().isNotEmpty;
+    expect(onSecond(), isFalse, reason: 'the tabs share the row before');
     int stage() =>
         tester.renderObject<RenderFirstFit>(find.byType(FirstFit)).stage;
     await tester.pumpWidget(page(pane: true));
@@ -479,68 +482,102 @@ void main() {
     );
     // Each capsule's own glass that is drawn: not the date's place-holder,
     // at 0, nor a capsule only starting to come out of another.
-    List<Rect> glasses() =>
-        [
-            for (final capsule in find.byType(ChromeCapsule).evaluate())
-              if (!capsule.debugGetDiagnosticChain().any(
-                (element) =>
-                    element.widget is Opacity &&
-                    (element.widget as Opacity).opacity == 0,
-              ))
-                tester.getRect(
-                  find
-                      .descendant(
-                        of: find.byWidget(capsule.widget),
-                        matching: find.byType(FloatingGlass),
-                      )
-                      .first,
-                ),
-          ].where((glass) => glass.width >= 1).toList()
-          ..sort((a, b) => a.left.compareTo(b.left));
+    List<Rect> glasses() => [
+      for (final capsule in find.byType(ChromeCapsule).evaluate())
+        if (!capsule.debugGetDiagnosticChain().any(
+          (element) =>
+              element.widget is Opacity &&
+              (element.widget as Opacity).opacity == 0,
+        ))
+          tester.getRect(
+            find
+                .descendant(
+                  of: find.byWidget(capsule.widget),
+                  matching: find.byType(FloatingGlass),
+                )
+                .first,
+          ),
+    ].where((glass) => glass.width >= 1).toList();
 
+    // Glass on another line, the tabs' own row under the day, is not under
+    // the one beside it.
     void apart(String when) {
-      final row = glasses();
-      for (var i = 1; i < row.length; i++) {
-        expect(
-          row[i].left - row[i - 1].right,
-          greaterThan(7.9),
-          reason: '$when: no glass draws in under the next: $row',
-        );
+      final drawn = glasses()
+        ..sort((a, b) => a.center.dy.compareTo(b.center.dy));
+      final lines = <List<Rect>>[];
+      for (final glass in drawn) {
+        if (lines.isEmpty ||
+            (glass.center.dy - lines.last.first.center.dy).abs() > 8) {
+          lines.add([glass]);
+        } else {
+          lines.last.add(glass);
+        }
+      }
+      for (final line in lines) {
+        line.sort((a, b) => a.left.compareTo(b.left));
+        for (var i = 1; i < line.length; i++) {
+          expect(
+            line[i].left - line[i - 1].right,
+            greaterThan(7.9),
+            reason: '$when: no glass draws in under the next: $line',
+          );
+        }
       }
     }
 
-    final seen = [(stage(), inside(), title.evaluate().isNotEmpty)];
+    final seen = [(stage(), inside(), onSecond(), title.evaluate().isNotEmpty)];
 
     for (var frame = 0; frame < 40; frame++) {
       await tester.pump(const Duration(microseconds: 16667));
-      seen.add((stage(), inside(), title.evaluate().isNotEmpty));
+      seen.add((stage(), inside(), onSecond(), title.evaluate().isNotEmpty));
       apart('opening, frame $frame');
     }
-    int flips(Object? Function((int, bool, bool)) of) => [
+    int flips(Object? Function((int, bool, bool, bool)) of) => [
       for (var i = 1; i < seen.length; i++)
         if (of(seen[i]) != of(seen[i - 1])) i,
     ].length;
     for (var i = 1; i < seen.length; i++) {
       expect(seen[i].$1, greaterThanOrEqualTo(seen[i - 1].$1), reason: '$seen');
     }
-    // The arrows stay. The row gives way once, the tab's title leaving,
-    // and does not step the date back.
+    // The arrows stay, and the title stays. The tabs take the row under
+    // the day once, at the first frame, and stay there until the pane closes.
     expect(seen.every((s) => !s.$2), isTrue, reason: 'the arrows stay: $seen');
     expect(flips((s) => s.$2), 0, reason: 'the arrows stay: $seen');
+    expect(seen.every((s) => s.$4), isTrue, reason: 'the title stays: $seen');
+    expect(flips((s) => s.$4), 0, reason: 'the title stays: $seen');
     expect(find.descendant(of: actions, matching: date), findsNothing);
     expect(find.byKey(const ValueKey('day-strip-back')), findsOneWidget);
+    final toSecond = [
+      for (var i = 0; i < seen.length; i++)
+        if (seen[i].$3) i,
+    ];
+    expect(toSecond, isNotEmpty, reason: 'the tabs take the second row: $seen');
     expect(
-      flips((s) => s.$3),
-      1,
-      reason: 'the tools give way in one step: $seen',
+      toSecond.first,
+      lessThanOrEqualTo(1),
+      reason: 'the tabs go at the first frame: $seen',
+    );
+    expect(
+      toSecond.length,
+      seen.length - toSecond.first,
+      reason: 'the tabs stay until the pane closes: $seen',
     );
 
     await tester.pumpAndSettle();
+    expect(onSecond(), isTrue, reason: 'the tabs are still under the day');
     await tester.pumpWidget(page(pane: false));
     for (var frame = 0; frame < 40; frame++) {
       await tester.pump(const Duration(microseconds: 16667));
       apart('closing, frame $frame');
     }
+    await tester.pumpAndSettle();
+    expect(
+      onSecond(),
+      isFalse,
+      reason: 'the tabs come back once the pane closes',
+    );
+    expect(title.evaluate().isNotEmpty, isTrue, reason: 'the title stays');
+    expect(find.byKey(const ValueKey('day-strip-back')), findsOneWidget);
   });
 
   testWidgets('a capsule held while something grows open in it lets go once '
