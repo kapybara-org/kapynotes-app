@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import 'clear_of_window_buttons.dart';
+import 'kapy_ai/kapy_call_inset.dart';
 import 'regular_width.dart';
 
 /// The card's width at [WindowLayout.regular].
@@ -185,7 +186,15 @@ class _TouchSheetRoute<T> extends ModalBottomSheetRoute<T> {
   ) => Builder(
     builder: (context) {
       if (windowLayout(context) != WindowLayout.regular) {
-        return super.buildPage(context, animation, secondaryAnimation);
+        final call = KapyCallInset.of(context);
+        return Padding(
+          padding: EdgeInsets.only(
+            top: useSafeArea || call == null
+                ? 0
+                : call.extra * (1 + call.system / KapyCallInset.space),
+          ),
+          child: super.buildPage(context, animation, secondaryAnimation),
+        );
       }
       final card = FadeTransition(
         opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),

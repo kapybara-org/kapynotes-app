@@ -306,7 +306,14 @@ void main() {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (talk != null)
-                      KapyCallStrip(talk: talk, onShow: () {}, onEnd: () {}),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: KapyCallStrip(
+                          talk: talk,
+                          onShow: () {},
+                          onEnd: () {},
+                        ),
+                      ),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 20),
                       child: Align(
@@ -337,6 +344,17 @@ void main() {
             final chip = tester.getRect(key(name));
             expect(chip.left, greaterThanOrEqualTo(edge), reason: name);
             expect(chip.right, lessThanOrEqualTo(width - edge), reason: name);
+            if (name.startsWith('kapy-call-')) {
+              expect(chip.shortestSide, greaterThanOrEqualTo(44));
+              expect(key(name).hitTestable(), findsOneWidget, reason: name);
+              expect(
+                chip.bottom,
+                lessThanOrEqualTo(
+                  tester.getTopLeft(key('note-meeting-stop')).dy,
+                ),
+              );
+              continue;
+            }
             final words = find.descendant(
               of: key(name),
               matching: find.byType(Text),
