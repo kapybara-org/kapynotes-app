@@ -10,7 +10,6 @@ import 'package:url_launcher/url_launcher.dart';
 import '../ai/kapy_ai.dart';
 import '../ai/talk/talk_protocol.dart';
 import '../audio/voice_player.dart';
-import '../core/talk_in_build.dart';
 import '../ai/kapy_memory.dart';
 import '../ai/note_actions.dart' show kapyAiResearch;
 import '../audio/live_text.dart';

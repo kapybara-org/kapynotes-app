@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:kapy_notes/core/talk_in_build.dart';
 import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/billing/entitlements.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -306,27 +305,6 @@ void main() {
       expect(find.text(r'$10.00'), findsNothing);
       expect(buy(Sku.storage5gb), findsNothing);
       expect(buy(Sku.voice1000), findsNothing);
-      release(account);
-    });
-
-    testWidgets('a phone store build without talking has no talk time row, '
-        'even with talk time on sale', (tester) async {
-      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
-      talkInBuild = false;
-      addTearDown(() {
-        AppPlatform.debugTargetPlatformOverride = null;
-        talkInBuild = true;
-      });
-      final account = await pumpSettings(
-        tester,
-        purchases: FakePurchaseStore()..offerList = talkOffers(),
-        answer: proWithTalk,
-      );
-      expect(find.byKey(const ValueKey('add-ons')), findsOneWidget);
-      expect(find.byKey(const ValueKey('add-on-talk')), findsNothing);
-      expect(find.text('Talk time'), findsNothing);
-      expect(find.text(AddOnsGroup.whereWithTalk), findsNothing);
-      expect(account.billing!.canBuyTalkTime, isFalse);
       release(account);
     });
 

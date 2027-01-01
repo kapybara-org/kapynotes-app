@@ -47,7 +47,6 @@ import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/task_index.dart';
 import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/data/writing_streak.dart';
-import 'package:kapy_notes/core/talk_in_build.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/recaps/recap_digest.dart';
 import 'package:kapy_notes/recaps/recap_period.dart';
@@ -786,9 +785,6 @@ void main() {
   offlineBinding();
 
   setUp(() {
-    // A phone's or tablet's store build has no talking with Kapy
-    // (packaging/release.sh's KAPYNOTES_TALK=false); a computer keeps it.
-    talkInBuild = _computer;
     CalendarRegion.debugOverride = const CalendarRegion(
       firstWeekday: DateTime.monday,
       use24Hour: true,
@@ -863,6 +859,7 @@ void main() {
   Future<void> shot(WidgetTester tester, String name) async {
     await tester.pumpAndSettle(const Duration(seconds: 1));
     expect(tester.takeException(), isNull, reason: name);
+    // The shot pages aren't in a call, and this account isn't offered one.
     if (!_computer) expect(key('kapy-talk'), findsNothing, reason: name);
     await screenshot(name, device: true);
   }

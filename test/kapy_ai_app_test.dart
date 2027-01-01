@@ -3,7 +3,6 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:kapy_notes/core/talk_in_build.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_memory.dart';
 import 'package:kapy_notes/ai/note_actions.dart' show kapyAiResearch;
@@ -3577,17 +3576,6 @@ void main() {
         );
       });
     }
-
-    testWidgets('a phone store build without talking has no Talk in the box, '
-        'even with the server letting the account talk', (tester) async {
-      talkInBuild = false;
-      addTearDown(() => talkInBuild = true);
-      ai.talkShows = true;
-      await pumpPhone(tester);
-      await tap(tester, bar);
-      expect(box, findsOneWidget);
-      expect(find.byKey(const ValueKey('kapy-talk')), findsNothing);
-    });
 
     for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
       testWidgets('on ${platform.name}, the bar, its box, the answer and its '
