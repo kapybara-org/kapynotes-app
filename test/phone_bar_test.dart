@@ -9,6 +9,7 @@ import 'package:kapy_notes/core/toast.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/context_menu.dart' show KapyMenuAction;
 import 'package:kapy_notes/ui/floating_glass.dart';
+import 'package:kapy_notes/ui/phone_bar_edge.dart';
 import 'package:kapy_notes/ui/spaces_rail.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -810,7 +811,16 @@ void main() {
           tester.getRect(ask),
           const Rect.fromLTWH(16, 852 - 22 - 62 - 10 - 48, 361, 48),
         );
-        await scroll(tester, -300);
+        await tester.drag(list, const Offset(0, -300));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 60));
+        final edge = find.byType(PhoneBarEdge);
+        expect(
+          tester.getTopLeft(edge).dy,
+          closeTo(tester.getTopLeft(ask).dy, 0.01),
+        );
+        expect(tester.getSize(edge).height, inExclusiveRange(74, 142));
+        await tester.pumpAndSettle();
         expect(
           tester.getRect(ask),
           const Rect.fromLTWH(

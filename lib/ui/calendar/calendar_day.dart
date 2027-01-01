@@ -14,6 +14,7 @@ import '../../sync/device_name.dart' show thisPhoneWord;
 import '../calendars_pane.dart' show calendarConnectWords, googleBoxesHint;
 import '../compact_icon_button.dart';
 import '../notes_list.dart' show NoteGlance, listCardEdge;
+import '../phone_bar_edge.dart';
 import 'calendar_memory.dart';
 import 'calendar_page.dart'
     show CalendarDrag, CalendarDraggable, NoteDrag, TaskDrag;
@@ -248,7 +249,11 @@ class CalendarDay extends StatelessWidget {
         children: [
           head,
           Expanded(child: CalendarEmptyDay(style: style)),
-          if (after != null) ...[after, SizedBox(height: bottom)],
+          if (after != null) ...[
+            after,
+            SizedBox(height: bottom),
+          ] else if (style.forPhone)
+            SizedBox(height: PhoneBarRoom.of(context)),
         ],
       );
     }

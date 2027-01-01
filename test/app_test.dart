@@ -124,6 +124,7 @@ import 'package:kapy_notes/ui/tag_colours.dart' show TagDots;
 import 'package:kapy_notes/ui/tag_ui.dart';
 import 'package:kapy_notes/ui/page_pane.dart';
 import 'package:kapy_notes/ui/page_toolbar.dart';
+import 'package:kapy_notes/ui/phone_bar_edge.dart';
 import 'package:kapy_notes/ui/phone_home_header.dart';
 import 'package:kapy_notes/ui/phone_tab_row.dart';
 import 'package:kapy_notes/ui/window_drag_area.dart';
@@ -11433,6 +11434,153 @@ void main() {
     });
   });
 
+  /// Opens the keyboard on a note of thirty lines, with the caret at its end
+  /// and the note scrolled to the row being typed.
+  Future<void> typeAtTheEnd(WidgetTester tester, double keyboard) async {
+    await tester.tapAt(
+      tester.getRect(noteField).topLeft + const Offset(40, 12),
+    );
+    await tester.pump();
+    final text = [
+      for (var line = 1; line <= 30; line++) 'line $line',
+    ].join('\n');
+    tester.testTextInput.updateEditingValue(
+      TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      ),
+    );
+    await tester.pumpAndSettle();
+    tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+    await tester.pumpAndSettle();
+  }
+
+  for (final (platform, size) in const [
+    (TargetPlatform.iOS, Size(320, 568)),
+    (TargetPlatform.iOS, Size(375, 667)),
+    (TargetPlatform.iOS, Size(430, 932)),
+    (TargetPlatform.android, Size(412, 915)),
+  ]) {
+    for (final scale in [1.0, 3.1]) {
+      void usePhone() {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        AppPlatform.debugAppleVersionOverride = 26;
+        addTearDown(() {
+          AppPlatform.debugTargetPlatformOverride = null;
+          AppPlatform.debugAppleVersionOverride = null;
+        });
+      }
+
+      testWidgets('The last line clears the floating format bar at $size, '
+          '$scale×', (tester) async {
+        usePhone();
+        await pumpApp(
+          tester,
+          size: size,
+          textScaler: TextScaler.linear(scale),
+          sidebarVisible: false,
+        );
+        final keyboard = size.height < 700 ? 216.0 : 320.0;
+        await typeAtTheEnd(tester, keyboard);
+        final driver = NoteDriver(tester);
+        final caret = driver
+            .caretRect(driver.value.selection.extent)
+            .shift(driver.toGlobal(Offset.zero));
+        final bar = tester.getRect(
+          find.byKey(const ValueKey('phone-format-bar')),
+        );
+        expect(
+          bar,
+          Rect.fromLTWH(10, size.height - keyboard - 50, size.width - 20, 44),
+        );
+        expect(caret.bottom, lessThanOrEqualTo(bar.top));
+        expect(
+          caret.top,
+          greaterThanOrEqualTo(tester.getTopLeft(noteField).dy),
+        );
+      });
+
+      testWidgets('Notes paint to the edge behind both bar heights and the '
+          'last row clears the full bar at $size, $scale×', (tester) async {
+        usePhone();
+        final now = DateTime.now();
+        store.data['notes.v1'] = [
+          for (var i = 0; i < 40; i++)
+            {
+              'id': 'edge-$i',
+              'body': 'Weekend walk $i',
+              'createdAt': now
+                  .subtract(Duration(minutes: i))
+                  .millisecondsSinceEpoch,
+              'updatedAt': now
+                  .subtract(Duration(minutes: i))
+                  .millisecondsSinceEpoch,
+            },
+        ];
+        await pumpApp(tester, size: size, textScaler: TextScaler.linear(scale));
+        await showNotesList(tester);
+        final edge = find.byType(PhoneBarEdge);
+        final ask = find.byKey(const ValueKey('kapy-ask-bar'));
+        final list = Scrollable.of(
+          tester.element(find.byType(NoteRow).first),
+        ).position;
+        final title = find.text('Weekend walk 16', findRichText: true);
+        final last = find.byKey(const ValueKey('edge-39'));
+        Future<void> checkInk() async {
+          expect(tester.getTopLeft(edge).dy, tester.getTopLeft(ask).dy);
+          final y = size.height - 10;
+          list.jumpTo(list.pixels + tester.getCenter(title.first).dy - y);
+          await tester.pumpAndSettle();
+          expect(tester.getCenter(title.first).dy, closeTo(y, 1));
+          final ink = await tester.runAsync(() async {
+            final layer =
+                tester.binding.renderViews.first.debugLayer! as OffsetLayer;
+            final image = await layer.toImage(
+              Rect.fromLTWH(44, y - 6, 180, 12),
+            );
+            final pixels = (await image.toByteData())!;
+            image.dispose();
+            var darkest = 255;
+            var lightest = 0;
+            for (var i = 0; i < pixels.lengthInBytes; i += 4) {
+              final red = pixels.getUint8(i);
+              if (red < darkest) darkest = red;
+              if (red > lightest) lightest = red;
+            }
+            return lightest - darkest;
+          });
+          expect(ink, greaterThan(20));
+        }
+
+        await tester.dragFrom(size.center(Offset.zero), const Offset(0, -200));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          title,
+          180,
+          scrollable: find
+              .ancestor(
+                of: find.byType(NoteRow).first,
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        await tester.pumpAndSettle();
+        expect(tester.getSize(edge).height, 74);
+        await checkInk();
+        await tester.tap(find.byKey(const ValueKey('phone-bar-shrunk')));
+        await tester.pumpAndSettle();
+        expect(tester.getSize(edge).height, 142);
+        await checkInk();
+        list.jumpTo(list.maxScrollExtent);
+        await tester.pumpAndSettle();
+        expect(
+          tester.getBottomLeft(last).dy,
+          lessThanOrEqualTo(tester.getTopLeft(ask).dy - 16),
+        );
+      });
+    }
+  }
+
   group('Tasks keys', () {
     Future<void> pumpWithPair(WidgetTester tester) async {
       await notes.load();
@@ -11616,15 +11764,12 @@ void main() {
       );
     });
 
-    // KAP-904: rows that ran on under the bar showed through its glass,
-    // between its labels and round the open tab.
     for (final (platform, ios) in const [
       (TargetPlatform.iOS, 26),
       (TargetPlatform.android, null),
     ]) {
-      testWidgets("on ${platform.name} Tasks' list stops at the bar's top "
-          "and fades out there, as Notes' does, so no row runs under the "
-          'bar', (tester) async {
+      testWidgets("on ${platform.name} Notes and Tasks run behind the bar "
+          "to the bottom edge", (tester) async {
         AppPlatform.debugTargetPlatformOverride = platform;
         AppPlatform.debugAppleVersionOverride = ios;
         addTearDown(() {
@@ -11638,6 +11783,12 @@ void main() {
         final barTop = tester
             .getTopLeft(find.byKey(const ValueKey('kapy-ask-bar')))
             .dy;
+        final words = find.byKey(const ValueKey('kapy-ask-bar-words'));
+        final palette = tester.element(words).palette;
+        expect(
+          tester.widget<Text>(words).style!.color,
+          ios == 26 ? palette.textPrimary : palette.textTertiary,
+        );
         Finder listIn(Type page) => find
             .descendant(
               of: find.byType(page),
@@ -11646,14 +11797,12 @@ void main() {
             .hitTestable()
             .first;
         double footOf(Finder list) => tester.getBottomLeft(list).dy;
-        bool fades(Finder list) => find
-            .ancestor(of: list, matching: find.byType(FadingFoot))
-            .evaluate()
-            .isNotEmpty;
+        final edge = find.byType(PhoneBarEdge);
+        expect(tester.getTopLeft(edge).dy, barTop);
+        expect(tester.getBottomLeft(edge).dy, 852);
 
         final notes = listIn(Sidebar);
-        expect(footOf(notes), barTop);
-        expect(fades(notes), isTrue);
+        expect(footOf(notes), 852);
 
         await tester.tap(find.byKey(const ValueKey('bar-tasks')));
         await tester.pumpAndSettle();
@@ -11662,8 +11811,8 @@ void main() {
           tester.widget<Scrollable>(tasks).axisDirection,
           AxisDirection.down,
         );
-        expect(footOf(tasks), barTop);
-        expect(fades(tasks), isTrue);
+        expect(footOf(tasks), 852);
+        expect(tester.getTopLeft(edge).dy, barTop);
       });
     }
 
@@ -15611,7 +15760,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(bar, findsOneWidget);
-      expect(tester.getRect(bar).bottom, closeTo(720 - 300, 0.01));
+      expect(tester.getRect(bar).bottom, closeTo(720 - 300 - 6, 0.01));
       // Settings is at the end of the list's bar, not under the thumb that
       // is writing.
       expect(find.byKey(const ValueKey('note-settings')), findsNothing);
@@ -15755,7 +15904,7 @@ void main() {
     });
 
     testWidgets(
-      'holds the note above the home indicator and the bar on the keyboard',
+      'holds the note above the home indicator and the bar above the keyboard',
       (tester) async {
         AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
         addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -15793,7 +15942,7 @@ void main() {
           find.byKey(const ValueKey('phone-format-bar')),
         );
         expect(bar.height, 44);
-        expect(bar.bottom, closeTo(844 - 300, 0.01));
+        expect(bar.bottom, closeTo(844 - 300 - 6, 0.01));
       },
     );
 
@@ -21680,27 +21829,6 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(StatusBar.channel, null);
     });
-
-    /// Opens the keyboard on a note of thirty lines, with the caret at its end
-    /// and the note scrolled to the row being typed.
-    Future<void> typeAtTheEnd(WidgetTester tester, double keyboard) async {
-      await tester.tapAt(
-        tester.getRect(noteField).topLeft + const Offset(40, 12),
-      );
-      await tester.pump();
-      final text = [
-        for (var line = 1; line <= 30; line++) 'line $line',
-      ].join('\n');
-      tester.testTextInput.updateEditingValue(
-        TextEditingValue(
-          text: text,
-          selection: TextSelection.collapsed(offset: text.length),
-        ),
-      );
-      await tester.pumpAndSettle();
-      tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
-      await tester.pumpAndSettle();
-    }
 
     /// An Android phone on its side, typing at the end of a long note, which
     /// has just asked for the status bar to go.

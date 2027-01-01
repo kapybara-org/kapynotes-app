@@ -61,6 +61,7 @@ import '../focus_ring.dart';
 import '../notebook_paper.dart';
 import '../page_toolbar.dart' show NotePathLine, PagePlace, RowInset, TopEdge;
 import '../page_turn.dart' show HiddenWhileTurning, PageTurn;
+import '../phone_bar_edge.dart';
 import '../celebrate.dart';
 import '../kapy_cursor_peek.dart';
 import '../kapy_ai/kapy_ask_bar.dart' show KapyBarRoom;
@@ -1196,6 +1197,7 @@ class NoteEditorState extends State<NoteEditor>
 
   /// How far the field's lines go on under the row and the bar.
   EdgeInsets _bleed = EdgeInsets.zero;
+  double? _handleClearance;
 
   /// Whether Focus mode had put the row away, and where the words started,
   /// when the note was last built.
@@ -11143,10 +11145,18 @@ class NoteEditorState extends State<NoteEditor>
     // or, while a recording runs, sits under its bar, which stands above it.
     final barRoom = widget.phone ? 0.0 : KapyBarRoom.of(context);
     final recordingShown = !widget.readOnly && _liveSession != null;
+    final formatShown = !recordingShown && _formatBarShown;
+    final statusShown = widget.readOnly || widget.typing.isNotEmpty;
+    final gap = widget.cramped ? 2.0 : 6.0;
+    final formatRoom = PhoneFormatBar.height + gap;
     final askRoom = recordingShown
         ? widget.askRoom
         : math.max(widget.askRoom, barRoom);
-    if (askRoom > 0 && !widget.cramped) {
+    if (formatShown && !statusShown) {
+      basePadding = basePadding.copyWith(
+        bottom: basePadding.bottom + formatRoom,
+      );
+    } else if (!formatShown && askRoom > 0 && !widget.cramped) {
       basePadding = basePadding.copyWith(bottom: basePadding.bottom + askRoom);
     }
     if (widget.underWords != null) {
@@ -11228,13 +11238,17 @@ class NoteEditorState extends State<NoteEditor>
     // page fades them out, instead of stopping short of them.
     _bleed = EdgeInsets.only(
       top: underTheRow || focusTop ? basePadding.top : 0,
-      bottom: barRoom > 0 && !recordingShown && !widget.cramped
+      bottom:
+          (formatShown && !statusShown) ||
+              (barRoom > 0 && !recordingShown && !widget.cramped)
           ? basePadding.bottom
           : 0,
     );
+    _handleClearance = formatShown && !statusShown
+        ? basePadding.bottom - formatRoom
+        : null;
     final writingSize = textStyle.fontSize ?? kDefaultFontSize;
     final mobileTableCell = AppPlatform.isMobile ? _activeTableCell() : null;
-    final statusShown = widget.readOnly || widget.typing.isNotEmpty;
 
     // A drop lands on the page as a whole, not on the text field: dragging a
     // picture over a note and having to aim at the caret would be worse than
@@ -11935,18 +11949,9 @@ class NoteEditorState extends State<NoteEditor>
                 readOnlyIcon: widget.readOnlyIcon,
                 onReadOnlyPressed: widget.onReadOnlyPressed,
               ),
-            if (_formatBarShown)
-              HiddenWhileTurning(
-                fade: PageTurn.fade,
-                child: PhoneFormatBar(
-                  actions: _formatBarActions(mobileTableCell),
-                  tapGroup: mobileTableCell == null
-                      ? EditableText
-                      : _cellEditor,
-                  onDismissKeyboard: _dismissKeyboard,
-                ),
-              )
-            else if (!statusShown)
+            if (formatShown && statusShown)
+              SizedBox(height: formatRoom)
+            else if (!formatShown && !statusShown)
               SizedBox(height: MediaQuery.paddingOf(context).bottom),
           ],
         ],
@@ -11963,7 +11968,38 @@ class NoteEditorState extends State<NoteEditor>
         skipTraversal: true,
         includeSemantics: false,
         onKeyEvent: _findKey,
-        child: page,
+        child: !AppPlatform.isMobile
+            ? page
+            : Stack(
+                fit: StackFit.expand,
+                children: [
+                  page,
+                  if (formatShown)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      height: formatRoom,
+                      child: HiddenWhileTurning(
+                        fade: PageTurn.fade,
+                        child: Stack(
+                          children: [
+                            Positioned.fill(
+                              child: PhoneBarEdge(ground: _ground(palette)),
+                            ),
+                            PhoneFormatBar(
+                              actions: _formatBarActions(mobileTableCell),
+                              tapGroup: mobileTableCell == null
+                                  ? EditableText
+                                  : _cellEditor,
+                              onDismissKeyboard: _dismissKeyboard,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
       ),
     );
   }
@@ -12243,6 +12279,7 @@ class NoteEditorState extends State<NoteEditor>
                 focusNode: _focusNode,
                 scrollController: _scrollController,
                 bleed: _bleed,
+                handleClearance: _handleClearance,
                 autofocus: !widget.readOnly && widget.autofocus,
                 revealOnOpen:
                     AppPlatform.isMobile && widget.ensureKeyboardVisible,
