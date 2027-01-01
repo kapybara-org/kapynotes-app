@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -22,6 +23,7 @@ import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/mcp/mcp_library.dart';
 import 'package:kapy_notes/sync/key_store.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:window_manager/window_manager.dart';
 
 import '../test/ai/ai_fakes.dart';
 import '../test/ai/talk/talk_fakes.dart';
@@ -100,9 +102,11 @@ void main() {
         greaterThanOrEqualTo(tone.length ~/ 48 - 40),
       );
     }
-  });
+  }, skip: !Platform.isWindows);
 
   testWidgets('call on Windows against a local voice server', (tester) async {
+    await windowManager.ensureInitialized();
+    await windowManager.setBounds(const Rect.fromLTWH(40, 40, 1100, 640));
     kapyAiAvailable = true;
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final peers = <_Peer>[];
@@ -120,6 +124,7 @@ void main() {
     store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
     final notes = NotesStore(store);
     await notes.load();
+    notes.create(body: 'Test plan');
     final prefs = LayoutPrefs(store)
       ..load()
       ..markTalkIntroShown();
@@ -158,8 +163,15 @@ void main() {
       await _wait(400);
     }
 
-    await _wait(1800);
-    await tap('page-kapy-ai');
+    await _until(() => ai.talkOffered, 'voice availability');
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyJ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await _until(
+      () => find.byKey(const ValueKey('kapy-ai-panel')).evaluate().isNotEmpty,
+      'Kapy AI panel',
+    );
     await tap('kapy-talk');
     await _until(() => peers.isNotEmpty && peers.first.got('start'), 'start');
     final first = peers.first;

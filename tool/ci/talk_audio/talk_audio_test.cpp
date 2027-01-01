@@ -1,5 +1,6 @@
 #include "talk_pcm.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 
@@ -84,15 +85,44 @@ int main(int argc, char**) {
     } else {
       Check(SUCCEEDED(device.Open()), "open VB-CABLE");
       int frames = 0;
+      constexpr double hz = 600 * 2 * 3.141592653589793;
+      TalkPcm::Bytes probe(960 * 2);
+      for (int i = 0; i < 960; ++i) {
+        const auto value = static_cast<int16_t>(
+            8000 * std::sin(hz * i / TalkPcm::kOutputRate));
+        std::memcpy(probe.data() + 2 * i, &value, sizeof(value));
+      }
+      uint64_t blocks = 0;
+      double peak = 0;
       const auto start = ::GetTickCount64();
       while (::GetTickCount64() - start < 3000) {
+        if (::GetTickCount64() - start >= blocks * 40) {
+          device.pcm.Play(1, probe);
+          ++blocks;
+        }
         device.Pump([&](TalkPcm::Bytes frame) {
           Check(frame.size() == 640, "device frame length");
           ++frames;
+          if (frames < 60) return;
+          double x = 0;
+          double y = 0;
+          for (int i = 0; i < 320; ++i) {
+            int16_t value;
+            std::memcpy(&value, frame.data() + 2 * i, sizeof(value));
+            x += value * std::cos(hz * i / TalkPcm::kInputRate);
+            y += value * std::sin(hz * i / TalkPcm::kInputRate);
+          }
+          peak = std::max(peak, std::hypot(x, y) / 160);
         });
         ::Sleep(5);
       }
       Check(frames >= 30, "live Windows capture");
+      device.Flush();
+      Check(device.pcm.Stop(1) > 2000, "live Windows playback");
+      if (frames >= 60) {
+        std::printf("600 Hz probe: 8000 out, %.1f peak back after warmup\n",
+                    peak);
+      }
       std::printf("%d frames, %s\n", frames, device.CancellingEcho()
                                                 ? "Windows echo cancellation"
                                                 : "guarded half-duplex");
