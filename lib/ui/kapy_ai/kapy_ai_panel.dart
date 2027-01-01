@@ -1584,7 +1584,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       case KapyTalkWayOn.again || KapyTalkWayOn.newTalk:
         widget.onTalk?.call(noteId);
       case KapyTalkWayOn.settings:
-        unawaited(openMicrophoneSettings());
+        unawaited(openMicrophoneSettings(permissionDenied: true));
       case KapyTalkWayOn.pro:
         _ai.closeTalk();
         unawaited(widget.onUpgrade?.call());

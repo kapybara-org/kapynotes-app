@@ -4,11 +4,11 @@ import 'linux_talk_audio.dart';
 import 'talk_audio.dart';
 
 /// Whether this device can talk with Kapy: it has a talk's sound.
-/// Windows does not yet.
 bool get platformTalks =>
     AppPlatform.isAndroid ||
     AppPlatform.isIOS ||
     AppPlatform.isMacOS ||
+    AppPlatform.isWindows ||
     AppPlatform.isLinux;
 
 /// A talk's sound on this device, or null where [platformTalks] is false.
