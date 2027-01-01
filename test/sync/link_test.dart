@@ -707,6 +707,24 @@ void main() {
       expect(urls, hasLength(5));
     });
 
+    test('a refresh retires the visible code before it runs out', () async {
+      links.openLife = const Duration(seconds: 2);
+      final join = AccountLinks(
+        api: links,
+        host: _Host(),
+        kdf: _cheap,
+      ).joining();
+      addTearDown(join.cancel);
+      await join.show();
+      final code = join.value.code!;
+      final next = await _until(join, (view) => view.code != code);
+      expect(next.phase, LinkPhase.working);
+      expect(next.code, isNull);
+      expect(DateTime.now().isBefore(code.expiresAt), isTrue);
+      await _until(join, _at(LinkPhase.showing));
+      expect(join.value.code!.url, isNot(code.url));
+    });
+
     test('a hidden screen stops refreshing', () async {
       links.openLife = const Duration(milliseconds: 150);
       final join = AccountLinks(
