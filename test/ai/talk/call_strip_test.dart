@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/ai/period_scope.dart';
 import 'package:kapy_notes/ai/talk/kapy_talk.dart';
 import 'package:kapy_notes/ai/talk/talk_protocol.dart';
 import 'package:kapy_notes/app.dart';
@@ -45,6 +46,17 @@ import 'talk_fakes.dart';
 /// A call with Kapy that goes on while its own view is off screen: the strip
 /// at the top of the page, or of a phone's app, with the call's time, Mute
 /// and End. Putting Kapy AI away never ends the call.
+
+/// Home assigns [periods] while the page is built. The real setter tells
+/// its listeners; the plain fake does not, which is why the other tests
+/// never meet the build error.
+class _PeriodsThatNotify extends FakeKapyAi {
+  @override
+  set periods(KapyPeriodReader? reader) {
+    super.periods = reader;
+    notifyListeners();
+  }
+}
 
 class _Host implements TalkHost {
   @override
@@ -1177,6 +1189,52 @@ void main() {
       await finish(tester, talk);
     });
   }
+
+  testWidgets(
+    'a periods notice while the page builds leaves the pill to the call',
+    (tester) async {
+      final plain = ai;
+      ai = _PeriodsThatNotify();
+      plain.dispose();
+      final phone = _layouts.last;
+      await pump(tester, phone);
+      expect(tester.takeException(), isNull);
+
+      final first = await call(tester);
+      await tester.tap(_show);
+      await tester.pumpAndSettle();
+      expect(_view, findsOneWidget);
+      expect(_strip, findsNothing);
+      await putAway(tester, phone);
+      expect(_strip, findsOneWidget);
+      expect(
+        tester.widget<KapyCallStrip>(find.byType(KapyCallStrip)).talk,
+        first,
+      );
+      ai.periods = ai.periods;
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.widget<KapyCallStrip>(find.byType(KapyCallStrip)).talk,
+        first,
+      );
+
+      await tester.tap(_end);
+      await tester.pumpAndSettle();
+      expect(_strip, findsNothing);
+
+      final second = await call(tester);
+      expect(_strip, findsOneWidget);
+      expect(
+        tester.widget<KapyCallStrip>(find.byType(KapyCallStrip)).talk,
+        second,
+      );
+      expect(tester.takeException(), isNull);
+      first.removeListener(ai.set);
+      await first.end();
+      await finish(tester, second);
+    },
+  );
 
   testWidgets('no call, no strip, and the page starts where it always has', (
     tester,
