@@ -9,6 +9,7 @@ import 'ai/kapy_chat_book.dart';
 import 'ai/kapy_memory.dart';
 import 'ai/open_router.dart';
 import 'app.dart';
+import 'diagnostics/crash_hooks.dart';
 import 'audio/noise_removal.dart';
 import 'billing/billing.dart';
 import 'billing/billing_api.dart';
@@ -75,6 +76,7 @@ Future<void> main([List<String> args = const []]) async {
   } else {
     WidgetsFlutterBinding.ensureInitialized();
   }
+  installCrashHooks();
   StartupLog.mark('main');
   QuickCapture.startedWith(args);
   registerFontLicenses();

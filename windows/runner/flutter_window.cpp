@@ -8,6 +8,7 @@
 #include <flutter/standard_method_codec.h>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "crash_handler.h"
 #include "startup_log.h"
 #include "synthetic_keys.h"
 #include "system_region.h"
@@ -115,6 +116,8 @@ bool FlutterWindow::OnCreate() {
       RegisterAiMediaChannel(flutter_controller_->engine()->messenger());
   system_region_channel_ =
       RegisterSystemRegionChannel(flutter_controller_->engine()->messenger());
+  crash_channel_ =
+      RegisterCrashChannel(flutter_controller_->engine()->messenger());
   system_share_channel_ = RegisterSystemShareChannel(
       flutter_controller_->engine()->messenger(), GetHandle());
   startup_log_channel_ = startup_log::RegisterChannel(

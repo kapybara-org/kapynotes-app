@@ -5,6 +5,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 import '../core/platform.dart';
 import '../core/theme.dart';
+import '../diagnostics/crash_hooks.dart';
 import '../sync/account.dart';
 import '../sync/contact.dart';
 import 'account/sync_pane.dart';
@@ -28,8 +29,11 @@ Future<void> showContactForm(
   ContactDrafts? drafts,
   ContactWriter? send,
   Future<String> Function()? readVersion,
+  List<String> Function()? bugDetails,
+  Future<void> Function({String? token})? sendBugDetails,
 }) {
   final signedIn = person ?? contactPersonOf(account);
+  final hooks = CrashHooks.instance;
   return showSheetOrDialog<void>(
     context,
     builder: (asSheet) => ContactForm(
@@ -39,6 +43,10 @@ Future<void> showContactForm(
       drafts: drafts ?? const FileContactDrafts(),
       send: send ?? sendContact,
       readVersion: readVersion ?? _packageVersion,
+      bugDetails: bugDetails ?? (hooks == null ? null : () => hooks.bugLines()),
+      sendBugDetails:
+          sendBugDetails ??
+          (hooks == null ? null : ({String? token}) => hooks.sendBug(token: token)),
     ),
   );
 }
@@ -61,6 +69,8 @@ class ContactForm extends StatefulWidget {
     required this.readVersion,
     this.person,
     this.version,
+    this.bugDetails,
+    this.sendBugDetails,
   });
 
   final bool asSheet;
@@ -69,6 +79,11 @@ class ContactForm extends StatefulWidget {
   final ContactDrafts drafts;
   final ContactWriter send;
   final Future<String> Function() readVersion;
+
+  /// Set only when a crash report can be attached. Existing callers that
+  /// do not pass it keep the letter exactly as it was.
+  final List<String> Function()? bugDetails;
+  final Future<void> Function({String? token})? sendBugDetails;
 
   @override
   State<ContactForm> createState() => _ContactFormState();
@@ -86,6 +101,8 @@ class _ContactFormState extends State<ContactForm> {
   ContactPerson? _person;
 
   ContactTopic _topic = ContactTopic.bug;
+  bool _includeDetails = true;
+  bool _showDetails = false;
   String _status = '';
   bool _statusIsFailure = false;
   bool _sending = false;
@@ -257,6 +274,13 @@ class _ContactFormState extends State<ContactForm> {
     final outcome = await widget.send(write);
     if (outcome == ContactOutcome.sent) {
       _sent = true;
+      if (_topic == ContactTopic.bug &&
+          _includeDetails &&
+          widget.sendBugDetails != null) {
+        try {
+          await widget.sendBugDetails!(token: person?.token);
+        } catch (_) {}
+      }
       await widget.drafts.clear(_draftAccount);
       _name.clear();
       _email.clear();
@@ -331,6 +355,7 @@ class _ContactFormState extends State<ContactForm> {
 
   Widget _letter(CalcPalette palette, bool phone) {
     final person = _person;
+    final details = widget.bugDetails?.call();
     final fields = <Widget>[
       _label(palette, "What’s this about?"),
       const SizedBox(height: 6),
@@ -400,6 +425,41 @@ class _ContactFormState extends State<ContactForm> {
           color: palette.textTertiary,
         ),
       ),
+      if (details != null && _topic == ContactTopic.bug) ...[
+        const SizedBox(height: 8),
+        SettingsToggleRow(
+          title: 'Include what went wrong',
+          subtitle: 'The same details a crash report sends. Nothing you wrote.',
+          value: _includeDetails,
+          onChanged: (value) => setState(() {
+            _includeDetails = value;
+            if (!value) _showDetails = false;
+          }),
+        ),
+        if (_includeDetails)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              key: const ValueKey('bug-see'),
+              onPressed: () => setState(() => _showDetails = !_showDetails),
+              child: Text(
+                _showDetails ? 'Hide what’s included' : 'See what’s included',
+              ),
+            ),
+          ),
+        if (_includeDetails && _showDetails)
+          for (var i = 0; i < details.length; i++)
+            Text(
+              details[i],
+              key: ValueKey('bug-line-$i'),
+              style: chromeStyle(
+                size: SettingsMetrics.noteSize,
+                line: SettingsMetrics.noteLine,
+                weight: AppWeight.regular,
+                color: palette.textSecondary,
+              ),
+            ),
+      ],
     ];
     final column = Column(
       mainAxisSize: MainAxisSize.min,

@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <unistd.h>
 
+#include "crash_handler.h"
 #include "my_application.h"
 
 // The helper the packages ship beside the binary, in libexec/: the ffmpeg
@@ -43,6 +44,7 @@ static void register_or_run_alone(GApplication* app) {
 // here without the exit-time handlers.
 int main(int argc, char** argv) {
   prepend_bundled_helpers_to_path();
+  install_crash_handler();
   int status;
   {
     g_autoptr(MyApplication) app = my_application_new();

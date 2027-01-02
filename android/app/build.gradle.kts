@@ -169,6 +169,10 @@ dependencies {
     // The version integration_test already puts in every debug build, so
     // the widget renders run against the same runner the app carries.
     androidTestImplementation("androidx.test:runner:1.2.0")
+
+    // Tombstone parsing has no Android types to mock. The emulator proof
+    // still sends a real native crash.
+    testImplementation("junit:junit:4.13.2")
 }
 
 kotlin {

@@ -38,6 +38,7 @@ class MainActivity : FlutterFragmentActivity() {
      */
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
+        CrashInbox.install(this)
         SplitCompat.installActivity(this)
     }
 
@@ -47,6 +48,7 @@ class MainActivity : FlutterFragmentActivity() {
         AudioDecode.register(flutterEngine.dartExecutor.binaryMessenger)
         SpeechRuntime.register(flutterEngine.dartExecutor.binaryMessenger, this) { this }
         SystemRegion.register(flutterEngine.dartExecutor.binaryMessenger, applicationContext)
+        CrashInbox.register(flutterEngine.dartExecutor.binaryMessenger)
         CameraSupport.register(flutterEngine.dartExecutor.binaryMessenger, this)
         HapticsSupport.register(flutterEngine.dartExecutor.binaryMessenger, this)
         ScreenCapture.register(flutterEngine.dartExecutor.binaryMessenger, this)
@@ -107,6 +109,7 @@ class MainActivity : FlutterFragmentActivity() {
      * the restored fragment attaches, configures the engine and starts Dart.
      */
     override fun onCreate(savedInstanceState: Bundle?) {
+        CrashInbox.probe(intent?.getStringExtra("kapynotes_crash"))
         if (savedInstanceState != null) {
             intent?.action = null
             supportFragmentManager.registerFragmentLifecycleCallbacks(
@@ -188,6 +191,7 @@ class MainActivity : FlutterFragmentActivity() {
         super.onNewIntent(intent)
         pendingLaunch = takeLaunchName(intent) ?: pendingLaunch
         ShareInbox.receive(this, intent)
+        CrashInbox.probe(intent.getStringExtra("kapynotes_crash"))
     }
 
     /**

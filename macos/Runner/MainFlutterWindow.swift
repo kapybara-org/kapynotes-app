@@ -21,6 +21,7 @@ class MainFlutterWindow: NSWindow {
   private var windowMaterialChannel: FlutterMethodChannel?
   private var windowPinChannel: FlutterMethodChannel?
   private var systemRegionChannel: FlutterMethodChannel?
+  private var crashChannel: FlutterMethodChannel?
   private var appleImportChannel: FlutterMethodChannel?
   private var menuBar: MenuBar?
   private var contrastChannel: FlutterMethodChannel?
@@ -182,6 +183,9 @@ class MainFlutterWindow: NSWindow {
       with: flutterViewController.engine.binaryMessenger
     )
     systemRegionChannel = SystemRegion.register(
+      with: flutterViewController.engine.binaryMessenger
+    )
+    crashChannel = CrashInbox.register(
       with: flutterViewController.engine.binaryMessenger
     )
     appleImportChannel = AppleImport.register(

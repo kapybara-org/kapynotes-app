@@ -73,6 +73,7 @@ import 'speech/transcription_queue.dart';
 import 'audio/voice_recording_controller.dart';
 import 'core/quick_capture.dart';
 import 'core/deep_links.dart';
+import 'diagnostics/crash_offer.dart';
 import 'core/system_contrast.dart';
 import 'core/system_transparency.dart';
 import 'core/theme.dart';
@@ -436,6 +437,15 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
       !_recording.isRecording &&
       screenIsCalm(_navigator.currentState);
+
+  /// A crash card waits out the first-run steps, a recording, and a meeting
+  /// or a call. It does not wait on a note that was already open.
+  bool _crashHeld() {
+    if (Onboarding(widget.store).setupDue) return true;
+    if (_recording.isRecording) return true;
+    final face = _meetingControl?.face;
+    return face != null && face is! ControlHidden;
+  }
 
   void _countWritingDays() =>
       _storeRating?.writingDays(widget.notes.writingDays);
@@ -2009,7 +2019,12 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                   kapyAi: _kapyAi,
                   integration: widget.desktopIntegration,
                   held: _launchedWriting,
-                  child: HomePage(
+                  child: CrashOffer(
+                    held: _crashHeld,
+                    recording: _recording,
+                    meeting: _meetingControl,
+                    account: widget.account,
+                    child: HomePage(
                     notes: widget.notes,
                     engines: _engines!,
                     rates: widget.rates,
@@ -2062,6 +2077,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                     titleModel: _titleModel,
                     storeUpdates: _storeUpdates,
                     calendarTimes: widget.calendarTimes,
+                  ),
                   ),
                 ),
               ),

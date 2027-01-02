@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include "app_links/app_links_plugin_c_api.h"
+#include "crash_handler.h"
 #include "flutter_window.h"
 #include "startup_log.h"
 #include "utils.h"
@@ -83,6 +84,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   if (HandOverToRunningInstance()) {
     return EXIT_SUCCESS;
   }
+  install_crash_handler();
 
   // Attach to console when present (e.g., 'flutter run') or create a
   // new console when running with a debugger.

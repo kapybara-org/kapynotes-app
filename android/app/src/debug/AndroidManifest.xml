@@ -14,7 +14,9 @@
          yet: debug builds carry it so PhoneCalendarWriterTest can write to a
          scratch calendar of its own. -->
     <uses-permission android:name="android.permission.WRITE_CALENDAR"/>
-    <application>
+    <!-- A debug build pointed at a machine on this network talks over http.
+         Store builds do not set this. -->
+    <application android:usesCleartextTraffic="true">
         <!-- A talk with Kapy while the app is out of sight. Stops with the
              task, which ends the talk. -->
         <service
