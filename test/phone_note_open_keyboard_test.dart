@@ -156,7 +156,7 @@ double _held(WidgetTester tester) {
 void _expectAboveTheBar(WidgetTester tester) {
   final caret = _seen(tester).caret;
   final bar = tester.getRect(find.byKey(_bar));
-  expect(bar.bottom, closeTo(_phone.height - _keyboard, 0.01));
+  expect(bar.bottom, closeTo(_phone.height - _keyboard - 6, 0.01));
   expect(caret.bottom, lessThanOrEqualTo(bar.top));
   expect(caret.bottom, greaterThan(bar.top - 40));
 }

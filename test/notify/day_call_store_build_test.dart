@@ -215,10 +215,7 @@ void main() {
       final questions = _questions(app.host);
       expect(questions, isNotEmpty);
       for (final question in questions) {
-        expect(question.actions, [
-          ReminderAction.write,
-          ReminderAction.call,
-        ]);
+        expect(question.actions, [ReminderAction.write, ReminderAction.call]);
       }
     });
 

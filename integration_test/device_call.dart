@@ -278,7 +278,11 @@ void _expectAndroidRing(String before, List<String> during, String after) {
   for (final reading in during) {
     final out = _Out(reading);
     final voice = out.voice;
-    expect(voice, isNotNull, reason: 'the ring track was not playing: $reading');
+    expect(
+      voice,
+      isNotNull,
+      reason: 'the ring track was not playing: $reading',
+    );
     expect(out.loud, isTrue, reason: 'the ring was silent: $reading');
     expect(voice!.underruns, 0, reason: 'the ring underran: $reading');
     expect(
@@ -361,15 +365,6 @@ class _Out {
       }
     }
     return false;
-  }
-
-  bool get tailQuiet {
-    if (power.isEmpty) return true;
-    final from = power.length <= 8 ? 0 : power.length - 8;
-    for (var i = from; i < power.length; i++) {
-      if (power[i] > -75) return false;
-    }
-    return true;
   }
 
   _Voice? get voice {

@@ -58,7 +58,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(LinkDevicePane), findsOneWidget);
     expect(flows.approval.calls, ['offer']);
-    expect(find.text('Type a code instead'), findsOneWidget);
+    expect(find.text('Type a code'), findsOneWidget);
   });
 
   testWidgets('Account & sync\'s Devices group starts with Link a device', (
@@ -118,7 +118,7 @@ void main() {
 
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     testWidgets('a phone lists Link a device straight under the account, in '
-        'view without scrolling, once, and it opens straight to the camera '
+        'view without scrolling, once, and it opens straight to the code '
         '(${platform.name})', (tester) async {
       AppPlatform.debugTargetPlatformOverride = platform;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -157,10 +157,9 @@ void main() {
       await tester.tap(link);
       await tester.pumpAndSettle();
       expect(find.byType(LinkScanPage), findsOneWidget);
-      expect(
-        find.text('Point your camera at the code on your new device'),
-        findsOneWidget,
-      );
+      expect(find.text('Scan a code'), findsOneWidget);
+      expect(find.text('Type a code'), findsOneWidget);
+      expect(flows.approval.calls, ['offer']);
     });
   }
 

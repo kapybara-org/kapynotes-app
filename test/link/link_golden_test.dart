@@ -50,14 +50,16 @@ void main() {
         })
       >{
         'code': (tester, link, {required phone}) async {
-          if (phone) await tester.tap(find.text('Show a code'));
-        },
-        'typed_code': (tester, link, {required phone}) async {
           if (phone) {
             await tester.tap(find.text('Show a code'));
             await tester.pumpAndSettle();
+            await tester.tap(find.text('Show the square code'));
           }
-          await tester.tap(find.text('Linking from a computer?'));
+        },
+        'typed_code': (tester, link, {required phone}) async {
+          await tester.tap(
+            find.text(phone ? 'Show a code' : 'Show a code to type'),
+          );
         },
         'scanner': (tester, link, {required phone}) async {},
         'code_ran_out': (tester, link, {required phone}) async {
@@ -189,7 +191,7 @@ void main() {
       <String, Future<void> Function(WidgetTester, FakeApprovingLink)>{
         'settings_code': (tester, link) async {},
         'settings_typed_wrong': (tester, link) async {
-          await tester.tap(find.text('Type a code instead'));
+          await tester.tap(find.text('Type a code'));
           await tester.pumpAndSettle();
           await tester.enterText(
             find.byKey(const ValueKey('link-code-field')),
@@ -298,9 +300,12 @@ void main() {
 
     final phonePages =
         <String, Future<void> Function(WidgetTester, FakeApprovingLink)>{
-          'scanner': (tester, link) async {},
+          'square': (tester, link) async {},
+          'scanner': (tester, link) async {
+            await tester.tap(find.text('Scan a code'));
+          },
           'typed': (tester, link) async {
-            await tester.tap(find.text('Type a code instead'));
+            await tester.tap(find.text('Type a code'));
           },
           'prompt': (tester, link) async {
             link.value = const LinkView(

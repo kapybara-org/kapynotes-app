@@ -7,7 +7,8 @@ import '../../data/local_store.dart';
 import '../../data/notes_store.dart';
 import '../../data/store_rating.dart';
 import '../../sync/config.dart';
-import '../../sync/sync_api.dart' show appHeader, protocolHeader, protocolVersion;
+import '../../sync/sync_api.dart'
+    show appHeader, protocolHeader, protocolVersion;
 import 'kapy_talk.dart';
 import 'talk_socket.dart' show appVersion;
 
@@ -111,8 +112,7 @@ class CallFeedback {
           headers: {
             'authorization': 'Bearer $bearer',
             protocolHeader: '$protocolVersion',
-            if (next['version'] is String)
-              appHeader: next['version'] as String,
+            if (next['version'] is String) appHeader: next['version'] as String,
             'content-type': 'application/json',
           },
           body: jsonEncode({

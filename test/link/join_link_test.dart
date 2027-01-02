@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/sync/link_flow.dart';
@@ -56,15 +57,14 @@ void main() {
 
   group('a new computer', () {
     testWidgets('shows its code with one line and the time left, and '
-        '"Linking from a computer?" swaps in the typed code', (tester) async {
+        '"Show a code to type" swaps in the typed code', (tester) async {
       await pumpJoin(tester, phone: false);
       await tester.pumpAndSettle();
       expect(link.calls, ['show']);
       expect(link.shown, isTrue);
       expect(
         find.text(
-          'In Kapy Notes on your phone, open Settings › Link a device and '
-          'scan this code',
+          'On your signed-in phone, open Settings › Link a device and tap “Scan a code”.',
         ),
         findsOneWidget,
       );
@@ -72,17 +72,19 @@ void main() {
       expect(find.byType(LinkTimePie), findsOneWidget);
       expect(find.byKey(const ValueKey('onboarding-window')), findsOneWidget);
 
-      await tester.tap(find.text('Linking from a computer?'));
+      await tester.tap(find.text('Show a code to type'));
       await tester.pumpAndSettle();
       expect(
         find.text(
-          'In Kapy Notes on your other computer, open Settings › Link a '
-          'device and type this code',
+          'On your other device, open Settings › Link a device, choose “Type a code” and enter this code.',
         ),
         findsOneWidget,
       );
       expect(find.text('K7QM 2XD9 T4RB'), findsOneWidget);
-      expect(find.byType(LinkTimePie), findsNothing);
+      expect(
+        tester.getTopLeft(find.byType(LinkTimePie)).dy,
+        greaterThan(tester.getBottomLeft(find.text('K7QM 2XD9 T4RB')).dy),
+      );
 
       await tester.tap(find.text('Show the square code'));
       await tester.pumpAndSettle();
@@ -160,8 +162,7 @@ void main() {
       expect(link.calls, isEmpty);
       expect(
         find.text(
-          'In Kapy Notes on your computer, open Settings › Link a device and '
-          'point your camera at the code',
+          'On your other phone or computer, open Settings › Link a device and point this camera at the code.',
         ),
         findsOneWidget,
       );
@@ -184,9 +185,32 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('fake-scan')));
       await tester.pumpAndSettle();
       expect(find.text('Checking the code'), findsNothing);
+      expect(find.text('That isn’t a Kapy Notes code.'), findsOneWidget);
+      expect(find.byType(LinkScanner), findsOneWidget);
     });
 
-    testWidgets('"Show a code" shows one, with "Linking from a computer?"', (
+    testWidgets('a spent code keeps the camera open for a different one', (
+      tester,
+    ) async {
+      fakeCamera(fakeLinkUrl);
+      await pumpJoin(tester, phone: true);
+      link.value = const LinkView(
+        phase: LinkPhase.failed,
+        failure: LinkFailure.ranOut,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'The code may have expired or both devices may be signed out.',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('fake-scan')));
+      await tester.pumpAndSettle();
+      expect(find.text('Checking the code'), findsOneWidget);
+    });
+
+    testWidgets('"Show a code" shows the typed code before the square', (
       tester,
     ) async {
       fakeCamera(fakeLinkUrl);
@@ -194,23 +218,64 @@ void main() {
       await tester.tap(find.text('Show a code'));
       await tester.pumpAndSettle();
       expect(link.calls, ['show']);
+      expect(find.text('K7QM 2XD9 T4RB'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.byType(LinkTimePie)).dy,
+        greaterThan(tester.getBottomLeft(find.text('K7QM 2XD9 T4RB')).dy),
+      );
       expect(
         find.text(
-          'In Kapy Notes on your other phone, open Settings › Link a device '
-          'and scan this code',
+          'On your other device, open Settings › Link a device, choose “Type a code” and enter this code.',
         ),
         findsOneWidget,
       );
-      await tester.tap(find.text('Linking from a computer?'));
+      expect(find.byType(LinkCodeTile), findsNothing);
+      await tester.tap(find.text('Show the square code'));
       await tester.pumpAndSettle();
+      expect(find.byType(LinkCodeTile), findsOneWidget);
       expect(
         find.text(
-          'In Kapy Notes on your computer, open Settings › Link a device and '
-          'type this code',
+          'On your signed-in phone, open Settings › Link a device and tap “Scan a code”.',
         ),
         findsOneWidget,
       );
+      expect(link.calls, ['show']);
     });
+
+    for (final width in [320.0, 375.0]) {
+      testWidgets('at $width and 3.1x text the top actions fit beside Back', (
+        tester,
+      ) async {
+        tester.platformDispatcher.textScaleFactorTestValue = 3.1;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        fakeCamera(fakeLinkUrl);
+        await pumpJoin(tester, phone: true);
+        tester.view.physicalSize = Size(width, 667);
+        await tester.pumpAndSettle();
+
+        void check(String label, double inset) {
+          final back = tester.getRect(find.byKey(const ValueKey('link-back')));
+          final button = tester.getRect(find.widgetWithText(TextButton, label));
+          expect(button.left, greaterThanOrEqualTo(back.right));
+          expect(button.right, width - inset);
+          expect(button.height, 44);
+          final text = tester.renderObject<RenderParagraph>(find.text(label));
+          expect(
+            text.getBoxesForSelection(
+              TextSelection(baseOffset: 0, extentOffset: label.length),
+            ),
+            hasLength(1),
+          );
+        }
+
+        check('Show a code', 12);
+        tester
+            .widget<LinkScanner>(find.byType(LinkScanner))
+            .onProblem(LinkCameraProblem.off);
+        await tester.pumpAndSettle();
+        check('Allow camera', 0);
+      });
+    }
 
     testWidgets('with the camera off, it asks for it and still offers a code', (
       tester,
@@ -219,14 +284,9 @@ void main() {
       await pumpJoin(tester, phone: true);
       await tester.tap(find.byKey(const ValueKey('fake-camera-off')));
       await tester.pumpAndSettle();
-      expect(find.text('Allow the camera to scan'), findsOneWidget);
-      expect(
-        find.text('Kapy Notes uses it only on this screen'),
-        findsOneWidget,
-      );
-      expect(find.text('Open Settings'), findsOneWidget);
-      await tester.tap(find.text('Show a code'));
-      await tester.pumpAndSettle();
+      expect(find.text('Allow camera'), findsOneWidget);
+      expect(find.text('K7QM 2XD9 T4RB'), findsOneWidget);
+      expect(find.byType(LinkCodeTile), findsNothing);
       expect(link.calls, ['show']);
     });
 
@@ -236,7 +296,8 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('fake-no-camera')));
       await tester.pumpAndSettle();
       expect(link.calls, ['show']);
-      expect(find.byType(LinkCodeTile), findsOneWidget);
+      expect(find.text('K7QM 2XD9 T4RB'), findsOneWidget);
+      expect(find.byType(LinkCodeTile), findsNothing);
     });
   });
 

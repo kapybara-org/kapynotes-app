@@ -775,8 +775,8 @@ void main() {
     });
   });
 
-  testWidgets('a cover name takes two lines, and a tooltip only when two '
-      'lines still cut it (KAP-1115)', (tester) async {
+  testWidgets('a cover name fills its first line, and a tooltip only when '
+      'two lines still cut it', (tester) async {
     const sample = 'Sample notebook long name';
     const huge =
         'A notebook whose name still will not fit two short cover lines';
@@ -808,43 +808,124 @@ void main() {
     expect(title.data, 'Notebooks');
     expect(title.maxLines, isNull);
 
-    Text nameOf(String id, String name) => tester.widget<Text>(
-      find.descendant(
-        of: find.byKey(ValueKey('notebook-cover-$id')),
-        matching: find.text(name),
+    Finder coverOf(String id) => find.byKey(ValueKey('notebook-cover-$id'));
+
+    /// The name's lines, never the count beside or under them.
+    Finder namesOf(String id) => find.descendant(
+      of: coverOf(id),
+      matching: find.byWidgetPredicate(
+        (widget) => widget is Text && widget.data != null && widget.data != '0',
       ),
     );
 
-    for (final (id, name) in [(named.id, sample), (cut.id, huge)]) {
-      final text = nameOf(id, name);
-      expect(text.maxLines, 2);
-      expect(text.overflow, TextOverflow.ellipsis);
-    }
-    expect(nameOf(work.id, 'Work').maxLines, 2);
-    expect(find.byTooltip('Work'), findsNothing);
-    expect(find.byTooltip(huge), findsOneWidget);
-
-    final sampleText = tester.renderObject<RenderParagraph>(
-      find.descendant(
-        of: find.byKey(ValueKey('notebook-cover-${named.id}')),
-        matching: find.text(sample),
-      ),
+    // The sample fills the cover before it breaks, so "notebook" is on the
+    // first line, that line is the cover's width, and the count sits under it.
+    final sampleNames = namesOf(named.id);
+    final sampleTexts = tester.widgetList<Text>(sampleNames).toList();
+    expect(sampleTexts.length, inInclusiveRange(1, 2));
+    expect(
+      sampleTexts.first.overflow,
+      isNot(TextOverflow.ellipsis),
+      reason: 'only a cut last line ends in an ellipsis',
+    );
+    final first = tester.renderObject<RenderParagraph>(sampleNames.first);
+    final plain = first.text.toPlainText();
+    final painter = TextPainter(
+      text: first.text,
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: first.size.width);
+    final line = painter.getLineBoundary(const TextPosition(offset: 0));
+    painter.dispose();
+    expect(
+      plain.substring(line.start, line.end),
+      contains('notebook'),
+      reason: 'the first line fills before it breaks',
     );
     expect(
-      find.byTooltip(sample),
-      sampleText.didExceedMaxLines ? findsOneWidget : findsNothing,
-      reason: 'the full name, only when two lines still cut it',
+      first.size.width,
+      greaterThan(110),
+      reason: 'the first line takes the cover, not the room beside the count',
     );
+    final sampleCount = tester.getRect(
+      find.descendant(of: coverOf(named.id), matching: find.text('0')),
+    );
+    expect(
+      sampleCount.top,
+      greaterThan(tester.getRect(sampleNames.first).top + 4),
+      reason: 'the count sits on the last line, under the first',
+    );
+    expect(find.byTooltip(sample), findsNothing);
+    expect(find.byTooltip('Work'), findsNothing);
+    expect(tester.widget<Text>(namesOf(work.id)).maxLines, 1);
 
-    final cover = find.byKey(ValueKey('notebook-cover-${cut.id}'));
-    final name = tester.getRect(
-      find.descendant(of: cover, matching: find.text(huge)),
+    expect(find.byTooltip(huge), findsOneWidget);
+    final hugeTexts = tester.widgetList<Text>(namesOf(cut.id)).toList();
+    expect(hugeTexts.length, inInclusiveRange(1, 2));
+    expect(hugeTexts.last.overflow, TextOverflow.ellipsis);
+    if (hugeTexts.length > 1) {
+      expect(hugeTexts.first.overflow, isNot(TextOverflow.ellipsis));
+    }
+    expect(
+      tester
+          .getRect(
+            find.descendant(of: coverOf(cut.id), matching: find.text('0')),
+          )
+          .top,
+      greaterThan(tester.getRect(namesOf(cut.id).first).top + 4),
     );
-    final count = tester.getRect(
-      find.descendant(of: cover, matching: find.text('0')),
-    );
-    expect(name.height, greaterThan(count.height + 4));
-    expect(count.top, moreOrLessEquals(name.top, epsilon: 2));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a cover name the count cuts still shows the whole name', (
+    tester,
+  ) async {
+    // Two lines at the cover's own width hold this. The count sits on the
+    // last line and cuts it, so the name still ends in an ellipsis.
+    const name = 'Notes from the Lisbon spring trip';
+    final folders = FolderStore(MemoryLocalStore());
+    addTearDown(folders.dispose);
+    final cut = folders.create(name)!;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.light(),
+        home: Scaffold(
+          body: NotebooksRootPage(
+            tree: folders.tree,
+            notes: const [],
+            onOpen: (_, {required bool behind}) {},
+            onMenu: (_, _, _) {},
+            onNewTop: () {},
+            onFile: (_, _) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final names = find.descendant(
+      of: find.byKey(ValueKey('notebook-cover-${cut.id}')),
+      matching: find.byWidgetPredicate(
+        (widget) => widget is Text && widget.data != null && widget.data != '0',
+      ),
+    );
+    final lines = tester.renderObjectList<RenderParagraph>(names).toList();
+    expect(lines.length, 2);
+    expect(
+      lines.last.didExceedMaxLines,
+      isTrue,
+      reason: 'the count cuts the last line',
+    );
+    final painter = TextPainter(
+      text: TextSpan(text: name, style: lines.first.text.style),
+      textDirection: TextDirection.ltr,
+      maxLines: 2,
+    )..layout(maxWidth: NotebooksRootPage.cover);
+    expect(
+      painter.didExceedMaxLines,
+      isFalse,
+      reason: 'two full lines at the cover still hold the name',
+    );
+    painter.dispose();
+    expect(find.byTooltip(name), findsOneWidget);
   });
 }

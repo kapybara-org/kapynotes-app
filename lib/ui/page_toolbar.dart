@@ -702,7 +702,10 @@ class PageToolbar extends StatelessWidget {
   /// The day's form leading a row [width] wide on a computer, where it
   /// leaves the tabs their least, with the count of the [others] where they
   /// are open, or a path or crumb its least, and the right end with its
-  /// [tools]. A tablet keeps its day at the right end.
+  /// [tools]. Null too where it would share the row with the tabs only
+  /// without its arrows, and has them on a row of its own
+  /// ([_dayLeadsAbove]): the tabs then take the row under it. A tablet
+  /// keeps its day at the right end.
   static DayRest? _dayLeadsRow(
     BuildContext context,
     double width, {
@@ -711,21 +714,26 @@ class PageToolbar extends StatelessWidget {
     required bool tabs,
     bool others = true,
     int tools = 2,
-  }) => !AppPlatform.isDesktop
-      ? null
-      : _dayLeads(
-          context,
-          _shared(
-                context,
-                width,
-                listVisible: listVisible,
-                offersNew: offersNew,
-              ) -
-              _rightEndBeside(tools) -
-              (tabs
-                  ? NoteTabRow.leastWidth(folded: false, others: others)
-                  : MediaQuery.textScalerOf(context).scale(_leastCrumb)),
-        );
+  }) {
+    if (!AppPlatform.isDesktop) return null;
+    final shared = _dayLeads(
+      context,
+      _shared(context, width, listVisible: listVisible, offersNew: offersNew) -
+          _rightEndBeside(tools) -
+          (tabs
+              ? NoteTabRow.leastWidth(folded: false, others: others)
+              : MediaQuery.textScalerOf(context).scale(_leastCrumb)),
+    );
+    if (!tabs || shared == null || shared.arrows) return shared;
+    final above = _dayLeadsAbove(
+      context,
+      width,
+      listVisible: listVisible,
+      offersNew: offersNew,
+      tools: tools,
+    );
+    return above != null && above.arrows ? null : shared;
+  }
 
   /// On a computer, the day's form leading a row of its own where it finds
   /// none beside the tabs or a path ([_dayLeadsRow]): they take the row
@@ -740,22 +748,29 @@ class PageToolbar extends StatelessWidget {
     required bool listVisible,
     required bool offersNew,
     required int tools,
-  }) => !AppPlatform.isDesktop
-      ? null
-      // With nothing between it and the right end, the gap the tabs would
-      // keep before it is the day's own. The capsule holds the calendar
-      // and the tools, each a compact button, a divider, then More.
-      : _dayLeads(
+  }) {
+    if (!AppPlatform.isDesktop) return null;
+    // With nothing between it and the right end, the gap the tabs would
+    // keep before it is the day's own. The capsule holds the calendar
+    // and the tools, each a compact button, a divider, then More.
+    final room =
+        _shared(
           context,
-          _shared(
-                context,
-                width,
-                listVisible: listVisible,
-                offersNew: offersNew,
-              ) +
-              16 -
-              _rightEndBeside(tools),
-        );
+          width,
+          listVisible: listVisible,
+          offersNew: offersNew,
+        ) +
+        16;
+    final beside = _dayLeads(context, room - _rightEndBeside(tools));
+    if (beside != null && beside.arrows) return beside;
+    // Short of room for the arrows beside them, the buttons step into More
+    // rather than leave no way in sight to the day before or after.
+    const least = DayRest.short;
+    final moreAlone = _rightEndBeside(-1) - 5;
+    return DayNavigator.restWidth(context, least) + 8 <= room - moreAlone + 0.5
+        ? least
+        : beside;
+  }
 
   @override
   Widget build(BuildContext context) {

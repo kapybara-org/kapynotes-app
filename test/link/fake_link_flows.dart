@@ -111,7 +111,10 @@ class FakeApprovingLink extends ValueNotifier<LinkView>
   }
 
   @override
-  Future<void> cancel() async => calls.add('cancel');
+  Future<void> cancel() async {
+    calls.add('cancel');
+    value = const LinkView();
+  }
 }
 
 /// Hands out fakes, keeping each, so a test can drive the one on screen.

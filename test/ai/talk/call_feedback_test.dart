@@ -295,10 +295,7 @@ void main() {
       expect(sent, hasLength(3));
       expect(sent.map((r) => r.body).toSet(), hasLength(1));
       expect(sent.first.url.path, '/voice/feedback');
-      expect(
-        sent.map((r) => r.headers[appHeader]),
-        everyElement('1.43.0+121'),
-      );
+      expect(sent.map((r) => r.headers[appHeader]), everyElement('1.43.0+121'));
       final body = jsonDecode(sent.first.body) as Map;
       expect(body.remove('id'), isA<String>());
       expect(body, {
