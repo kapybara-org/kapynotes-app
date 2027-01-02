@@ -1064,7 +1064,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         ..holds = _somethingOver
         ..addListener(_revealChanged);
     }
-    widget.tags?.addListener(_onTopicsChanged);
+    widget.tags?.addListener(_onTagsChanged);
     widget.folders?.addListener(_onTopicsChanged);
     if (widget.folders case final folders?) {
       folders.addListener(_onFoldersChanged);
@@ -1216,7 +1216,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _railReveal.dispose();
     _rowReveal.dispose();
     widget.folders?.removeListener(_onFoldersChanged);
-    widget.tags?.removeListener(_onTopicsChanged);
+    widget.tags?.removeListener(_onTagsChanged);
     widget.folders?.removeListener(_onTopicsChanged);
     widget.account?.noteLimit?.removeListener(_onNoteLimitChanged);
     HardwareKeyboard.instance.removeHandler(_noteKey);
@@ -4497,7 +4497,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _specialMode ||
         widget.prefs.notesGrouping != NotesGrouping.byDate ||
         _when != NotesWhen.anyTime ||
-        filtersNarrowed(show: _show, media: _mediaFilter, tags: _tagFilter)) {
+        filtersNarrowed(
+          show: _show,
+          media: _mediaFilter,
+          tags: _tagsNarrowed,
+        )) {
       return null;
     }
     final today = dayShown(widget.notes.now(), widget.prefs.displayTime);
@@ -6303,13 +6307,28 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       .length;
 
   /// The tag filter as far as the listed tags go.
-  TagFilter get _tagsNarrowed =>
-      _tagFilter.within([for (final entry in _listedTags()) entry.tag.id]);
+  TagFilter get _tagsNarrowed => _tagFilter.ids.isEmpty
+      ? _tagFilter
+      : _tagFilter.within([for (final entry in _listedTags()) entry.tag.id]);
 
   /// A chip's tap: the list, narrowed to that tag alone.
   void _filterToTag(String tagId) {
     setState(() => _tagFilter = TagFilter(ids: {tagId}));
     if (!_listShown) _setListShown(true);
+  }
+
+  void _manageTags() =>
+      _showSettings(section: SettingsSection.notes, reveal: 'tags-setting');
+
+  void _editTag(String id) {
+    final entry = _listedTags().where((e) => e.tag.id == id).firstOrNull;
+    if (entry == null) return;
+    showTagActions(
+      context,
+      store: widget.tags!,
+      entry: entry,
+      onManage: _manageTags,
+    );
   }
 
   /// The person's tags around [child], or null where there are none.
@@ -6322,6 +6341,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       untagged: _untaggedCount,
       isShared: (noteId) => widget.notes.byId(noteId)?.isShared ?? false,
       onFilter: _filterToTag,
+      onEdit: AppPlatform.isMobile ? _editTag : null,
+      onManage: AppPlatform.isMobile ? _manageTags : null,
+      groupedByTag: widget.prefs.notesGrouping == NotesGrouping.byTag,
       child: child,
     );
   }
@@ -6335,19 +6357,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return ListenableBuilder(
       listenable: store,
       child: child,
-      builder: (context, child) => TagShelf(
-        store: store,
-        listed: _listedTags,
-        untagged: _untaggedCount,
-        isShared: (noteId) => widget.notes.byId(noteId)?.isShared ?? false,
-        onFilter: _filterToTag,
-        child: TagMarks(
+      builder: (context, child) => _tagShelf(
+        TagMarks(
           marksOf: (noteId) => [
             for (final tag in store.tagsOf(noteId)) tagMarkOf(tag),
           ],
           child: KeyedSubtree(key: _underTags, child: child!),
         ),
-      ),
+      )!,
     );
   }
 
@@ -7385,7 +7402,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (!home ||
         _archiveQuery.trim().isNotEmpty ||
         _when != NotesWhen.anyTime ||
-        filtersNarrowed(show: _show, media: _mediaFilter, tags: _tagFilter)) {
+        filtersNarrowed(
+          show: _show,
+          media: _mediaFilter,
+          tags: _tagsNarrowed,
+        )) {
       return null;
     }
     final recaps = widget.recaps;
@@ -7434,6 +7455,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// A tag or a folder changed, so a period's main topic may be another now.
   void _onTopicsChanged() => _kapyAi?.periodsChanged();
+
+  void _onTagsChanged() {
+    _onTopicsChanged();
+    if (AppPlatform.isMobile && _tagFilter.narrowed) setState(() {});
+  }
 
   /// [openKapyAiForPeriod].
   bool _askAbout(RecapPeriod period) {
@@ -14343,7 +14369,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       filtersActive: filtersNarrowed(
         show: _show,
         media: _space == LibrarySpace.drawings ? null : _mediaFilter,
-        tags: _tagFilter,
+        tags: _tagsNarrowed,
       ),
       pinnedOnly: pinnedPage,
       // Only Home's Pinned has View all, which opens the whole list, as its

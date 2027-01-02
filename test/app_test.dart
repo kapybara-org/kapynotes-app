@@ -3109,7 +3109,8 @@ void main() {
       await tester.pumpAndSettle();
       final popover = find.byKey(const ValueKey('notes-filter-popover'));
       expect(popover, findsOneWidget);
-      expect(tester.getSize(popover).width, 262);
+      expect(tester.getRect(popover).left, 12);
+      expect(tester.getRect(popover).right, 378);
       expect(
         find.descendant(of: popover, matching: find.text('Filter')),
         findsOneWidget,
@@ -3134,6 +3135,275 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('notes-filter-popover')), findsNothing);
       expect(find.text('Groceries'), findsNothing);
+    });
+
+    group('hold a tag', () {
+      late Tag travel;
+      late Tag home;
+      late Note trip;
+      Finder key(String name) => find.byKey(ValueKey(name));
+
+      setUp(() {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+        travel = tags.create('Travel')!;
+        home = tags.create('Home')!;
+        notes.create(body: 'Groceries');
+        trip = notes.create(body: 'Lisbon');
+        tags.addTag(trip.id, travel.id);
+      });
+
+      tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+
+      Future<void> phone(WidgetTester tester) async {
+        await pumpApp(tester, size: const Size(390, 760), tags: tags);
+        await showNotesList(tester);
+        await openPhoneFilters(tester);
+      }
+
+      Future<void> tap(WidgetTester tester, String name) async {
+        await tester.tap(key(name));
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> hold(WidgetTester tester, String name) async {
+        await tester.longPress(key(name));
+        await tester.pumpAndSettle();
+        for (final action in ['rename', 'colour', 'manage', 'delete']) {
+          expect(key('tag-action-$action'), findsOneWidget);
+        }
+      }
+
+      testWidgets(
+        'media, Any, All and No tag apply immediately; holding edits the named tag',
+        (tester) async {
+          tags.addTag(trip.id, home.id);
+          tags.addTag(notes.create(body: 'Airport').id, travel.id);
+          await phone(tester);
+          await tap(tester, 'sidebar-notes-filter');
+          expect(find.text('Tags'), findsOneWidget);
+          expect(key('notes-filter-hidden'), findsNothing);
+          expect(find.text('All selected'), findsOneWidget);
+          await tap(tester, 'media-filter-Video');
+          await tap(tester, 'media-filter-Image');
+          await tap(tester, 'media-filter-Voice');
+          expect(
+            find.descendant(
+              of: phoneFilteredChip,
+              matching: find.text('Voice'),
+            ),
+            findsOneWidget,
+          );
+          await tap(tester, 'media-filter-All media');
+          expect(phoneFilteredChip, findsNothing);
+          await tap(tester, 'notes-filter-tags');
+          await tap(tester, 'tag-filter-${travel.id}');
+          expect(key('tag-filter-any'), findsNothing);
+          await tap(tester, 'tag-filter-${home.id}');
+          expect(find.byType(NoteRow), findsNWidgets(2));
+          await tap(tester, 'tag-filter-all');
+          expect(find.byType(NoteRow), findsOneWidget);
+          await tap(tester, 'tag-filter-none');
+          expect(find.byType(NoteRow), findsNWidgets(2));
+          await tap(tester, 'tag-filter-any');
+          expect(find.byType(NoteRow), findsNWidgets(3));
+          await tap(tester, 'notes-filter-back');
+          expect(find.text('Tags: Travel +2'), findsOneWidget);
+          await hold(tester, 'notes-filter-tags');
+          await tap(tester, 'tag-action-colour');
+          await tap(tester, 'tag-colour-none');
+          expect(tags.byId(travel.id)!.colour.v, 'none');
+          expect(
+            tester.getSemantics(key('notes-filter-chip-open')).label,
+            'Travel, Home, No tag',
+          );
+        },
+      );
+
+      testWidgets('a swipe scrolls; a hold edits without filtering', (
+        tester,
+      ) async {
+        for (var i = 0; i < 8; i++) {
+          tags.create('Project $i');
+        }
+        await phone(tester);
+        final pill = 'phone-tag-${travel.id}';
+        final before = tester.getCenter(key(pill));
+        await tester.drag(key(pill), const Offset(-80, 0));
+        await tester.pumpAndSettle();
+        expect(tester.getCenter(key(pill)).dx, lessThan(before.dx));
+        expect(key('tag-action-rename'), findsNothing);
+        await tester.ensureVisible(key(pill));
+        await tester.pumpAndSettle();
+        await hold(tester, pill);
+        expect(phoneFilteredChip, findsNothing);
+        await tap(tester, 'tag-action-colour');
+        await tap(tester, 'tag-colour-plum');
+        expect(tags.byId(travel.id)!.colour.v, 'plum');
+        expect(tester.getCenter(key(pill)).dx, lessThanOrEqualTo(before.dx));
+        expect(find.byType(NoteRow), findsNWidgets(2));
+      });
+
+      testWidgets(
+        'rename, refuse a duplicate, delete and undo on a selected pill',
+        (tester) async {
+          await phone(tester);
+          final pill = 'phone-tag-${travel.id}';
+          await tap(tester, pill);
+          expect(find.byType(NoteRow), findsOneWidget);
+          await putPhoneFiltersAway(tester);
+          await hold(tester, pill);
+          await tap(tester, 'tag-action-rename');
+          await tester.enterText(key('tag-name-field'), ' home ');
+          await tap(tester, 'tag-name-save');
+          expect(key('tag-name-refused'), findsOneWidget);
+          expect(namesOn(trip.id), ['Travel']);
+          await tester.enterText(key('tag-name-field'), 'Trips');
+          await tap(tester, 'tag-name-save');
+          expect(namesOn(trip.id), ['Trips']);
+          expect(tester.getSemantics(key(pill)).label, 'Trips');
+          expect(find.byType(NoteRow), findsOneWidget);
+          await hold(tester, pill);
+          await tap(tester, 'tag-action-delete');
+          expect(find.text('Delete “Trips”?'), findsOneWidget);
+          expect(namesOn(trip.id), ['Trips']);
+          await tap(tester, 'tag-delete-confirm');
+          expect(phoneFilteredChip, findsNothing);
+          expect(find.byType(NoteRow), findsNWidgets(2));
+          await tester.tap(find.text('Undo'));
+          await tester.pumpAndSettle();
+          expect(namesOn(trip.id), ['Trips']);
+          expect(tester.getSemantics(key(pill)).label, 'Trips');
+          expect(find.byType(NoteRow), findsOneWidget);
+        },
+      );
+
+      testWidgets(
+        'holding a row closes Filter and opens the right Settings list',
+        (tester) async {
+          AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
+          await phone(tester);
+          await tap(tester, 'sidebar-notes-filter');
+          await tap(tester, 'notes-filter-tags');
+          final row = 'tag-filter-${travel.id}';
+          expect(
+            tester
+                .getSemantics(key(row))
+                .getSemanticsData()
+                .hasAction(SemanticsAction.longPress),
+            isTrue,
+          );
+          await hold(tester, row);
+          expect(key('notes-filter-popover'), findsNothing);
+          expect(phoneFilteredChip, findsNothing);
+          await tap(tester, 'tag-action-manage');
+          expect(
+            key('settings-tag-${travel.id}').hitTestable(),
+            findsOneWidget,
+          );
+        },
+      );
+
+      testWidgets('Edit tags and the screen reader reach the same actions', (
+        tester,
+      ) async {
+        await phone(tester);
+        final node = tester.getSemantics(key('phone-tag-${travel.id}'));
+        node.owner!.performAction(node.id, SemanticsAction.longPress);
+        await tester.pumpAndSettle();
+        expect(key('tag-action-manage'), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await tap(tester, 'sidebar-notes-filter');
+        await tap(tester, 'notes-filter-tags');
+        await tap(tester, 'notes-filter-edit-tags');
+        expect(key('settings-tag-${travel.id}').hitTestable(), findsOneWidget);
+      });
+
+      testWidgets('a moving chip reorders; a still one opens its options', (
+        tester,
+      ) async {
+        tags.addTag(trip.id, home.id);
+        await phone(tester);
+        await tester.tap(inDay('Lisbon'));
+        await tester.pumpAndSettle();
+        final chip = 'tag-chip-${travel.id}';
+        await tester.drag(
+          key(chip),
+          tester.getCenter(key('tag-chip-${home.id}')) -
+              tester.getCenter(key(chip)),
+        );
+        await tester.pumpAndSettle();
+        expect(key('tag-action-rename'), findsNothing);
+        expect(namesOn(trip.id), ['Home', 'Travel']);
+        await hold(tester, chip);
+        await tap(tester, 'tag-action-colour');
+        await tap(tester, 'tag-colour-sage');
+        expect(tags.byId(travel.id)!.colour.v, 'sage');
+        expect(key(chip), findsOneWidget);
+        await pickPageAction(tester, 'tags');
+        await hold(tester, 'tag-row-${home.id}');
+        expect(key('tag-picker'), findsNothing);
+        expect(namesOn(trip.id), ['Home', 'Travel']);
+      });
+
+      testWidgets('the tablet picker closes without tagging', (tester) async {
+        await pumpApp(tester, size: const Size(1194, 834), tags: tags);
+        await openPicker(tester);
+        await hold(tester, 'tag-row-${home.id}');
+        expect(key('tag-picker'), findsNothing);
+        expect(namesOn(trip.id), ['Travel']);
+      });
+
+      testWidgets('a tag heading is editable, not the No tag heading', (
+        tester,
+      ) async {
+        prefs.load();
+        prefs.notesGrouping = NotesGrouping.byTag;
+        final folders = FolderStore(store);
+        await folders.load();
+        await pumpApp(
+          tester,
+          size: const Size(1194, 834),
+          tags: tags,
+          folders: folders,
+        );
+        await tester.longPressAt(tester.getCenter(key('sidebar-group-No tag')));
+        await tester.pumpAndSettle();
+        expect(key('tag-action-rename'), findsNothing);
+        await hold(tester, 'sidebar-group-Travel');
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        final notebook = folders.create('Plans')!;
+        folders.file([trip.id], notebook.id);
+        prefs.foldersShown = true;
+        await tester.pumpAndSettle();
+        await tap(tester, 'notebook-row-${notebook.id}');
+        await hold(tester, 'notebook-group-Travel');
+      });
+
+      testWidgets('a tablet search result and Tag note picker can edit a tag', (
+        tester,
+      ) async {
+        await pumpApp(tester, size: const Size(1194, 834), tags: tags);
+        Future<void> search(String query) async {
+          tester.widget<Sidebar>(find.byType(Sidebar)).onSearch();
+          await tester.pumpAndSettle();
+          await tester.enterText(key('command-menu-field'), query);
+          await tester.pumpAndSettle();
+        }
+
+        await search('#Tra');
+        await hold(tester, 'command-menu-row-Travel');
+        expect(key('command-menu-field'), findsNothing);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await search('tag');
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        await hold(tester, 'tag-row-${home.id}');
+        expect(key('command-menu-field'), findsNothing);
+        expect(namesOn(trip.id), ['Travel']);
+      });
     });
 
     testWidgets('⌘K # filters by a tag, and Tag note… tags the open note', (

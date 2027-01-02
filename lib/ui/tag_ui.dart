@@ -14,6 +14,7 @@ import 'pill_scroller.dart';
 import 'settings_rows.dart';
 import 'tag_colours.dart';
 import 'tonal_button.dart';
+import 'touch_sheet.dart';
 
 /// A tag as the lists offer it, with how many notes carry it.
 typedef TagEntry = ({Tag tag, int count});
@@ -65,6 +66,9 @@ class TagShelf extends InheritedWidget {
     required this.untagged,
     required this.isShared,
     required this.onFilter,
+    this.onEdit,
+    this.onManage,
+    this.groupedByTag = false,
     required super.child,
   });
 
@@ -81,6 +85,18 @@ class TagShelf extends InheritedWidget {
 
   /// Narrows the list to one tag, from a chip.
   final ValueChanged<String> onFilter;
+  final ValueChanged<String>? onEdit;
+  final VoidCallback? onManage;
+  final bool groupedByTag;
+
+  VoidCallback? hold(String id, {VoidCallback? close}) {
+    final edit = onEdit;
+    if (edit == null) return null;
+    return () {
+      close?.call();
+      edit(id);
+    };
+  }
 
   static TagShelf? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<TagShelf>();
@@ -338,6 +354,7 @@ class _TagPickerState extends State<TagPicker> {
         String? count,
         bool? ticked = false,
         required VoidCallback onTap,
+        VoidCallback? onLongPress,
       }) => MouseRegion(
         cursor: SystemMouseCursors.click,
         onEnter: (_) => _picker.at = index,
@@ -345,8 +362,11 @@ class _TagPickerState extends State<TagPicker> {
           key: key,
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
+          onLongPress: onLongPress,
           child: Container(
-            height: 30,
+            constraints: AppPlatform.isMobile
+                ? const BoxConstraints(minHeight: 44)
+                : const BoxConstraints.tightFor(height: 30),
             padding: const EdgeInsets.symmetric(horizontal: 8),
             decoration: BoxDecoration(
               color: index == _picker.at ? palette.menuHighlight : null,
@@ -405,6 +425,7 @@ class _TagPickerState extends State<TagPicker> {
             count: '${entry.count}',
             ticked: _picker.isOn(entry.tag.id),
             onTap: () => _picker.toggle(entry.tag.id),
+            onLongPress: widget.shelf.hold(entry.tag.id, close: widget.onClose),
           ),
         if (matches.isEmpty && query.isNotEmpty)
           row(
@@ -788,6 +809,7 @@ class _TagChipState extends State<_TagChip> {
       ),
     );
 
+    final hold = TagShelf.maybeOf(context)?.hold(tag.id);
     final face = MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovering = true),
@@ -795,6 +817,7 @@ class _TagChipState extends State<_TagChip> {
       child: GestureDetector(
         key: ValueKey('tag-chip-${tag.id}'),
         onTap: widget.onFilter,
+        onLongPress: hold,
         child: chip(remove: _hovering),
       ),
     );
@@ -805,7 +828,9 @@ class _TagChipState extends State<_TagChip> {
         data: tag.id,
         feedback: Material(type: MaterialType.transparency, child: chip()),
         childWhenDragging: Opacity(opacity: 0.4, child: chip()),
-        child: truncated ? Tooltip(message: tag.name.v, child: face) : face,
+        child: truncated && hold == null
+            ? Tooltip(message: tag.name.v, child: face)
+            : face,
       ),
     );
   }
@@ -817,11 +842,13 @@ class TagNameField extends StatefulWidget {
   const TagNameField({
     super.key,
     this.initial = '',
+    this.dialog = false,
     required this.onSubmit,
     required this.onCancel,
   });
 
   final String initial;
+  final bool dialog;
   final bool Function(String name) onSubmit;
   final VoidCallback onCancel;
 
@@ -843,145 +870,250 @@ class _TagNameFieldState extends State<TagNameField> {
     super.dispose();
   }
 
+  void _save() {
+    if (!widget.onSubmit(_name.text)) setState(() => _refused = true);
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    return TapRegion(
-      onTapOutside: (_) => widget.onCancel(),
-      child: CallbackShortcuts(
-        bindings: {
-          const SingleActivator(LogicalKeyboardKey.escape): widget.onCancel,
-        },
-        child: Material(
-          type: MaterialType.transparency,
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  key: const ValueKey('tag-name-field'),
-                  contextMenuBuilder: kapyTextFieldMenu,
-                  controller: _name,
-                  autofocus: true,
-                  inputFormatters: [
-                    LengthLimitingTextInputFormatter(tagNameMax),
+    final dialog = widget.dialog;
+    final ink = _refused ? palette.dangerText : palette.textPrimary;
+    final field = TextField(
+      key: const ValueKey('tag-name-field'),
+      contextMenuBuilder: kapyTextFieldMenu,
+      controller: _name,
+      autofocus: true,
+      inputFormatters: [LengthLimitingTextInputFormatter(tagNameMax)],
+      onChanged: (_) {
+        if (_refused) setState(() => _refused = false);
+      },
+      onEditingComplete: () {},
+      onSubmitted: (_) => _save(),
+      style: dialog
+          ? TextRole.row.inColor(ink)
+          : _text(13, FontWeight.w400, ink),
+      decoration: dialog
+          ? const InputDecoration(hintText: 'Tag name')
+          : const InputDecoration.collapsed(hintText: 'Tag name'),
+    );
+    final refusal = _refused
+        ? Text(
+            chooseAnotherName,
+            key: const ValueKey('tag-name-refused'),
+            style: dialog
+                ? TextRole.secondary.inColor(palette.dangerText)
+                : _text(12, FontWeight.w400, palette.dangerText),
+          )
+        : null;
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): widget.onCancel,
+      },
+      child: dialog
+          ? AlertDialog(
+              scrollable: true,
+              title: const Text('Rename tag'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [field, ?refusal],
+              ),
+              actions: [
+                QuietTextButton(
+                  onPressed: widget.onCancel,
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  key: const ValueKey('tag-name-save'),
+                  onPressed: _save,
+                  child: const Text('Save'),
+                ),
+              ],
+            )
+          : TapRegion(
+              onTapOutside: (_) => widget.onCancel(),
+              child: Material(
+                type: MaterialType.transparency,
+                child: Row(
+                  children: [
+                    Expanded(child: field),
+                    ?refusal,
                   ],
-                  onChanged: (_) {
-                    if (_refused) setState(() => _refused = false);
-                  },
-                  onEditingComplete: () {},
-                  onSubmitted: (name) {
-                    if (!widget.onSubmit(name)) setState(() => _refused = true);
-                  },
-                  style: _text(
-                    13,
-                    FontWeight.w400,
-                    _refused ? palette.dangerText : palette.textPrimary,
-                  ),
-                  decoration: const InputDecoration.collapsed(
-                    hintText: 'Tag name',
-                  ),
                 ),
               ),
-              if (_refused)
-                Text(
-                  chooseAnotherName,
-                  key: const ValueKey('tag-name-refused'),
-                  style: _text(12, FontWeight.w400, palette.dangerText),
+            ),
+    );
+  }
+}
+
+Future<void> showTagActions(
+  BuildContext context, {
+  required TagStore store,
+  required TagEntry entry,
+  Offset? position,
+  VoidCallback? onRename,
+  VoidCallback? onManage,
+}) async {
+  const rename = KapyMenuAction(
+    value: 'rename',
+    label: 'Rename',
+    icon: KapyIcons.editOutlined,
+  );
+  const colour = KapyMenuAction(
+    value: 'colour',
+    label: 'Colour…',
+    icon: KapyIcons.tagRounded,
+  );
+  const delete = KapyMenuAction(
+    value: 'delete',
+    label: 'Delete',
+    icon: KapyIcons.deleteOutlined,
+    destructive: true,
+  );
+  const manage = KapyMenuAction(
+    value: 'manage',
+    label: 'All tags in Settings',
+    icon: KapyIcons.settingsOutlined,
+  );
+  String key(String value) => 'tag-action-$value';
+  final choice = position == null
+      ? await showKapyMenuSheet(
+          context,
+          (
+            heading: null,
+            groups: [
+              [rename, colour, if (onManage != null) manage, delete],
+            ],
+          ),
+          title: entry.tag.name.v,
+          key: key,
+        )
+      : await showKapyContextMenu<String>(
+          context: context,
+          globalPosition: position,
+          items: [
+            for (final action in [rename, colour, delete])
+              PopupMenuItem(
+                key: ValueKey(key(action.value)),
+                value: action.value,
+                height: AppControlMetrics.menuRow(),
+                child: KapyMenuActionRow(action, touch: false),
+              ),
+          ],
+        );
+  if (!context.mounted) return;
+  final tag = store.byId(entry.tag.id);
+  if (tag == null) return;
+  switch (choice) {
+    case 'manage':
+      onManage?.call();
+    case 'rename':
+      if (onRename != null) return onRename();
+      await showDialog<void>(
+        context: context,
+        builder: (dialog) => TagNameField(
+          dialog: true,
+          initial: tag.name.v,
+          onSubmit: (name) {
+            if (!store.rename(tag.id, name)) return false;
+            Navigator.of(dialog).pop();
+            return true;
+          },
+          onCancel: () => Navigator.of(dialog).pop(),
+        ),
+      );
+    case 'colour':
+      final picked = await _pickColour(context, tag, position);
+      if (picked != null) store.recolour(tag.id, picked);
+    case 'delete':
+      await deleteTag(context, store, (tag: tag, count: entry.count));
+  }
+}
+
+Future<String?> _pickColour(BuildContext context, Tag tag, Offset? position) {
+  final palette = context.palette;
+  final colours = [...tagColours, noTagColour];
+  final sheet = position == null;
+  Widget row(String key) => Row(
+    children: [
+      TagDot(tagColourOf(key), size: sheet ? 14 : 10),
+      SizedBox(width: sheet ? 14 : 10),
+      Expanded(
+        child: Text(
+          key == noTagColour
+              ? 'No colour'
+              : '${key[0].toUpperCase()}${key.substring(1)}',
+          style: sheet
+              ? TextRole.row.style(palette)
+              : _text(13, FontWeight.w400, palette.textPrimary),
+        ),
+      ),
+      if (key == tag.colour.v)
+        KapyIcon(
+          KapyIcons.checkRounded,
+          size: sheet ? 18 : 14,
+          color: sheet ? palette.accentText : palette.textSecondary,
+        ),
+    ],
+  );
+  if (position != null) {
+    return showKapyContextMenu<String>(
+      context: context,
+      globalPosition: position,
+      items: [
+        for (final key in colours)
+          PopupMenuItem(
+            key: ValueKey('tag-colour-$key'),
+            value: key,
+            height: AppControlMetrics.menuRow(touch: 32),
+            child: row(key),
+          ),
+      ],
+    );
+  }
+  return showTouchSheet<String>(
+    context,
+    useSafeArea: true,
+    builder: (context) => Material(
+      color: palette.surfaceBackground,
+      borderRadius: const BorderRadius.vertical(
+        top: Radius.circular(AppRadii.surface),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+                child: Text('Tag colour', style: TextRole.title.style(palette)),
+              ),
+              for (final key in colours)
+                Semantics(
+                  selected: key == tag.colour.v,
+                  button: true,
+                  child: InkWell(
+                    key: ValueKey('tag-colour-$key'),
+                    onTap: () => Navigator.of(context).pop(key),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 12,
+                      ),
+                      child: row(key),
+                    ),
+                  ),
                 ),
             ],
           ),
         ),
       ),
-    );
-  }
-}
-
-/// ⋯ on a tag's row: Rename, Colour… and Delete. Rename is the row's own,
-/// which turns into a field.
-Future<void> showTagActions(
-  BuildContext context, {
-  required TagStore store,
-  required TagEntry entry,
-  required Offset position,
-  required VoidCallback onRename,
-}) async {
-  PopupMenuItem<String> item(KapyMenuAction action) => PopupMenuItem(
-    key: ValueKey('tag-action-${action.value}'),
-    value: action.value,
-    height: AppControlMetrics.menuRow(),
-    child: KapyMenuActionRow(action, touch: false),
+    ),
   );
-  final choice = await showKapyContextMenu<String>(
-    context: context,
-    globalPosition: position,
-    items: [
-      item(
-        const KapyMenuAction(
-          value: 'rename',
-          label: 'Rename',
-          icon: KapyIcons.editOutlined,
-        ),
-      ),
-      item(
-        const KapyMenuAction(
-          value: 'colour',
-          label: 'Colour…',
-          icon: KapyIcons.tagRounded,
-        ),
-      ),
-      item(
-        const KapyMenuAction(
-          value: 'delete',
-          label: 'Delete',
-          icon: KapyIcons.deleteOutlined,
-          destructive: true,
-        ),
-      ),
-    ],
-  );
-  if (!context.mounted) return;
-  switch (choice) {
-    case 'rename':
-      onRename();
-    case 'colour':
-      final palette = context.palette;
-      final current = entry.tag.colour.v;
-      final picked = await showKapyContextMenu<String>(
-        context: context,
-        globalPosition: position,
-        items: [
-          for (final key in [...tagColours, noTagColour])
-            PopupMenuItem(
-              key: ValueKey('tag-colour-$key'),
-              value: key,
-              height: AppControlMetrics.menuRow(touch: 32),
-              child: Row(
-                children: [
-                  TagDot(tagColourOf(key), size: 10),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      key == noTagColour
-                          ? 'No colour'
-                          : '${key[0].toUpperCase()}${key.substring(1)}',
-                      style: _text(13, FontWeight.w400, palette.textPrimary),
-                    ),
-                  ),
-                  if (key == current)
-                    KapyIcon(
-                      KapyIcons.checkRounded,
-                      size: 14,
-                      color: palette.textSecondary,
-                    ),
-                ],
-              ),
-            ),
-        ],
-      );
-      if (picked != null) store.recolour(entry.tag.id, picked);
-    case 'delete':
-      await deleteTag(context, store, entry);
-  }
 }
 
 /// Deletes, and offers Undo, which puts the tag back on the same notes in

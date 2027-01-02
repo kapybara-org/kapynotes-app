@@ -23,6 +23,7 @@ import 'context_menu.dart';
 import 'draw/drawing_geometry.dart';
 import 'draw/drawing_painter.dart';
 import 'editor/editor_context_menu.dart';
+import 'floating_glass.dart';
 import 'busy_pie.dart';
 import 'hugged_text.dart';
 import 'note_hover_preview.dart' show NotePreviewQuiet;
@@ -1712,6 +1713,7 @@ class NotesGroupHeading extends StatelessWidget {
     this.section = false,
     this.trailing,
     this.spoken,
+    this.firstNoteId,
   });
 
   final String label;
@@ -1723,6 +1725,7 @@ class NotesGroupHeading extends StatelessWidget {
   /// What a screen reader hears for a day's heading, in place of its words:
   /// "Tuesday, 17 November, 1 note".
   final String? spoken;
+  final String? firstNoteId;
 
   /// The heading's own height before the reader's text size, its words
   /// centred in it.
@@ -1783,6 +1786,19 @@ class NotesGroupHeading extends StatelessWidget {
       ),
     );
     final spoken = this.spoken;
+    if (firstNoteId case final id? when AppPlatform.isMobile) {
+      final shelf = TagShelf.maybeOf(context);
+      if (shelf != null && shelf.groupedByTag) {
+        final tag = shelf.store.tagsOf(id).firstOrNull;
+        if (tag != null) {
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onLongPress: shelf.hold(tag.id),
+            child: heading,
+          );
+        }
+      }
+    }
     if (spoken == null) return heading;
     return Semantics(
       container: true,
@@ -2426,42 +2442,35 @@ class _NotesFilterState extends State<_NotesFilter> {
   /// choices are a popover of touch rows under the button.
   Future<void> _openPopover() {
     final button = context.findRenderObject()! as RenderBox;
-    final origin = button.localToGlobal(Offset.zero);
+    final anchor = button.localToGlobal(Offset.zero) & button.size;
     final shelf = TagShelf.maybeOf(context);
     return showKapyPopover<void>(
       context: context,
       barrierLabel: 'Close the filter',
-      transitionDuration: const Duration(milliseconds: 140),
+      transitionDuration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 140),
       transitionBuilder: (context, animation, _, child) => FadeTransition(
         opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
         child: child,
       ),
       pageBuilder: (context, _, _) {
         final screen = MediaQuery.sizeOf(context);
-        final top = origin.dy + button.size.height + 4;
-        final width = math.min(
-          screen.width - 24,
-          _FilterPopover.largeText(context) ? 380.0 : 262.0,
-        );
+        final safe = MediaQuery.paddingOf(context);
+        final left = safe.left + 12;
+        final right = screen.width - safe.right - 12;
+        final bottom = screen.height - safe.bottom - 12;
+        final width = math.min(right - left, 408.0);
+        final below = anchor.bottom + 4;
+        final top = bottom - below >= 450 ? below : safe.top + 8;
         return Stack(
           children: [
             Positioned(
-              left: math.max(
-                12,
-                math.min(origin.dx, screen.width - width - 12),
-              ),
+              left: math.max(left, math.min(anchor.left, right - width)),
               top: top,
               width: width,
               child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: math.max(
-                    160,
-                    screen.height -
-                        top -
-                        MediaQuery.paddingOf(context).bottom -
-                        12,
-                  ),
-                ),
+                constraints: BoxConstraints(maxHeight: bottom - top),
                 child: _FilterPopover(
                   show: widget.show,
                   offersShow: widget.offersShow,
@@ -2702,15 +2711,18 @@ class _TagPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final hold = TagShelf.maybeOf(context)?.hold(tag.id);
     return Semantics(
       button: true,
       selected: false,
       label: 'Tag ${tag.name.v}',
       excludeSemantics: true,
       onTap: onTap,
+      onLongPress: hold,
       child: GestureDetector(
         key: ValueKey('phone-tag-${tag.id}'),
         onTap: onTap,
+        onLongPress: hold,
         behavior: HitTestBehavior.opaque,
         child: ConstrainedBox(
           constraints: BoxConstraints(
@@ -2803,8 +2815,9 @@ class _SelectedFilterPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final shelf = TagShelf.maybeOf(context);
     final selected = [
-      for (final entry in TagShelf.maybeOf(context)?.listed() ?? <TagEntry>[])
+      for (final entry in shelf?.listed() ?? <TagEntry>[])
         if (tags.ids.contains(entry.tag.id)) entry.tag,
     ];
     final kinds = [
@@ -2882,6 +2895,9 @@ class _SelectedFilterPill extends StatelessWidget {
                             : ValueKey('phone-tag-${first.id}'),
                         behavior: HitTestBehavior.opaque,
                         onTap: tap,
+                        onLongPress: first == null
+                            ? null
+                            : shelf?.hold(first.id),
                       ),
                     );
                   },
@@ -3810,69 +3826,75 @@ class _FilterPopoverState extends State<_FilterPopover> {
     if (show != widget.show) widget.onShowChanged(show);
   }
 
-  /// A single choice of Group by, ticked while it is the one.
-  Widget _pick(Key key, String label, bool chosen, VoidCallback onChosen) =>
-      _row(
-        key: key,
-        label: label,
-        chosen: chosen,
-        trailing: chosen
-            ? KapyIcon(
-                KapyIcons.checkRounded,
-                size: 16,
-                color: context.palette.accentText,
-              )
-            : null,
-        onTap: () {
-          Navigator.of(context).pop();
-          if (!chosen) onChosen();
-        },
-      );
-
   Widget _row({
     required Key key,
     Widget? leading,
     required String label,
     required VoidCallback onTap,
-    Widget? trailing,
-    bool chosen = false,
+    VoidCallback? onLongPress,
+    int? count,
+    bool opensPage = false,
+    bool? checked,
+    bool selected = false,
   }) {
     final palette = context.palette;
     return Semantics(
-      selected: chosen,
-      button: true,
-      label: label,
+      selected: checked == null ? selected : null,
+      checked: checked,
+      button: checked == null,
+      label: count == null ? label : '$label, $count',
       excludeSemantics: true,
       onTap: onTap,
+      onLongPress: onLongPress,
       child: GestureDetector(
         key: key,
         onTap: onTap,
+        onLongPress: onLongPress,
         behavior: HitTestBehavior.opaque,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 46),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
           decoration: BoxDecoration(
-            color: chosen ? palette.separator : null,
+            color: selected ? palette.menuHighlight : null,
             borderRadius: BorderRadius.circular(AppRadii.control),
           ),
           child: Row(
             spacing: 12,
             children: [
-              ?leading,
+              if (leading != null)
+                SizedBox(width: 20, child: Center(child: leading)),
               Expanded(
                 child: Text(
                   label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: uiStyle(
-                    AppTypeScale.control,
-                    20,
-                    FontWeight.w400,
-                    chosen ? palette.textPrimary : palette.textSubheading,
+                  style: TextRole.row.inColor(
+                    palette.textPrimary,
+                    weight: selected ? AppWeight.medium : AppWeight.regular,
                   ),
                 ),
               ),
-              ?trailing,
+              if (count != null)
+                Text(
+                  '$count',
+                  style: TextRole.secondary.inColor(
+                    palette.textSecondary,
+                    tabular: true,
+                  ),
+                ),
+              if (checked != null)
+                PickBox(checked: checked)
+              else if (selected || opensPage)
+                Transform.translate(
+                  offset: Offset(selected ? 2.5 : 6, 0),
+                  child: KapyIcon(
+                    selected
+                        ? KapyIcons.checkRounded
+                        : KapyIcons.chevronRightRounded,
+                    size: 18,
+                    color: selected
+                        ? palette.accentText
+                        : palette.textSecondary,
+                  ),
+                ),
             ],
           ),
         ),
@@ -3880,78 +3902,44 @@ class _FilterPopoverState extends State<_FilterPopover> {
     );
   }
 
-  Widget _quiet(String text) => Text(
-    text,
-    maxLines: 1,
-    overflow: TextOverflow.ellipsis,
-    style: uiStyle(
-      AppTypeScale.small,
-      16,
-      FontWeight.w400,
-      context.palette.textTertiary,
-    ),
-  );
-
-  Widget _heading(String text) => Padding(
-    padding: const EdgeInsets.fromLTRB(12, 14, 12, 6),
-    child: Text(
-      text,
-      style: TextRole.meta.inColor(context.palette.textTertiary, touch: false),
-    ),
-  );
-
-  Widget _showRow(NotesShow show, KapyIconData icon, {Widget? trailing}) {
-    final palette = context.palette;
-    final chosen = widget.show == show;
-    return _row(
-      key: ValueKey('notes-filter-${show.name}'),
-      leading: KapyIcon(
-        icon,
-        size: 18,
-        color: chosen ? palette.textPrimary : palette.textSecondary,
-      ),
-      label: show == NotesShow.all ? widget.everything : show.label,
-      chosen: chosen,
-      trailing: chosen
-          ? KapyIcon(
-              KapyIcons.checkRounded,
-              size: 16,
-              color: palette.accentText,
-            )
-          : trailing,
-      onTap: () => _choose(show),
-    );
-  }
-
-  Widget _chip(String label, {required bool on, required VoidCallback onTap}) {
-    final palette = context.palette;
-    return GestureDetector(
-      key: ValueKey('media-filter-$label'),
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 36),
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        decoration: BoxDecoration(
-          color: on ? palette.menuHighlight : null,
-          border: Border.all(color: palette.menuHighlight),
-          borderRadius: BorderRadius.circular(AppRadii.surface),
-        ),
-        child: Center(
-          widthFactor: 1,
-          child: Text(
-            label,
-            style: uiStyle(
-              AppTypeScale.control,
-              18,
-              FontWeight.w400,
-              on ? palette.tonalForeground : palette.textSubheading,
+  Widget _heading(String text, {Widget? action}) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 10),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 44),
+      child: Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: Text(
+                text,
+                style: TextRole.groupHeading.inColor(
+                  context.palette.textSecondary,
+                  weight: AppWeight.medium,
+                ),
+              ),
             ),
           ),
-        ),
+          ?action,
+        ],
       ),
-    );
-  }
+    ),
+  );
+
+  Widget _rule() => Container(
+    height: 1 / MediaQuery.devicePixelRatioOf(context),
+    margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    color: context.palette.separator,
+  );
+
+  Widget _showRow(NotesShow show, KapyIconData icon, {int? count}) => _row(
+    key: ValueKey('notes-filter-${show.name}'),
+    leading: KapyIcon(icon, size: 20, color: context.palette.textSecondary),
+    label: show == NotesShow.all ? widget.everything : show.label,
+    count: count,
+    selected: widget.show == show,
+    onTap: () => _choose(show),
+  );
 
   Widget _mainPage() {
     final palette = context.palette;
@@ -3959,9 +3947,11 @@ class _FilterPopoverState extends State<_FilterPopover> {
     final tags = _tags;
     final ticked = [
       for (final entry in widget.shelf?.listed() ?? <TagEntry>[])
-        if (tags?.ids.contains(entry.tag.id) ?? false) entry.tag.name.v,
-      if (tags?.none ?? false) 'No tag',
+        if (tags?.ids.contains(entry.tag.id) ?? false) entry.tag,
     ];
+    final first = ticked.firstOrNull;
+    final total = ticked.length + ((tags?.none ?? false) ? 1 : 0);
+    final name = first?.name.v ?? 'No tag';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -3972,167 +3962,130 @@ class _FilterPopoverState extends State<_FilterPopover> {
             media == null ? KapyIcons.penRounded : KapyIcons.noteOutlined,
           ),
           if (widget.hiddenListed) _showRow(NotesShow.hidden, hiddenIcon),
-          _showRow(
-            NotesShow.archive,
-            archiveIcon,
-            trailing: _quiet('${widget.archivedCount}'),
-          ),
-          _showRow(
-            NotesShow.trash,
-            trashIcon,
-            trailing: _quiet('${widget.trashedCount}'),
-          ),
+          _showRow(NotesShow.archive, archiveIcon, count: widget.archivedCount),
+          _showRow(NotesShow.trash, trashIcon, count: widget.trashedCount),
         ],
         if (media != null) ...[
-          _heading('Media'),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                _chip(
-                  'All media',
-                  on: media.length == NoteMedia.values.length,
-                  onTap: () => _tick(null),
-                ),
-                for (final kind in NoteMedia.values)
-                  _chip(
-                    kind.label,
-                    on: media.contains(kind),
-                    onTap: () => _tick(kind),
+          if (widget.offersShow) _rule(),
+          _heading(
+            'Media',
+            action: media.length == NoteMedia.values.length
+                ? Text(
+                    'All selected',
+                    style: TextRole.groupHeading.inColor(palette.textSecondary),
+                  )
+                : _action(
+                    key: const ValueKey('media-filter-All media'),
+                    label: 'Select all',
+                    onTap: () => _tick(null),
                   ),
-              ],
-            ),
           ),
+          for (final kind in NoteMedia.values)
+            _row(
+              key: ValueKey('media-filter-${kind.label}'),
+              leading: KapyIcon(
+                kind.icon,
+                size: 20,
+                color: palette.textSecondary,
+              ),
+              label: kind.label,
+              checked: media.contains(kind),
+              onTap: () => _tick(kind),
+            ),
         ],
         if (tags != null) ...[
-          _heading('Tags'),
+          if (media != null || widget.offersShow) _rule(),
           _row(
             key: const ValueKey('notes-filter-tags'),
             leading: KapyIcon(
               KapyIcons.tagRounded,
-              size: 18,
+              size: 20,
               color: palette.textSecondary,
             ),
-            label: 'Tags',
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 8,
-              children: [
-                if (ticked.isNotEmpty)
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 160),
-                    child: _quiet(ticked.join(', ')),
-                  ),
-                KapyIcon(
-                  KapyIcons.chevronRightRounded,
-                  size: 14,
-                  color: palette.textTertiary,
-                ),
-              ],
-            ),
+            label: switch (total) {
+              0 => 'Tags',
+              1 => 'Tags: $name',
+              _ => 'Tags: $name +${total - 1}',
+            },
+            opensPage: true,
             onTap: () => setState(() => _tagsPage = true),
+            onLongPress: first == null ? null : _hold(first.id),
           ),
         ],
         if ((widget.grouping, widget.onGroupingChanged) case (
           final grouping?,
           final onChanged?,
         )) ...[
+          if (tags != null || media != null || widget.offersShow) _rule(),
           _heading('Group by'),
           for (final each in NotesGrouping.values)
-            _pick(
-              ValueKey('notes-grouping-${each.name}'),
-              each.label,
-              each == grouping,
-              () => onChanged(each),
+            _row(
+              key: ValueKey('notes-grouping-${each.name}'),
+              label: each.label,
+              selected: each == grouping,
+              onTap: () {
+                Navigator.of(context).pop();
+                if (each != grouping) onChanged(each);
+              },
             ),
         ],
       ],
     );
   }
 
+  void _close() => Navigator.of(context).pop();
+
+  VoidCallback? _hold(String id) => widget.shelf!.hold(id, close: _close);
+
   Widget _tagsList() {
     final palette = context.palette;
     final filter = _tags!;
     final shelf = widget.shelf!;
     final every = shelf.listed();
-    if (every.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(12, 16, 12, 8),
-        child: Text(
-          'No tags yet. Open a note and choose + Tag next to its date.',
-          key: const ValueKey('tags-filter-empty'),
-          style: uiStyle(
-            AppTypeScale.control,
-            20,
-            FontWeight.w400,
-            palette.textTertiary,
-          ),
-        ),
-      );
-    }
     Widget match(bool all) {
       final on = filter.all == all;
-      return GestureDetector(
-        key: ValueKey(all ? 'tag-filter-all' : 'tag-filter-any'),
-        onTap: () => _setTags(filter.copyWith(all: all)),
-        behavior: HitTestBehavior.opaque,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 32),
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: on ? palette.segmentSelected : null,
-            borderRadius: BorderRadius.circular(AppRadii.control),
-          ),
-          child: Text(
-            all ? 'all' : 'any',
-            style: uiStyle(
-              AppTypeScale.control,
-              18,
-              FontWeight.w400,
-              on ? palette.textPrimary : palette.textSecondary,
+      return Semantics(
+        selected: on,
+        button: true,
+        child: GestureDetector(
+          key: ValueKey(all ? 'tag-filter-all' : 'tag-filter-any'),
+          onTap: () => _setTags(filter.copyWith(all: all)),
+          behavior: HitTestBehavior.opaque,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 44),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: on ? palette.segmentSelected : null,
+              borderRadius: BorderRadius.circular(AppRadii.control),
+            ),
+            child: Text(
+              all ? 'All' : 'Any',
+              style: TextRole.control.inColor(
+                on ? palette.textPrimary : palette.textSecondary,
+              ),
             ),
           ),
         ),
       );
     }
 
-    Widget tagRow({
-      required Key key,
-      required Widget dot,
-      required String label,
-      required int count,
-      required bool ticked,
-      required VoidCallback onTap,
-    }) => _row(
-      key: key,
-      leading: SizedBox(width: 18, child: Center(child: dot)),
-      label: label,
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        spacing: 12,
-        children: [
-          _quiet('$count'),
-          PickBox(checked: ticked),
-        ],
-      ),
-      onTap: onTap,
-    );
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (filter.ticked >= 2)
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+            padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
             child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
               spacing: 12,
               runSpacing: 6,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                _quiet('Match'),
+                Text(
+                  'Match',
+                  style: TextRole.control.inColor(palette.textSecondary),
+                ),
                 Container(
                   padding: const EdgeInsets.all(2),
                   decoration: BoxDecoration(
@@ -4147,146 +4100,154 @@ class _FilterPopoverState extends State<_FilterPopover> {
               ],
             ),
           ),
-        for (final entry in every)
-          tagRow(
-            key: ValueKey('tag-filter-${entry.tag.id}'),
-            dot: TagDot(tagColourOf(entry.tag.colour.v), size: 10),
-            label: entry.tag.name.v,
-            count: entry.count,
-            ticked: filter.ids.contains(entry.tag.id),
-            onTap: () => _setTags(
-              filter.copyWith(
-                ids: filter.ids.contains(entry.tag.id)
-                    ? ({...filter.ids}..remove(entry.tag.id))
-                    : {...filter.ids, entry.tag.id},
+        if (every.isEmpty)
+          Padding(
+            padding: const EdgeInsets.all(10),
+            child: Text(
+              'No tags yet.',
+              key: const ValueKey('tags-filter-empty'),
+              style: TextRole.body.inColor(palette.textSecondary),
+            ),
+          )
+        else ...[
+          for (final entry in every)
+            _row(
+              key: ValueKey('tag-filter-${entry.tag.id}'),
+              leading: TagDot(tagColourOf(entry.tag.colour.v), size: 12),
+              label: entry.tag.name.v,
+              count: entry.count,
+              checked: filter.ids.contains(entry.tag.id),
+              onLongPress: _hold(entry.tag.id),
+              onTap: () => _setTags(
+                filter.copyWith(
+                  ids: filter.ids.contains(entry.tag.id)
+                      ? ({...filter.ids}..remove(entry.tag.id))
+                      : {...filter.ids, entry.tag.id},
+                ),
               ),
             ),
+          _rule(),
+          _row(
+            key: const ValueKey('tag-filter-none'),
+            leading: const TagDot(null, size: 12),
+            label: 'No tag',
+            count: shelf.untagged(),
+            checked: filter.none,
+            onTap: () => _setTags(filter.copyWith(none: !filter.none)),
           ),
-        Container(
-          height: 1,
-          margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          color: palette.separator,
-        ),
-        tagRow(
-          key: const ValueKey('tag-filter-none'),
-          dot: const TagDot(null, size: 10),
-          label: 'No tag',
-          count: shelf.untagged(),
-          ticked: filter.none,
-          onTap: () => _setTags(filter.copyWith(none: !filter.none)),
-        ),
+        ],
       ],
     );
   }
 
+  Widget _action({
+    required Key key,
+    required String label,
+    required VoidCallback onTap,
+  }) => Semantics(
+    button: true,
+    child: GestureDetector(
+      key: key,
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+        alignment: Alignment.centerRight,
+        child: Text(
+          label,
+          style: TextRole.control.inColor(
+            context.palette.accentText,
+            weight: AppWeight.medium,
+          ),
+        ),
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final title = uiStyle(
-      AppTypeScale.control,
-      20,
-      FontWeight.w400,
-      palette.textPrimary,
-    );
-    final link = uiStyle(
-      AppTypeScale.control,
-      20,
-      FontWeight.w400,
-      palette.accentText,
-    );
-    final pointer = AppPlatform.hasPointer;
-    final large = _FilterPopover.largeText(context);
-    final corners = BorderRadius.circular(pointer ? AppRadii.menu : 14);
-    final popover = Material(
+    return FloatingGlass(
       key: const ValueKey('notes-filter-popover'),
-      color: palette.menuBackground,
-      elevation: pointer ? 0 : 8,
-      shadowColor: pointer ? null : palette.shadowAt(0x55),
-      shape: RoundedRectangleBorder(
-        borderRadius: corners,
-        side: palette.menuEdge,
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            height: 48,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Text(_tagsPage ? 'Tags' : 'Filter', style: title),
-                if (_tagsPage)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: GestureDetector(
-                      key: const ValueKey('notes-filter-back'),
-                      onTap: () => setState(() => _tagsPage = false),
-                      behavior: HitTestBehavior.opaque,
-                      child: Container(
-                        height: 48,
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          spacing: 4,
-                          children: [
-                            KapyIcon(
-                              KapyIcons.arrowBackRounded,
-                              size: large ? 20 : 14,
-                              color: palette.textSecondary,
-                              semanticLabel: large ? 'Back to Filter' : null,
-                            ),
-                            if (!large)
-                              Text(
-                                'Filter',
-                                style: link.copyWith(
-                                  color: palette.textSecondary,
-                                  fontWeight: AppWeight.font(AppWeight.regular),
-                                  fontVariations: AppWeight.wght(
-                                    AppWeight.regular,
-                                  ),
-                                ),
+      role: GlassRole.thick,
+      look: GlassLook.of(context),
+      radius: 22,
+      child: Material(
+        type: MaterialType.transparency,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 4, 8, 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: EdgeInsets.only(left: _tagsPage ? 0 : 10, right: 10),
+                child: Row(
+                  children: [
+                    if (_tagsPage)
+                      Semantics(
+                        button: true,
+                        label: 'Back to Filter',
+                        child: GestureDetector(
+                          key: const ValueKey('notes-filter-back'),
+                          onTap: () => setState(() => _tagsPage = false),
+                          behavior: HitTestBehavior.opaque,
+                          child: SizedBox.square(
+                            dimension: 44,
+                            child: Center(
+                              child: KapyIcon(
+                                KapyIcons.arrowBackRounded,
+                                size: 20,
+                                color: palette.textPrimary,
                               ),
-                          ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    Expanded(
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          _tagsPage ? 'Tags' : 'Filter',
+                          style: TextRole.title.style(palette),
                         ),
                       ),
                     ),
-                  ),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: GestureDetector(
-                    key: const ValueKey('notes-filter-done'),
-                    onTap: () => Navigator.of(context).pop(),
-                    behavior: HitTestBehavior.opaque,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Center(
-                        widthFactor: 1,
-                        child: Text('Done', style: link),
-                      ),
+                    _action(
+                      key: const ValueKey('notes-filter-done'),
+                      label: 'Done',
+                      onTap: _close,
                     ),
+                  ],
+                ),
+              ),
+              Flexible(
+                child: SingleChildScrollView(
+                  key: ValueKey(_tagsPage),
+                  child: _tagsPage ? _tagsList() : _mainPage(),
+                ),
+              ),
+              if (_tagsPage && widget.shelf?.onManage != null) ...[
+                _rule(),
+                _row(
+                  key: const ValueKey('notes-filter-edit-tags'),
+                  leading: KapyIcon(
+                    KapyIcons.editOutlined,
+                    size: 20,
+                    color: palette.textSecondary,
                   ),
+                  label: 'Edit tags',
+                  opensPage: true,
+                  onTap: () {
+                    _close();
+                    widget.shelf!.onManage!();
+                  },
                 ),
               ],
-            ),
+            ],
           ),
-          Flexible(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
-              child: _tagsPage ? _tagsList() : _mainPage(),
-            ),
-          ),
-        ],
+        ),
       ),
-    );
-    if (!pointer) return popover;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: corners,
-        boxShadow: palette.menuShadow,
-      ),
-      child: popover,
     );
   }
 }
