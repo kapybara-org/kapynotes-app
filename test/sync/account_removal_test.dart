@@ -3,17 +3,27 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/ai/kapy_ai_controller.dart';
 import 'package:kapy_notes/ai/kapy_chat_book.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/ai/open_router.dart';
+import 'package:kapy_notes/ai/talk/kapy_talk.dart';
+import 'package:kapy_notes/billing/billing.dart';
+import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/calendar/calendar_prefs.dart';
 import 'package:kapy_notes/calendar/calendar_tokens.dart';
 import 'package:kapy_notes/data/blob_store.dart';
+import 'package:kapy_notes/data/check_in_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/data/task_library.dart';
+import 'package:kapy_notes/mcp/mcp_library.dart';
+import 'package:kapy_notes/notify/day_call.dart';
+import 'package:kapy_notes/notify/day_check_in.dart';
 import 'package:kapy_notes/sync/account.dart';
 import 'package:kapy_notes/sync/account_removal.dart';
 import 'package:kapy_notes/sync/auth_api.dart';
@@ -24,6 +34,9 @@ import 'package:kapy_notes/sync/sync_api.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
 import 'package:kapy_notes/ui/hidden_notes_gate.dart';
 
+import '../ai/ai_fakes.dart' hide MemoryStore, settle;
+import '../ai/talk/talk_fakes.dart';
+import '../billing/billing_fakes.dart';
 import 'fake_server.dart';
 
 class _MemoryStore extends LocalStore {
@@ -571,6 +584,113 @@ void main() {
     expect(phone.store.data['kapyAi.chats.v1'], isNull);
     expect(phone.store.data['theme.v1'], 'dark');
     expect(Directory('${phone.support.path}/images').listSync(), isEmpty);
+  });
+
+  test('an evening call going on ends before anything else goes, and leaves '
+      'its words only where the notes stay', () async {
+    for (final (answer, left) in [
+      (SignedOutAnswer.signedOut, ['I was offered a new job today.']),
+      (SignedOutAnswer.removeNotes, const <String>[]),
+    ]) {
+      final billing = Billing(
+        session: phone.account,
+        userId: () => phone.account.user?.id,
+        token: () => phone.account.token,
+        api: (_) => FakeBillingApi()..answer = () => entitlementsFor(pro: true),
+        store: FakePurchaseStore(supported: false),
+      );
+      final ai = KapyAiController(
+        store: phone.store,
+        notes: phone.notes,
+        device: FakeDeviceModel(),
+        billing: billing,
+        token: () => phone.account.token,
+        client: MockClient((_) async => http.Response('{}', 404)),
+        secrets: InMemorySecureStore(),
+        apiBaseUrl: Uri.parse('https://api.test/'),
+        environment: const {},
+        library: McpLibrary(notes: phone.notes, engine: CalcEngine.new),
+        markdownNote: () => true,
+        deviceId: () => 'phone-1',
+        talkLanguage: () => 'en',
+      );
+      await pumpEventQueue();
+      final connection = FakeConnection();
+      final talk = ai.startTalk(
+        FakeAudio(),
+        opening: TalkOpening.day,
+        connect: () async => connection,
+      );
+      await pumpEventQueue();
+      DayCallKeeper(
+        talk: talk,
+        day: DateTime.now(),
+        checkIn: DayCheckIn(
+          prefs: CheckInPrefs(phone.store),
+          notes: phone.notes,
+          days: null,
+          now: DateTime.now,
+        ),
+        notes: phone.notes,
+        onKept: (_) {},
+      );
+      connection
+        ..say({
+          't': 'ready',
+          'talk': 't1',
+          'usage': {
+            'usedSeconds': 0,
+            'quotaSeconds': 3600,
+            'creditSeconds': 0,
+            'proSeconds': 3600,
+            'period': 'balance',
+          },
+        })
+        ..say({
+          't': 'final',
+          'turn': 1,
+          'text': 'I was offered a new job today.',
+        });
+      await pumpEventQueue();
+      expect(talk.stopped, isNull);
+      var removing = 0;
+      phone.account.onRemovingData = () {
+        removing++;
+        ai.hangUp();
+        expect(talk.stopped, isNotNull);
+        expect(phone.chats.chats, isNotEmpty, reason: 'the rest is still here');
+      };
+      phone.chats.put(
+        KapyChat(
+          id: 'c1',
+          title: 'Lisbon trip',
+          createdAt: DateTime(2026, 12, 1),
+          updatedAt: DateTime(2026, 12, 1),
+          model: KapyModel.cloud,
+          messages: const [],
+        ),
+      );
+
+      await signedOutFromElsewhere(answer);
+      await pumpEventQueue();
+      expect(talk.stopped, isNotNull);
+      expect(removing, answer == SignedOutAnswer.removeNotes ? 1 : 0);
+      expect([
+        for (final note in phone.notes.allNotes)
+          if (note.body.contains('new job')) note.body.split('\n').last,
+      ], left);
+      if (answer == SignedOutAnswer.removeNotes) {
+        expect(phone.notes.allNotes, isEmpty);
+      }
+      ai.dispose();
+      billing.dispose();
+      if (answer == SignedOutAnswer.signedOut) {
+        phone.auth.sessionValid = true;
+        await phone.account.signIn(email: 'a@b.co', password: 'x');
+        expect(await phone.account.unlock('a good passphrase'), isTrue);
+        phone.notes.forgetEverything();
+      }
+    }
   });
 
   test('on each platform it removes the Hidden Notes PIN from the store '

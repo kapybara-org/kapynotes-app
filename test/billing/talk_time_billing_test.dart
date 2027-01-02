@@ -6,7 +6,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:kapy_notes/core/talk_in_build.dart';
 import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/billing/billing_api.dart';
 import 'package:kapy_notes/billing/entitlements.dart';
@@ -58,24 +57,6 @@ void main() {
   });
 
   group('entitlements', () {
-    test('a build without talking reads no talk time, whatever the server '
-        'sends', () {
-      talkInBuild = false;
-      addTearDown(() => talkInBuild = true);
-      final read = Entitlements.fromJson({
-        'plan': 'pro',
-        'talkTime': {
-          'usedSeconds': 0,
-          'quotaSeconds': 0,
-          'creditSeconds': 4320,
-          'proSeconds': 10800,
-          'period': 'balance',
-          'canBuy': true,
-        },
-      });
-      expect(read.talkTime, isNull);
-    });
-
     test('an answer or a cache from before talk time reads as none', () {
       final old = Entitlements.fromJson({'plan': 'pro', 'sync': true});
       expect(old.talkCreditSeconds, 0);

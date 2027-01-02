@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../audio/in_app_sound.dart';
 import '../audio/voice_player.dart';
 import 'meeting_folder.dart';
 import 'meeting_words.dart';
@@ -21,6 +22,7 @@ class MeetingPlayer extends ChangeNotifier {
       [];
   StreamSubscription<Duration>? _positions;
   StreamSubscription<void>? _completions;
+  StreamSubscription<bool>? _aloud;
   bool _playing = false;
   bool _disposed = false;
   int _lengthMs = 0;
@@ -68,6 +70,12 @@ class MeetingPlayer extends ChangeNotifier {
       _playing = false;
       _notify();
     });
+    // What pauses one track's engine, as headphones coming out, pauses both.
+    _aloud = lead.audio.aloud.listen((aloud) {
+      if (aloud == _playing) return;
+      _playing = aloud;
+      _notify();
+    });
     _notify();
     return true;
   }
@@ -110,24 +118,29 @@ class MeetingPlayer extends ChangeNotifier {
   Future<void> _close() async {
     await _positions?.cancel();
     await _completions?.cancel();
+    await _aloud?.cancel();
     _positions = null;
     _completions = null;
+    _aloud = null;
     final tracks = [..._tracks];
     _tracks.clear();
     _lengthMs = 0;
     _playing = false;
+    inAppSound.plays(this, false);
     for (final track in tracks) {
       await track.audio.dispose();
     }
   }
 
   void _notify() {
+    inAppSound.plays(this, _playing && !_disposed);
     if (!_disposed) notifyListeners();
   }
 
   @override
   void dispose() {
     _disposed = true;
+    inAppSound.plays(this, false);
     unawaited(_close());
     position.dispose();
     super.dispose();

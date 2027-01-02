@@ -176,6 +176,8 @@ class _QuietBackend implements VoicePlayerBackend {
   @override
   Stream<void> get completions => _completions.stream;
   @override
+  Stream<bool> get aloud => const Stream.empty();
+  @override
   Future<void> dispose() async {}
 }
 

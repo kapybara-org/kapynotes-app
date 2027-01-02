@@ -42,32 +42,42 @@ class TalkVoice {
   final List<(int, int)> _went = [];
   final Stretcher _stretcher = Stretcher();
 
-  /// How loud the voice goes out: turned down while someone may be cutting
-  /// in, eased to over a few milliseconds so it doesn't click.
+  /// How loud the voice goes out, eased over a few milliseconds.
   double _gain = 1;
   double _gainTo = 1;
 
-  /// The person may be speaking over Kapy: turns the voice down at once, so
-  /// they can be heard, or back up when it was nothing.
   void duck(bool down) {
-    _ducked = down;
-    _gainTo = _hushed ? 0 : (down ? ducked : 1);
+    _gainTo = down ? ducked : 1;
   }
 
-  bool _ducked = false;
-  bool _hushed = false;
-
-  /// Silent from the next moment on, as for a phone call, or heard again.
+  /// While the phone has the sound for a call: what is still to be said is
+  /// dropped, and so is what comes meanwhile, so nothing is asked of a
+  /// speaker the phone took. The server cuts the answer as well.
   set hushed(bool value) {
     _hushed = value;
-    duck(_ducked);
+    if (value) close();
   }
+
+  bool _hushed = false;
 
   /// How loud the voice is while turned down.
   static const double ducked = 0.25;
 
-  /// Turns that were stopped: anything more of them is dropped.
-  final Set<int> _stopped = {};
+  /// Turns that were stopped, and how much of each was heard: anything more
+  /// of them is dropped.
+  final Map<int, Future<Duration>> _stopped = {};
+
+  /// While the app records: what is being said stops at once, and what comes
+  /// meanwhile is never said, so none of it is in the recording.
+  set withheld(bool value) {
+    _withheld = value;
+    if (!value) return;
+    for (final turn in {?_turn, for (final (turn, _) in _waiting) turn}) {
+      unawaited(stop(turn));
+    }
+  }
+
+  bool _withheld = false;
 
   /// When what has gone to the speaker ends.
   DateTime _queuedUntil = DateTime.fromMillisecondsSinceEpoch(0);
@@ -75,7 +85,8 @@ class TalkVoice {
 
   /// Queues [pcm] of [turn], 24 kHz mono 16-bit little-endian.
   void add(int turn, Uint8List pcm) {
-    if (_stopped.contains(turn) || pcm.lengthInBytes < 2) return;
+    if (_withheld) unawaited(stop(turn));
+    if (_hushed || _stopped.containsKey(turn) || pcm.lengthInBytes < 2) return;
     final samples = Int16List(pcm.lengthInBytes ~/ 2);
     final bytes = ByteData.sublistView(pcm);
     for (var i = 0; i < samples.length; i++) {
@@ -93,6 +104,7 @@ class TalkVoice {
       final (turn, samples) = _waiting.first;
       if (_turn != turn) {
         _flush(now);
+        _gain = 1;
         _turn = turn;
         _went.clear();
       }
@@ -123,6 +135,9 @@ class TalkVoice {
     }
   }
 
+  double _level = 0;
+  double get level => clock.now().isBefore(_queuedUntil) ? _level : 0;
+
   void _play(int turn, Int16List samples, DateTime now) {
     if (samples.isEmpty) return;
     if (_gain != 1 || _gainTo != 1) samples = _loudness(samples);
@@ -130,6 +145,11 @@ class TalkVoice {
     _queuedUntil = start.add(
       Duration(microseconds: samples.length * 1000000 ~/ talkOutputRate),
     );
+    var peak = 0;
+    for (var i = 0; i < samples.length; i += 8) {
+      peak = math.max(peak, samples[i].abs());
+    }
+    _level = math.sqrt(peak / 32768);
     _audio.play(turn, Uint8List.sublistView(samples));
   }
 
@@ -159,8 +179,9 @@ class TalkVoice {
 
   /// Stops [turn] at once and says how much of it was heard, in the
   /// voice's own time.
-  Future<Duration> stop(int turn) async {
-    _stopped.add(turn);
+  Future<Duration> stop(int turn) => _stopped[turn] ??= _stop(turn);
+
+  Future<Duration> _stop(int turn) async {
     if (_waiting.isNotEmpty && _waiting.first.$1 == turn) _waitingAt = 0;
     _waiting.removeWhere((each) => each.$1 == turn);
     final went = _turn == turn ? List.of(_went) : const <(int, int)>[];
@@ -187,6 +208,8 @@ class TalkVoice {
     _pump?.cancel();
     _pump = null;
     _waiting.clear();
+    _waitingAt = 0;
+    _stretcher.reset();
   }
 
   /// [played] samples of a turn that [went] as it did, in the voice's own

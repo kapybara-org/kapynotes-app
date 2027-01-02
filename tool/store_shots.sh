@@ -81,7 +81,6 @@ KAPYNOTES_DEVICE_SHOTS=$device flutter drive \
   --driver test_driver/integration_test.dart \
   --target integration_test/store_shots_137_test.dart -d "$device" \
   --dart-define=KAPYNOTES_SYNC=false \
-  --dart-define=KAPYNOTES_TALK=false \
   --dart-define=KAPYNOTES_DEVICE_SHOTS="$device" \
   "${pick[@]}"
 shopt -s nullglob

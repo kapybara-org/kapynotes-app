@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../ai/talk/platform_talk_audio.dart';
 import '../../billing/billing.dart';
 import '../../billing/entitlements.dart';
 import '../../billing/purchase_store.dart';
@@ -17,7 +18,6 @@ import '../touch_sheet.dart';
 import 'talk_time_format.dart';
 import 'talk_time_sheet.dart';
 import 'trial_offer.dart';
-import '../../core/talk_in_build.dart';
 
 /// Opens what Pro is and the way to buy it: a dialog on desktop, a sheet on a
 /// phone, a card on a wide touch screen, the same split every other panel in
@@ -497,10 +497,10 @@ class _ProSheetState extends State<ProSheet> {
     );
   }
 
-  /// Talk time is on sale and this build can take money for it: through the
-  /// store on a phone, in the browser on a computer.
+  /// Talk time is on sale, this device can talk, and this build can take
+  /// money for it: through the store on a phone, in the browser on a computer.
   bool get _sellsTalkTime =>
-      talkInBuild &&
+      platformTalks &&
       _billing.entitlements?.talkTime != null &&
       _billing.canPurchase;
 

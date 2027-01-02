@@ -66,6 +66,20 @@ class KapyIcon extends StatelessWidget {
 class KapyIcons {
   const KapyIcons._();
 
+  static const appStore = KapyIconData(0xE1D9, HugeIcons.strokeRoundedAppStore);
+  static const playStore = KapyIconData(
+    0xE1DA,
+    HugeIcons.strokeRoundedPlayStore,
+  );
+  static const star = KapyIconData(0xE1D7, HugeIcons.strokeRoundedStar);
+  static final starFilled = KapyIconData(0xE1D8, [
+    for (final path in star.paths)
+      [
+        path.first,
+        {...path.last as Map<String, dynamic>, 'fill': 'currentColor'},
+      ],
+  ]);
+
   static const accountCircleOutlined = KapyIconData(
     0xE001,
     HugeIcons.strokeRoundedUserCircle,

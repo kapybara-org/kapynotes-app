@@ -79,14 +79,33 @@ Future<String?> deviceAction(
   );
 }
 
-/// Writes [line] to the run's log. Through the run's host when there is one:
-/// from Flutter 3.50.4, flutter drive on an iOS simulator shows none of the
-/// app's prints, so a file that only prints looks silent to
+/// What the host read for [action], or why it could not. Used for a reading
+/// the test itself has to judge, which [deviceAction] cannot carry.
+Future<String> deviceReading(
+  String action, {
+  Duration timeout = const Duration(minutes: 1),
+}) async {
+  if (!hostReadsScreens) return 'no host to $action the device';
+  // The reply extension is registered the first time the action map is
+  // touched. A reading never writes that map, so touch it or the host's
+  // answer has no method to call.
+  _hostActions.length;
+  final done = _hostReadings[action] = Completer<String>();
+  developer.postEvent('kapynotes.deviceAction', {'action': action});
+  return done.future.timeout(
+    timeout,
+    onTimeout: () => 'the host did not $action the device',
+  );
+}
+
+/// Says [line] in the test's log and, where a host reads the device, in the
+/// run's own log too: from Flutter 3.50.4, flutter drive on an iOS simulator
+/// shows none of the app's prints, so a file that only prints looks silent to
 /// tool/ci/phone_screenshots.sh, which stops it after 240 quiet seconds.
-Future<void> logLine(String line) async {
-  if (!hostReadsScreens || await deviceAction('log:$line') != null) {
-    // ignore: avoid_print
-    print(line);
+void hostLog(String line) {
+  debugPrint(line);
+  if (hostReadsScreens) {
+    developer.postEvent('kapynotes.deviceLog', {'line': line});
   }
 }
 
@@ -95,11 +114,16 @@ Future<void> logLine(String line) async {
 const hostReadsScreens = String.fromEnvironment('KAPYNOTES_DEVICE_SHOTS') != '';
 
 final Map<String, Completer<String?>> _hostActions = _hearHostAct();
+final Map<String, Completer<String>> _hostReadings = {};
 
 Map<String, Completer<String?>> _hearHostAct() {
   final waiting = <String, Completer<String?>>{};
   developer.registerExtension('ext.kapynotes.deviceAction', (_, params) async {
-    waiting.remove(params['action'])?.complete(params['error']);
+    final action = params['action'];
+    waiting.remove(action)?.complete(params['error']);
+    _hostReadings
+        .remove(action)
+        ?.complete(params['reading'] ?? params['error'] ?? 'no reading');
     return developer.ServiceExtensionResponse.result('{}');
   });
   return waiting;

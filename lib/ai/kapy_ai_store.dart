@@ -2,6 +2,7 @@ import '../data/local_store.dart';
 import '../recaps/recap_period.dart';
 import 'kapy_ai.dart';
 import 'posts.dart';
+import 'talk/talk_hearing.dart';
 import 'talk/talk_protocol.dart';
 
 /// Kapy AI's settings and chats, in the app's [LocalStore].
@@ -63,6 +64,27 @@ class KapyAiStore {
   }
 
   set talkSpeed(double value) => _set('talkSpeed', value);
+
+  TalkSensitivity get talkSensitivity => TalkSensitivity.values.firstWhere(
+    (step) => step.name == _settings['talkSensitivity'],
+    orElse: () => TalkSensitivity.normal,
+  );
+
+  set talkSensitivity(TalkSensitivity value) =>
+      _set('talkSensitivity', value.name);
+
+  /// The voice a call uses, one of [talkVoices]. The first until the person
+  /// picks another. Kept on this device, with the other talk settings.
+  String get talkVoice {
+    final voice = _settings['talkVoice'];
+    return voice is String && talkVoices.containsKey(voice)
+        ? voice
+        : talkVoices.keys.first;
+  }
+
+  set talkVoice(String value) {
+    if (talkVoices.containsKey(value)) _set('talkVoice', value);
+  }
 
   /// Whether the server lets this account talk, as it last said, and when
   /// it said so. False until it has said.

@@ -42,10 +42,14 @@
     <string name="talk_channel">Talking with Kapy</string>
     <string name="talk_channel_description">Shows your talk with Kapy while the screen is locked or another app is open.</string>
     <string name="talk_title">Talking with Kapy</string>
+    <string name="talk_starting">Ringing Kapy…</string>
     <string name="talk_listening">Listening</string>
     <string name="talk_thinking">Thinking</string>
     <string name="talk_speaking">Speaking</string>
-    <string name="talk_paused">Paused</string>
+    <string name="talk_paused">Paused. Speak to carry on</string>
+    <string name="talk_call_paused">Paused for your call</string>
+    <string name="talk_reconnecting">Reconnecting</string>
+    <string name="talk_carry_on">Carry on</string>
     <string name="talk_muted">Muted</string>
     <string name="talk_mute">Mute</string>
     <string name="talk_unmute">Unmute</string>

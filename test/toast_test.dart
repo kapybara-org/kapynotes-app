@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/rendering.dart' show RenderParagraph, SemanticsNode;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/core/toast.dart';
@@ -160,7 +161,88 @@ void main() {
     expect(find.text('Reopen'), findsNothing);
   });
 
-  group("a toast's countdown bar, part drained", () {
+  LinearGradient fill(WidgetTester tester) {
+    final card = tester.widget<Container>(
+      find.byKey(const ValueKey('toast-surface')),
+    );
+    return (card.decoration! as BoxDecoration).gradient! as LinearGradient;
+  }
+
+  testWidgets(
+    'the fill starts at the leading edge and keeps every ink readable',
+    (tester) async {
+      for (final theme in AppTheme.values) {
+        for (final dark in [false, true]) {
+          for (final (glass, contrast) in [
+            (false, false),
+            (true, false),
+            (false, true),
+          ]) {
+            late BuildContext context;
+            await tester.pumpWidget(
+              _harness(
+                (value) => context = value,
+                theme: dark
+                    ? KapyTheme.dark(
+                        theme: theme,
+                        transparency: glass,
+                        increaseContrast: contrast,
+                      )
+                    : KapyTheme.light(
+                        theme: theme,
+                        transparency: glass,
+                        increaseContrast: contrast,
+                      ),
+              ),
+            );
+            await tester.pumpAndSettle();
+            Toast.show(context, 'Saved', action: 'Open', onAction: () {});
+            await tester.pump();
+            await tester.pump(const Duration(seconds: 2));
+            final gradient = fill(tester);
+            expect(gradient.begin, AlignmentDirectional.centerStart);
+            expect(gradient.end, AlignmentDirectional.centerEnd);
+            expect(gradient.stops, [0, 0.25, 0.25, 1]);
+            final colors = gradient.colors;
+            expect(
+              colors.first.computeLuminance(),
+              lessThan(colors.last.computeLuminance()),
+            );
+            final close = find.byKey(const ValueKey('toast-close'));
+            final icon = find.descendant(
+              of: close,
+              matching: find.byType(KapyIcon),
+            );
+            for (final ink in [
+              tester.widget<Text>(find.text('Saved')).style!.color!,
+              tester.widget<KapyIcon>(icon).color!,
+              tester
+                  .widget<TextButton>(
+                    find.byKey(const ValueKey('toast-action')),
+                  )
+                  .style!
+                  .foregroundColor!
+                  .resolve({})!,
+            ]) {
+              for (final shade in colors.toSet()) {
+                final a = ink.computeLuminance() + 0.05;
+                final b = shade.computeLuminance() + 0.05;
+                expect(
+                  a > b ? a / b : b / a,
+                  greaterThanOrEqualTo(4.5),
+                  reason: '$theme, $dark, $ink on $shade',
+                );
+              }
+            }
+            await tester.tap(close);
+            await tester.pump();
+          }
+        }
+      }
+    },
+  );
+
+  group("a toast's countdown, part filled", () {
     for (final (platform, name, size) in [
       (TargetPlatform.macOS, 'desktop', const Size(480, 140)),
       (TargetPlatform.iOS, 'phone', const Size(393, 140)),
@@ -197,14 +279,7 @@ void main() {
             await tester.pump();
             await tester.pump(Duration(milliseconds: undo ? 3200 : 1200));
 
-            expect(
-              tester
-                  .widget<FractionallySizedBox>(
-                    find.byKey(const ValueKey('toast-countdown')),
-                  )
-                  .widthFactor,
-              closeTo(0.6, 0.02),
-            );
+            expect(fill(tester).stops![1], closeTo(0.4, 0.02));
             await expectLater(
               find.byKey(const ValueKey('toast-repaint-boundary')),
               matchesGoldenFile('goldens/toast_countdown_$look.png'),
@@ -219,25 +294,24 @@ void main() {
     final bar = find.byKey(const ValueKey('toast-countdown'));
     final close = find.byKey(const ValueKey('toast-close'));
 
-    double left(WidgetTester tester) =>
-        tester.widget<FractionallySizedBox>(bar).widthFactor!;
+    double elapsed(WidgetTester tester) => fill(tester).stops![1];
 
-    testWidgets('a bar drains over the toast\'s time', (tester) async {
+    testWidgets('the background fills over the toast\'s time', (tester) async {
       late BuildContext context;
       await tester.pumpWidget(_harness((value) => context = value));
 
       Toast.show(context, 'Copied');
       await tester.pump();
-      expect(left(tester), 1);
+      expect(elapsed(tester), 0);
 
       await tester.pump(const Duration(milliseconds: 1500));
-      expect(left(tester), closeTo(0.5, 0.02));
+      expect(elapsed(tester), closeTo(0.5, 0.02));
 
       await tester.pump(const Duration(milliseconds: 1000));
-      expect(left(tester), closeTo(1 / 6, 0.02));
+      expect(elapsed(tester), closeTo(5 / 6, 0.02));
     });
 
-    testWidgets('a waiting toast has no bar, and a close button', (
+    testWidgets('a waiting toast has no fill, and a close button', (
       tester,
     ) async {
       late BuildContext context;
@@ -358,7 +432,7 @@ void main() {
       expect((undone, gone), (1, 0));
     });
 
-    testWidgets('the pointer on it holds the bar, and it goes on after', (
+    testWidgets('the pointer on it holds the fill, and it goes on after', (
       tester,
     ) async {
       late BuildContext context;
@@ -372,11 +446,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 1500));
       await mouse.moveTo(tester.getCenter(find.text('Copied')));
       await tester.pump();
-      final held = left(tester);
+      final held = elapsed(tester);
 
       await tester.pump(const Duration(seconds: 30));
       expect(find.text('Copied'), findsOneWidget);
-      expect(left(tester), held);
+      expect(elapsed(tester), held);
 
       await mouse.moveTo(Offset.zero);
       await tester.pump();
@@ -386,7 +460,7 @@ void main() {
       expect(find.text('Copied'), findsNothing);
     });
 
-    testWidgets('focus on the × holds the bar, and it goes on after', (
+    testWidgets('focus on the × holds the fill, and it goes on after', (
       tester,
     ) async {
       late BuildContext context;
@@ -402,11 +476,11 @@ void main() {
       ).requestFocus();
       await tester.pump();
       expect(FocusManager.instance.primaryFocus!.hasPrimaryFocus, isTrue);
-      final held = left(tester);
+      final held = elapsed(tester);
 
       await tester.pump(const Duration(seconds: 30));
       expect(find.text('Copied'), findsOneWidget);
-      expect(left(tester), held);
+      expect(elapsed(tester), held);
 
       FocusManager.instance.primaryFocus!.unfocus();
       await tester.pump();
@@ -417,7 +491,7 @@ void main() {
       expect(find.text('Copied'), findsNothing);
     });
 
-    testWidgets('with motion turned down there is no bar, and the toast '
+    testWidgets('with motion turned down there is no fill, and the toast '
         'still closes on time', (tester) async {
       tester.platformDispatcher.accessibilityFeaturesTestValue =
           const FakeAccessibilityFeatures(disableAnimations: true);

@@ -24,6 +24,7 @@ import 'context_menu.dart';
 import 'floating_glass.dart';
 import 'focus_ring.dart';
 import 'installed_version.dart';
+import 'kapy_ai/kapy_call_inset.dart';
 import 'notebook_tree.dart' show NoteDragHold;
 import 'page_turn.dart' show SidePull, TabPages, TabSwipe, TabSwipeArea;
 import 'phone_bar_edge.dart';
@@ -31,6 +32,7 @@ import 'phone_home_header.dart' show PhoneTitleBar;
 import 'pro_crown.dart';
 import 'profile_avatar.dart';
 import 'window_drag_area.dart';
+import 'window_pane.dart';
 
 /// What the notes list beside the spaces rail can show.
 enum LibrarySpace {
@@ -175,6 +177,13 @@ class SpacesRail extends StatelessWidget {
     final onStopKeepingOnTop = this.onStopKeepingOnTop;
     final onNotebooks = this.onNotebooks;
     final notebooksShown = onNotebooks != null && this.notebooksShown;
+    final call = KapyCallInset.of(context);
+    final besideCall =
+        call != null &&
+        call.extra > 0 &&
+        MediaQuery.sizeOf(context).width -
+                MediaQuery.paddingOf(context).horizontal >=
+            KapyCallInset.maxWidth + 2 * (WindowPane.inset + width);
 
     Widget destination(
       LibrarySpace destination, {
@@ -204,6 +213,8 @@ class SpacesRail extends StatelessWidget {
         child: SizedBox(
           width: width + MediaQuery.paddingOf(context).left,
           child: SafeArea(
+            top: !besideCall,
+            minimum: EdgeInsets.only(top: besideCall ? call.system : 0),
             right: false,
             child: Column(
               children: [

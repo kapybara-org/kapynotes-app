@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
+import '../audio/in_app_sound.dart';
 import '../core/platform.dart';
 
 /// One phrase of a recording with live translation on: what was heard, and
@@ -239,6 +240,7 @@ class PlatformLiveTranslation implements LiveTranslationEngine {
       'from': from,
       'to': ?to,
       'path': ?path,
+      if (inAppSound.callOn) 'besideCall': true,
     });
   }
 

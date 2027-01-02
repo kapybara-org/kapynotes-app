@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:kapy_notes/core/talk_in_build.dart';
+import 'package:kapy_notes/ai/talk/platform_talk_audio.dart';
 import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/billing/entitlements.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -162,11 +162,48 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.textContaining('Then sync, sharing and online voice stop.'),
+      find.text(
+        'Then sync, sharing and online voice stop. Minutes start again each '
+        'month. Summaries are for the whole trial, and rewriting one counts '
+        'as one. Extra minutes you buy never run out.',
+      ),
       findsOneWidget,
     );
 
     // Cancel the real trial-end timer before Flutter checks for leaked timers.
+    final billing = account.billing;
+    account.billing = null;
+    billing?.dispose();
+  });
+
+  testWidgets('a trial with a reset date still keeps summaries for the trial', (
+    tester,
+  ) async {
+    final account = await pumpSettings(
+      tester,
+      purchases: FakePurchaseStore(),
+      answer: () => Entitlements(
+        plan: 'free',
+        storageBytes: 100 * 1024 * 1024,
+        storageUsedBytes: 0,
+        speechSecondsPerMonth: 900,
+        speechCreditSeconds: 10 * 60,
+        speechResetsAt: DateTime(2026, 2, 1),
+        sync: true,
+        sharing: true,
+        trialEndsAt: DateTime.now().add(const Duration(days: 8, hours: 3)),
+      ),
+    );
+
+    expect(
+      find.text(
+        'Then sync, sharing and online voice stop. Minutes start again on '
+        '1 Feb. Summaries are for the whole trial, and rewriting one counts '
+        'as one. Your 10 extra minutes never run out.',
+      ),
+      findsOneWidget,
+    );
+
     final billing = account.billing;
     account.billing = null;
     billing?.dispose();
@@ -309,27 +346,6 @@ void main() {
       release(account);
     });
 
-    testWidgets('a phone store build without talking has no talk time row, '
-        'even with talk time on sale', (tester) async {
-      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
-      talkInBuild = false;
-      addTearDown(() {
-        AppPlatform.debugTargetPlatformOverride = null;
-        talkInBuild = true;
-      });
-      final account = await pumpSettings(
-        tester,
-        purchases: FakePurchaseStore()..offerList = talkOffers(),
-        answer: proWithTalk,
-      );
-      expect(find.byKey(const ValueKey('add-ons')), findsOneWidget);
-      expect(find.byKey(const ValueKey('add-on-talk')), findsNothing);
-      expect(find.text('Talk time'), findsNothing);
-      expect(find.text(AddOnsGroup.whereWithTalk), findsNothing);
-      expect(account.billing!.canBuyTalkTime, isFalse);
-      release(account);
-    });
-
     testWidgets('while talk time is on sale, it has a row whose Choose opens '
         'its sheet', (tester) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
@@ -348,6 +364,33 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(TalkTimeSheet), findsOneWidget);
       expect(find.text('Add talk time'), findsOneWidget);
+      release(account);
+    });
+
+    testWidgets('on Windows, talk time follows whether this device can talk', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final account = await pumpSettings(
+        tester,
+        purchases: FakePurchaseStore(supported: false),
+        answer: proWithTalk,
+      );
+
+      if (platformTalks) {
+        expect(find.text('On your phone'), findsNWidgets(2));
+        expect(
+          find.byKey(const ValueKey('add-on-choose-talk')),
+          findsOneWidget,
+        );
+        expect(find.text(AddOnsGroup.whereWithTalk), findsOneWidget);
+        expect(find.text(AddOnsGroup.where), findsNothing);
+      } else {
+        expect(find.byKey(const ValueKey('add-on-talk')), findsNothing);
+        expect(find.text(AddOnsGroup.whereWithTalk), findsNothing);
+        expect(find.text(AddOnsGroup.where), findsOneWidget);
+      }
       release(account);
     });
 

@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/audio/adts.dart';
 import 'package:kapy_notes/audio/audio_decode.dart';
+import 'package:kapy_notes/audio/in_app_sound.dart';
 import 'package:kapy_notes/audio/mp4_duration.dart';
 import 'package:kapy_notes/audio/live_text.dart';
 import 'package:kapy_notes/audio/recording_controls.dart';
@@ -68,6 +69,9 @@ class FakeVoiceRecorder implements VoiceRecorderBackend {
   Completer<void>? startGate;
 
   String? startedAt;
+
+  /// Whether the app had said it records when the microphone was opened.
+  bool? toldAtStart;
   bool cancelled = false;
   bool stopped = false;
   bool disposed = false;
@@ -86,8 +90,9 @@ class FakeVoiceRecorder implements VoiceRecorderBackend {
   @override
   Future<void> start(String path) async {
     startedAt = path;
-    if (writesFile) await File(path).writeAsBytes(bytes ?? _fixture());
+    toldAtStart = inAppSound.recording.value;
     await startGate?.future;
+    if (writesFile) await File(path).writeAsBytes(bytes ?? _fixture());
   }
 
   static List<int> _fixture() =>
@@ -343,82 +348,88 @@ void main() {
       }
     });
 
-    test('a closed file whose header is under a second is delivered at Stop',
-        () async {
-      // A readable length means the file is closed. Leaving it for the next
-      // open would delete it there, after the person was told it would be
-      // tried again. The header's length is what is delivered.
-      VoiceRecordingResult? delivered;
-      controller.onFinished = (result, noteId) async => delivered = result;
-      await controller.start(noteId: 'n1');
-      recorder.amplitudes.add(-20);
-      await pumpEventQueue();
-      await Future<void>.delayed(const Duration(milliseconds: 1100));
-      final path = recorder.startedAt!;
-      final closed = _closedFor(500);
-      expect(mp4DurationMs(closed), 500);
-      await File(path).writeAsBytes(closed);
+    test(
+      'a closed file whose header is under a second is delivered at Stop',
+      () async {
+        // A readable length means the file is closed. Leaving it for the next
+        // open would delete it there, after the person was told it would be
+        // tried again. The header's length is what is delivered.
+        VoiceRecordingResult? delivered;
+        controller.onFinished = (result, noteId) async => delivered = result;
+        await controller.start(noteId: 'n1');
+        recorder.amplitudes.add(-20);
+        await pumpEventQueue();
+        await Future<void>.delayed(const Duration(milliseconds: 1100));
+        final path = recorder.startedAt!;
+        final closed = _closedFor(500);
+        expect(mp4DurationMs(closed), 500);
+        await File(path).writeAsBytes(closed);
 
-      expect(
-        await controller.finishRecordingAndFlush(discardSilent: true),
-        isFalse,
-      );
+        expect(
+          await controller.finishRecordingAndFlush(discardSilent: true),
+          isFalse,
+        );
 
-      expect(delivered, isNotNull);
-      expect(delivered!.duration, const Duration(milliseconds: 500));
-      expect(controller.leftUnread, isFalse);
-      expect(File(path).existsSync(), isTrue);
-      expect(markerOf(path).existsSync(), isFalse);
+        expect(delivered, isNotNull);
+        expect(delivered!.duration, const Duration(milliseconds: 500));
+        expect(controller.leftUnread, isFalse);
+        expect(File(path).existsSync(), isTrue);
+        expect(markerOf(path).existsSync(), isFalse);
 
-      await controller.recoverInterrupted();
-      expect(delivered!.duration, const Duration(milliseconds: 500));
-      expect(File(path).existsSync(), isTrue);
-    });
+        await controller.recoverInterrupted();
+        expect(delivered!.duration, const Duration(milliseconds: 500));
+        expect(File(path).existsSync(), isTrue);
+      },
+    );
 
-    test('a mis-tap whose header is under a second is still thrown away',
-        () async {
-      await controller.start(noteId: 'n1');
-      recorder.amplitudes.add(-20);
-      await pumpEventQueue();
-      final path = recorder.startedAt!;
-      await File(path).writeAsBytes(_closedFor(500));
+    test(
+      'a mis-tap whose header is under a second is still thrown away',
+      () async {
+        await controller.start(noteId: 'n1');
+        recorder.amplitudes.add(-20);
+        await pumpEventQueue();
+        final path = recorder.startedAt!;
+        await File(path).writeAsBytes(_closedFor(500));
 
-      expect(await controller.stop(), isNull);
+        expect(await controller.stop(), isNull);
 
-      expect(controller.leftUnread, isFalse);
-      expect(File(path).existsSync(), isFalse);
-    });
+        expect(controller.leftUnread, isFalse);
+        expect(File(path).existsSync(), isFalse);
+      },
+    );
 
-    test('a second finish during the flush does not say the note was saved',
-        () async {
-      // Stop clears the session before the file is read, and the flush runs
-      // after that. Closing the window in that stretch must wait, not clear
-      // the flag and say the note was saved.
-      final release = Completer<void>();
-      final entered = Completer<void>();
-      controller.onFlush = () {
-        if (!entered.isCompleted) entered.complete();
-        return release.future;
-      };
-      await controller.start(noteId: 'n1');
-      recorder.amplitudes.add(-20);
-      await pumpEventQueue();
-      await Future<void>.delayed(const Duration(milliseconds: 1100));
-      await File(recorder.startedAt!).writeAsBytes([1, 2, 3, 4, 5]);
+    test(
+      'a second finish during the flush does not say the note was saved',
+      () async {
+        // Stop clears the session before the file is read, and the flush runs
+        // after that. Closing the window in that stretch must wait, not clear
+        // the flag and say the note was saved.
+        final release = Completer<void>();
+        final entered = Completer<void>();
+        controller.onFlush = () {
+          if (!entered.isCompleted) entered.complete();
+          return release.future;
+        };
+        await controller.start(noteId: 'n1');
+        recorder.amplitudes.add(-20);
+        await pumpEventQueue();
+        await Future<void>.delayed(const Duration(milliseconds: 1100));
+        await File(recorder.startedAt!).writeAsBytes([1, 2, 3, 4, 5]);
 
-      final first = controller.finishRecordingAndFlush(discardSilent: true);
-      await entered.future;
-      expect(controller.leftUnread, isTrue);
+        final first = controller.finishRecordingAndFlush(discardSilent: true);
+        await entered.future;
+        expect(controller.leftUnread, isTrue);
 
-      final second = controller.finishRecordingAndFlush();
-      expect(controller.leftUnread, isTrue);
-      expect(identical(second, first), isTrue);
+        final second = controller.finishRecordingAndFlush();
+        expect(controller.leftUnread, isTrue);
+        expect(identical(second, first), isTrue);
 
-      release.complete();
-      expect(await first, isFalse);
-      expect(await second, isFalse);
-      expect(controller.leftUnread, isTrue);
-    });
+        release.complete();
+        expect(await first, isFalse);
+        expect(await second, isFalse);
+        expect(controller.leftUnread, isTrue);
+      },
+    );
 
     test('a quiet recording nobody discarded is kept when its file is not '
         'closed', () async {
@@ -471,10 +482,7 @@ void main() {
       expect(delivered, 0);
       expect(controller.leftUnread, isTrue);
       expect(markerOf(path).existsSync(), isTrue);
-      expect(
-        jsonDecode(markerOf(path).readAsStringSync()),
-        {'noteId': 'n1'},
-      );
+      expect(jsonDecode(markerOf(path).readAsStringSync()), {'noteId': 'n1'});
 
       File(path).writeAsBytesSync(tone);
       await controller.recoverInterrupted();
@@ -706,6 +714,57 @@ void main() {
     recorder.amplitudes.add(-20);
     await pumpEventQueue();
     expect(controller.session, isNull);
+  });
+
+  group('a call with Kapy gives way', () {
+    test('from before the microphone opens until it is let go, a pause '
+        'too', () async {
+      expect(await controller.start(noteId: 'n1'), isTrue);
+      expect(recorder.toldAtStart, isTrue);
+      await controller.pause();
+      await pumpEventQueue();
+      expect(inAppSound.recording.value, isTrue);
+      await controller.resume();
+      expect(await controller.stop(), isNotNull);
+      await pumpEventQueue();
+      expect(inAppSound.recording.value, isFalse);
+    });
+
+    test('until a discarded one is gone', () async {
+      await controller.start(noteId: 'n1');
+      await controller.cancel();
+      await pumpEventQueue();
+      expect(inAppSound.recording.value, isFalse);
+    });
+
+    test('until one discarded while it was starting has let go', () async {
+      final gate = recorder.startGate = Completer<void>();
+      final started = controller.start(noteId: 'n1');
+      await pumpEventQueue();
+      await controller.cancel();
+      await pumpEventQueue();
+      expect(inAppSound.recording.value, isTrue);
+      gate.complete();
+      await started;
+      await pumpEventQueue();
+      expect(inAppSound.recording.value, isFalse);
+    });
+
+    test('and not for one that is refused or fails to start', () async {
+      recorder.permitted = false;
+      await controller.start(noteId: 'n1');
+      expect(inAppSound.recording.value, isFalse);
+
+      recorder.permitted = true;
+      final gate = recorder.startGate = Completer<void>();
+      final started = controller.start(noteId: 'n1');
+      await pumpEventQueue();
+      expect(inAppSound.recording.value, isTrue);
+      gate.completeError(StateError('busy'));
+      expect(await started, isFalse);
+      await pumpEventQueue();
+      expect(inAppSound.recording.value, isFalse);
+    });
   });
 
   test('a recording started again while a discarded one is still starting '

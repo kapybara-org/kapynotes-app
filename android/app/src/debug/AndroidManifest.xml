@@ -4,24 +4,11 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
-    <!-- Talking with Kapy, which a phone's store build leaves out
-         (KAPYNOTES_TALK=false): debug builds carry it, so the phone tests
-         and TalkServiceTest run the talk as a talk build would. The call puts
-         the phone in call mode, so the echo of Kapy's voice is taken out of
-         what the microphone hears. -->
-    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
     <!-- Changing and deleting calendar events, which the app doesn't ask for
          yet: debug builds carry it so PhoneCalendarWriterTest can write to a
          scratch calendar of its own. -->
     <uses-permission android:name="android.permission.WRITE_CALENDAR"/>
     <application>
-        <!-- A talk with Kapy while the app is out of sight. Stops with the
-             task, which ends the talk. -->
-        <service
-            android:name=".TalkService"
-            android:exported="false"
-            android:foregroundServiceType="microphone"
-            android:stopWithTask="true" />
         <!-- Another app sharing several files at once, for the phone share
              test; debug builds only (ShareTestSender.kt). -->
         <activity

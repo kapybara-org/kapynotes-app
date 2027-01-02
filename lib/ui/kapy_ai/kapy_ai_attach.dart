@@ -293,9 +293,7 @@ class KapyAttachButton extends StatelessWidget {
           }
         : KapyAttachSource.files;
     if (source == null || !context.mounted) return;
-    final files = await _pick(context, kapyAi, source);
-    if (!context.mounted) return;
-    await kapyAttachFiles(context, kapyAi, draft, files);
+    await kapyPickAttachment(context, kapyAi, draft, source);
   }
 
   @override
@@ -321,6 +319,16 @@ class KapyAttachButton extends StatelessWidget {
       );
     },
   );
+}
+
+Future<void> kapyPickAttachment(
+  BuildContext context,
+  KapyAi kapyAi,
+  KapyAttachDraft draft,
+  KapyAttachSource source,
+) async {
+  final files = await _pick(context, kapyAi, source);
+  if (context.mounted) await kapyAttachFiles(context, kapyAi, draft, files);
 }
 
 /// The icon a file attached to a question shows with.

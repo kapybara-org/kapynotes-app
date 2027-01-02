@@ -1054,22 +1054,30 @@ class SettingsValue extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final enlarged = textEnlarged(context);
+    // The row stays as small as its words. A loose child gives way only
+    // where a parent has no room, and a parent that measures this with
+    // no width is not asked to flex.
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         if (label.isNotEmpty)
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 240),
-            child: Text(
-              label,
-              maxLines: textEnlarged(context) ? null : 1,
-              overflow: textEnlarged(context) ? null : TextOverflow.ellipsis,
-              style: chromeStyle(
-                size: SettingsMetrics.titleSize,
-                line: SettingsMetrics.titleLine,
-                weight: AppWeight.regular,
-                color: palette.textTertiary,
-                tabular: true,
+          Flexible(
+            fit: FlexFit.loose,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 240),
+              child: Text(
+                label,
+                textAlign: TextAlign.end,
+                maxLines: enlarged ? null : 1,
+                overflow: enlarged ? null : TextOverflow.ellipsis,
+                style: chromeStyle(
+                  size: SettingsMetrics.titleSize,
+                  line: SettingsMetrics.titleLine,
+                  weight: AppWeight.regular,
+                  color: palette.textTertiary,
+                  tabular: true,
+                ),
               ),
             ),
           ),

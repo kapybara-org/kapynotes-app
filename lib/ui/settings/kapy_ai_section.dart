@@ -120,6 +120,7 @@ extension _KapyAiSection on _SettingsDialogState {
             ),
           ),
         ], note: 'Answers stay on $device.'),
+      if (ai.talkOffered && platformTalks) _voiceGroup(ai),
       if (memories != null) _memoryGroup(memories),
       _Group(
         AppPlatform.isMobile
@@ -203,6 +204,34 @@ extension _KapyAiSection on _SettingsDialogState {
 
   String _where(KapyMemories memories) =>
       memories.syncing ? 'on all your devices' : 'on $kapyThisDevice';
+
+  _Group _voiceGroup(KapyAi ai) => _Group(
+    'Kapy AI voice',
+    [
+      _Setting(
+        'kapy-ai-sensitivity',
+        'Mic sensitivity',
+        keywords: const ['microphone', 'noise', 'calls', 'hearing'],
+        value: ai.talkSensitivity.label,
+        onTap: () async {
+          final choice = await pickCallSensitivity(context, ai.talkSensitivity);
+          if (mounted && choice != null) ai.talkSensitivity = choice;
+        },
+        control: SettingsValue(ai.talkSensitivity.label),
+      ),
+    ],
+    leadSetting: _Setting(
+      'kapy-ai-voice',
+      'Kapy AI voice',
+      keywords: talkVoices.keys.toList(),
+      value: ai.talkVoice,
+      row: TalkVoiceCards(
+        ai: ai,
+        language: widget.voicePrefs?.language,
+        notes: widget.player,
+      ),
+    ),
+  );
 
   /// What Kapy AI remembers: the switch and the list.
   _Group _memoryGroup(KapyMemories memories) {

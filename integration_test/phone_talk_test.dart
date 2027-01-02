@@ -8,10 +8,13 @@
 //     --target integration_test/phone_talk_test.dart -d <device> \
 //     --dart-define=KAPYNOTES_SYNC=false
 //
-// One question and its answer, the speed list, Mute, then, where
-// tool/ci/phone_screenshots.sh is the host, the phone locked with the talk
-// on its lock screen, filmed as phone-talk.mp4. A card over the app says
-// the talk is made up. Kapy's voice is silence.
+// Where tool/ci/phone_screenshots.sh is the host, the phone is locked the
+// moment Call is pressed, before the talk's sound has started, and stays
+// locked for over two minutes; the app's own clock, said in the run's log
+// every five seconds, shows it kept going, and the lock screen shows the
+// talk. Then one question and its answer, the speed list and Mute, filmed
+// as phone-talk.mp4 unless the run counts (PHONE_REPEAT). A card over the
+// app says the talk is made up. Kapy's voice is silence.
 import 'dart:async';
 import 'dart:io';
 
@@ -88,9 +91,9 @@ class _MadeUpAudio implements TalkAudio {
     if (device != null) {
       try {
         _heard = (await device.hear()).listen((_) => frames++);
-        debugPrint('talk-native: the microphone opened');
+        hostLog('talk-native: the microphone opened');
       } on Object catch (error) {
-        debugPrint('talk-native: the microphone did not open: $error');
+        hostLog('talk-native: the microphone did not open: $error');
       }
     }
     _ticks = Timer.periodic(
@@ -104,6 +107,9 @@ class _MadeUpAudio implements TalkAudio {
   void play(int turn, Uint8List pcm) => device?.play(turn, pcm);
 
   @override
+  void ring(Uint8List? pcm) => device?.ring(pcm);
+
+  @override
   Future<Duration> stop(int turn) async =>
       await device?.stop(turn) ?? Duration.zero;
 
@@ -111,11 +117,11 @@ class _MadeUpAudio implements TalkAudio {
   bool get playing => device?.playing ?? false;
 
   @override
-  Future<void> close() async {
+  Future<void> close({Uint8List? tone}) async {
     _ticks?.cancel();
     await _heard?.cancel();
     await _silence.close();
-    await device?.close();
+    await device?.close(tone: tone);
   }
 
   @override
@@ -144,6 +150,7 @@ class _TalkingKapyAi extends FakeKapyAi {
     TalkAudio audio, {
     String? noteId,
     TalkConnector? connect,
+    TalkOpening opening = TalkOpening.ask,
   }) {
     final sound = this.audio = _MadeUpAudio(
       native && audio is ChannelTalkAudio ? audio : null,
@@ -152,6 +159,7 @@ class _TalkingKapyAi extends FakeKapyAi {
       connect: () async => connection,
       audio: sound,
       host: _Host(),
+      opening: opening,
     );
     talkAbout = noteId;
     unawaited(talk.start());
@@ -198,6 +206,23 @@ class _MadeUpCard extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// How long the phone stays locked: longer than a phone gives an app with
+/// no sound going before it puts it to sleep.
+const _lockedFor = Duration(seconds: 130);
+
+/// [action] by the run's host, with how long it took in the log, so a slow
+/// host is told from a sleeping app.
+Future<String?> act(String action) async {
+  final started = DateTime.now();
+  hostLog('host: $action…');
+  final error = await deviceAction(action, timeout: const Duration(minutes: 6));
+  hostLog(
+    'host: $action ${error ?? 'done'} in '
+    '${DateTime.now().difference(started).inMilliseconds} ms',
+  );
+  return error;
 }
 
 void main() {
@@ -260,24 +285,10 @@ void main() {
       ),
     );
     await wait(2500);
-    await logLine('PHONE-TALK the app is open');
+    hostLog('PHONE-TALK the app is open');
 
-    // The host's film begins once the simulator's status bar is set, which a
-    // busy runner can take past deviceAction's usual minute for. Taken as
-    // refused, the film still began, and the test asked for shots of a
-    // screen the host can't read while it is filmed, as phone_talk seems to
-    // have done in Phones 52423497167.
-    final film = phone
-        ? await deviceAction(
-            'record:phone-talk',
-            timeout: const Duration(minutes: 3),
-          )
-        : 'not a phone';
-    var filmed = phone && film == null;
-    await logLine('PHONE-TALK film: ${film ?? 'started'}');
-    // A simulator's screen can't be read while it is being filmed, so the
-    // iPhone's shots are the app's own until the film ends.
-    final deviceShots = !(filmed && Platform.isIOS);
+    var filmed = false;
+    var deviceShots = true;
     FocusManager.instance.primaryFocus?.unfocus();
     final back = find.byKey(const ValueKey('note-back'));
     if (back.evaluate().isNotEmpty) {
@@ -295,10 +306,92 @@ void main() {
     await wait(800);
     final talk = ai.talk!;
     expect(talk.stopped, isNull);
-    connection.say({'t': 'ready', 'usage': _usage});
-    connection.say({'t': 'state', 'state': 'listening'});
+    final photo = find.byKey(const ValueKey('kapy-talk-photo'));
+    expect(photo, findsOneWidget);
+    await screenshot('phone-talk-ringing');
+    if (native) {
+      // Pocketed the moment Call is pressed, before the first word: the
+      // phone locks while the talk's sound is still starting, as a cold
+      // phone's first call may.
+      final lock = await act('lock');
+      bool inFront() =>
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+      for (var i = 0; lock == null && inFront() && i < 10; i++) {
+        await wait(1000);
+      }
+      // The server answers while the phone is locked.
+      connection.say({'t': 'ready', 'usage': _usage});
+      connection.say({'t': 'state', 'state': 'listening'});
+      if (lock == null && !inFront()) {
+        // Locked for over two minutes, as in a pocket. The app's own clock
+        // goes on only while the phone keeps it awake: a talk put to sleep
+        // shows as a gap here, and as nothing in the run's log.
+        final locked = DateTime.now();
+        var last = locked;
+        var longestGap = Duration.zero;
+        while (DateTime.now().difference(locked) < _lockedFor) {
+          await wait(5000);
+          final now = DateTime.now();
+          final gap = now.difference(last);
+          if (gap > longestGap) longestGap = gap;
+          last = now;
+          hostLog(
+            'talk-native: locked ${now.difference(locked).inSeconds} s, '
+            '${ai.audio?.frames} microphone frames, talk ${talk.phase.name}',
+          );
+        }
+        expect(
+          longestGap,
+          lessThan(const Duration(seconds: 20)),
+          reason: 'the app was put to sleep while locked',
+        );
+        await act('wake');
+        await wait(3000);
+        if (Platform.isIOS) {
+          await act('allow');
+          await wait(3000);
+          await act('wake');
+        }
+        await wait(6000);
+        try {
+          await deviceShot('phone-talk-lock-screen');
+        } on StateError catch (error) {
+          hostLog('No lock screen shot: $error');
+        }
+        await act('unlock');
+      } else {
+        // A run that never locked the phone says nothing about a locked
+        // talk, so it fails here, naming why, rather than further on.
+        fail(
+          'the host did not lock the phone: ${lock ?? 'the app stayed in front'}',
+        );
+      }
+      await act('back');
+      for (var i = 0; i < 30 && !inFront(); i++) {
+        await wait(1000);
+      }
+      await wait(1500);
+      expect(talk.stopped, isNull, reason: 'the talk ended while away');
+      hostLog('talk-native: ${ai.audio?.frames} microphone frames heard');
+    } else {
+      connection.say({'t': 'ready', 'usage': _usage});
+      connection.say({'t': 'state', 'state': 'listening'});
+    }
+    // Filmed from here, the talk on screen: a simulator filming is slow,
+    // so the lock above isn't in it.
+    filmed = phone && await act('record:phone-talk') == null;
+    // On an iPhone simulator the host reads its screen slowly while a talk's
+    // sound runs, so the talk's own pictures stand for it there; the lock
+    // screen above is the one the host reads.
+    deviceShots = !Platform.isIOS;
     await wait(1800);
-    await logLine('PHONE-TALK listening');
+    hostLog('PHONE-TALK listening');
+    expect(
+      tester.getRect(photo).right,
+      lessThan(
+        tester.getTopLeft(find.byKey(const ValueKey('kapy-talk-reads'))).dx,
+      ),
+    );
     await screenshot('phone-talk-listening', device: deviceShots);
 
     for (final words in [
@@ -334,7 +427,7 @@ void main() {
       'text': 'And his first invoice can be split over two months.',
     });
     await wait(1500);
-    await logLine('PHONE-TALK speaking');
+    hostLog('PHONE-TALK speaking');
     await screenshot('phone-talk-speaking', device: deviceShots);
     await wait(1300);
     connection.say({
@@ -351,7 +444,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('kapy-talk-speed')));
     await wait(1200);
-    await logLine('PHONE-TALK speeds');
+    hostLog('PHONE-TALK speeds');
     await screenshot('phone-talk-speeds', device: deviceShots);
     await tester.tap(find.byKey(const ValueKey('kapy-talk-speed-1.25')));
     await wait(1200);
@@ -359,58 +452,17 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('kapy-talk-mute')));
     await wait(1500);
     expect(talk.muted, isTrue);
-    await logLine('PHONE-TALK muted');
+    hostLog('PHONE-TALK muted');
     await screenshot('phone-talk-muted', device: deviceShots);
     await tester.tap(find.byKey(const ValueKey('kapy-talk-mute')));
     await wait(1000);
-
-    if (native) {
-      // Away, with the talk on the lock screen: nothing pumps a frame until
-      // the app is back.
-      await logLine('PHONE-TALK locking the phone');
-      final lock = await deviceAction('lock');
-      bool inFront() =>
-          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
-      for (var i = 0; lock == null && inFront() && i < 10; i++) {
-        await wait(1000);
-      }
-      if (lock == null && !inFront()) {
-        await deviceAction('wake');
-        await wait(3000);
-        if (Platform.isIOS) {
-          await deviceAction('allow');
-          await wait(3000);
-          await deviceAction('wake');
-        }
-        await wait(6000);
-        if (!deviceShots) {
-          debugPrint('film: ${await deviceAction("record-stop") ?? "saved"}');
-          filmed = false;
-        }
-        try {
-          await deviceShot('phone-talk-lock-screen');
-        } on StateError catch (error) {
-          debugPrint('No lock screen shot: $error');
-        }
-        await deviceAction('unlock');
-      } else {
-        debugPrint('Not locked (${lock ?? 'the app stayed in front'}).');
-      }
-      await deviceAction('back');
-      for (var i = 0; i < 30 && !inFront(); i++) {
-        await wait(1000);
-      }
-      await wait(1500);
-      expect(talk.stopped, isNull, reason: 'the talk ended while away');
-      debugPrint('talk-native: ${ai.audio?.frames} microphone frames heard');
-    }
 
     await tester.tap(find.byKey(const ValueKey('kapy-talk-end')));
     await wait(2000);
     if (filmed) {
       debugPrint('film: ${await deviceAction("record-stop") ?? "saved"}');
     }
-    await logLine('PHONE-TALK ended');
+    hostLog('PHONE-TALK ended');
     await screenshot('phone-talk-ended');
   });
 }

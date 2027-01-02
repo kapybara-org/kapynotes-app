@@ -1220,7 +1220,7 @@ void main() {
       await leaveInSheet(tester);
       debugKapyAttachPicker = (context, source) async => [XFile('/tmp/a')];
       ai.attachBatches.add(_picture('box'));
-      await tester.tap(find.byKey(const ValueKey('kapy-ai-attach')));
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-add')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Photos'));
       await tester.pumpAndSettle();

@@ -8,6 +8,9 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../ai/kapy_ai.dart';
+import '../ai/talk/platform_talk_audio.dart' show platformTalks;
+import '../ai/talk/talk_protocol.dart';
+import '../audio/voice_player.dart';
 import '../ai/kapy_memory.dart';
 import '../ai/note_actions.dart' show kapyAiResearch;
 import '../audio/live_text.dart';
@@ -82,6 +85,7 @@ import 'profile_avatar.dart';
 import 'reminders/reminder_scope.dart';
 import 'settings/settings_sections.dart';
 import 'settings/sharing_section.dart';
+import 'settings/talk_voice_cards.dart';
 import 'settings_rows.dart';
 import 'settings_search.dart';
 import 'sheet_grabber.dart';
@@ -94,6 +98,7 @@ import 'tonal_button.dart';
 import 'touch_sheet.dart';
 import 'link/link_approve.dart';
 import 'voice_consent_sheet.dart';
+import 'kapy_ai/call_sheet.dart';
 import 'voice_note_dialog.dart';
 
 export 'settings/settings_sections.dart'
@@ -148,6 +153,7 @@ Future<void> showSettings(
   StoreUpdates? storeUpdates,
   DesktopIntegration? desktopIntegration,
   VoicePrefs? voicePrefs,
+  VoicePlayer? player,
   MeetingPrefs? meetingPrefs,
   Future<Uint8List?> Function(String appId)? meetingAppIcon,
   LocalModelStore? localModels,
@@ -182,6 +188,7 @@ Future<void> showSettings(
     storeUpdates: storeUpdates,
     desktopIntegration: desktopIntegration,
     voicePrefs: voicePrefs,
+    player: player,
     meetingPrefs: meetingPrefs,
     meetingAppIcon: meetingAppIcon,
     localModels: localModels,
@@ -298,6 +305,7 @@ class SettingsDialog extends StatefulWidget {
     this.storeUpdates,
     this.desktopIntegration,
     this.voicePrefs,
+    this.player,
     this.meetingPrefs,
     this.meetingAppIcon,
     this.localModels,
@@ -332,6 +340,7 @@ class SettingsDialog extends StatefulWidget {
   /// Null when the app was built without sync wired up.
   final Account? account;
   final VoicePrefs? voicePrefs;
+  final VoicePlayer? player;
 
   /// The person's choices about meetings, where this computer records them;
   /// null hides Meetings.
@@ -515,6 +524,7 @@ class _Group {
     this.action,
     this.note,
     this.lead,
+    this.leadSetting,
     this.after = const [],
   });
 
@@ -530,6 +540,7 @@ class _Group {
 
   /// What sits above the card: Notes' live preview.
   final Widget? lead;
+  final _Setting? leadSetting;
 
   /// What is said under the card besides [note]: a link, an error.
   final List<Widget> after;
@@ -1029,7 +1040,10 @@ class _SettingsDialogState extends State<SettingsDialog>
       if (group != groups.first) SizedBox(height: SettingsMetrics.groupGap),
       if (group.title case final title?)
         SettingsLabel(title, action: group.action),
-      if (group.lead case final lead?) ...[lead, const SizedBox(height: 12)],
+      if (group.leadSetting?.build() ?? group.lead case final lead?) ...[
+        lead,
+        const SizedBox(height: 12),
+      ],
       if (group.settings.isNotEmpty)
         SettingsGroup(
           children: [for (final setting in group.settings) setting.build()],
@@ -1705,7 +1719,7 @@ class _SettingsDialogState extends State<SettingsDialog>
             in section == SettingsSection.shortcuts
                 ? _shortcutGroups(filtered: false)
                 : _groupsFor(section))
-          for (final setting in group.settings)
+          for (final setting in [?group.leadSetting, ...group.settings])
             _entry(section, group.title, setting),
       if (AppPlatform.isDesktop)
         for (final group in _advancedGroups())

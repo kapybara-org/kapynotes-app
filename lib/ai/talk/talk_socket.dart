@@ -4,9 +4,26 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:package_info_plus/package_info_plus.dart';
+
 import '../../sync/sync_api.dart'
-    show deviceHeader, protocolHeader, protocolVersion;
+    show appHeader, deviceHeader, protocolHeader, protocolVersion;
 import 'talk_protocol.dart';
+
+/// This build, as [appHeader] carries it. Null when it can't be read: the
+/// server then offers no call.
+Future<String?> appVersion() async {
+  try {
+    final info = await PackageInfo.fromPlatform();
+    final version = RegExp(r'^\d+\.\d+\.\d+').stringMatch(info.version);
+    if (version == null) return null;
+    return RegExp(r'^\d+$').hasMatch(info.buildNumber)
+        ? '$version+${info.buildNumber}'
+        : version;
+  } on Exception {
+    return null;
+  }
+}
 
 /// Why a talk couldn't open: what the server said before the socket did.
 sealed class TalkRefused implements Exception {
@@ -55,6 +72,10 @@ abstract class TalkConnection {
   /// What the server says, in order. Ends when the socket closes.
   Stream<TalkMessage> get messages;
 
+  /// The `n` of the last numbered frame the server sent here, read or not:
+  /// what a rejoin says it got. 0 before any.
+  int get lastNumber;
+
   /// Kapy's voice, by turn.
   Stream<({int turn, Uint8List pcm})> get voice;
 
@@ -82,6 +103,9 @@ class WebSocketTalkConnection implements TalkConnection {
           } on FormatException {
             return;
           }
+          if (decoded is Map && decoded['n'] is int) {
+            _lastNumber = decoded['n'] as int;
+          }
           final message = TalkMessage.fromJson(decoded);
           if (message != null && !_messages.isClosed) _messages.add(message);
         } else if (data is List<int>) {
@@ -102,7 +126,7 @@ class WebSocketTalkConnection implements TalkConnection {
     required String? token,
     required String deviceId,
     HttpClient? client,
-    Duration timeout = const Duration(seconds: 15),
+    Duration timeout = const Duration(seconds: 8),
   }) async {
     if (token == null) throw const TalkSignedOut();
     final http = client ?? HttpClient();
@@ -111,11 +135,14 @@ class WebSocketTalkConnection implements TalkConnection {
       List<int>.generate(16, (_) => Random.secure().nextInt(256)),
     );
     try {
+      final version = await appVersion();
       final request = await http.getUrl(url).timeout(timeout);
       request.headers
         ..set('authorization', 'Bearer $token')
         ..set(deviceHeader, deviceId)
-        ..set(protocolHeader, '$protocolVersion')
+        ..set(protocolHeader, '$protocolVersion');
+      if (version != null) request.headers.set(appHeader, version);
+      request.headers
         ..set('connection', 'Upgrade')
         ..set('upgrade', 'websocket')
         ..set('sec-websocket-version', '13')
@@ -158,6 +185,11 @@ class WebSocketTalkConnection implements TalkConnection {
   }
 
   final WebSocket _socket;
+  int _lastNumber = 0;
+
+  @override
+  int get lastNumber => _lastNumber;
+
   final _messages = StreamController<TalkMessage>.broadcast(sync: true);
   final _voice = StreamController<({int turn, Uint8List pcm})>.broadcast(
     sync: true,

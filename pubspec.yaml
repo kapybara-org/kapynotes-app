@@ -1,7 +1,7 @@
 name: kapy_notes
 description: "Notes where every line is a live calculator."
 publish_to: 'none'
-version: 1.43.2+125
+version: 1.44.0+129
 
 environment:
   sdk: ^3.10.0
@@ -128,6 +128,9 @@ dependencies:
   # Playing one back. Chosen over audioplayers for its position stream, which
   # is what lets the waveform follow along at 4 Hz without polling.
   just_audio: ^0.10.6
+  # just_audio's own way to the phone's sound, named here so that a recording
+  # played during a call with Kapy can leave that sound to the call.
+  audio_session: ^0.2.4
   # just_audio has no Windows implementation of its own; this is the WinRT
   # MediaPlayer one, and is a no-op everywhere else.
   just_audio_windows: ^0.2.3
@@ -322,6 +325,7 @@ flutter:
     - assets/posts/threads_black.svg
     - assets/posts/threads_white.svg
     - assets/mascot/kapy_cursor_peek.webp
+    - assets/mascot/kapy_call.webp
     - assets/mascot/kapy_standing.webp
     - assets/mascot/kapy_sleeping.webp
     # The tray icon, read by tray_manager from the bundle rather than painted:
@@ -362,6 +366,7 @@ flutter:
     # The licence of the model Remove noise downloads on first use
     # (lib/audio/noise_removal.dart).
     - assets/audio/DPDFNet-LICENSE.txt
+    - assets/audio/voices/
     - path: packages/flutter_zxing/licenses/
       platforms: [android, ios]
   fonts:

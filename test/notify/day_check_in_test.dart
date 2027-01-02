@@ -230,6 +230,25 @@ void main() {
       expect(checkIn.stale, isEmpty, reason: 'nothing to take back');
     });
 
+    test('a setting from a newer copy is kept through every change here', () {
+      store.data[CheckInPrefs.storeKey] = {'fromNewer': 'kept'};
+      prefs.armOffer();
+      prefs.markOffered();
+      prefs.isOn = true;
+      prefs.minute = 22 * 60;
+      prefs.callOffered = true;
+      prefs.markCallIntroShown();
+      prefs.isOn = false;
+      expect(store.data[CheckInPrefs.storeKey], {
+        'fromNewer': 'kept',
+        'offer': 'done',
+        'on': false,
+        'minute': 22 * 60,
+        'call': true,
+        'callIntro': true,
+      });
+    });
+
     test('on, it asks from today; written in, from tomorrow, and takes '
         "today's back", () {
       var told = 0;

@@ -53,19 +53,21 @@ int checkInId(DateTime day) =>
 /// [today], or from tomorrow when today is [answered]. The scheduler hands
 /// over those still ahead, so one today whose time has passed waits only
 /// where the app keeps the schedule, and only until midnight.
+/// With [call], each offers a call with Kapy beside Write.
 List<Reminder> checkInReminders({
   required DateTime today,
   required int minute,
   required bool answered,
+  bool call = false,
 }) {
   final from = dateOnlyOf(today);
   return [
     for (var i = answered ? 1 : 0; i < checkInWindow; i++)
-      _question(DateTime(from.year, from.month, from.day + i), minute),
+      _question(DateTime(from.year, from.month, from.day + i), minute, call),
   ];
 }
 
-Reminder _question(DateTime day, int minute) => Reminder(
+Reminder _question(DateTime day, int minute, bool call) => Reminder(
   kind: ReminderKind.checkIn,
   recordId: dayKey(day),
   noteId: '',
@@ -73,7 +75,7 @@ Reminder _question(DateTime day, int minute) => Reminder(
   minute: minute,
   title: checkInTitle,
   body: '',
-  actions: const [ReminderAction.write],
+  actions: [ReminderAction.write, if (call) ReminderAction.call],
 );
 
 /// The questions that must no longer show though one may still be on
@@ -147,7 +149,12 @@ class DayCheckIn {
 
   /// What the scheduler hands over.
   List<Reminder> get reminders => prefs.isOn
-      ? checkInReminders(today: today, minute: prefs.minute, answered: answered)
+      ? checkInReminders(
+          today: today,
+          minute: prefs.minute,
+          answered: answered,
+          call: prefs.callOffered,
+        )
       : const [];
 
   /// What the scheduler takes back. Off, nothing: what was still to come

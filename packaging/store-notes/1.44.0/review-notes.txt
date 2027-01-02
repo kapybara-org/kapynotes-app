@@ -1,0 +1,36 @@
+Everything except sync, sharing and Pro works without an account. A call also needs Pro, and the call button appears only once calling is available.
+
+SIGNING IN
+Our sign-in emails won't reach you, so please use the password:
+1. Open Settings (on an iPhone, the round button at the top right of Notes; on an iPad, in the side bar) > Account & sync.
+2. Tap Continue with email.
+3. Enter review@kapynotes.com and [password], then tap Sign in. No code is needed.
+4. The notes are end-to-end encrypted, so you're asked to unlock them: enter [passphrase] and tap Unlock.
+A shared space is already set up. Its other member, review-b@kapynotes.com, has the same password and passphrase.
+Block and report: Settings > Sharing (on any invitation), and a note's Share sheet (beside a member, and Report this note).
+
+NEW IN 1.44.0
+Starting a call asks for the microphone, if it has not been allowed already. That prompt appears only once calling is available. The purpose text now includes talking with Kapy. No other permission is new.
+
+What you can try on this build, while calling is still off:
+- Link a device reads a code more reliably. You can show a code to type, or scan one.
+- On an iPhone, pages use the space at the bottom, under the floating bars.
+- A long notebook name stays readable on its cover. In a narrow window, the day arrows keep a row of their own. Task details sit beside the list while there is room.
+- When nothing matches, Quick find highlights New note. In Tasks, New task comes first.
+- Notebooks reads "1 notebook · 0 notes".
+
+Once calling is available, on this Pro account:
+1. Open Kapy, then Talk with Kapy, then tap Start talking, and allow the microphone.
+2. Speak. Kapy answers out loud. A ring plays as the call starts. Mute and End stay on screen. You can speak at any time to cut in.
+3. Lock the phone: the talk stays on the lock screen. Unlock and tap End.
+4. After the call, you can say how it went.
+The microphone is on only while the talk is open. The sound is not saved. Without Pro, the same buttons say talking comes with Pro. Do not review calling on Windows: this build has it turned off. Calling is on phones, Mac and Linux, and comes to Windows later.
+
+FROM EARLIER VERSIONS
+- A note as a page: in a note, open the menu at the top right and tap Share. Under "Anyone with the link can view", tap Copy link. That makes a read-only page of the note, sealed on the device with a key that is only in the link, so our server can't read it. The link opens in any browser, with no app and no account. Share has Update and Switch off; Settings > Sharing > Pages you share lists them all. Anyone reading a page can report it with Report this page at its foot. Making a page needs an account.
+- Contact us, in Settings, sends a message to our mailbox. Signed in, the name and email come from the account; signed out, the form asks for them.
+- iOS asks to send notifications only when a time is saved with Remind me on, Remind me to take notes is on in Settings > Calendars, "How was your day?" is on, or Allow notifications is tapped on a reminder's line.
+- Calendar: Use Apple Calendar asks for calendar access. Events are only read, kept in memory on the device, never sent to us or synced.
+
+PRO
+Pro Lifetime is a one-time in-app purchase, not a subscription. Both reviewer accounts own it, so sync, the shared space, pages and Kapy AI Cloud work from either, and Settings > Account & sync > Plan shows "Yours for good." under Pro Lifetime, with no button. An account on the Free plan shows a Get Pro Lifetime button in the same place, which opens the Pro page, where it's bought through the App Store. Restore purchases is at the bottom of that page.

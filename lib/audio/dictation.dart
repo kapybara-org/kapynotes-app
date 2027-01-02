@@ -11,6 +11,7 @@ import '../speech/local_models.dart';
 import '../speech/live_translation.dart';
 import '../speech/transcriber.dart';
 import 'adts.dart';
+import 'in_app_sound.dart';
 import 'live_voice_recorder.dart';
 import 'voice_recorder.dart';
 
@@ -214,6 +215,7 @@ class DictationController extends ChangeNotifier {
       await starting;
     } finally {
       if (identical(_starting, starting)) _starting = null;
+      if (_phase == DictationPhase.idle) inAppSound.records(this, false);
     }
   }
 
@@ -271,6 +273,11 @@ class DictationController extends ChangeNotifier {
     final engine = live;
     final recordsItself = hearsLive && engine != null && AppPlatform.isAndroid;
     if (recordsItself) _backend = LiveVoiceRecorder(engine, from: from);
+    inAppSound.records(this, true);
+    await inAppSound.untilFree();
+    if (_cancelledWhileStarting(composer)) return;
+    // After the wait: cancelling there calls [_reset], which does not cancel
+    // these, so listening first would leave the next dictation hearing twice.
     if (hearsLive && engine != null) {
       _phraseEvents = engine.phrases.listen(_onPhrase);
       _stopEvents = engine.stops.listen((_) => _liveFailed = true);
@@ -435,6 +442,7 @@ class DictationController extends ChangeNotifier {
       } catch (_) {}
     }
     await _unlisten();
+    inAppSound.records(this, false);
 
     // Live words that stopped part way are only a part: the recording is
     // read whole instead, and they stand only if that can't be done.
@@ -512,6 +520,7 @@ class DictationController extends ChangeNotifier {
       } catch (_) {}
     }
     await _unlisten();
+    inAppSound.records(this, false);
     await _clear(path);
     _onWords = null;
     _reset();

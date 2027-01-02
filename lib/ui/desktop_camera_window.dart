@@ -8,12 +8,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:video_player/video_player.dart';
 
+import '../audio/in_app_sound.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
 import '../images/camera_capture.dart';
 import '../images/desktop_camera.dart';
 import '../images/image_picker.dart';
+import '../video/in_app_video.dart';
 import '../video/video_ingest.dart';
 import '../video/video_picker.dart';
 import 'context_menu.dart';
@@ -175,7 +177,11 @@ class _DesktopCameraWindowState extends State<DesktopCameraWindow>
     WidgetsBinding.instance.removeObserver(this);
     _ticker?.cancel();
     _generation++;
-    unawaited(_session?.close());
+    unawaited(
+      Future.value(
+        _session?.close(),
+      ).whenComplete(() => inAppSound.records(this, false)),
+    );
     _session = null;
     if (!_keptCapture) _delete(_captured?.path);
     _focus.dispose();
@@ -303,6 +309,7 @@ class _DesktopCameraWindowState extends State<DesktopCameraWindow>
     setState(() => _busy = true);
     try {
       final path = await _capturePath('mp4');
+      inAppSound.records(this, true);
       await session.startRecording(path);
       if (!mounted) return;
       _ticks = 0;
@@ -314,6 +321,7 @@ class _DesktopCameraWindowState extends State<DesktopCameraWindow>
     } catch (_) {
       if (mounted) _say('Could not start recording. Try again.');
     } finally {
+      if (!_recording) inAppSound.records(this, false);
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -364,6 +372,7 @@ class _DesktopCameraWindowState extends State<DesktopCameraWindow>
       setState(() => _recordingPath = null);
       _say('Could not save that video. Try again.');
     } finally {
+      inAppSound.records(this, false);
       _stopping = false;
     }
   }
@@ -1153,7 +1162,7 @@ class _VideoReview extends StatefulWidget {
 }
 
 class _VideoReviewState extends State<_VideoReview> {
-  late final VideoPlayerController _player = VideoPlayerController.file(
+  late final VideoPlayerController _player = inAppVideoPlayer(
     File(widget.file.path),
   );
   bool _failed = false;
@@ -1170,11 +1179,13 @@ class _VideoReviewState extends State<_VideoReview> {
   }
 
   void _changed() {
+    inAppSound.plays(this, videoAloud(_player));
     if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    inAppSound.plays(this, false);
     _player.removeListener(_changed);
     unawaited(_player.dispose());
     super.dispose();

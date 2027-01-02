@@ -3,7 +3,6 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:kapy_notes/core/talk_in_build.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_memory.dart';
 import 'package:kapy_notes/ai/note_actions.dart' show kapyAiResearch;
@@ -1850,7 +1849,12 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(sheetTop(tester), moreOrLessEquals(0, epsilon: 1));
-      for (final shown in [chats, newChat, picker]) {
+      expect(picker, findsNothing);
+      for (final shown in [
+        chats,
+        newChat,
+        find.byKey(const ValueKey('kapy-ai-add')),
+      ]) {
         expect(shown, findsOneWidget);
       }
       expect(find.byKey(const ValueKey('kapy-ai-chip')), findsNothing);
@@ -3573,17 +3577,6 @@ void main() {
       });
     }
 
-    testWidgets('a phone store build without talking has no Talk in the box, '
-        'even with the server letting the account talk', (tester) async {
-      talkInBuild = false;
-      addTearDown(() => talkInBuild = true);
-      ai.talkShows = true;
-      await pumpPhone(tester);
-      await tap(tester, bar);
-      expect(box, findsOneWidget);
-      expect(find.byKey(const ValueKey('kapy-talk')), findsNothing);
-    });
-
     for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
       testWidgets('on ${platform.name}, the bar, its box, the answer and its '
           'picker name no desktop keys or clicks (KAP-115)', (tester) async {
@@ -3615,10 +3608,13 @@ void main() {
         expectNoKeys('the bar');
         await tap(tester, bar);
         expectNoKeys('the box');
-        await tap(tester, find.byType(KapyAiModelButton));
+        await tap(tester, find.byKey(const ValueKey('kapy-ai-add')));
+        expectNoKeys('the add menu');
+        await tap(tester, find.byKey(const ValueKey('kapy-ai-add-model')));
         expect(find.byType(KapyAiPicker), findsOneWidget);
         expectNoKeys('the picker');
-        await tap(tester, find.byType(KapyAiModelButton));
+        await tap(tester, find.byKey(const ValueKey('kapy-ai-add')));
+        await tap(tester, find.byKey(const ValueKey('kapy-ai-add-model')));
         await tester.enterText(field, 'What is due Friday?');
         await tester.testTextInput.receiveAction(TextInputAction.send);
         await tester.pumpAndSettle();
@@ -3851,7 +3847,8 @@ void main() {
       ];
       await pumpPhone(tester);
       await tap(tester, bar);
-      await tap(tester, find.byKey(const ValueKey('kapy-ai-model-button')));
+      await tap(tester, find.byKey(const ValueKey('kapy-ai-add')));
+      await tap(tester, find.byKey(const ValueKey('kapy-ai-add-model')));
       await tap(
         tester,
         find.byKey(const ValueKey('kapy-ai-connect-openRouter')),

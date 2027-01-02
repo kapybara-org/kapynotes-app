@@ -103,7 +103,9 @@ import 'data/store_updates.dart';
 import 'data/update_checker.dart';
 import 'data/usage_counts.dart';
 import 'images/image_picker.dart';
+import 'ai/talk/platform_talk_audio.dart' show platformTalks;
 import 'notify/app_reminders.dart' show launchTap, launchTapSoon;
+import 'notify/day_call.dart' show dayCallOffered;
 import 'notify/day_check_in.dart';
 import 'notify/reminder.dart';
 import 'notify/reminder_scheduler.dart';
@@ -118,6 +120,7 @@ import 'ui/app_logo.dart';
 import 'ui/focus_reveal.dart';
 import 'ui/focus_ring.dart';
 import 'ui/home_page.dart';
+import 'ui/kapy_ai/kapy_call_layer.dart';
 import 'ui/hidden_notes_gate.dart';
 import 'ui/join/join_link_listener.dart';
 import 'ui/join/joining_ui.dart';
@@ -431,6 +434,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   /// The navigator everything over the app opens on: Settings, sheets and
   /// dialogs, for whether the screen is calm enough for [_storeRating].
   final GlobalKey<NavigatorState> _navigator = GlobalKey();
+  final _callNavigation = KapyCallNavigation();
 
   bool _calmForRating() =>
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
@@ -747,6 +751,8 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         firstWeekday: () => _weekStart,
       );
     }
+    _kapyAi?.addListener(_offerDayCall);
+    widget.account?.billing?.addListener(_offerDayCall);
     final ai = _kapyAi;
     final chats = widget.chats;
     final tags = widget.tags;
@@ -927,6 +933,19 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     }
   }
 
+  /// Keeps whether the day's question offers a call (see [dayCallOffered])
+  /// up to date, once what this device keeps has been read.
+  void _offerDayCall() {
+    if (!_ready) return;
+    final ai = _kapyAi;
+    widget.prefs.checkIn.callOffered = dayCallOffered(
+      kapyAiOn: ai?.enabled ?? false,
+      talkOffered: ai?.talkOffered ?? false,
+      deviceTalks: platformTalks,
+      talkTimeLeft: widget.account?.billing?.entitlements?.talkTime?.left,
+    );
+  }
+
   void _activateLoadedApp({
     String capturedText = '',
     LaunchIntent intent = LaunchIntent.open,
@@ -985,8 +1004,11 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       );
       widget.account?.addListener(mcp.accountChanged);
     }
-    widget.account?.onDataRemoved = _forgetRemovedAccount;
+    widget.account
+      ?..onRemovingData = (() => _kapyAi?.hangUp())
+      ..onDataRemoved = _forgetRemovedAccount;
     _ready = true;
+    _offerDayCall();
     _noise?.resumePending();
     // Behind the editor's first two frames, never in front of them: the
     // editor asks for focus after its first, so the second is the one with
@@ -1715,6 +1737,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     WidgetsBinding.instance.removeObserver(this);
     RegionTime.current.removeListener(_redrawTimes);
     widget.reminders?.taps.removeListener(_openReminderTap);
+    _kapyAi?.removeListener(_offerDayCall);
+    _callNavigation.dispose();
+    widget.account?.billing?.removeListener(_offerDayCall);
     widget.prefs.transparencyListenable.removeListener(_applyWindowMaterial);
     widget.prefs.transparencyAmountListenable.removeListener(
       _applyWindowMaterial,
@@ -1905,7 +1930,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
           title: AppWordmark.name,
           debugShowCheckedModeBanner: false,
           navigatorKey: _navigator,
-          navigatorObservers: [_popupKeyboardObserver],
+          navigatorObservers: [
+            _popupKeyboardObserver,
+            if (AppPlatform.isMobile) _callNavigation,
+          ],
           actions: _appActions,
           theme: look.light,
           darkTheme: look.dark,
@@ -1926,7 +1954,13 @@ class _KapyNotesAppState extends State<KapyNotesApp>
               child: FocusRing(
                 child: FocusReveal(
                   child: DrawnWindowButtons(
-                    child: child ?? const SizedBox.shrink(),
+                    child: AppPlatform.isMobile && _kapyAi != null
+                        ? KapyCallLayer(
+                            navigation: _callNavigation,
+                            ai: _kapyAi!,
+                            child: child ?? const SizedBox.shrink(),
+                          )
+                        : child ?? const SizedBox.shrink(),
                   ),
                 ),
               ),
@@ -2010,6 +2044,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                   integration: widget.desktopIntegration,
                   held: _launchedWriting,
                   child: HomePage(
+                    callNavigation: AppPlatform.isMobile
+                        ? _callNavigation
+                        : null,
                     notes: widget.notes,
                     engines: _engines!,
                     rates: widget.rates,

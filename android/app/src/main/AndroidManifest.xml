@@ -18,6 +18,9 @@
     <!-- Recording a voice note. Runtime-requested on first use, never at
          launch: a user who never records is never asked. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <!-- A call with Kapy puts the phone in call mode, so the echo of Kapy's
+         voice is taken out of what the microphone hears. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
 
     <!-- Keeping a recording going with the screen off or another app in
          front: RecordingService, a foreground service of type microphone,
@@ -168,6 +171,13 @@
              next launch puts it in its note. -->
         <service
             android:name=".RecordingService"
+            android:exported="false"
+            android:foregroundServiceType="microphone"
+            android:stopWithTask="true" />
+        <!-- A talk with Kapy while the app is out of sight. Stops with the
+             task, which ends the talk. -->
+        <service
+            android:name=".TalkService"
             android:exported="false"
             android:foregroundServiceType="microphone"
             android:stopWithTask="true" />

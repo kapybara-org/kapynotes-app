@@ -149,6 +149,8 @@ class _Backend implements VoicePlayerBackend {
   @override
   Stream<void> get completions => const Stream.empty();
   @override
+  Stream<bool> get aloud => const Stream.empty();
+  @override
   Future<void> dispose() async {}
 }
 

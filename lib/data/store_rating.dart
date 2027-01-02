@@ -47,6 +47,17 @@ class StoreRating {
        _request = request ?? _storeRequest;
 
   static const String storeKey = 'storeRating.v1';
+  static const _laterKey = 'callReviewLater';
+
+  static bool deferred(LocalStore store) {
+    final later = store.read<int>(_laterKey);
+    return later != null && clock.now().millisecondsSinceEpoch < later;
+  }
+
+  static void notNow(LocalStore store) => store.putNow(
+    _laterKey,
+    clock.now().add(const Duration(days: 7)).millisecondsSinceEpoch,
+  );
 
   /// Summaries finished before the third, which is the first good moment.
   static const int summariesFirst = 3;
@@ -181,7 +192,7 @@ class StoreRating {
   /// [_ask] reads.
   bool _mayAsk(DateTime now) {
     _bringBack(now);
-    if (Onboarding(_store).setupDue) return false;
+    if (deferred(_store) || Onboarding(_store).setupDue) return false;
     final first = _firstDay;
     if (first == null) {
       _save(firstDay: now);

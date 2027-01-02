@@ -124,7 +124,8 @@ class PlanGroup extends StatelessWidget {
       _ when failed => 'Couldn’t reach Kapy cloud.',
       null => null,
       final plan when trialDays != null =>
-        'Then sync, sharing and online voice stop. ${_resetLine(plan)}',
+        'Then sync, sharing and online voice stop. '
+            '${_resetLine(plan, trial: true)}',
       final plan when plan.isPro => _resetLine(plan),
       final plan => [
         if (buysPro && web) 'Paid once on kapynotes.com, no subscription.',
@@ -267,17 +268,21 @@ class PlanGroup extends StatelessWidget {
           '${_minutes(plan.speechSecondsPerMonth)} min a month.',
   ].join(' ');
 
-  /// When the monthly allowances start again, and the minutes that don't.
-  static String _resetLine(Entitlements plan) {
+  /// When the minutes start again, and the minutes that don't. A trial's
+  /// summaries last the whole trial, so only its minutes come back.
+  static String _resetLine(Entitlements plan, {bool trial = false}) {
     final at = plan.speechResetsAt;
     final extra = plan.speechCreditSeconds;
+    final when = at == null
+        ? 'each month'
+        : 'on ${at.day} ${_months[at.month - 1]}';
+    final allowance = trial
+        ? 'Minutes start again $when. Summaries are for the whole trial, and '
+              'rewriting one counts as one.'
+        : 'Minutes and summaries start again $when, and rewriting a summary '
+              'counts as one.';
     return [
-      at == null
-          ? 'Minutes and summaries start again each month, and rewriting a '
-                'summary counts as one.'
-          : 'Minutes and summaries start again on ${at.day} '
-                '${_months[at.month - 1]}, and rewriting a summary counts as '
-                'one.',
+      allowance,
       extra > 0
           ? 'Your ${_minutes(extra)} extra minutes never run out.'
           : 'Extra minutes you buy never run out.',

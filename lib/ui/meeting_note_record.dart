@@ -11,6 +11,7 @@ import '../meetings/meeting_audio.dart';
 import '../meetings/meeting_control.dart';
 import '../meetings/meeting_recorder.dart';
 import 'meeting_control.dart' show controlTime, deletedWords, meetingRed;
+import 'page_row_chip.dart';
 import 'split_view.dart' show PageStart;
 
 /// Whether [control] is recording [meeting], the one a note was made from,
@@ -50,12 +51,12 @@ class MeetingNoteRecord extends StatelessWidget {
       if (meeting.allDay || clock.now().millisecondsSinceEpoch >= meeting.end) {
         return const SizedBox.shrink();
       }
-      return _Chip(
+      return PageRowChip(
         key: const ValueKey('note-meeting-record'),
         phone: phone,
         label: 'Record',
         semantics: 'Record this meeting',
-        lead: const _Dot(meetingRed),
+        lead: const PageRowDot(meetingRed),
         onTap: () => unawaited(
           _quietly(() => control.record(meeting: eventFromCopy(meeting))),
         ),
@@ -109,7 +110,7 @@ class MeetingLiveChips extends StatelessWidget {
     final words = controlTime(time);
     final amber = MeetingLiveChips.amber(context);
     final chips = <Widget>[
-      _Chip(
+      PageRowChip(
         key: const ValueKey('note-meeting-off-the-record'),
         phone: phone,
         label: off ? 'Off the record · $words' : words,
@@ -120,11 +121,11 @@ class MeetingLiveChips extends StatelessWidget {
         color: off ? amber : null,
         lead: off
             ? KapyIcon(KapyIcons.pauseRounded, size: 13, color: amber)
-            : const _Dot(meetingRed),
+            : const PageRowDot(meetingRed),
         tabular: true,
         onTap: () => unawaited(off ? control.resume() : control.offTheRecord()),
       ),
-      _Chip(
+      PageRowChip(
         key: const ValueKey('note-meeting-stop'),
         phone: phone,
         label: 'Stop',
@@ -136,7 +137,7 @@ class MeetingLiveChips extends StatelessWidget {
         ),
         onTap: () => unawaited(control.stop()),
       ),
-      _Chip(
+      PageRowChip(
         key: const ValueKey('note-meeting-stop-and-delete'),
         phone: phone,
         label: 'Stop and delete',
@@ -276,83 +277,4 @@ class _EndedNotice extends StatelessWidget {
       ),
     );
   }
-}
-
-class _Chip extends StatelessWidget {
-  const _Chip({
-    super.key,
-    required this.phone,
-    required this.label,
-    required this.semantics,
-    required this.lead,
-    required this.onTap,
-    this.color,
-    this.tooltip,
-    this.tabular = false,
-  });
-
-  final bool phone;
-  final String label;
-  final String semantics;
-  final Widget lead;
-  final VoidCallback onTap;
-  final Color? color;
-  final String? tooltip;
-  final bool tabular;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final chip = Semantics(
-      button: true,
-      label: semantics,
-      excludeSemantics: true,
-      child: Material(
-        color: palette.controlBackground,
-        borderRadius: BorderRadius.circular(AppRadii.small),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Container(
-            constraints: BoxConstraints(minHeight: phone ? 30 : 24),
-            padding: EdgeInsets.symmetric(horizontal: phone ? 10 : 8),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: phone ? 7 : 6,
-              children: [
-                lead,
-                Flexible(
-                  child: Text(
-                    label,
-                    style: chromeStyle(
-                      size: phone ? 13 : 12,
-                      line: 16,
-                      weight: AppWeight.medium,
-                      color: color ?? palette.textPrimary,
-                      tabular: tabular,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-    final tooltip = this.tooltip;
-    return tooltip == null ? chip : Tooltip(message: tooltip, child: chip);
-  }
-}
-
-class _Dot extends StatelessWidget {
-  const _Dot(this.color);
-
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: 7,
-    height: 7,
-    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-  );
 }

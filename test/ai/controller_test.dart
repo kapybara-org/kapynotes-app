@@ -8,7 +8,6 @@ import 'package:http/testing.dart';
 import 'package:image/image.dart' as img;
 import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:kapy_notes/calc/engine.dart';
-import 'package:kapy_notes/core/talk_in_build.dart';
 import 'package:kapy_notes/ai/answer_handles.dart';
 import 'package:kapy_notes/ai/answer_markdown.dart';
 import 'package:kapy_notes/ai/answer_engine.dart';
@@ -37,7 +36,8 @@ import 'package:kapy_notes/speech/live_translation.dart';
 import 'package:kapy_notes/speech/moments.dart';
 import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/sync/sync_api.dart'
-    show protocolHeader, protocolVersion;
+    show appHeader, protocolHeader, protocolVersion;
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -178,23 +178,6 @@ void main() {
   }
 
   group('whether this account may talk', () {
-    test('a build without talking never asks, and never shows Talk', () async {
-      talkInBuild = false;
-      addTearDown(() => talkInBuild = true);
-      server = (request) => request.url.path.endsWith('/voice/usage')
-          ? http.Response('{"usedSeconds":0}', 200)
-          : http.Response('{}', 200);
-      store.data['kapyAi.v1'] = {
-        'talkOffered': true,
-        'talkAskedAt': testNow.millisecondsSinceEpoch,
-      };
-      final ai = await build(billing: await billingOn(pro: true));
-      ai.checkTalk();
-      await settle();
-      expect(ai.talkOffered, isFalse);
-      expect(sent.where((r) => r.url.path.endsWith('/voice/usage')), isEmpty);
-    });
-
     test('Talk shows once the server answers for the account, and hides '
         'on its 404', () async {
       var answer = http.Response('{"error":"voice-off"}', 404);
@@ -240,6 +223,13 @@ void main() {
 
     test('a server error while talking is off leaves it off; a change is '
         'told; a sign-out forgets it, and a sign-in asks at once', () async {
+      PackageInfo.setMockInitialValues(
+        appName: 'Kapy Notes',
+        packageName: 'test',
+        version: '1.44.0',
+        buildNumber: '126',
+        buildSignature: '',
+      );
       var answer = http.Response('{"error":"voice-off"}', 404);
       var offline = false;
       server = (request) {
@@ -263,6 +253,7 @@ void main() {
       await settle();
       expect(ai.talkOffered, isFalse);
       expect(asked().last.headers[protocolHeader], '$protocolVersion');
+      expect(asked().last.headers[appHeader], '1.44.0+126');
 
       answer = http.Response('{}', 502);
       now = now.add(const Duration(hours: 4));

@@ -22,14 +22,31 @@ const int talkOutputRate = 24000;
 /// `VOICE_SPEED_MAX` 2.
 const List<double> talkSpeeds = [0.75, 1, 1.25, 1.5, 2];
 
+/// Voices a call can use, the default first.
+const talkVoices = {
+  'Zoe': 'Bright and lively',
+  'Nate': 'Quick and upbeat',
+  'Maya': 'Warm, with an Indian accent',
+  'Finn': 'Jolly, with a Scottish accent',
+  'Ruby': 'Teasing, with a British accent',
+};
+
 /// Bytes ahead of the PCM in every audio frame the server sends: the turn.
 const int talkAudioHeaderBytes = 4;
 
 /// The largest audio frame the app may send: one second of sound.
 const int talkFrameMaxBytes = talkInputRate * 2;
 
-/// The app sends something at least this often, sound or `alive`.
-const Duration talkAlive = Duration(seconds: 5);
+/// Each side sends something at least this often: the app sound or
+/// `alive`, the server `tick` when it has nothing else to say.
+const Duration talkAlive = Duration(seconds: 2);
+
+/// With nothing from the server for this long the connection counts as
+/// lost, and the talk rejoins over a new one.
+const Duration talkDead = Duration(seconds: 5);
+
+/// How long the server keeps a talk whose socket was lost, for a rejoin.
+const Duration talkRejoin = Duration(seconds: 60);
 
 /// The longest language code the server takes.
 const int talkLangMaxChars = 16;
@@ -107,11 +124,12 @@ class TalkUsage {
 enum TalkState { listening, thinking, speaking, paused }
 
 /// Why a talk ended. The server's reasons, and [lost] when the connection
-/// went without one.
+/// went and the talk couldn't be rejoined. [quiet]: paused ten minutes.
 enum TalkEnd {
   ended,
   usedUp,
   tooLong,
+  quiet,
   replaced,
   busy,
   signedOut,
@@ -123,6 +141,8 @@ enum TalkEnd {
     'ended' => ended,
     'used-up' => usedUp,
     'too-long' => tooLong,
+    'quiet' => quiet,
+    'lost' => lost,
     'replaced' => replaced,
     'busy' => busy,
     'signed-out' => signedOut,
@@ -147,7 +167,10 @@ sealed class TalkMessage {
     switch (raw['t']) {
       case 'ready':
         final usage = TalkUsage.fromJson(raw['usage']);
-        return usage == null ? null : TalkReady(usage);
+        final talk = raw['talk'];
+        return usage == null
+            ? null
+            : TalkReady(usage, talk is String ? talk : null);
       case 'state':
         final state = TalkState.values.asNameMap()[raw['state']];
         return state == null ? null : TalkStateChanged(state);
@@ -157,6 +180,10 @@ sealed class TalkMessage {
         return TalkFinal(turn, text);
       case 'say' when turn is int && text is String:
         return TalkSay(turn, text);
+      case 'aside' when turn is int && text is String:
+        return TalkAside(turn, text);
+      case 'tick':
+        return const TalkTick();
       case 'stop' when turn is int:
         return TalkCutIn(turn);
       case 'done' when turn is int:
@@ -217,8 +244,24 @@ sealed class TalkMessage {
 }
 
 class TalkReady extends TalkMessage {
-  const TalkReady(this.usage);
+  const TalkReady(this.usage, [this.talk]);
   final TalkUsage usage;
+
+  /// What a rejoin names, when the server can be rejoined.
+  final String? talk;
+}
+
+/// Kapy says something of its own as [turn], not an answer: a minute left,
+/// or asking for words a lost connection took. Not one of the talk's lines.
+class TalkAside extends TalkMessage {
+  const TalkAside(this.turn, this.text);
+  final int turn;
+  final String text;
+}
+
+/// The server has nothing else to say: the connection is alive.
+class TalkTick extends TalkMessage {
+  const TalkTick();
 }
 
 class TalkStateChanged extends TalkMessage {

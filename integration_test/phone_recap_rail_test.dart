@@ -64,7 +64,7 @@ void main() {
     testWidgets("an earlier month's recap drawer reaches the month before, "
         'and its days have no recap icon, ${appearance.name}', (tester) async {
       kapyAiAvailable = true;
-      await logLine('recap-rail ${appearance.name}: starting');
+      hostLog('recap-rail ${appearance.name}: starting');
       final today = DateTime.now();
       var clock = today;
       final store = _MemoryStore();
@@ -92,7 +92,7 @@ void main() {
       }
       clock = today;
       notes.create(body: 'Call with Arjun\nPricing page by Friday');
-      await logLine('recap-rail ${appearance.name}: notes ready');
+      hostLog('recap-rail ${appearance.name}: notes ready');
 
       final ai = FakeKapyAi(pro: true)..set(model: KapyModel.cloud);
       ai.periods = (period) => KapyPeriodRead.gather(
@@ -139,7 +139,7 @@ void main() {
         findsOneWidget,
       );
       await screenshot('recap-rail-${appearance.name}');
-      await logLine('recap-rail ${appearance.name}: home');
+      hostLog('recap-rail ${appearance.name}: home');
 
       final list = find
           .ancestor(
@@ -182,7 +182,7 @@ void main() {
       expect(_keyed('recap-icon-week-'), findsNothing);
       final icon = await reach('recap-icon-$month');
       expect(tester.getSize(icon), const Size(44, 44));
-      await logLine('recap-rail ${appearance.name}: month open');
+      hostLog('recap-rail ${appearance.name}: month open');
 
       // The sheet's route cancels the press it opens under, and the live
       // binding hands that cancel to its finder printer unless device pointer
@@ -220,7 +220,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining(named(earlier)), findsWidgets);
       await screenshot('recap-drawer-month-${appearance.name}');
-      await logLine('recap-rail ${appearance.name}: drawer');
+      hostLog('recap-rail ${appearance.name}: drawer');
 
       // A phone asks about the month from the ask bar's box, the month
       // chosen (KAP-1000 B9); the answer rises once a question is sent.
@@ -241,7 +241,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(ai.calls, contains('newChat'));
       expect(find.byKey(const ValueKey('kapy-ai-sheet')), findsOneWidget);
-      await logLine('recap-rail ${appearance.name}: asked');
+      hostLog('recap-rail ${appearance.name}: asked');
     });
   }
 }

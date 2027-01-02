@@ -11,8 +11,12 @@ import 'package:kapy_notes/audio/dictation.dart';
 import 'package:kapy_notes/core/phone_keyboard.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/core/toast.dart';
+import 'package:kapy_notes/data/folders.dart';
+import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/recaps/recap_period.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_attach.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_mentions.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_parts.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ask_bar.dart';
 import 'package:material_ui/material_ui.dart';
@@ -72,6 +76,7 @@ Future<Future<KapyAskOutcome?>> _open(
   double keyboard = 0,
   Size size = const Size(393, 852),
   DictationController? dictation,
+  KapyMentionPlace Function()? mentionPlace,
   ValueChanged<String>? onWordsLeft,
 }) async {
   tester.view.physicalSize = size;
@@ -111,6 +116,7 @@ Future<Future<KapyAskOutcome?>> _open(
     suggestions: suggestions,
     taskFilter: taskFilter,
     dictation: dictation,
+    mentionPlace: mentionPlace,
     note: note,
     period: period,
     words: words,
@@ -200,7 +206,8 @@ void main() {
       required bool asks,
       double width = 361,
       double textScale = 1,
-      Widget? end,
+      VoidCallback? onDictate,
+      VoidCallback? onCall,
       bool unread = false,
       VoidCallback? onOpen,
     }) async {
@@ -215,7 +222,8 @@ void main() {
                 height: KapyAskBar.height,
                 child: KapyAskBar(
                   asks: asks,
-                  end: end,
+                  onDictate: onDictate,
+                  onCall: onCall,
                   unread: unread,
                   onOpen: onOpen ?? () {},
                 ),
@@ -280,6 +288,62 @@ void main() {
       expect(words(tester), 'Search');
     });
 
+    testWidgets(
+      'the words separate dictation and Call, including at large text',
+      (tester) async {
+        var called = 0;
+        var dictated = 0;
+        var opened = 0;
+        await pump(
+          tester,
+          asks: true,
+          unread: true,
+          width: 288,
+          textScale: 2,
+          onOpen: () => opened++,
+          onDictate: () => dictated++,
+          onCall: () => called++,
+        );
+        expect(find.byTooltip('Call Kapy'), findsOneWidget);
+        expect(find.text('Starting'), findsNothing);
+        final call = find.byKey(const ValueKey('kapy-ask-bar-call'));
+        final mic = find.byKey(const ValueKey('kapy-ask-bar-mic'));
+        final words = find.byKey(const ValueKey('kapy-ask-bar-words'));
+        final dot = find.byKey(const ValueKey('kapy-ask-bar-dot'));
+        expect(tester.getRect(mic).right, lessThan(tester.getRect(dot).left));
+        expect(tester.getRect(dot).right, lessThan(tester.getRect(words).left));
+        expect(
+          tester.getRect(words).right,
+          lessThan(tester.getRect(call).left),
+        );
+        await tester.tap(words);
+        await tester.tapAt(
+          tester.getRect(mic).centerRight + const Offset(1, 0),
+        );
+        await tester.tap(dot);
+        expect((opened, dictated, called), (3, 0, 0));
+        for (final button in [mic, call]) {
+          expect(tester.getSize(button), const Size.square(44));
+          await tester.tapAt(
+            tester.getRect(button).topLeft + const Offset(1, 1),
+          );
+          await tester.tapAt(
+            tester.getRect(button).bottomRight - const Offset(1, 1),
+          );
+        }
+        expect((opened, dictated, called), (3, 2, 2));
+        await pump(tester, asks: true, onDictate: () {});
+        expect(call, findsNothing);
+        expect(
+          tester.getRect(mic).left,
+          greaterThan(tester.getRect(words).right),
+        );
+        await pump(tester, asks: true, onCall: () {});
+        expect(call, findsNothing);
+        expect(mic, findsNothing);
+      },
+    );
+
     testWidgets('a tap opens the box; the mic is its own slot', (tester) async {
       var opened = 0;
       var spoke = 0;
@@ -287,7 +351,7 @@ void main() {
         tester,
         asks: true,
         onOpen: () => opened++,
-        end: KapyAskMic(onPressed: () => spoke++),
+        onDictate: () => spoke++,
       );
       await tester.tap(find.byKey(const ValueKey('kapy-ask-bar-words')));
       expect(opened, 1);
@@ -295,7 +359,7 @@ void main() {
       expect((opened, spoke), (1, 1));
       expect(
         tester.getSize(find.byKey(const ValueKey('kapy-ask-bar-mic'))),
-        const Size(36, 36),
+        const Size.square(44),
       );
     });
 
@@ -660,6 +724,78 @@ void main() {
   });
 
   group('the model and attaching', () {
+    testWidgets('a note, a day and a notebook follow the question', (
+      tester,
+    ) async {
+      final today = DateTime(2026, 12, 5);
+      final note = Note(
+        id: 'n',
+        body: 'Sailing',
+        createdAt: today,
+        updatedAt: today,
+      );
+      final result = await _open(
+        tester,
+        ai: _ai(),
+        mentionPlace: () => KapyMentionPlace(
+          notes: [note],
+          today: today,
+          notesOnDay: (_) => [note],
+          folders: [
+            Folder(
+              id: 'f',
+              name: 'Trips',
+              parentId: null,
+              depth: 0,
+              createdAt: 0,
+            ),
+          ],
+          notesInFolder: (_) => [note],
+        ),
+      );
+      for (final (item, label) in [
+        ('Note', 'Sailing'),
+        ('Day', 'Today'),
+        ('Notebook', 'Trips'),
+      ]) {
+        await tester.tap(find.byKey(const ValueKey('kapy-ai-add')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(item));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(label).last);
+        await tester.pumpAndSettle();
+        expect(find.text(label), findsOneWidget);
+      }
+      await tester.enterText(_field, 'What is left?');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('kapy-ask-send')));
+      await tester.pumpAndSettle();
+      expect((await result as KapyAskQuestion).mentions.map((m) => m.label), [
+        'Sailing',
+        'Today',
+        'Trips',
+      ]);
+    });
+
+    testWidgets('a period keeps its chip and avoids unrelated picks', (
+      tester,
+    ) async {
+      await _open(
+        tester,
+        ai: _ai(),
+        period: (period: _yesterday, label: 'Yesterday'),
+        mentionPlace: () => throw StateError('unexpected'),
+      );
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-add')));
+      await tester.pumpAndSettle();
+      expect(find.text('Yesterday'), findsOneWidget);
+      for (final label in ['Note', 'Day', 'Notebook']) {
+        expect(find.text(label), findsNothing);
+      }
+      expect(find.text('File'), findsOneWidget);
+      expect(find.text('Kapy AI Cloud'), findsOneWidget);
+    });
+
     testWidgets('the model chip names the model and opens the picker', (
       tester,
     ) async {
@@ -729,7 +865,7 @@ void main() {
       );
       debugKapyAttachPicker = (context, source) async => [XFile('/tmp/a')];
       ai.attachBatches.add(const KapyAttachBatch(attached: [card]));
-      await tester.tap(find.byKey(const ValueKey('kapy-ai-attach')));
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-add')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Photos'));
       await tester.pumpAndSettle();
@@ -739,6 +875,110 @@ void main() {
       await tester.pumpAndSettle();
       expect((await outcome as KapyAskQuestion).attached, [card]);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    for (final keyboard in [0.0, 336.0]) {
+      testWidgets('a message sits above the box, never over it, with the '
+          'keyboard at $keyboard', (tester) async {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+        addTearDown(() {
+          AppPlatform.debugTargetPlatformOverride = null;
+          debugKapyAttachPicker = null;
+        });
+        final ai = _ai();
+        await _open(tester, ai: ai, keyboard: keyboard);
+        debugKapyAttachPicker = (context, source) async => [XFile('/tmp/a')];
+        ai.attachBatches.add(
+          KapyAttachBatch(
+            attached: [
+              for (var i = 0; i < 9; i++)
+                KapyAttachment(
+                  kind: KapyAttachmentKind.picture,
+                  hash: '$i' * 64,
+                  name: 'p$i.jpg',
+                  mime: 'image/jpeg',
+                  bytes: 10,
+                ),
+            ],
+          ),
+        );
+        await tester.tap(find.byKey(const ValueKey('kapy-ai-add')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Photos'));
+        await tester.pumpAndSettle();
+        final message = tester.getRect(
+          find.byKey(const ValueKey('toast-surface')),
+        );
+        final box = tester.getRect(
+          find.byKey(const ValueKey('kapy-ask-composer')),
+        );
+        expect(message.bottom, lessThanOrEqualTo(box.top));
+        expect(message.top, greaterThan(0));
+      }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+    }
+
+    for (final (size, scale, keyboard) in [
+      (const Size(393, 852), 1.0, 0.0),
+      (const Size(393, 852), 1.0, 336.0),
+      (const Size(320, 568), 1.0, 253.0),
+      (const Size(320, 568), 2.0, 0.0),
+      (const Size(320, 693), 2.0, 253.0),
+    ]) {
+      testWidgets('a message leaves Chats, Call Kapy and the box in reach at '
+          '${size.width} by ${size.height}, $scale× text and the keyboard at '
+          '$keyboard', (tester) async {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        final outcome = await _open(
+          tester,
+          ai: _ai(),
+          talks: true,
+          size: size,
+          textScale: scale,
+          keyboard: keyboard,
+        );
+        final chats = find.byKey(const ValueKey('kapy-ask-chats'));
+        final call = find.byKey(const ValueKey('kapy-talk'));
+        expect(find.byKey(const ValueKey('kapy-ask-view')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('kapy-ask-task-filter')),
+          findsNothing,
+        );
+        final before = tester.getRect(chats);
+        void show() => Toast.show(
+          tester.element(chats),
+          'Moved to Hidden Notes. Choose Hidden in the notes filter to find '
+          'it.',
+        );
+        show();
+        await tester.pumpAndSettle();
+        final message = tester.getRect(
+          find.byKey(const ValueKey('toast-surface')),
+        );
+        for (final key in [
+          'kapy-ask-chats',
+          'kapy-talk',
+          'kapy-ask-composer',
+        ]) {
+          expect(
+            message.bottom,
+            lessThanOrEqualTo(tester.getRect(find.byKey(ValueKey(key))).top),
+            reason: key,
+          );
+        }
+        expect(message.top, greaterThanOrEqualTo(0));
+        expect(tester.takeException(), isNull);
+
+        Toast.debugTimeUp();
+        await tester.pumpAndSettle();
+        expect(tester.getRect(chats), before, reason: 'the room is given back');
+
+        show();
+        await tester.pumpAndSettle();
+        await tester.tap(call);
+        await tester.pumpAndSettle();
+        expect(await outcome, isA<KapyAskTalk>());
+      }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+    }
   });
 
   testWidgets('under reduce motion it opens with a quick fade', (tester) async {

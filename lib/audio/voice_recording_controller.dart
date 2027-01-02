@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 import '../core/platform.dart';
 import 'adts.dart';
 import 'audio_decode.dart';
+import 'in_app_sound.dart';
 import 'linux_voice_recorder.dart';
 import 'live_text.dart';
 import 'live_voice_recorder.dart';
@@ -286,6 +287,14 @@ class VoiceRecordingController extends ChangeNotifier {
       return await starting;
     } finally {
       if (identical(_startingNow, starting)) _startingNow = null;
+      _letGo();
+    }
+  }
+
+  /// Once a recording has let go of the microphone, and no other has begun.
+  void _letGo() {
+    if (_session == null && _startingNow == null) {
+      inAppSound.records(this, false);
     }
   }
 
@@ -313,6 +322,7 @@ class VoiceRecordingController extends ChangeNotifier {
     _userPaused = false;
     _path = path;
     _session = VoiceRecordingSession(noteId: noteId, starting: true);
+    inAppSound.records(this, true);
     _notify();
 
     final launcher = live;
@@ -671,7 +681,10 @@ class VoiceRecordingController extends ChangeNotifier {
     _path = null;
     _session = null;
     _notify();
-    if (path == null) return null;
+    if (path == null) {
+      _letGo();
+      return null;
+    }
 
     final String? written;
     try {
@@ -684,6 +697,8 @@ class VoiceRecordingController extends ChangeNotifier {
         _leftUnread = true;
       }
       return null;
+    } finally {
+      _letGo();
     }
 
     final file = File(written ?? path);
@@ -798,6 +813,7 @@ class VoiceRecordingController extends ChangeNotifier {
     } catch (error) {
       debugPrint('KapyNotes: could not cancel recording: $error');
     }
+    _letGo();
     if (path == null) return;
     await _delete(File(path));
     await _delete(_markerFor(path));
@@ -954,7 +970,9 @@ class VoiceRecordingController extends ChangeNotifier {
     if (_session != null) unawaited(_controls?.hide());
     unawaited(_amplitudes?.cancel());
     unawaited(_paused?.cancel());
-    unawaited(_recorder.dispose());
+    unawaited(
+      _recorder.dispose().whenComplete(() => inAppSound.records(this, false)),
+    );
     _endLiveText();
     super.dispose();
   }

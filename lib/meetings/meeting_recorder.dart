@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 
+import '../audio/in_app_sound.dart';
 import 'call_sense.dart';
 import 'meeting_audio.dart';
 import 'meeting_folder.dart';
@@ -370,9 +371,19 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
         _lostAtStart = null;
         _silentAtStart = null;
         _events = _audio.events.listen(_onEvent);
+        inAppSound.records(this, true);
+        await inAppSound.untilFree();
+        if (_disposed) {
+          await _events?.cancel();
+          _events = null;
+          _folder = null;
+          await folder.delete();
+          return;
+        }
         try {
           await _audio.start(folder.path);
         } catch (_) {
+          inAppSound.records(this, false);
           await _events?.cancel();
           _events = null;
           _folder = null;
@@ -513,7 +524,12 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
       ended = true;
       await _end(EndReason.split);
     });
-    if (ended) await record(call: call);
+    if (!ended) return;
+    try {
+      await record(call: call);
+    } finally {
+      if (value is! InProgress) inAppSound.records(this, false);
+    }
   }
 
   /// Stops and throws the recording away: no file of it stays behind.
@@ -549,7 +565,12 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
     _stillThere = null;
     _nothingHeard?.cancel();
     _nothingHeard = null;
-    if (stopAudio) await _audio.stop();
+    try {
+      if (stopAudio) await _audio.stop();
+    } finally {
+      // Split goes on recording: a call with Kapy isn't let back in between.
+      if (reason != EndReason.split) inAppSound.records(this, false);
+    }
     await _events?.cancel();
     _events = null;
     final silent =
@@ -791,6 +812,7 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
   @override
   void dispose() {
     _disposed = true;
+    inAppSound.records(this, false);
     _longest?.cancel();
     _quiet?.cancel();
     _stillThere?.cancel();

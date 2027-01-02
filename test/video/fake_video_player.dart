@@ -15,8 +15,15 @@ class FakeVideoPlayer extends VideoPlayerPlatform {
 
   int get made => _next;
 
+  /// Whether each player asked for may play beside other sound, in order.
+  final beside = <bool>[];
+
   @override
   Future<void> init() async {}
+
+  @override
+  Future<void> setMixWithOthers(bool mixWithOthers) async =>
+      beside.add(mixWithOthers);
 
   @override
   Future<int?> create(DataSource dataSource) async => _make();
@@ -68,9 +75,6 @@ class FakeVideoPlayer extends VideoPlayerPlatform {
 
   @override
   Future<void> setPlaybackSpeed(int playerId, double speed) async {}
-
-  @override
-  Future<void> setMixWithOthers(bool mixWithOthers) async {}
 
   @override
   Widget buildView(int playerId) => const ColoredBox(color: Color(0xFF263238));

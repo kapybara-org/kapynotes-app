@@ -87,7 +87,12 @@ Future<void> _attachPhoto(WidgetTester tester, FakeKapyAi ai) async {
     XFile('/tmp/IMG_2041.jpg'),
   ];
   ai.attachBatches.add(KapyAttachBatch(attached: [_photo]));
-  await tester.tap(find.byKey(const ValueKey('kapy-ai-attach')));
+  final attach = find.byKey(const ValueKey('kapy-ai-attach'));
+  await tester.tap(
+    attach.evaluate().isEmpty
+        ? find.byKey(const ValueKey('kapy-ai-add'))
+        : attach,
+  );
   await tester.pumpAndSettle();
   if (find.text('Photos').evaluate().isNotEmpty) {
     await tester.tap(find.text('Photos'));
@@ -139,23 +144,29 @@ void main() {
             theme: theme(),
             debugShowCheckedModeBanner: false,
             home: Scaffold(
-              body: Builder(
-                builder: (context) => ColoredBox(
-                  color: context.palette.sidebarBackground,
-                  child: Center(
-                    child: SizedBox(
-                      width: 380,
-                      height: size.height - 40,
-                      child: KapyAiPanel(
-                        kapyAi: ai,
-                        controller: controller,
-                        noteOf: (id) => (title: 'Note', archived: false),
-                        onOpenNote: (_) {},
-                        onManageAccounts: () {},
-                        onClose: () {},
-                        onFilesToNote:
-                            (context, files, {required newNote}) async => null,
-                        now: () => _now,
+              body: MediaQuery(
+                data: MediaQueryData(
+                  size: device == 'tablet' ? const Size(1024, 768) : size,
+                ),
+                child: Builder(
+                  builder: (context) => ColoredBox(
+                    color: context.palette.sidebarBackground,
+                    child: Center(
+                      child: SizedBox(
+                        width: 380,
+                        height: size.height - 40,
+                        child: KapyAiPanel(
+                          kapyAi: ai,
+                          controller: controller,
+                          noteOf: (id) => (title: 'Note', archived: false),
+                          onOpenNote: (_) {},
+                          onManageAccounts: () {},
+                          onClose: () {},
+                          onFilesToNote:
+                              (context, files, {required newNote}) async =>
+                                  null,
+                          now: () => _now,
+                        ),
                       ),
                     ),
                   ),
