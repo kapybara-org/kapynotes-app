@@ -167,6 +167,42 @@ void main() {
 
   for (final dark in [false, true]) {
     final shade = dark ? 'dark' : 'light';
+    testWidgets('the last ripple clears the landscape caption: $shade', (
+      tester,
+    ) async {
+      asDesktop();
+      final talk = await started(ready: false);
+      final ai = FakeKapyAi(pro: true)..talkShown = talk;
+      await pump(
+        tester,
+        ai,
+        panel(),
+        inSheet: true,
+        width: 568,
+        height: 320,
+        reduceMotion: false,
+        dark: dark,
+      );
+      await tester.pump(const Duration(milliseconds: 1800));
+      final ring = find
+          .descendant(
+            of: find.byType(RepeatingAnimationBuilder<double>),
+            matching: find.byType(DecoratedBox),
+          )
+          .last;
+      final circle = tester.getRect(photo);
+      final wave = tester.getRect(ring);
+      expect(wave.width / circle.width, closeTo(1.6, 0.05));
+      expect(wave.top, greaterThan(tester.getBottomLeft(subtitle).dy));
+      expect(
+        wave.bottom,
+        lessThan(tester.getTopLeft(find.text('Ringing Kapy…')).dy),
+      );
+      final paint = tester.widget<CustomPaint>(photo).painter! as KapyCallFace;
+      expect(paint.dark, dark);
+      await talk.end();
+    });
+
     testWidgets('ringing portrait golden: $shade', (tester) async {
       asDesktop();
       final talk = await started(ready: false);

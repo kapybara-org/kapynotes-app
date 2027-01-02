@@ -538,7 +538,11 @@ class _KapyTalkViewState extends State<KapyTalkView> {
               builder: (context, progress, conversation) {
                 final fade = (1 - progress * 2).clamp(0.0, 1.0);
                 return CustomMultiChildLayout(
-                  delegate: _CallLayout(progress, title: widget.header),
+                  delegate: _CallLayout(
+                    progress,
+                    title: widget.header,
+                    still: MediaQuery.disableAnimationsOf(context),
+                  ),
                   children: [
                     LayoutId(id: #header, child: header),
                     if (conversation != null)
@@ -811,11 +815,15 @@ class _KapyLine extends StatelessWidget {
   }
 }
 
+const _rippleScale = 1.625;
+const _stillScale = 7 / 6;
+
 class _CallLayout extends MultiChildLayoutDelegate {
-  _CallLayout(this.progress, {required this.title});
+  _CallLayout(this.progress, {required this.title, required this.still});
 
   final double progress;
   final bool title;
+  final bool still;
 
   @override
   void performLayout(Size size) {
@@ -842,9 +850,15 @@ class _CallLayout extends MultiChildLayoutDelegate {
     var diameter = small;
     if (hasChild(#caption)) {
       final caption = layoutChild(#caption, BoxConstraints.loose(room));
-      final side = math.min(168.0, room.shortestSide * 0.48);
-      final fits = side >= 56 && side + 12 + caption.height <= room.height;
-      final gap = fits ? side + 12 : 0.0;
+      final scale = still ? _stillScale : _rippleScale;
+      final padding = still ? 12.0 : 8.0;
+      final face = math.min(
+        math.min(144.0, room.shortestSide * 0.41),
+        (room.height - caption.height - padding) / scale,
+      );
+      final fits = face >= 48;
+      final side = face * scale;
+      final gap = fits ? side + padding : 0.0;
       final top = header.height + (room.height - gap - caption.height) / 2;
       positionChild(
         #caption,
@@ -855,19 +869,19 @@ class _CallLayout extends MultiChildLayoutDelegate {
           room.width / 2 * (1 - across) + dock.dx * across,
           (top + side / 2) * (1 - progress) + dock.dy * progress,
         );
-        diameter = side * 6 / 7 * (1 - across) + small * across;
+        diameter = face * (1 - across) + small * across;
       } else {
         diameter = small * progress;
       }
     }
-    final box = Size.square(diameter * 7 / 6);
+    final box = Size.square(diameter);
     layoutChild(#portrait, BoxConstraints.tight(box));
     positionChild(#portrait, center - box.center(Offset.zero));
   }
 
   @override
   bool shouldRelayout(_CallLayout old) =>
-      progress != old.progress || title != old.title;
+      progress != old.progress || title != old.title || still != old.still;
 }
 
 CallFace _face(KapyTalk talk) => switch (talk.phase) {
@@ -922,20 +936,22 @@ class _PortraitState extends State<_Portrait> {
   @override
   Widget build(BuildContext context) {
     final still = MediaQuery.disableAnimationsOf(context);
-    final accent = context.palette.accent;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     Widget ripple(double age) {
       final t = (age / 1450).clamp(0.0, 1.0);
       final spread = Curves.easeOut.transform(t);
       final opacity =
-          0.2 * math.min(1, t * 6) * (1 - Curves.easeInOut.transform(t));
+          (dark ? 0.22 : 0.3) *
+          math.min(1, t * 6) *
+          (1 - Curves.easeInOut.transform(t * t));
       return Transform.scale(
-        scale: still ? 1 : (72 + 22 * spread) / 84,
+        scale: still ? _stillScale : 1 + (_rippleScale - 1) * spread,
         child: DecoratedBox(
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: accent.withValues(
-              alpha: widget.ring * (still ? 0.14 : opacity),
-            ),
+            color: const Color(
+              0xFFFF940E,
+            ).withValues(alpha: widget.ring * (still ? 0.2 : opacity)),
           ),
         ),
       );
@@ -943,6 +959,7 @@ class _PortraitState extends State<_Portrait> {
 
     return Stack(
       fit: StackFit.expand,
+      clipBehavior: Clip.none,
       children: [
         if (widget.ring > 0)
           RepeatingAnimationBuilder<double>(
@@ -961,16 +978,13 @@ class _PortraitState extends State<_Portrait> {
               ],
             ),
           ),
-        FractionallySizedBox(
-          widthFactor: 6 / 7,
-          heightFactor: 6 / 7,
-          child: RepaintBoundary(
-            child: ClipOval(
-              child: CustomPaint(
-                key: const ValueKey('kapy-talk-photo'),
-                painter: KapyCallFace(
-                  _hello == null ? widget.face : CallFace.hello,
-                ),
+        RepaintBoundary(
+          child: ClipOval(
+            child: CustomPaint(
+              key: const ValueKey('kapy-talk-photo'),
+              painter: KapyCallFace(
+                _hello == null ? widget.face : CallFace.hello,
+                dark: dark,
               ),
             ),
           ),

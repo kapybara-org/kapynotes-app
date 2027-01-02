@@ -12,9 +12,10 @@ enum CallFace {
 }
 
 class KapyCallFace extends CustomPainter {
-  const KapyCallFace(this.face);
+  const KapyCallFace(this.face, {required this.dark});
 
   final CallFace face;
+  final bool dark;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -86,6 +87,15 @@ class KapyCallFace extends CustomPainter {
     _eye(canvas, ink, line, small);
     _snout(canvas, ink, line, small);
     canvas.restore();
+    if (dark) {
+      canvas.drawCircle(
+        size.center(Offset.zero),
+        size.width / 2,
+        line
+          ..color = const Color(0xFFFFE4C6)
+          ..strokeWidth = (size.width / 24).clamp(2.0, 6.0),
+      );
+    }
   }
 
   void _eye(Canvas canvas, Paint ink, Paint line, bool small) {
@@ -197,5 +207,6 @@ class KapyCallFace extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(KapyCallFace oldDelegate) => face != oldDelegate.face;
+  bool shouldRepaint(KapyCallFace oldDelegate) =>
+      face != oldDelegate.face || dark != oldDelegate.dark;
 }
