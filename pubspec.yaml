@@ -325,6 +325,7 @@ flutter:
     - assets/posts/threads_black.svg
     - assets/posts/threads_white.svg
     - assets/mascot/kapy_cursor_peek.webp
+    - assets/mascot/kapy_call.webp
     - assets/mascot/kapy_standing.webp
     - assets/mascot/kapy_sleeping.webp
     # The tray icon, read by tray_manager from the bundle rather than painted:

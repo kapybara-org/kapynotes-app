@@ -396,6 +396,11 @@ class _KapyTalkViewState extends State<KapyTalkView> {
       final talk = widget.talk;
       final lines = talk.lines;
       final stop = talk.stopped;
+      final ringing =
+          talk.phase == TalkPhase.opening &&
+          !talk.reconnecting &&
+          lines.isEmpty &&
+          talk.hearing.isEmpty;
       final day = talk.opening == TalkOpening.day;
       final problem = stop == null
           ? null
@@ -439,6 +444,11 @@ class _KapyTalkViewState extends State<KapyTalkView> {
             ),
           if (talk.hearing.isNotEmpty) _Said(text: talk.hearing, hearing: true),
         ],
+      );
+      Widget status(Widget child) => AnimatedOpacity(
+        opacity: _choosingSpeed ? 0 : 1,
+        duration: const Duration(milliseconds: 150),
+        child: child,
       );
       return Column(
         key: const ValueKey('kapy-talk-view'),
@@ -488,22 +498,32 @@ class _KapyTalkViewState extends State<KapyTalkView> {
             ),
           ),
           Expanded(
-            child: problem == null
-                ? transcript
-                : LayoutBuilder(
-                    builder: (context, box) => Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(child: transcript),
-                        ConstrainedBox(
-                          constraints: BoxConstraints(maxHeight: box.maxHeight),
-                          child: SingleChildScrollView(
-                            child: _Problem(problem: problem),
+            child: LayoutBuilder(
+              builder: (context, box) => AnimatedSwitcher(
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 200),
+                child: ringing
+                    ? status(_Ringing(space: box.biggest))
+                    : Column(
+                        key: const ValueKey('kapy-talk-conversation'),
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(child: transcript),
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxHeight: box.maxHeight,
+                            ),
+                            child: SingleChildScrollView(
+                              child: problem == null
+                                  ? status(_Where(talk: talk))
+                                  : _Problem(problem: problem),
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
+                        ],
+                      ),
+              ),
+            ),
           ),
           if (problem?.way case final way?)
             _WayOn(
@@ -511,12 +531,6 @@ class _KapyTalkViewState extends State<KapyTalkView> {
               onWayOn: widget.onWayOn,
               day: day,
               onWrite: writeFirst ? widget.onType : null,
-            )
-          else if (problem == null)
-            AnimatedOpacity(
-              opacity: _choosingSpeed ? 0 : 1,
-              duration: const Duration(milliseconds: 150),
-              child: _Where(talk: talk),
             ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
@@ -735,6 +749,71 @@ class _KapyLine extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+class _Ringing extends StatelessWidget {
+  const _Ringing({required this.space});
+
+  final Size space;
+
+  @override
+  Widget build(BuildContext context) {
+    final side = math.min(168.0, space.shortestSide * 0.48);
+    return Center(
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (side >= 56) ...[
+              SizedBox.square(
+                dimension: side,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    RepeatingAnimationBuilder<double>(
+                      paused: MediaQuery.disableAnimationsOf(context),
+                      duration: const Duration(milliseconds: 1200),
+                      repeatMode: RepeatMode.reverse,
+                      curve: Curves.easeInOut,
+                      animatable: Tween(begin: 0.92, end: 1.0),
+                      builder: (context, scale, child) =>
+                          Transform.scale(scale: scale, child: child),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: context.palette.accent.withValues(alpha: 0.14),
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: EdgeInsets.all(side / 14),
+                      child: ClipOval(
+                        child: Image.asset(
+                          'assets/mascot/kapy_call.webp',
+                          key: const ValueKey('kapy-talk-photo'),
+                          excludeFromSemantics: true,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            Text(
+              'Ringing Kapy…',
+              key: const ValueKey('kapy-talk-where'),
+              textAlign: TextAlign.center,
+              style: TextRole.title.inColor(
+                context.palette.textPrimary,
+                touch: false,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

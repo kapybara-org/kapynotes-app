@@ -516,6 +516,9 @@ void main() {
       final talk = ai.talk!;
       expect(talk.stopped, isNull, reason: 'the call ended before it rang');
       expect(find.text('Ringing Kapy…'), findsOneWidget);
+      final photo = find.byKey(const ValueKey('kapy-talk-photo'));
+      expect(photo, findsOneWidget);
+      if (Platform.isMacOS && kDebugMode) await screenshot('call-ringing');
       callLine('ringing');
 
       if (Platform.isLinux && Platform.environment['PULSE_SERVER'] != null) {
@@ -581,6 +584,7 @@ void main() {
       await wait(600);
       expect(find.textContaining('Hello.'), findsOneWidget);
       callLine('hello');
+      expect(photo, findsNothing);
       connection.say({
         't': 'done',
         'turn': 1,

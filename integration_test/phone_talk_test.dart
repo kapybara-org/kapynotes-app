@@ -306,6 +306,9 @@ void main() {
     await wait(800);
     final talk = ai.talk!;
     expect(talk.stopped, isNull);
+    final photo = find.byKey(const ValueKey('kapy-talk-photo'));
+    expect(photo, findsOneWidget);
+    await screenshot('phone-talk-ringing');
     if (native) {
       // Pocketed the moment Call is pressed, before the first word: the
       // phone locks while the talk's sound is still starting, as a cold
@@ -383,6 +386,7 @@ void main() {
     deviceShots = !Platform.isIOS;
     await wait(1800);
     hostLog('PHONE-TALK listening');
+    expect(photo, findsNothing);
     await screenshot('phone-talk-listening', device: deviceShots);
 
     for (final words in [
