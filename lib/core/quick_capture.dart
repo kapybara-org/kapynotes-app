@@ -42,15 +42,33 @@ enum LaunchIntent {
   /// or waiting from the Share extension on an iPhone or iPad. They open
   /// Kapy AI, so the app starts with no note in front of it, no caret
   /// and no keyboard until Kapy AI's field takes them.
-  share;
+  share,
+
+  /// **Call Kapy**, from its widget, a control, a shortcut or a tile. A talk,
+  /// or what the Call button shows when a talk cannot start. Never the last
+  /// note carried on.
+  call,
+
+  /// **New note**. A note of its own, not the one last written in.
+  newNote,
+
+  /// **New voice note**. A note of its own, with a recording started in it.
+  newVoiceNote,
+
+  /// **New task**. Tasks, on the row a task is added to.
+  newTask,
+
+  /// **Take a photo**. A note of its own, with its camera open over it.
+  takePhoto;
 
   /// Whether this arrival belongs in the note last written in.
   ///
-  /// Every widget action does. The widget is a way back into the notebook,
-  /// not a way to add to the pile: a note per tap would shred a notebook into
-  /// one-line fragments, and on a plan that caps how many notes an account
-  /// may hold it would spend that allowance on them. Only an ordinary launch
-  /// starts a note, and a recording knows its own note.
+  /// Write, Dictate and Capture do. The widget is a way back into the
+  /// notebook, not a way to add to the pile: a note per tap would shred a
+  /// notebook into one-line fragments, and on a plan that caps how many notes
+  /// an account may hold it would spend that allowance on them. Call Kapy and
+  /// the shortcuts that make their own note do not. A recording knows its own
+  /// note.
   bool get continuesLastNote => switch (this) {
     LaunchIntent.continueWriting ||
     LaunchIntent.dictate ||
@@ -58,7 +76,64 @@ enum LaunchIntent {
     LaunchIntent.open ||
     LaunchIntent.recording ||
     LaunchIntent.noiseRemoved ||
+    LaunchIntent.share ||
+    LaunchIntent.call ||
+    LaunchIntent.newNote ||
+    LaunchIntent.newVoiceNote ||
+    LaunchIntent.newTask ||
+    LaunchIntent.takePhoto => false,
+  };
+
+  /// An empty library stays empty. These arrivals make their own note, a
+  /// task, or a talk, and a blank note filed beside that would be a second
+  /// one the tap did not ask for.
+  bool get skipsBlankNote => switch (this) {
+    LaunchIntent.call ||
+    LaunchIntent.newNote ||
+    LaunchIntent.newVoiceNote ||
+    LaunchIntent.newTask ||
+    LaunchIntent.takePhoto => true,
+    LaunchIntent.open ||
+    LaunchIntent.continueWriting ||
+    LaunchIntent.dictate ||
+    LaunchIntent.capture ||
+    LaunchIntent.recording ||
+    LaunchIntent.noiseRemoved ||
     LaunchIntent.share => false,
+  };
+
+  /// A new note, not the last one carried on and not a blank filed for an
+  /// empty library. New voice note and Take a photo start in that note.
+  bool get makesOwnNote => switch (this) {
+    LaunchIntent.newNote ||
+    LaunchIntent.newVoiceNote ||
+    LaunchIntent.takePhoto => true,
+    LaunchIntent.open ||
+    LaunchIntent.continueWriting ||
+    LaunchIntent.dictate ||
+    LaunchIntent.capture ||
+    LaunchIntent.recording ||
+    LaunchIntent.noiseRemoved ||
+    LaunchIntent.share ||
+    LaunchIntent.call ||
+    LaunchIntent.newTask => false,
+  };
+
+  /// What a tap says to try again, once what is over the page is done.
+  /// Null when the arrival has nothing to run out of sight.
+  String? get againName => switch (this) {
+    LaunchIntent.dictate => 'Dictate',
+    LaunchIntent.capture => 'Capture',
+    LaunchIntent.call => 'Call Kapy',
+    LaunchIntent.newNote => 'New note',
+    LaunchIntent.newVoiceNote => 'New voice note',
+    LaunchIntent.newTask => 'New task',
+    LaunchIntent.takePhoto => 'Take a photo',
+    LaunchIntent.open ||
+    LaunchIntent.continueWriting ||
+    LaunchIntent.recording ||
+    LaunchIntent.noiseRemoved ||
+    LaunchIntent.share => null,
   };
 }
 
@@ -135,16 +210,21 @@ class QuickCapture {
   /// The platform answers once and then forgets, so this is also how a tap
   /// that arrives while the app is already running is collected: whoever asks
   /// next gets it, and nobody gets it twice.
-  static Future<LaunchIntent> launchIntent() async {
+  ///
+  /// [token] is a tap pushed while the app was already up. It collects only
+  /// that tap, and leaves a cold start's action for the ask that has none.
+  static Future<LaunchIntent> launchIntent({String? token}) async {
     if (!AppPlatform.isMobile) return LaunchIntent.open;
-    final started = _startedWith;
-    if (started != null) {
-      _startedWith = null;
-      return started;
+    if (token == null) {
+      final started = _startedWith;
+      if (started != null) {
+        _startedWith = null;
+        return started;
+      }
     }
     final asked = clock.now();
     final answer = channel
-        .invokeMethod<String>('launchIntent')
+        .invokeMethod<String>('launchIntent', token)
         .then(_named, onError: (_) => LaunchIntent.open);
     try {
       return await answer.timeout(_answerDeadline);
@@ -177,6 +257,58 @@ class QuickCapture {
     final late = _late;
     _late = null;
     return late ?? Future.value(LaunchIntent.open);
+  }
+
+  /// A tap the platform pushed while the app was already up, until the page
+  /// is listening. The push carries a token, and only the ask that names it
+  /// collects that tap, so a resume that asks with none cannot spend it too.
+  static String? _queuedToken;
+  static void Function(String? token)? _onLate;
+  static bool _handlerInstalled = false;
+
+  /// Hears a tap pushed while the notes are still loading. Asked once, at the
+  /// start of the load: a push that arrives before the page is up is kept,
+  /// and [listen] spends it. A second call does nothing.
+  static void ensureListening() {
+    if (_handlerInstalled) return;
+    _handlerInstalled = true;
+    channel.setMethodCallHandler((call) async {
+      if (call.method != 'lateIntent') return null;
+      final token = call.arguments as String?;
+      final listener = _onLate;
+      if (listener != null) {
+        listener(token);
+      } else if (token != null) {
+        _queuedToken = token;
+      }
+      return null;
+    });
+  }
+
+  /// Runs [onLate] for a tap pushed while the app is up, including one that
+  /// arrived before the page was listening. One listener: the page that is
+  /// on screen.
+  static void listen(void Function(String? token) onLate) {
+    ensureListening();
+    _onLate = onLate;
+    final queued = _queuedToken;
+    if (queued == null) return;
+    _queuedToken = null;
+    onLate(queued);
+  }
+
+  /// The page is gone. A tap that arrives before the next one is kept.
+  static void stopListening() {
+    _onLate = null;
+  }
+
+  /// Drops the listener, so a test starts with none.
+  @visibleForTesting
+  static void resetListening() {
+    _onLate = null;
+    _queuedToken = null;
+    _handlerInstalled = false;
+    channel.setMethodCallHandler(null);
   }
 
   /// The note a tap on Remove noise's notification named, until it is

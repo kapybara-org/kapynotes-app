@@ -1,8 +1,10 @@
 import SwiftUI
 import UIKit
+import WidgetKit
 
-/// Draws the widgets in ios/WriteNoteWidget, every size in light and dark and
-/// laid out as the Widgets · v2 boards lay them out, so that a reviewer can
+/// Draws the widgets in ios/WriteNoteWidget, every size in light, dark and
+/// tinted, and laid out as the Widgets · v2 boards lay them out, so that a
+/// reviewer can
 /// hold each render against its board. tool/ci/ios_widget_renders.sh builds
 /// this together with the widgets' own source and runs it on a simulator:
 ///
@@ -30,10 +32,12 @@ struct WidgetRenders {
       check(glyph?.renderingMode == .alwaysTemplate, "\(action.glyph) is not a template image")
     }
     check(
-      QuickAction.allCases.map(\.url.absoluteString)
+      QuickAction.sideBySide.map(\.url.absoluteString)
         == ["kapynotes://write", "kapynotes://dictate", "kapynotes://capture"],
       "The widgets no longer open kapynotes://write, dictate and capture, in that order")
+    check(QuickAction.call.url.absoluteString == "kapynotes://call", "Call Kapy no longer opens kapynotes://call")
     check(String(localized: QuickAction.lastNote) == "Last note", "The widgets don't say Last note")
+    check(String(localized: QuickAction.call.detail) == "Start a talk", "Call Kapy doesn't say Start a talk")
 
     for scheme in [ColorScheme.light, .dark] {
       let mode = scheme == .dark ? "dark" : "light"
@@ -43,6 +47,14 @@ struct WidgetRenders {
       save(medium, scheme, "medium-\(mode)", to: out)
       save(homeBoard(scheme), scheme, "ios-\(mode)", to: out)
     }
+    // A tinted Home Screen asks for accented. The system recolors the widget;
+    // this sets the mode the views see, so the later Widgets run has a
+    // picture of Call Kapy and the other Home Screen sizes to hold against it.
+    for action in QuickAction.allCases {
+      save(tinted(small(action)), .light, "small-\(action.rawValue)-tinted", to: out)
+    }
+    save(tinted(medium), .light, "medium-tinted", to: out)
+
     for action in QuickAction.allCases {
       save(onWallpaper(circular(action)), .dark, "lockscreen-circular-\(action.rawValue)", to: out)
       save(onWallpaper(rectangular(action)), .dark, "lockscreen-rectangular-\(action.rawValue)", to: out)
@@ -125,6 +137,10 @@ struct WidgetRenders {
     }
   }
 
+  private static func tinted(_ widget: some View) -> some View {
+    widget.environment(\.widgetRenderingMode, .accented)
+  }
+
   private static func small(_ action: QuickAction) -> some View {
     onHomeScreen(QuickActionSmall(action: action), width: 170, margins: 16)
   }
@@ -161,7 +177,7 @@ struct WidgetRenders {
     ZStack(alignment: .topLeading) {
       scheme == .dark ? rgb(0x0F0E0C) : rgb(0xD8D2C4)
       HStack(spacing: 22) {
-        ForEach(QuickAction.allCases, id: \.self) { small($0) }
+        ForEach(QuickAction.sideBySide, id: \.self) { small($0) }
       }
       .offset(x: 32, y: 56)
       medium.offset(x: 32, y: 278)
@@ -173,7 +189,7 @@ struct WidgetRenders {
     ZStack(alignment: .topLeading) {
       lockScreenWallpaper
       HStack(spacing: 18) {
-        ForEach(QuickAction.allCases, id: \.self) { circular($0) }
+        ForEach(QuickAction.sideBySide, id: \.self) { circular($0) }
         rectangular(.write)
       }
       .foregroundStyle(.white)

@@ -966,6 +966,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    QuickCapture.listen((token) {
+      if (!mounted || token == null) return;
+      unawaited(_runWidgetActions(QuickCapture.launchIntent(token: token)));
+    });
     WidgetsBinding.instance.addObserver(this);
     _layoutWas = _windowLayout;
     _meetingLineEdits = widget.meetingLineEdits?.listen(
@@ -1172,6 +1176,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    QuickCapture.stopListening();
     _placesWatch?.stop();
     widget.account?.billing?.removeListener(_onDeviceWaiting);
     NoteDraggable.carrying.removeListener(_onCarrying);
@@ -1679,12 +1684,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final uncovered = await _uncoverPage();
     if (!mounted) return;
     if (!uncovered) {
-      // What stays over the page keeps the person on it. Dictate and Capture
-      // would only run out of sight behind it, so they say to tap again once
-      // it is done; Write puts the note behind it, and leaves the keyboard
-      // where it is.
-      if (intent != LaunchIntent.continueWriting) {
-        final name = intent == LaunchIntent.dictate ? 'Dictate' : 'Capture';
+      // What stays over the page keeps the person on it. An action would
+      // only run out of sight behind it, so it says to tap again once it is
+      // done; Write puts the note behind it, and leaves the keyboard where
+      // it is.
+      if (intent.againName case final name?) {
         Toast.show(context, 'Finish this first, then tap $name again');
         return;
       }
@@ -1694,6 +1698,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         }
       }
       _showPageFromOutside();
+      return;
+    }
+    if (intent.skipsBlankNote) {
+      await _runShortcut(intent);
       return;
     }
     if (Onboarding.holdsOnlyWelcome(widget.notes)) {
@@ -1716,12 +1724,73 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       case LaunchIntent.recording:
       case LaunchIntent.noiseRemoved:
       case LaunchIntent.share:
+      case LaunchIntent.call:
+      case LaunchIntent.newNote:
+      case LaunchIntent.newVoiceNote:
+      case LaunchIntent.newTask:
+      case LaunchIntent.takePhoto:
         return;
       case LaunchIntent.capture:
         await _takePhotoOrVideo();
       case LaunchIntent.dictate:
         await _startVoiceRecording();
     }
+  }
+
+  /// A shortcut that does not carry on the last note: a new note, a task, a
+  /// photo, or a talk. The page is already uncovered.
+  Future<void> _runShortcut(LaunchIntent intent) async {
+    switch (intent) {
+      case LaunchIntent.call:
+        await _startCallFromShortcut();
+      case LaunchIntent.newNote:
+        _createNote();
+      case LaunchIntent.newVoiceNote:
+        if (!_createNote()) return;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) unawaited(_startVoiceRecording());
+        });
+      case LaunchIntent.newTask:
+        if (_taskController == null) {
+          Toast.show(context, 'Tasks aren’t here');
+          return;
+        }
+        _newTask();
+      case LaunchIntent.takePhoto:
+        if (!_createNote()) return;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) unawaited(_takePhotoOrVideo());
+        });
+      case LaunchIntent.open:
+      case LaunchIntent.continueWriting:
+      case LaunchIntent.dictate:
+      case LaunchIntent.capture:
+      case LaunchIntent.recording:
+      case LaunchIntent.noiseRemoved:
+      case LaunchIntent.share:
+        return;
+    }
+  }
+
+  /// Call Kapy from a widget, a shortcut or a tile. Waits until who is signed
+  /// in is known, then starts the talk the Call button would, or says what
+  /// that button would say when it is not there.
+  Future<void> _startCallFromShortcut() async {
+    await _accountRead();
+    if (!mounted) return;
+    final ai = _kapyAi;
+    if (_signedOut ||
+        ai == null ||
+        !ai.enabled ||
+        !platformTalks ||
+        !ai.talkOffered) {
+      Toast.show(
+        context,
+        _signedOut ? 'Sign in to talk with Kapy' : 'Talking isn’t ready yet',
+      );
+      return;
+    }
+    await _startTalk(ai, _kapyNoteOnScreen);
   }
 
   /// Takes away Settings, or any sheet or dialog left open over the page when
@@ -15906,12 +15975,7 @@ class _HomeKapyHost implements KapyHost {
   @override
   void openSettings(String place, String? row) {
     if (!_page.mounted) return;
-    _page._showSettings(
-      section: SettingsSection.values
-          .where((section) => section.label == place)
-          .firstOrNull,
-      reveal: row,
-    );
+    _page._showSettings(section: settingsSectionNamed(place), reveal: row);
   }
 
   @override

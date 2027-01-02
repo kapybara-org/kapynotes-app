@@ -5,10 +5,23 @@
     <string name="widget_action_write">Write</string>
     <string name="widget_action_dictate">Dictate</string>
     <string name="widget_action_capture">Capture</string>
+    <string name="widget_action_call">Call Kapy</string>
 
     <!-- How the two widgets name and describe themselves in the picker. -->
     <string name="widget_quick_action_label">Quick Action</string>
-    <string name="widget_quick_action_description">Write, dictate or capture, straight into the note you were writing.</string>
+    <string name="widget_quick_action_description">Write, dictate, capture or call Kapy, in one tap.</string>
+    <string name="widget_call_kapy_label">Call Kapy</string>
+    <string name="widget_call_kapy_description">Start a talk with Kapy.</string>
+
+    <!-- A long-press of the icon, and the pull-down tiles. A short label is
+         at most ten characters, which is all some launchers show. -->
+    <string name="shortcut_call">Call Kapy</string>
+    <string name="shortcut_new_note">New note</string>
+    <string name="shortcut_voice">New voice note</string>
+    <string name="shortcut_voice_short">Voice note</string>
+    <string name="shortcut_task">New task</string>
+    <string name="shortcut_photo">Take a photo</string>
+    <string name="shortcut_photo_short">Take photo</string>
     <string name="widget_quick_actions_label">Write, Dictate, Capture</string>
     <string name="widget_quick_actions_description">All three, one tap each, into the note you were writing.</string>
 

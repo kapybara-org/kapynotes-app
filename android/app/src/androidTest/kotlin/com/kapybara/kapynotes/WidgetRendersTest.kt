@@ -51,7 +51,7 @@ class WidgetRendersTest {
             val context = atBoardScale(dark)
             val mode = if (dark) "dark" else "light"
             val squares =
-                QuickAction.entries.map { action ->
+                QuickAction.placed.map { action ->
                     val name = "quick-action-${action.name.lowercase()}"
                     val taps = listOf(R.id.widget_quick_action_root to action)
                     fun square(labelled: Boolean, sizeDp: Int) =
@@ -59,7 +59,7 @@ class WidgetRendersTest {
                     save(out, "$name-short-$mode", square(false, 57))
                     square(true, 80).also { save(out, "$name-$mode", it) }
                 }
-            val taps = wideCells.zip(QuickAction.entries)
+            val taps = wideCells.zip(QuickAction.placed)
             fun wide(labelled: Boolean, widthDp: Int, heightDp: Int) =
                 draw(context, QuickActionsWidget.layout(context, labelled), widthDp, heightDp, taps)
             val threeByOne = wide(true, 264, 80)
@@ -67,6 +67,11 @@ class WidgetRendersTest {
             save(out, "quick-actions-short-$mode", wide(false, 180, 57))
             save(out, "quick-actions-wider-$mode", wide(true, 352, 80))
             save(out, "android-$mode", board(dark, squares, threeByOne))
+            val callTaps = listOf(R.id.widget_quick_action_root to QuickAction.CALL)
+            fun call(labelled: Boolean, sizeDp: Int) =
+                draw(context, CallKapyWidget.layout(context, labelled), sizeDp, sizeDp, callTaps)
+            save(out, "call-kapy-short-$mode", call(false, 57))
+            save(out, "call-kapy-$mode", call(true, 80))
         }
     }
 
@@ -107,8 +112,10 @@ class WidgetRendersTest {
                 val taps =
                     QuickAction.entries.map {
                         WriteNoteWidget.layoutFor(app, it, labelled) to R.id.widget_quick_action_root
-                    } + wideCells.map { QuickActionsWidget.layout(app, labelled) to it }
-                val expected = QuickAction.entries + QuickAction.entries
+                    } +
+                        wideCells.map { QuickActionsWidget.layout(app, labelled) to it } +
+                        listOf(CallKapyWidget.layout(app, labelled) to R.id.widget_quick_action_root)
+                val expected = QuickAction.entries + QuickAction.placed + QuickAction.CALL
                 for ((tap, action) in taps.zip(expected)) {
                     val (views, target) = tap
                     instrumentation.runOnMainSync {

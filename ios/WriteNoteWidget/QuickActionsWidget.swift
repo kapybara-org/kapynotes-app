@@ -32,7 +32,7 @@ struct QuickActionsProvider: TimelineProvider {
 struct QuickActionsView: View {
   var body: some View {
     HStack(spacing: 0) {
-      ForEach(QuickAction.allCases, id: \.self) { action in
+      ForEach(QuickAction.sideBySide, id: \.self) { action in
         Link(destination: action.url) {
           QuickActionTile(action: action)
         }

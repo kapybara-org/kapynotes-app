@@ -16,6 +16,16 @@
 	<string>6.0</string>
 	<key>CFBundleName</key>
 	<string>Kapy Notes</string>
+	<!-- "Kapy" as another name Siri may use in a phrase. Apple's SiriKit page
+	     says this is used only by an app with an Intents app extension, which
+	     this app does not have, so the Shortcuts page does not promise it. -->
+	<key>INAlternativeAppNames</key>
+	<array>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>Kapy</string>
+		</dict>
+	</array>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleURLTypes</key>
@@ -37,6 +47,12 @@
 	     no such route. -->
 	<key>FlutterDeepLinkingEnabled</key>
 	<false/>
+	<!-- So the Shortcuts page can open the Shortcuts app. The address is not
+	     shown on screen. -->
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>shortcuts</string>
+	</array>
 	<key>CFBundleShortVersionString</key>
 	<string>$(FLUTTER_BUILD_NAME)</string>
 	<key>CFBundleSignature</key>

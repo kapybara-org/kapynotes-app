@@ -875,7 +875,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     // Asked before storage is read and collected once it has been. The
     // platform knows the answer before Dart starts, so overlapping the two
     // costs the launch nothing — and the await below is the last one, which
-    // keeps the draft handover under it synchronous.
+    // keeps the draft handover under it synchronous. A tap that arrives
+    // while the notes are still loading is kept until the page is up.
+    QuickCapture.ensureListening();
     final launch = QuickCapture.launchIntent();
     // A reminder tapped with the app closed opens its note first. The
     // platform has said by the time the notes are read; it is not waited on
@@ -982,7 +984,8 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       if (welcomeOnly) widget.prefs.lastOpenedNoteId = filed.id;
     } else if (_welcomeNoteId == null &&
         AppPlatform.isMobile &&
-        widget.notes.isEmpty) {
+        widget.notes.isEmpty &&
+        !intent.skipsBlankNote) {
       // HomePage can create this after its first frame, but doing it before the
       // handoff avoids flashing an empty state and reconnecting the keyboard.
       widget.notes.create(body: Note.blankBody, authored: false);

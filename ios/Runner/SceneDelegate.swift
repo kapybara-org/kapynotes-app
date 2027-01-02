@@ -16,7 +16,7 @@ class SceneDelegate: FlutterSceneDelegate {
 
   /// A warm one: the app was already running, so the URL comes on its own.
   override func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
-    QuickCapture.shared.absorb(URLContexts)
+    QuickCapture.shared.absorb(URLContexts, push: true)
     ShareInbox.shared.opening(URLContexts)
     super.scene(scene, openURLContexts: URLContexts)
   }

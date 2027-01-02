@@ -9,6 +9,7 @@ import com.google.android.play.core.splitcompat.SplitCompat
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.util.UUID
 
 /**
  * The activity behind the Flutter app, and the one question Dart asks the
@@ -24,6 +25,8 @@ import io.flutter.plugin.common.MethodChannel
  */
 class MainActivity : FlutterFragmentActivity() {
     private var pendingLaunch: String? = null
+    private var pendingToken: String? = null
+    private var channel: MethodChannel? = null
     private var noteTitles: NoteTitles? = null
     private var contrastSetting: ContrastSetting? = null
     private var recordingControls: RecordingControls? = null
@@ -68,16 +71,14 @@ class MainActivity : FlutterFragmentActivity() {
         ShareInbox.register(flutterEngine.dartExecutor.binaryMessenger, this)
         talkAudio = TalkAudio.register(this, flutterEngine.dartExecutor.binaryMessenger)
         pendingLaunch = takeLaunchName(intent)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
-            .setMethodCallHandler { call, result ->
+        channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).also {
+            it.setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "launchIntent" -> {
-                        result.success(pendingLaunch)
-                        pendingLaunch = null
-                    }
+                    "launchIntent" -> result.success(take(call.arguments as? String))
                     else -> result.notImplemented()
                 }
             }
+        }
     }
 
     /**
@@ -143,6 +144,7 @@ class MainActivity : FlutterFragmentActivity() {
         talkAudio = null
         NoiseRemovalService.abandon(this)
         ShareInbox.unregister()
+        channel = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -186,8 +188,33 @@ class MainActivity : FlutterFragmentActivity() {
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        pendingLaunch = takeLaunchName(intent) ?: pendingLaunch
+        val name = takeLaunchName(intent)
+        if (name != null) park(name, push = true)
         ShareInbox.receive(this, intent)
+    }
+
+    /**
+     * Parks [name] for Dart, and pushes it when the channel is already up.
+     * A warm tap and a resume both ask; the push names a token, and only the
+     * ask that repeats it collects this tap.
+     */
+    private fun park(name: String, push: Boolean) {
+        val token = UUID.randomUUID().toString()
+        pendingLaunch = name
+        pendingToken = token
+        if (push) channel?.invokeMethod("lateIntent", token)
+    }
+
+    /**
+     * Answers once. A token collects only the tap it names. With none,
+     * whatever is parked is taken, then forgotten.
+     */
+    private fun take(token: String?): String? {
+        if (token != null && token != pendingToken) return null
+        val name = pendingLaunch
+        pendingLaunch = null
+        pendingToken = null
+        return name
     }
 
     /**
@@ -203,7 +230,9 @@ class MainActivity : FlutterFragmentActivity() {
             when (launchIntent.action) {
                 RecordingService.ACTION_OPEN -> "recording"
                 NoiseRemovalService.ACTION_OPEN -> NoiseRemovalService.launchName(launchIntent)
-                else -> QuickAction.ofIntentAction(launchIntent.action)?.launchName
+                else ->
+                    QuickAction.ofIntentAction(launchIntent.action)?.launchName
+                        ?: shortcutNames[launchIntent.action]
             } ?: return null
         launchIntent.action = null
         return name
@@ -214,6 +243,23 @@ class MainActivity : FlutterFragmentActivity() {
 
         /** Dart's name for a launch that carries a share. */
         private const val SHARE_LAUNCH = "share"
+
+        /**
+         * Icon shortcuts and Quick Settings tiles that are not a
+         * [QuickAction]. Call Kapy is one, so it is not listed here.
+         * The strings are the actions in res/xml/shortcuts.xml.
+         */
+        const val NEW_NOTE = "com.kapybara.kapynotes.NEW_NOTE"
+        const val NEW_VOICE_NOTE = "com.kapybara.kapynotes.NEW_VOICE_NOTE"
+        const val NEW_TASK = "com.kapybara.kapynotes.NEW_TASK"
+        const val TAKE_PHOTO = "com.kapybara.kapynotes.TAKE_PHOTO"
+
+        private val shortcutNames = mapOf(
+            NEW_NOTE to "newNote",
+            NEW_VOICE_NOTE to "newVoiceNote",
+            NEW_TASK to "newTask",
+            TAKE_PHOTO to "takePhoto",
+        )
 
         /** FlutterFragmentActivity's tag for its fragment, private there. */
         private const val FLUTTER_FRAGMENT_TAG = "flutter_fragment"

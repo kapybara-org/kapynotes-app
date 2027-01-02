@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The orange disc a widget draws, with Call Kapy's glyph. A shortcut icon
+     is shown as itself, not tinted onto a disc, so the disc has to be here. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="oval">
+            <solid android:color="@color/widget_primary" />
+        </shape>
+    </item>
+    <item
+        android:width="24dp"
+        android:height="24dp"
+        android:drawable="@drawable/ic_call"
+        android:gravity="center" />
+</layer-list>

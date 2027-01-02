@@ -12,6 +12,7 @@ struct WriteNoteWidgetBundle: WidgetBundle {
     if #available(iOS 17.0, *) {
       WriteNoteWidget()
       QuickActionsWidget()
+      CallKapyWidget()
     }
     RecordingLiveActivity()
     TalkLiveActivity()
@@ -19,6 +20,7 @@ struct WriteNoteWidgetBundle: WidgetBundle {
       WriteNoteControl()
       DictateControl()
       CaptureControl()
+      CallKapyControl()
     }
   }
 }

@@ -19,6 +19,7 @@ import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/images/image_picker.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:material_ui/material_ui.dart';
@@ -57,6 +58,7 @@ Future<void> pumpLaunch(
   LostImageRetriever? lostImageRetriever,
   bool settle = true,
   Duration answerAfter = Duration.zero,
+  TaskLibrary? tasks,
 }) async {
   stubLaunchIntent(action, after: answerAfter);
   tester.view.physicalSize = const Size(400, 800);
@@ -71,6 +73,7 @@ Future<void> pumpLaunch(
       prefs: prefs,
       shortcuts: shortcuts,
       recording: recording,
+      tasks: tasks,
       phoneCameraAcquirer: (_) async {
         imageRequests.add('camera');
         return const [];
@@ -815,6 +818,225 @@ void main() {
     });
   }
 
+  // Call Kapy, New note, New voice note, New task and Take a photo. Each
+  // makes its own note, a task, or a talk, and none of them carries on the
+  // note that was already open. A cold start asks on the way up; a warm one
+  // asks again as the app comes back.
+  group('a shortcut that does not carry on the last note', () {
+    VoiceRecordingController dictation({bool permitted = true}) {
+      final recording = VoiceRecordingController(
+        recorder: _SilentRecorder(permitted: permitted),
+        tempDirectory: Directory.systemTemp,
+      );
+      addTearDown(recording.dispose);
+      return recording;
+    }
+
+    Future<void> resumeWith(WidgetTester tester, String action) async {
+      stubLaunchIntent(action);
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pumpAndSettle();
+    }
+
+    void expectMilkLeftAlone() {
+      expect(notes.byId('last')!.body, 'Milk');
+    }
+
+    Note madeNote() => notes.notes.singleWhere((note) => note.id != 'last');
+
+    void expectOwnNote(WidgetTester tester) {
+      expect(notes.notes, hasLength(2));
+      expectMilkLeftAlone();
+      expect(madeNote().isBlank, isTrue);
+      expect(
+        tester.widget<NoteField>(noteField).controller.text,
+        isNot(contains('Milk')),
+        reason: 'the note on the page is the new one',
+      );
+    }
+
+    Future<void> stop(
+      WidgetTester tester,
+      VoiceRecordingController recording,
+    ) async {
+      await tester.runAsync(recording.cancel);
+    }
+
+    testWidgets(
+      'a cold Call Kapy says talking isn’t ready, and makes no note',
+      (tester) async {
+        await pumpLaunch(tester, action: 'call');
+
+        expect(notes.notes.single.id, 'last');
+        expectMilkLeftAlone();
+        expect(imageRequests, isEmpty);
+        expect(find.text('Talking isn’t ready yet'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'a warm Call Kapy says talking isn’t ready, and makes no note',
+      (tester) async {
+        await pumpLaunch(tester);
+        expect(notes.notes.single.id, 'last');
+
+        await resumeWith(tester, 'call');
+
+        expect(notes.notes.single.id, 'last');
+        expectMilkLeftAlone();
+        expect(find.text('Talking isn’t ready yet'), findsOneWidget);
+      },
+    );
+
+    testWidgets('a cold New note starts a blank one, not the last', (
+      tester,
+    ) async {
+      await pumpLaunch(tester, action: 'newNote');
+
+      expectOwnNote(tester);
+      expect(imageRequests, isEmpty);
+    });
+
+    testWidgets('a warm New note starts a blank one, not the last', (
+      tester,
+    ) async {
+      await pumpLaunch(tester);
+      expect(notes.notes.single.id, 'last');
+
+      await resumeWith(tester, 'newNote');
+
+      expectOwnNote(tester);
+    });
+
+    testWidgets('a cold New voice note records into a new note, not the last', (
+      tester,
+    ) async {
+      final recording = dictation();
+
+      await pumpLaunch(tester, action: 'newVoiceNote', recording: recording);
+
+      expectOwnNote(tester);
+      expect(recording.isRecording, isTrue);
+      expect(recording.session!.noteId, madeNote().id);
+      expect(imageRequests, isEmpty);
+      await stop(tester, recording);
+    });
+
+    testWidgets('a warm New voice note records into a new note, not the last', (
+      tester,
+    ) async {
+      final recording = dictation();
+      await pumpLaunch(tester, recording: recording);
+      expect(recording.isRecording, isFalse);
+
+      await resumeWith(tester, 'newVoiceNote');
+
+      expectOwnNote(tester);
+      expect(recording.isRecording, isTrue);
+      expect(recording.session!.noteId, madeNote().id);
+      await stop(tester, recording);
+    });
+
+    testWidgets('a New voice note with no microphone still makes the note', (
+      tester,
+    ) async {
+      final recording = dictation(permitted: false);
+
+      await pumpLaunch(tester, action: 'newVoiceNote', recording: recording);
+
+      expectOwnNote(tester);
+      expect(recording.isRecording, isFalse);
+    });
+
+    testWidgets('a cold New task says Tasks aren’t here when they are out', (
+      tester,
+    ) async {
+      await pumpLaunch(tester, action: 'newTask');
+
+      expect(notes.notes.single.id, 'last');
+      expectMilkLeftAlone();
+      expect(find.text('Tasks aren’t here'), findsOneWidget);
+      expect(find.byKey(const ValueKey('phone-tasks-turn')), findsNothing);
+    });
+
+    testWidgets('a warm New task says Tasks aren’t here when they are out', (
+      tester,
+    ) async {
+      await pumpLaunch(tester);
+
+      await resumeWith(tester, 'newTask');
+
+      expect(notes.notes.single.id, 'last');
+      expect(find.text('Tasks aren’t here'), findsOneWidget);
+    });
+
+    testWidgets('a cold New task opens Tasks, ready to add one', (
+      tester,
+    ) async {
+      final library = TaskLibrary(notes: notes, store: store);
+      addTearDown(library.dispose);
+
+      await pumpLaunch(tester, action: 'newTask', tasks: library);
+
+      expect(notes.notes.single.id, 'last');
+      expectMilkLeftAlone();
+      expect(find.byKey(const ValueKey('phone-tasks-turn')), findsOneWidget);
+      expect(find.text('Tasks aren’t here'), findsNothing);
+      final field = tester.widget<TextField>(
+        find.byKey(const ValueKey('tasks-add-field')),
+      );
+      expect(field.focusNode!.hasFocus, isTrue);
+    });
+
+    testWidgets('a warm New task opens Tasks, ready to add one', (
+      tester,
+    ) async {
+      final library = TaskLibrary(notes: notes, store: store);
+      addTearDown(library.dispose);
+      await pumpLaunch(tester, tasks: library);
+      expect(find.byKey(const ValueKey('phone-tasks-turn')), findsNothing);
+
+      await resumeWith(tester, 'newTask');
+
+      expect(notes.notes.single.id, 'last');
+      expect(find.byKey(const ValueKey('phone-tasks-turn')), findsOneWidget);
+      final field = tester.widget<TextField>(
+        find.byKey(const ValueKey('tasks-add-field')),
+      );
+      expect(field.focusNode!.hasFocus, isTrue);
+    });
+
+    testWidgets('a cold Take a photo opens the camera over a new note', (
+      tester,
+    ) async {
+      await pumpLaunch(tester, action: 'takePhoto');
+
+      expectOwnNote(tester);
+      expect(imageRequests, ['camera']);
+    });
+
+    testWidgets('a warm Take a photo opens the camera over a new note', (
+      tester,
+    ) async {
+      await pumpLaunch(tester);
+      expect(imageRequests, isEmpty);
+
+      await resumeWith(tester, 'takePhoto');
+
+      expectOwnNote(tester);
+      expect(imageRequests, ['camera']);
+    });
+  });
+
   // A tap closes what is over the page, but never what was built not to
   // close or what somebody is typing in. What stays keeps them on it, and
   // Dictate and Capture wait for another tap rather than run behind it
@@ -850,11 +1072,16 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    /// The toast a dropped Dictate or Capture says, and Write never needs.
+    /// The toast a dropped action says, and Write never needs.
     void expectToldToTapAgain(String action) {
       final name = switch (action) {
         'dictate' => 'Dictate',
         'capture' => 'Capture',
+        'call' => 'Call Kapy',
+        'newNote' => 'New note',
+        'newVoiceNote' => 'New voice note',
+        'newTask' => 'New task',
+        'takePhoto' => 'Take a photo',
         _ => null,
       };
       expect(
@@ -891,6 +1118,37 @@ void main() {
         expect(imageRequests, isEmpty);
         expectToldToTapAgain(action);
       });
+    }
+
+    for (final action in [
+      'call',
+      'newNote',
+      'newVoiceNote',
+      'newTask',
+      'takePhoto',
+    ]) {
+      testWidgets(
+        'a $action tap leaves the first-run steps up, and starts nothing behind them',
+        (tester) async {
+          store = MemoryStore();
+          notes = NotesStore(store);
+          prefs = LayoutPrefs(store);
+          rates = RatesRepository(store);
+          shortcuts = ShortcutPrefs(store);
+          await pumpLaunch(tester, recording: dictation(tester));
+          expect(find.byType(OnboardingFlow), findsOneWidget);
+          final before = notes.notes.length;
+
+          await tap(tester, action);
+
+          expect(find.byType(OnboardingFlow), findsOneWidget);
+          expect(Onboarding(store).setupDue, isTrue);
+          expect(notes.notes, hasLength(before));
+          expect(recording.isRecording, isFalse);
+          expect(imageRequests, isEmpty);
+          expectToldToTapAgain(action);
+        },
+      );
     }
 
     for (final action in ['dictate', 'capture']) {

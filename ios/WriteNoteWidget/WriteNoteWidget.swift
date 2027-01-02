@@ -72,7 +72,7 @@ struct QuickActionSmall: View {
         .font(WidgetFace.semibold(17))
         .foregroundStyle(widgetText)
         .frame(height: 22)
-      Text(QuickAction.lastNote)
+      Text(action.detail)
         .font(WidgetFace.regular(13))
         .foregroundStyle(widgetTextSecondary)
         .frame(height: 18)
@@ -115,7 +115,7 @@ struct QuickActionRectangular: View {
         Text(action.title)
           .font(WidgetFace.semibold(16))
           .frame(height: 20)
-        Text(QuickAction.lastNote)
+        Text(action.detail)
           .font(WidgetFace.regular(13))
           .foregroundStyle(.secondary)
           .frame(height: 18)
@@ -142,7 +142,7 @@ struct WriteNoteWidget: Widget {
       QuickActionView(action: entry.action)
     }
     .configurationDisplayName("Quick Action")
-    .description("Write, dictate or capture. Long-press to choose which.")
+    .description("Write, dictate, capture or call Kapy. Long-press to choose which.")
     .supportedFamilies([.systemSmall, .accessoryCircular, .accessoryRectangular])
   }
 }
@@ -188,5 +188,53 @@ struct CaptureControl: ControlWidget {
     }
     .displayName("Capture")
     .description(QuickAction.capture.summary)
+  }
+}
+
+/// Call Kapy on its own: a small Home Screen widget and both Lock Screen
+/// shapes. A separate kind, so a Quick Action already on a Home Screen keeps
+/// the action it was given.
+@available(iOS 17.0, *)
+struct CallKapyProvider: TimelineProvider {
+  func placeholder(in context: Context) -> QuickActionEntry {
+    QuickActionEntry(date: .now, action: .call)
+  }
+
+  func getSnapshot(in context: Context, completion: @escaping (QuickActionEntry) -> Void) {
+    completion(QuickActionEntry(date: .now, action: .call))
+  }
+
+  func getTimeline(in context: Context, completion: @escaping (Timeline<QuickActionEntry>) -> Void)
+  {
+    completion(Timeline(entries: [QuickActionEntry(date: .now, action: .call)], policy: .never))
+  }
+}
+
+@available(iOS 17.0, *)
+struct CallKapyWidget: Widget {
+  var body: some WidgetConfiguration {
+    StaticConfiguration(kind: "com.kapybara.kapynotes.call-kapy", provider: CallKapyProvider()) {
+      entry in
+      QuickActionView(action: entry.action)
+    }
+    .configurationDisplayName("Call Kapy")
+    .description("Start a talk with Kapy.")
+    .supportedFamilies([.systemSmall, .accessoryCircular, .accessoryRectangular])
+  }
+}
+
+/// The same action as a control: Control Centre, a Lock Screen button, and
+/// the Action button. `OpenURLIntent` carries the URL through, as the other
+/// controls do.
+@available(iOS 18.0, *)
+struct CallKapyControl: ControlWidget {
+  var body: some ControlWidgetConfiguration {
+    StaticControlConfiguration(kind: "com.kapybara.kapynotes.call-control") {
+      ControlWidgetButton(action: OpenURLIntent(QuickAction.call.url)) {
+        Label(QuickAction.call.title, systemImage: QuickAction.call.symbol)
+      }
+    }
+    .displayName("Call Kapy")
+    .description(QuickAction.call.summary)
   }
 }

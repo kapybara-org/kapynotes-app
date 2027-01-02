@@ -34,6 +34,19 @@ class AppPlatform {
   @visibleForTesting
   static int? debugAppleVersionOverride;
 
+  /// This iPhone's hardware id, such as `iPhone16,1`. A test sets it so the
+  /// Shortcuts page can tell an Action button from a phone that has none.
+  @visibleForTesting
+  static String? debugIphoneMachineOverride;
+
+  /// The hardware id a test set, or null so the page reads the phone. Empty
+  /// means the test wants that read to fail.
+  static String? get testingIphoneMachine => debugIphoneMachineOverride;
+
+  /// The process is iOS, ignoring [debugTargetPlatformOverride]. A test that
+  /// pretends to be an iPhone does not ask device_info.
+  static bool get isHostIOS => !kIsWeb && Platform.isIOS;
+
   static bool _is(TargetPlatform target, bool hostValue) =>
       !kIsWeb &&
       (debugTargetPlatformOverride == null
@@ -52,11 +65,15 @@ class AppPlatform {
   /// iOS, iPadOS and macOS 26 and later, whose controls float on glass.
   /// Everywhere else, and on older versions, they keep solid colours.
   static bool get hasLiquidGlass =>
-      (isIOS || isMacOS) && (debugAppleVersionOverride ?? _appleVersion) >= 26;
+      (isIOS || isMacOS) && appleMajorVersion >= 26;
 
-  /// The major version of iOS or macOS this runs on, from "Version 26.1
-  /// (Build …)", or 0 elsewhere. 0 under `flutter test` too, so the Mac
+  /// The major version of iOS or macOS this runs on, or 0 elsewhere and
+  /// under `flutter test`. A test sets [debugAppleVersionOverride]; the Mac
   /// that runs the tests never decides what they draw.
+  static int get appleMajorVersion =>
+      debugAppleVersionOverride ?? _appleVersion;
+
+  /// From "Version 26.1 (Build …)", or 0 where this is not Apple's system.
   static final int _appleVersion =
       !kIsWeb &&
           (Platform.isIOS || Platform.isMacOS) &&
