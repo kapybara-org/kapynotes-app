@@ -8,7 +8,6 @@ bool get platformTalks =>
     AppPlatform.isAndroid ||
     AppPlatform.isIOS ||
     AppPlatform.isMacOS ||
-    AppPlatform.isWindows ||
     AppPlatform.isLinux;
 
 /// A talk's sound on this device, or null where [platformTalks] is false.

@@ -41,13 +41,13 @@ void main() {
 
   KapyTalk call() => KapyTalk(
     connect: () => fail('Must not connect without the microphone'),
-    audio: platformTalkAudio()!,
+    audio: ChannelTalkAudio(),
     host: FakeHost(),
   );
 
-  test('Windows uses the call channel; unknown platforms stay off', () {
-    expect(platformTalks, isTrue);
-    expect(platformTalkAudio(), isA<ChannelTalkAudio>());
+  test('Windows stays off until a real PC has been tried', () {
+    expect(platformTalks, isFalse);
+    expect(platformTalkAudio(), isNull);
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.fuchsia;
     expect(platformTalks, isFalse);
     expect(platformTalkAudio(), isNull);
@@ -103,7 +103,7 @@ void main() {
 
   test('Windows receives the closing tone and close together', () async {
     final tone = hangUpTone();
-    await platformTalkAudio()!.close(tone: tone);
+    await ChannelTalkAudio().close(tone: tone);
     expect(calls.single.method, 'close');
     expect(calls.single.arguments['tone'], tone);
   });
