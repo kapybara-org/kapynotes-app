@@ -1,0 +1,16 @@
+Kapy Notes 1.44.0
+
+With Pro, once calling is available, you can call Kapy and talk.
+
+- Pick a voice: Zoe, Nate, Maya, Finn or Ruby.
+- A ring plays as the call starts. A bar stays on screen while you talk, with Mute and End. You can speak at any time to cut in, and change how fast Kapy talks.
+- After the call, you can say how it went.
+- The call button is there only once calling is available. Without Pro, once calling is available, Kapy Notes says talking comes with Pro.
+- Link a device reads a code more reliably, and you can show a code to type on the other device.
+- On a phone, pages use the space at the bottom, under the floating bars.
+- Once calling is available, the microphone sits on the left of the Kapy AI box and the call button on the right. Until then, the box is unchanged.
+- A long notebook name stays readable on its cover. If it is longer still, point at it to read it all.
+- In a narrow window, the day arrows keep a row of their own.
+- Task details sit beside the list while there is room, and take the page when there is not.
+- When nothing matches, Quick find highlights New note. In Tasks, New task comes first.
+- Notebooks reads “1 notebook · 0 notes”.
