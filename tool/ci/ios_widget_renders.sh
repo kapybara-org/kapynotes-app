@@ -1,5 +1,5 @@
 #!/bin/bash
-# The iOS widgets in ios/WriteNoteWidget, every size in light and dark, and
+# The iOS widgets in ios/WriteNoteWidget, every size in light, dark and tinted, and
 # a recording's and a talk's Live Activities, rendered on an iPhone simulator to
 # build/widget-renders/ios for a reviewer to hold against the Widgets · v2
 # boards, "Recording away from the app" and Voice mode's V5 and V9:

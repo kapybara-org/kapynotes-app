@@ -2,12 +2,27 @@ part of '../settings_dialog.dart';
 
 /// The Shortcuts page on a phone. The computer's Shortcuts page is the
 /// keyboard; this one is how a tap outside the app starts Call Kapy or a
-/// new note. It never claims to set Back Tap, and it never shows an address.
+/// new note. It never claims a button sets Back Tap, and it never shows
+/// an address.
 extension _PhoneShortcutsSection on _SettingsDialogState {
   /// The public way into the Shortcuts editor. An iCloud link would be one
   /// tap shorter, but it has to be made on a signed-in Mac or iPhone, and
   /// this page has to work without one.
   static const _shortcutsEditor = 'shortcuts://create-shortcut';
+
+  /// What this page can say about the Action button. iOS before 17 cannot
+  /// have one. A known hardware id hides it or shows the steps. Anything
+  /// else, including a phone this list does not know, says so instead of
+  /// hiding a button the phone may have.
+  static const _actionButtonPresent = {
+    'iPhone16,1', // iPhone 15 Pro
+    'iPhone16,2', // iPhone 15 Pro Max
+    'iPhone17,1', // iPhone 16 Pro
+    'iPhone17,2', // iPhone 16 Pro Max
+    'iPhone17,3', // iPhone 16
+    'iPhone17,4', // iPhone 16 Plus
+    'iPhone17,5', // iPhone 16e
+  };
 
   bool get _ios16OrUnknown =>
       AppPlatform.appleMajorVersion == 0 || AppPlatform.appleMajorVersion >= 16;
@@ -16,10 +31,27 @@ extension _PhoneShortcutsSection on _SettingsDialogState {
 
   bool get _siri => AppPlatform.isIOS && _ios16OrUnknown;
 
-  bool get _actionButton =>
-      AppPlatform.isIOS &&
-      !hasTabletScreen &&
-      AppPlatform.appleMajorVersion >= 18;
+  _ActionButton get _actionButton {
+    if (!AppPlatform.isIOS || hasTabletScreen) return _ActionButton.hidden;
+    final version = AppPlatform.appleMajorVersion;
+    if (version != 0 && version < 17) return _ActionButton.hidden;
+    _askIphoneMachine();
+    if (!_iphoneMachineDone) return _ActionButton.hidden;
+    final machine = _iphoneMachine;
+    if (machine == null) return _ActionButton.hedge;
+    if (_iphoneHasNoActionButton(machine)) return _ActionButton.hidden;
+    if (_actionButtonPresent.contains(machine)) return _ActionButton.steps;
+    return _ActionButton.hedge;
+  }
+
+  /// `iPhone15,4` is an iPhone 15, and `iPhone15,2` is an iPhone 14 Pro.
+  /// Both families, and every earlier one, have no Action button. A later
+  /// id this list does not know is not treated as absent.
+  bool _iphoneHasNoActionButton(String machine) {
+    final match = RegExp(r'^iPhone(\d+),').firstMatch(machine);
+    if (match == null) return false;
+    return int.parse(match.group(1)!) <= 15;
+  }
 
   String? get _needsIos16 {
     if (!AppPlatform.isIOS || _ios16OrUnknown) return null;
@@ -29,24 +61,29 @@ extension _PhoneShortcutsSection on _SettingsDialogState {
         : 'Back Tap and Siri can use them once this $device is on iOS 16.';
   }
 
+  String _steps(List<String> lines) => [
+    for (var index = 0; index < lines.length; index++)
+      '${index + 1}. ${lines[index]}',
+  ].join('\n');
+
   List<_Group> _phoneShortcutGroups() => [
     _Group('One tap', const [
       _Setting(
         'phone-shortcut-call',
         'Call Kapy',
-        subtitle: 'Starts a talk',
+        subtitle: 'Starts a call',
         keywords: ['call', 'voice', 'talk'],
       ),
       _Setting(
         'phone-shortcut-new-note',
         'New note',
-        subtitle: 'A new one, not the last',
+        subtitle: 'Opens a blank note',
         keywords: ['write', 'blank note'],
       ),
       _Setting(
         'phone-shortcut-voice',
         'New voice note',
-        subtitle: 'A new note, then recording',
+        subtitle: 'Starts recording in a new note',
         keywords: ['voice', 'dictate', 'record'],
       ),
       _Setting(
@@ -58,7 +95,7 @@ extension _PhoneShortcutsSection on _SettingsDialogState {
       _Setting(
         'phone-shortcut-photo',
         'Take a photo',
-        subtitle: 'A new note, then the camera',
+        subtitle: 'Opens the camera in a new note',
         keywords: ['photo', 'camera', 'picture'],
       ),
     ], note: _needsIos16),
@@ -81,10 +118,13 @@ extension _PhoneShortcutsSection on _SettingsDialogState {
           ),
         ],
         lead: const _PhoneShortcutDrawing(_PhoneShortcutDrawingKind.backTap),
-        note:
-            'Add Call Kapy in the shortcut, or any of the others. Then open '
-            'the Settings app, go to Accessibility, Touch, Back Tap, and '
-            'choose that shortcut. This page cannot set Back Tap.',
+        note: _steps(const [
+          'Tap Open and add Call Kapy, New note or New voice note.',
+          'In the iPhone’s Settings, go to Accessibility, then Touch. '
+              'Scroll down and tap Back Tap.',
+          'Choose Double Tap, scroll down to Shortcuts, then choose your '
+              'shortcut.',
+        ]),
       ),
     if (_siri)
       _Group(
@@ -93,48 +133,52 @@ extension _PhoneShortcutsSection on _SettingsDialogState {
           _Setting(
             'phone-shortcut-siri',
             'What to say',
-            subtitle: 'Call Kapy in Kapy Notes',
-            keywords: ['siri', 'hey siri', 'voice'],
+            subtitle: 'Talk to Kapy Notes',
+            keywords: ['siri', 'hey siri', 'voice', 'talk'],
           ),
         ],
         lead: const _PhoneShortcutDrawing(_PhoneShortcutDrawingKind.siri),
         note:
-            'Say that to Siri. Call Kapy on its own looks for someone in '
-            'your contacts. Say the app name too.',
+            'Or say Start a call with Kapy Notes. Call Kapy on its own '
+            'looks for someone in your contacts.',
       ),
-    if (_actionButton)
+    if (_actionButton != _ActionButton.hidden)
       _Group(
         'Action button',
-        const [
+        [
           _Setting(
             'phone-shortcut-action-button',
-            'If this iPhone has one',
-            subtitle: 'Not every iPhone does',
-            keywords: ['action button', 'side button'],
+            _actionButton == _ActionButton.hedge
+                ? 'On iPhones with an Action button'
+                : 'Choose a shortcut',
+            keywords: const ['action button', 'side button'],
           ),
         ],
         lead: const _PhoneShortcutDrawing(
           _PhoneShortcutDrawingKind.actionButton,
         ),
-        note:
-            'Open the Settings app, tap Action Button, choose Shortcut, and '
-            'pick Call Kapy. This page cannot set it.',
+        note: _steps(const [
+          'In the iPhone’s Settings, go to Action Button.',
+          'Swipe to Shortcut.',
+          'Tap Choose a Shortcut, then your shortcut.',
+        ]),
       ),
     if (AppPlatform.isAndroid) ...[
       _Group(
-        'Hold the icon',
+        'Touch and hold the icon',
         const [
           _Setting(
             'phone-shortcut-icon',
             'From the home screen',
-            subtitle: 'Hold the Kapy Notes icon, then tap one',
+            subtitle: 'Touch and hold, then lift your finger',
             keywords: ['long press', 'hold', 'icon', 'launcher'],
           ),
         ],
         lead: const _PhoneShortcutDrawing(_PhoneShortcutDrawingKind.iconMenu),
         note:
-            'Some home screens show four, so Take a photo may be the one '
-            'left off.',
+            'Touch and hold the Kapy Notes icon, then lift your finger. '
+            'A list of shortcuts opens. Some home screens show four, so '
+            'Take a photo may be the one left off.',
       ),
       _Group(
         'Tiles',
@@ -142,13 +186,14 @@ extension _PhoneShortcutsSection on _SettingsDialogState {
           _Setting(
             'phone-shortcut-tiles',
             'From the top of the screen',
-            subtitle: 'Pull down twice, then add one',
-            keywords: ['tiles', 'quick settings', 'pull down', 'shade'],
+            subtitle: 'Swipe down twice, then add one',
+            keywords: ['tiles', 'quick settings', 'swipe', 'edit', 'shade'],
           ),
         ],
         lead: const _PhoneShortcutDrawing(_PhoneShortcutDrawingKind.tiles),
         note:
-            'Call Kapy, New note, and New voice note can sit there. New task '
+            '${_steps(const ['From the top of the screen, swipe down twice.', 'Tap Edit.', 'Tap Add, then Call Kapy, New note or New voice note.'])}\n\n'
+            'Some of these steps work only on Android 13 and up. New task '
             'and Take a photo stay on the icon.',
       ),
     ],
@@ -173,6 +218,8 @@ extension _PhoneShortcutsSection on _SettingsDialogState {
     );
   }
 }
+
+enum _ActionButton { hidden, steps, hedge }
 
 enum _PhoneShortcutDrawingKind { backTap, actionButton, siri, iconMenu, tiles }
 

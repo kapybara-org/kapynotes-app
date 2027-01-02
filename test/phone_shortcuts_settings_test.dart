@@ -38,13 +38,16 @@ Future<void> _open(
   required TargetPlatform platform,
   required Size size,
   int? appleVersion,
+  String? iphoneMachine,
   SettingsSection? section,
 }) async {
   AppPlatform.debugTargetPlatformOverride = platform;
   AppPlatform.debugAppleVersionOverride = appleVersion;
+  AppPlatform.debugIphoneMachineOverride = iphoneMachine;
   addTearDown(() {
     AppPlatform.debugTargetPlatformOverride = null;
     AppPlatform.debugAppleVersionOverride = null;
+    AppPlatform.debugIphoneMachineOverride = null;
   });
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -121,8 +124,8 @@ void main() {
     expect(settingsSectionNamed('Shortcuts'), SettingsSection.shortcuts);
   });
 
-  testWidgets('an iPhone of unknown version shows Back Tap and Siri, '
-      'not the Action button, and never the address', (tester) async {
+  testWidgets('an iPhone of unknown version shows the steps, the phrase, '
+      'and never the address', (tester) async {
     await _open(
       tester,
       platform: TargetPlatform.iOS,
@@ -131,17 +134,21 @@ void main() {
     );
 
     expect(find.text('Call Kapy'), findsOneWidget);
+    expect(find.text('Starts a call'), findsOneWidget);
     expect(find.text('New note'), findsOneWidget);
-    expect(find.text('A new one, not the last'), findsOneWidget);
+    expect(find.text('Opens a blank note'), findsOneWidget);
+    expect(find.text('Starts recording in a new note'), findsOneWidget);
+    expect(find.text('Opens the camera in a new note'), findsOneWidget);
     expect(find.text('Double tap the back'), findsOneWidget);
     expect(find.text('What to say'), findsOneWidget);
-    expect(find.text('Call Kapy in Kapy Notes'), findsOneWidget);
-    expect(find.text('Action button'), findsNothing);
+    expect(find.text('Talk to Kapy Notes'), findsOneWidget);
+    expect(find.text('Talk to Kapy'), findsNothing);
+    expect(find.textContaining('Start a call with Kapy Notes'), findsOneWidget);
+    expect(find.text('On iPhones with an Action button'), findsOneWidget);
     expect(find.textContaining('shortcuts://'), findsNothing);
-    expect(
-      find.textContaining('This page cannot set Back Tap'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('This page cannot set'), findsNothing);
+    expect(find.textContaining('Scroll down and tap Back Tap'), findsOneWidget);
+    expect(find.textContaining('scroll down to Shortcuts'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('phone-shortcut-drawing-backTap')),
       findsOneWidget,
@@ -171,38 +178,71 @@ void main() {
   });
 
   testWidgets(
-    'an iPhone on iOS 18 says the Action button is not on every one',
+    'an iPhone we cannot name says the Action button is not on every one',
     (tester) async {
       await _open(
         tester,
         platform: TargetPlatform.iOS,
         size: phone,
         appleVersion: 18,
+        iphoneMachine: 'iPhone18,1',
         section: SettingsSection.phoneShortcuts,
       );
 
       await _scrollTo(tester, find.text('Action button'));
-      expect(find.text('Not every iPhone does'), findsOneWidget);
-      expect(find.textContaining('This page cannot set it'), findsOneWidget);
+      expect(find.text('On iPhones with an Action button'), findsOneWidget);
+      expect(find.textContaining('Swipe to Shortcut'), findsOneWidget);
+      expect(find.textContaining('This page cannot set'), findsNothing);
       expect(find.text('Double tap the back'), findsOneWidget);
     },
   );
 
-  testWidgets(
-    'iOS 17 keeps the Action button off, even on a phone that has one',
-    (tester) async {
-      await _open(
-        tester,
-        platform: TargetPlatform.iOS,
-        size: phone,
-        appleVersion: 17,
-        section: SettingsSection.phoneShortcuts,
-      );
+  testWidgets('a known Action button shows the steps, even on iOS 17', (
+    tester,
+  ) async {
+    await _open(
+      tester,
+      platform: TargetPlatform.iOS,
+      size: phone,
+      appleVersion: 17,
+      iphoneMachine: 'iPhone16,1',
+      section: SettingsSection.phoneShortcuts,
+    );
 
-      expect(find.text('Action button'), findsNothing);
-      expect(find.text('Double tap the back'), findsOneWidget);
-    },
-  );
+    await _scrollTo(tester, find.text('Choose a shortcut'));
+    expect(find.text('On iPhones with an Action button'), findsNothing);
+    expect(find.textContaining('Swipe to Shortcut'), findsOneWidget);
+    expect(find.text('Double tap the back'), findsOneWidget);
+  });
+
+  testWidgets('an iPhone 15 has no Action button section', (tester) async {
+    await _open(
+      tester,
+      platform: TargetPlatform.iOS,
+      size: phone,
+      appleVersion: 18,
+      iphoneMachine: 'iPhone15,4',
+      section: SettingsSection.phoneShortcuts,
+    );
+
+    expect(find.text('Action button'), findsNothing);
+    expect(find.text('Double tap the back'), findsOneWidget);
+  });
+
+  testWidgets('a simulator, which names no iPhone, does not hide the button', (
+    tester,
+  ) async {
+    await _open(
+      tester,
+      platform: TargetPlatform.iOS,
+      size: phone,
+      appleVersion: 18,
+      iphoneMachine: 'arm64',
+      section: SettingsSection.phoneShortcuts,
+    );
+
+    expect(find.text('On iPhones with an Action button'), findsOneWidget);
+  });
 
   testWidgets('an iPad shows Siri only', (tester) async {
     await _open(
@@ -216,7 +256,7 @@ void main() {
     expect(find.text('What to say'), findsOneWidget);
     expect(find.text('Double tap the back'), findsNothing);
     expect(find.text('Action button'), findsNothing);
-    expect(find.text('Hold the icon'), findsNothing);
+    expect(find.text('Touch and hold the icon'), findsNothing);
   });
 
   testWidgets('Android shows the icon menu and the tiles, and says some '
@@ -228,8 +268,12 @@ void main() {
       section: SettingsSection.phoneShortcuts,
     );
 
-    expect(find.text('Hold the icon'), findsOneWidget);
+    expect(find.text('Touch and hold the icon'), findsOneWidget);
+    expect(find.text('Touch and hold, then lift your finger'), findsOneWidget);
     expect(find.text('Tiles'), findsOneWidget);
+    expect(find.text('Swipe down twice, then add one'), findsOneWidget);
+    expect(find.textContaining('swipe down twice'), findsOneWidget);
+    expect(find.textContaining('Android 13'), findsOneWidget);
     expect(find.textContaining('Some home screens show four'), findsOneWidget);
     expect(find.text('Double tap the back'), findsNothing);
     expect(find.text('What to say'), findsNothing);

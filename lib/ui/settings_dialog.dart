@@ -574,6 +574,37 @@ class _SettingsDialogState extends State<SettingsDialog>
   String? _shortcutError;
   String? _loginItemError;
 
+  /// The iPhone hardware id, once the Shortcuts page has asked. Null until
+  /// then, and when this is not an iPhone or the read fails.
+  String? _iphoneMachine;
+  bool _iphoneMachineAsked = false;
+  bool _iphoneMachineDone = false;
+
+  void _askIphoneMachine() {
+    if (_iphoneMachineAsked) return;
+    _iphoneMachineAsked = true;
+    final override = AppPlatform.testingIphoneMachine;
+    if (override != null) {
+      _iphoneMachine = override.isEmpty ? null : override;
+      _iphoneMachineDone = true;
+      return;
+    }
+    if (!AppPlatform.isHostIOS) {
+      _iphoneMachineDone = true;
+      return;
+    }
+    unawaited(_readIphoneMachine());
+  }
+
+  Future<void> _readIphoneMachine() async {
+    final machine = await readIphoneMachine();
+    if (!mounted) return;
+    setState(() {
+      _iphoneMachine = machine;
+      _iphoneMachineDone = true;
+    });
+  }
+
   /// Whether Notes › Tags is showing the field for a new tag.
   bool _creatingTag = false;
   SettingsSection _section = SettingsSection.general;

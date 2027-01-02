@@ -9,14 +9,19 @@ import AppIntents
 /// linked weakly.
 ///
 /// A phrase has to name the app. "Call Kapy" on its own is a phone call, and
-/// Siri looks for a contact. "Call Kapy in Kapy Notes" is the phrase that
-/// reaches this app.
+/// Siri looks for a contact. "Talk to \(.applicationName)" and "Start a call
+/// with \(.applicationName)" are the short ones. The long ones stay, because
+/// Siri also matches those. Info.plist lists "Kapy" as another app name, but
+/// Apple's SiriKit page says that synonym is used only by an app with an
+/// Intents app extension, which this app does not have.
 @available(iOS 16.0, *)
 struct PhoneShortcuts: AppShortcutsProvider {
   static var appShortcuts: [AppShortcut] {
     AppShortcut(
       intent: CallKapyIntent(),
       phrases: [
+        "Talk to \(.applicationName)",
+        "Start a call with \(.applicationName)",
         "Call Kapy in \(.applicationName)",
         "Talk to Kapy in \(.applicationName)",
       ],

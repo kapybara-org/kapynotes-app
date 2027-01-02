@@ -109,6 +109,20 @@ Future<String?> _linuxName(DeviceInfoPlugin info) async {
 /// A Linux computer's name: its host name without a domain ("sam-thinkpad"
 /// from "sam-thinkpad.lan"). Null for the placeholders a fresh install or a
 /// container carries, which name nothing.
+/// This iPhone's hardware id, such as `iPhone16,1`, or null off iOS and when
+/// the read fails. The Shortcuts page uses it to tell whether this phone has
+/// an Action button. A test sets [AppPlatform.debugIphoneMachineOverride]
+/// and does not call this.
+Future<String?> readIphoneMachine() async {
+  if (!AppPlatform.isHostIOS) return null;
+  try {
+    final machine = (await DeviceInfoPlugin().iosInfo).utsname.machine.trim();
+    return machine.isEmpty ? null : machine;
+  } catch (_) {
+    return null;
+  }
+}
+
 String? linuxDeviceName(String hostName) {
   final name = hostName.trim().split('.').first.trim();
   if (name.isEmpty || name == 'localhost' || name == '(none)') return null;

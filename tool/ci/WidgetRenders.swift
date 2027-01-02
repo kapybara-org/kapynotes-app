@@ -1,8 +1,10 @@
 import SwiftUI
 import UIKit
+import WidgetKit
 
-/// Draws the widgets in ios/WriteNoteWidget, every size in light and dark and
-/// laid out as the Widgets · v2 boards lay them out, so that a reviewer can
+/// Draws the widgets in ios/WriteNoteWidget, every size in light, dark and
+/// tinted, and laid out as the Widgets · v2 boards lay them out, so that a
+/// reviewer can
 /// hold each render against its board. tool/ci/ios_widget_renders.sh builds
 /// this together with the widgets' own source and runs it on a simulator:
 ///
@@ -45,6 +47,14 @@ struct WidgetRenders {
       save(medium, scheme, "medium-\(mode)", to: out)
       save(homeBoard(scheme), scheme, "ios-\(mode)", to: out)
     }
+    // A tinted Home Screen asks for accented. The system recolors the widget;
+    // this sets the mode the views see, so the later Widgets run has a
+    // picture of Call Kapy and the other Home Screen sizes to hold against it.
+    for action in QuickAction.allCases {
+      save(tinted(small(action)), .light, "small-\(action.rawValue)-tinted", to: out)
+    }
+    save(tinted(medium), .light, "medium-tinted", to: out)
+
     for action in QuickAction.allCases {
       save(onWallpaper(circular(action)), .dark, "lockscreen-circular-\(action.rawValue)", to: out)
       save(onWallpaper(rectangular(action)), .dark, "lockscreen-rectangular-\(action.rawValue)", to: out)
@@ -125,6 +135,10 @@ struct WidgetRenders {
     } catch {
       check(false, "\(name): \(error.localizedDescription)")
     }
+  }
+
+  private static func tinted(_ widget: some View) -> some View {
+    widget.environment(\.widgetRenderingMode, .accented)
   }
 
   private static func small(_ action: QuickAction) -> some View {

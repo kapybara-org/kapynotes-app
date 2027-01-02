@@ -34,6 +34,19 @@ class AppPlatform {
   @visibleForTesting
   static int? debugAppleVersionOverride;
 
+  /// This iPhone's hardware id, such as `iPhone16,1`. A test sets it so the
+  /// Shortcuts page can tell an Action button from a phone that has none.
+  @visibleForTesting
+  static String? debugIphoneMachineOverride;
+
+  /// The hardware id a test set, or null so the page reads the phone. Empty
+  /// means the test wants that read to fail.
+  static String? get testingIphoneMachine => debugIphoneMachineOverride;
+
+  /// The process is iOS, ignoring [debugTargetPlatformOverride]. A test that
+  /// pretends to be an iPhone does not ask device_info.
+  static bool get isHostIOS => !kIsWeb && Platform.isIOS;
+
   static bool _is(TargetPlatform target, bool hostValue) =>
       !kIsWeb &&
       (debugTargetPlatformOverride == null
