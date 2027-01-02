@@ -52,11 +52,15 @@ class AppPlatform {
   /// iOS, iPadOS and macOS 26 and later, whose controls float on glass.
   /// Everywhere else, and on older versions, they keep solid colours.
   static bool get hasLiquidGlass =>
-      (isIOS || isMacOS) && (debugAppleVersionOverride ?? _appleVersion) >= 26;
+      (isIOS || isMacOS) && appleMajorVersion >= 26;
 
-  /// The major version of iOS or macOS this runs on, from "Version 26.1
-  /// (Build …)", or 0 elsewhere. 0 under `flutter test` too, so the Mac
+  /// The major version of iOS or macOS this runs on, or 0 elsewhere and
+  /// under `flutter test`. A test sets [debugAppleVersionOverride]; the Mac
   /// that runs the tests never decides what they draw.
+  static int get appleMajorVersion =>
+      debugAppleVersionOverride ?? _appleVersion;
+
+  /// From "Version 26.1 (Build …)", or 0 where this is not Apple's system.
   static final int _appleVersion =
       !kIsWeb &&
           (Platform.isIOS || Platform.isMacOS) &&

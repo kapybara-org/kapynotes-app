@@ -3,13 +3,13 @@ package com.kapybara.kapynotes
 import android.content.Context
 
 /**
- * The three things a tap on a widget can ask the app for.
+ * What a tap on a widget can ask the app for.
  *
  * Each is an intent action and nothing else. A widget knows no note, holds no
- * text, and reads no store: it names which of three doors the user came
- * through and lets the app decide what is behind it. That is what lets every
- * widget here be drawn once and never updated again, and what keeps a locked
- * phone from showing anybody's writing.
+ * text, and reads no store: it names which door the user came through and
+ * lets the app decide what is behind it. That is what lets every widget here
+ * be drawn once and never updated again, and what keeps a locked phone from
+ * showing anybody's writing.
  */
 enum class QuickAction(
     /** What the widget names on the intent that starts [MainActivity]. */
@@ -42,6 +42,16 @@ enum class QuickAction(
         R.string.widget_action_capture,
         R.drawable.ic_capture,
     ),
+    /**
+     * Its own widget as well as a choice on the square one. A wide widget
+     * cannot hold a fourth cell, so [placed] leaves it out.
+     */
+    CALL(
+        "com.kapybara.kapynotes.CALL",
+        "call",
+        R.string.widget_action_call,
+        R.drawable.ic_call,
+    ),
     ;
 
     companion object {
@@ -50,6 +60,12 @@ enum class QuickAction(
          * widget did when Write was the only thing it could do.
          */
         val DEFAULT = WRITE
+
+        /**
+         * Write, Dictate and Capture, the three a wide widget can hold. Call
+         * Kapy is its own widget: a fourth cell overflows.
+         */
+        val placed = listOf(WRITE, DICTATE, CAPTURE)
 
         fun ofIntentAction(action: String?): QuickAction? =
             entries.firstOrNull { it.intentAction == action }

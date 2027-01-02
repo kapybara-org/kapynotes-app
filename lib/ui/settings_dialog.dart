@@ -101,7 +101,7 @@ import 'kapy_ai/call_sheet.dart';
 import 'voice_note_dialog.dart';
 
 export 'settings/settings_sections.dart'
-    show SettingsSection, SettingsSectionCopy;
+    show SettingsSection, SettingsSectionCopy, settingsSectionNamed;
 
 part 'settings/about_section.dart';
 part 'settings/account_section.dart';
@@ -112,6 +112,7 @@ part 'settings/general_section.dart';
 part 'settings/kapy_ai_section.dart';
 part 'settings/meetings_section.dart';
 part 'settings/notes_section.dart';
+part 'settings/phone_shortcuts_section.dart';
 part 'settings/privacy_section.dart';
 part 'settings/settings_pickers.dart';
 part 'settings/settings_shell.dart';
@@ -852,12 +853,14 @@ class _SettingsDialogState extends State<SettingsDialog>
   }
 
   /// A section appears only where its subject does: keys are a desktop
-  /// idea, as are the apps that connect to a computer, though a phone lists
-  /// the assistants on the web; calendars need the app's calendars; updates
-  /// need the checker or a store; the account needs a server; Kapy AI needs a
-  /// build that carries it.
+  /// idea, phone shortcuts are a phone's, and the apps that connect to a
+  /// computer are a desktop's too, though a phone lists the assistants on
+  /// the web; calendars need the app's calendars; updates need the checker
+  /// or a store; the account needs a server; Kapy AI needs a build that
+  /// carries it.
   bool _isAvailable(SettingsSection section) => switch (section) {
     SettingsSection.shortcuts => AppPlatform.isDesktop,
+    SettingsSection.phoneShortcuts => AppPlatform.isMobile,
     SettingsSection.connectedApps =>
       AppPlatform.isDesktop ||
           context.getInheritedWidgetOfExactType<McpScope>() != null,
@@ -1017,6 +1020,7 @@ class _SettingsDialogState extends State<SettingsDialog>
     SettingsSection.meetings => _meetingsGroups(),
     SettingsSection.kapyAi => _kapyAiGroups(),
     SettingsSection.shortcuts => _shortcutGroups(),
+    SettingsSection.phoneShortcuts => _phoneShortcutGroups(),
     SettingsSection.privacy => _privacyGroups(),
     SettingsSection.about => _aboutGroups(),
     SettingsSection.connectedApps ||

@@ -28,4 +28,8 @@
     <include
         android:id="@+id/quick_action_choice_capture"
         layout="@layout/quick_action_row" />
+
+    <include
+        android:id="@+id/quick_action_choice_call"
+        layout="@layout/quick_action_row" />
 </LinearLayout>

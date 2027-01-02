@@ -9,6 +9,7 @@ enum SettingsSection {
   appearance,
   notes,
   calendars,
+  phoneShortcuts,
   voice,
   meetings,
   kapyAi,
@@ -27,6 +28,7 @@ extension SettingsSectionCopy on SettingsSection {
     SettingsSection.appearance => 'Appearance',
     SettingsSection.notes => 'Notes',
     SettingsSection.calendars => 'Calendars',
+    SettingsSection.phoneShortcuts => 'Shortcuts',
     SettingsSection.voice => 'Voice notes',
     SettingsSection.meetings => 'Meetings',
     SettingsSection.kapyAi => 'Kapy AI',
@@ -57,6 +59,14 @@ extension SettingsSectionCopy on SettingsSection {
       'Google Calendar',
       'Outlook',
       'Apple Calendar',
+    ],
+    SettingsSection.phoneShortcuts => const [
+      'back tap',
+      'action button',
+      'siri',
+      'tiles',
+      'widget',
+      'call kapy',
     ],
     SettingsSection.voice => const ['voice & ai', 'recording', 'transcription'],
     SettingsSection.meetings => const [
@@ -91,6 +101,15 @@ extension SettingsSectionCopy on SettingsSection {
     SettingsSection.about => const ['about & updates', 'version', 'update'],
   };
 
+  /// Whether this device lists the section at all, before a build decides
+  /// calendars, the account, and the rest. Only the two Shortcuts pages
+  /// differ by device.
+  bool get listedHere => switch (this) {
+    SettingsSection.shortcuts => AppPlatform.isDesktop,
+    SettingsSection.phoneShortcuts => AppPlatform.isMobile,
+    _ => true,
+  };
+
   /// What is behind the label, for search and under each section on an
   /// Android phone's list.
   String get summary => switch (this) {
@@ -101,6 +120,7 @@ extension SettingsSectionCopy on SettingsSection {
     SettingsSection.appearance => 'Light or dark, theme, size',
     SettingsSection.notes => 'Each day, paper, font, typing, tags',
     SettingsSection.calendars => 'Your calendars, and what they show',
+    SettingsSection.phoneShortcuts => 'Call Kapy and a new note, one tap away',
     SettingsSection.voice => 'Recording, speech to text, translation',
     SettingsSection.meetings => 'Recording calls and what happens after',
     SettingsSection.kapyAi =>
@@ -122,6 +142,7 @@ extension SettingsSectionCopy on SettingsSection {
     SettingsSection.appearance => KapyIcons.paintBoardOutlined,
     SettingsSection.notes => KapyIcons.noteOutlined,
     SettingsSection.calendars => KapyIcons.calendarDateOutlined,
+    SettingsSection.phoneShortcuts => KapyIcons.smartPhoneOutlined,
     SettingsSection.voice => KapyIcons.micRounded,
     SettingsSection.meetings => KapyIcons.videoOutlined,
     SettingsSection.kapyAi => KapyIcons.sparklesOutlined,
@@ -140,6 +161,7 @@ extension SettingsSectionCopy on SettingsSection {
     SettingsSection.appearance => KapyIcons.sunOutlined,
     SettingsSection.notes => KapyIcons.noteOutlined,
     SettingsSection.calendars => KapyIcons.calendarDateOutlined,
+    SettingsSection.phoneShortcuts => KapyIcons.smartPhoneOutlined,
     SettingsSection.voice => KapyIcons.micRounded,
     SettingsSection.meetings => KapyIcons.videoOutlined,
     SettingsSection.kapyAi => KapyIcons.aiMagicOutlined,
@@ -163,6 +185,7 @@ const settingsGroups = <({String label, List<SettingsSection> sections})>[
       SettingsSection.appearance,
       SettingsSection.notes,
       SettingsSection.calendars,
+      SettingsSection.phoneShortcuts,
     ],
   ),
   (
@@ -188,9 +211,26 @@ const settingsGroups = <({String label, List<SettingsSection> sections})>[
   ),
 ];
 
+/// The section a request to open [label] means on this device.
+///
+/// Two sections share the name Shortcuts: the keyboard page on a computer,
+/// and the phone page. The phone one comes first in the list, so a plain
+/// name match would send a desktop request to a section the computer does
+/// not list, and the person would stay on General.
+SettingsSection? settingsSectionNamed(String label) {
+  final named = [
+    for (final section in SettingsSection.values)
+      if (section.label == label) section,
+  ];
+  if (named.isEmpty) return null;
+  return named.where((section) => section.listedHere).firstOrNull ??
+      named.first;
+}
+
 /// The name over a group when only [shown] of its sections are listed, or
 /// null when one is left: a name would only repeat its row, so the gap alone
-/// sets it apart. A phone lists no Shortcuts, so Privacy & data stands alone.
+/// sets it apart. A phone lists no keyboard Shortcuts, so Privacy & data
+/// stands alone.
 String? settingsGroupLabel(
   ({String label, List<SettingsSection> sections}) group,
   List<SettingsSection> shown,

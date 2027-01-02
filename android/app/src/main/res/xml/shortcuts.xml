@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What a long-press of the icon offers. Call Kapy is first: a launcher that
+     shows only four keeps the talk and drops the last. Short labels stay
+     within the ten characters a launcher will show. Each names the same
+     action MainActivity already turns into a LaunchIntent. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/shortcut_call"
+        android:shortcutId="call"
+        android:shortcutLongLabel="@string/shortcut_call"
+        android:shortcutShortLabel="@string/shortcut_call">
+        <intent
+            android:action="com.kapybara.kapynotes.CALL"
+            android:targetClass="com.kapybara.kapynotes.MainActivity"
+            android:targetPackage="com.kapybara.kapynotes" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/shortcut_new_note"
+        android:shortcutId="new-note"
+        android:shortcutLongLabel="@string/shortcut_new_note"
+        android:shortcutShortLabel="@string/shortcut_new_note">
+        <intent
+            android:action="com.kapybara.kapynotes.NEW_NOTE"
+            android:targetClass="com.kapybara.kapynotes.MainActivity"
+            android:targetPackage="com.kapybara.kapynotes" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/shortcut_voice"
+        android:shortcutId="new-voice-note"
+        android:shortcutLongLabel="@string/shortcut_voice"
+        android:shortcutShortLabel="@string/shortcut_voice_short">
+        <intent
+            android:action="com.kapybara.kapynotes.NEW_VOICE_NOTE"
+            android:targetClass="com.kapybara.kapynotes.MainActivity"
+            android:targetPackage="com.kapybara.kapynotes" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/shortcut_task"
+        android:shortcutId="new-task"
+        android:shortcutLongLabel="@string/shortcut_task"
+        android:shortcutShortLabel="@string/shortcut_task">
+        <intent
+            android:action="com.kapybara.kapynotes.NEW_TASK"
+            android:targetClass="com.kapybara.kapynotes.MainActivity"
+            android:targetPackage="com.kapybara.kapynotes" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/shortcut_photo"
+        android:shortcutId="take-photo"
+        android:shortcutLongLabel="@string/shortcut_photo"
+        android:shortcutShortLabel="@string/shortcut_photo_short">
+        <intent
+            android:action="com.kapybara.kapynotes.TAKE_PHOTO"
+            android:targetClass="com.kapybara.kapynotes.MainActivity"
+            android:targetPackage="com.kapybara.kapynotes" />
+    </shortcut>
+</shortcuts>

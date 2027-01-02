@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
 		A1B2C0D000000000000000C2 /* QuickCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C0D000000000000000C1 /* QuickCapture.swift */; };
+		C1A0B2000000000000000002 /* PhoneShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B2000000000000000001 /* PhoneShortcuts.swift */; };
 		C1A0B0010000000000000002 /* RichClipboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B0010000000000000001 /* RichClipboard.swift */; };
 		C1A0CA1E0000000000000002 /* AppleCalendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0CA1E0000000000000001 /* AppleCalendar.swift */; };
 		C1A0CA1E0000000000000004 /* AppleCalendarWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0CA1E0000000000000003 /* AppleCalendarWriter.swift */; };
@@ -131,6 +132,7 @@
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		B7C8D9E01F2A3B4C5D6E7F81 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		A1B2C0D000000000000000C1 /* QuickCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickCapture.swift; sourceTree = "<group>"; };
+		C1A0B2000000000000000001 /* PhoneShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneShortcuts.swift; sourceTree = "<group>"; };
 		C1A0B0010000000000000001 /* RichClipboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RichClipboard.swift; sourceTree = "<group>"; };
 		C1A0CA1E0000000000000001 /* AppleCalendar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleCalendar.swift; sourceTree = "<group>"; };
 		C1A0CA1E0000000000000003 /* AppleCalendarWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleCalendarWriter.swift; sourceTree = "<group>"; };
@@ -257,6 +259,7 @@
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				A1B2C0D000000000000000C1 /* QuickCapture.swift */,
+				C1A0B2000000000000000001 /* PhoneShortcuts.swift */,
 				D3C0A0B00000000000000006 /* RecordingActivity.swift */,
 				D3C0A0B00000000000000016 /* TalkActivity.swift */,
 				C1A0B0010000000000000001 /* RichClipboard.swift */,
@@ -553,6 +556,7 @@
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 				A1B2C0D000000000000000C2 /* QuickCapture.swift in Sources */,
+				C1A0B2000000000000000002 /* PhoneShortcuts.swift in Sources */,
 				C1A0B0010000000000000002 /* RichClipboard.swift in Sources */,
 				C1A0CA1E0000000000000002 /* AppleCalendar.swift in Sources */,
 				C1A0CA1E0000000000000004 /* AppleCalendarWriter.swift in Sources */,
@@ -712,6 +716,11 @@
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-weak_framework",
+					"AppIntents",
 				);
 				DEVELOPMENT_TEAM = 96V66447C6;
 				PRODUCT_BUNDLE_IDENTIFIER = com.kapybara.kapynotes;
@@ -896,6 +905,11 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-weak_framework",
+					"AppIntents",
+				);
 				DEVELOPMENT_TEAM = 96V66447C6;
 				PRODUCT_BUNDLE_IDENTIFIER = com.kapybara.kapynotes;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -919,6 +933,11 @@
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-weak_framework",
+					"AppIntents",
 				);
 				DEVELOPMENT_TEAM = 96V66447C6;
 				PRODUCT_BUNDLE_IDENTIFIER = com.kapybara.kapynotes;

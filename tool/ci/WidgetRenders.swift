@@ -30,10 +30,12 @@ struct WidgetRenders {
       check(glyph?.renderingMode == .alwaysTemplate, "\(action.glyph) is not a template image")
     }
     check(
-      QuickAction.allCases.map(\.url.absoluteString)
+      QuickAction.sideBySide.map(\.url.absoluteString)
         == ["kapynotes://write", "kapynotes://dictate", "kapynotes://capture"],
       "The widgets no longer open kapynotes://write, dictate and capture, in that order")
+    check(QuickAction.call.url.absoluteString == "kapynotes://call", "Call Kapy no longer opens kapynotes://call")
     check(String(localized: QuickAction.lastNote) == "Last note", "The widgets don't say Last note")
+    check(String(localized: QuickAction.call.detail) == "Start a talk", "Call Kapy doesn't say Start a talk")
 
     for scheme in [ColorScheme.light, .dark] {
       let mode = scheme == .dark ? "dark" : "light"
@@ -161,7 +163,7 @@ struct WidgetRenders {
     ZStack(alignment: .topLeading) {
       scheme == .dark ? rgb(0x0F0E0C) : rgb(0xD8D2C4)
       HStack(spacing: 22) {
-        ForEach(QuickAction.allCases, id: \.self) { small($0) }
+        ForEach(QuickAction.sideBySide, id: \.self) { small($0) }
       }
       .offset(x: 32, y: 56)
       medium.offset(x: 32, y: 278)
@@ -173,7 +175,7 @@ struct WidgetRenders {
     ZStack(alignment: .topLeading) {
       lockScreenWallpaper
       HStack(spacing: 18) {
-        ForEach(QuickAction.allCases, id: \.self) { circular($0) }
+        ForEach(QuickAction.sideBySide, id: \.self) { circular($0) }
         rectangular(.write)
       }
       .foregroundStyle(.white)

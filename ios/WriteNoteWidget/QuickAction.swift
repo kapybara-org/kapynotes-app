@@ -3,18 +3,23 @@ import SwiftUI
 import UIKit
 import WidgetKit
 
-/// The three things a tap on a widget can ask the app for.
+/// What a tap on a widget can ask the app for.
 ///
 /// Each is a URL and nothing else. The widget knows no note, holds no text,
-/// and reads no store: it says which of three doors the user came through and
-/// lets the app decide what is behind it. That is what keeps every widget
-/// here free to draw once and never refresh, and keeps a locked phone from
-/// showing anybody's writing.
+/// and reads no store: it says which door the user came through and lets the
+/// app decide what is behind it. That is what keeps every widget here free
+/// to draw once and never refresh, and keeps a locked phone from showing
+/// anybody's writing.
 @available(iOS 17.0, *)
 enum QuickAction: String, CaseIterable {
   case write
   case dictate
   case capture
+  case call
+
+  /// Write, Dictate and Capture, the three a wide widget and a composed
+  /// board can hold. Call Kapy is its own widget: a fourth cell overflows.
+  static let sideBySide: [QuickAction] = [.write, .dictate, .capture]
 
   /// The word on the widget, and the name of the action everywhere else.
   var title: LocalizedStringResource {
@@ -22,13 +27,23 @@ enum QuickAction: String, CaseIterable {
     case .write: return "Write"
     case .dictate: return "Dictate"
     case .capture: return "Capture"
+    case .call: return "Call Kapy"
     }
   }
 
   /// What every action works on, under its name on the square and
-  /// rectangular widgets. Each one carries on the note being written, which
-  /// is also why Write keeps the pen: in the app, + makes a new note.
+  /// rectangular widgets. Write, Dictate and Capture carry on the note being
+  /// written, which is also why Write keeps the pen: in the app, + makes a
+  /// new note. Call Kapy starts a talk, so it does not say that.
   static let lastNote: LocalizedStringResource = "Last note"
+
+  /// The line under the action's name.
+  var detail: LocalizedStringResource {
+    switch self {
+    case .write, .dictate, .capture: return Self.lastNote
+    case .call: return "Start a talk"
+    }
+  }
 
   /// What the widget gallery, the Lock Screen and Control Centre say it does.
   var summary: LocalizedStringResource {
@@ -36,6 +51,7 @@ enum QuickAction: String, CaseIterable {
     case .write: return "Carry on the note you were writing, ready to type."
     case .dictate: return "Carry on that note, and start talking into it."
     case .capture: return "Carry on that note, and add a picture to it."
+    case .call: return "Start a talk with Kapy."
     }
   }
 
@@ -46,6 +62,7 @@ enum QuickAction: String, CaseIterable {
     case .write: return "square.and.pencil"
     case .dictate: return "mic"
     case .capture: return "camera"
+    case .call: return "phone"
     }
   }
 
@@ -56,6 +73,7 @@ enum QuickAction: String, CaseIterable {
     case .write: return "NotePen"
     case .dictate: return "Mic01"
     case .capture: return "Camera"
+    case .call: return "Call02"
     }
   }
 
@@ -122,7 +140,7 @@ struct QuickActionDisc: View {
   }
 }
 
-/// The same three, as something the widget editor can offer in a menu.
+/// The same actions, as something the widget editor can offer in a menu.
 ///
 /// A separate type from [QuickAction] only because `AppEnum` drags display
 /// representations and a localisation story in with it, and the widget's own
@@ -132,6 +150,7 @@ enum QuickActionChoice: String, AppEnum {
   case write
   case dictate
   case capture
+  case call
 
   static var typeDisplayRepresentation: TypeDisplayRepresentation = "Action"
 
@@ -145,6 +164,9 @@ enum QuickActionChoice: String, AppEnum {
     .capture: DisplayRepresentation(
       title: "Capture", subtitle: "Carry on that note, and add a picture.",
       image: .init(systemName: "camera")),
+    .call: DisplayRepresentation(
+      title: "Call Kapy", subtitle: "Start a talk with Kapy.",
+      image: .init(systemName: "phone")),
   ]
 
   var action: QuickAction { QuickAction(rawValue: rawValue) ?? .write }

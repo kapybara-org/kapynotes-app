@@ -35,7 +35,7 @@ class QuickActionsWidget : AppWidgetProvider() {
         /** One of the two layouts [views] offers: the discs, with or without their words. */
         fun layout(context: Context, labelled: Boolean): RemoteViews =
             RemoteViews(context.packageName, R.layout.widget_quick_actions).apply {
-                for ((cell, action) in cells.zip(QuickAction.entries)) {
+                for ((cell, action) in cells.zip(QuickAction.placed)) {
                     setImageViewResource(cell.icon, action.icon)
                     setTextViewText(cell.label, context.getString(action.label))
                     if (!labelled) setViewVisibility(cell.label, View.GONE)

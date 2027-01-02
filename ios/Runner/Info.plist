@@ -37,6 +37,12 @@
 	     no such route. -->
 	<key>FlutterDeepLinkingEnabled</key>
 	<false/>
+	<!-- So the Shortcuts page can open the Shortcuts app. The address is not
+	     shown on screen. -->
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>shortcuts</string>
+	</array>
 	<key>CFBundleShortVersionString</key>
 	<string>$(FLUTTER_BUILD_NAME)</string>
 	<key>CFBundleSignature</key>

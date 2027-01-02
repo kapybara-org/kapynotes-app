@@ -80,5 +80,6 @@ class QuickActionConfigureActivity : Activity() {
             QuickAction.WRITE -> R.id.quick_action_choice_write
             QuickAction.DICTATE -> R.id.quick_action_choice_dictate
             QuickAction.CAPTURE -> R.id.quick_action_choice_capture
+            QuickAction.CALL -> R.id.quick_action_choice_call
         }
 }

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One cell, and nothing to choose: this widget only starts a talk. No
+     configure activity, so a drop on the Home Screen is Call Kapy at once,
+     and an already-placed Quick Action is left alone.
+
+     `keyguard` offers it to the lock screen on the Android versions that host
+     widgets there; elsewhere the value is ignored. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/widget_call_kapy_description"
+    android:initialLayout="@layout/widget_quick_action"
+    android:minHeight="57dp"
+    android:minWidth="57dp"
+    android:previewLayout="@layout/widget_quick_action"
+    android:resizeMode="none"
+    android:targetCellHeight="1"
+    android:targetCellWidth="1"
+    android:widgetCategory="home_screen|keyguard" />

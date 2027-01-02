@@ -110,6 +110,11 @@
             <!-- Links are app_links' to hand to the app. Left on, Flutter would
                  push a link's path as a route, and there is no such route. -->
             <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
+            <!-- A long-press of the icon: Call Kapy, New note, New voice note,
+                 New task, Take a photo. See res/xml/shortcuts.xml. -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
             <!-- What the join pages' "Open in Kapy Notes" button opens, and a
                  shared page's Add to my to-dos. Only these hosts, so no other
                  kapynotes:// link lands here. -->
@@ -217,6 +222,51 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_quick_actions_info" />
         </receiver>
+        <!-- Call Kapy on its own. Not a fourth cell on the wide widget, and
+             not a rename of the square one: a placed Quick Action keeps the
+             action it was given. -->
+        <receiver
+            android:name=".CallKapyWidget"
+            android:exported="false"
+            android:label="@string/widget_call_kapy_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_call_kapy_info" />
+        </receiver>
+        <!-- Pull-down tiles. The system binds them; nothing else may. -->
+        <service
+            android:name=".NewNoteTile"
+            android:exported="true"
+            android:icon="@drawable/ic_write_note"
+            android:label="@string/shortcut_new_note"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".NewVoiceNoteTile"
+            android:exported="true"
+            android:icon="@drawable/ic_dictate"
+            android:label="@string/shortcut_voice"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".CallKapyTile"
+            android:exported="true"
+            android:icon="@drawable/ic_call"
+            android:label="@string/widget_call_kapy_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
         <!-- Where Microsoft's sign-in page sends Outlook's answer, from the
              browser tab over the app: it hands the answer to the open app and
              closes the tab (CalendarSignIn.kt). Only this scheme and host, so
