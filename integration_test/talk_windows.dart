@@ -76,6 +76,8 @@ Future<void> _until(bool Function() check, String what) async {
   }
 }
 
+final bool _skipWindowsCall = !Platform.isWindows || !platformTalks;
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized().framePolicy =
       LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
@@ -103,7 +105,7 @@ void main() {
         greaterThanOrEqualTo(tone.length ~/ 48 - 40),
       );
     }
-  }, skip: !Platform.isWindows);
+  }, skip: _skipWindowsCall);
 
   testWidgets('call on Windows against a local voice server', (tester) async {
     await windowManager.ensureInitialized();
@@ -224,5 +226,5 @@ void main() {
     last.send({'t': 'end', 'reason': 'ended'});
     await _until(() => second.stopped == TalkStop.ended, 'server hang-up');
     await tap('call-dismiss');
-  });
+  }, skip: _skipWindowsCall);
 }
