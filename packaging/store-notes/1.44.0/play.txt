@@ -1,6 +1,6 @@
-With Pro, once calling is available, you can call Kapy and talk, in one of five voices. A ring plays as it starts, a bar stays on screen with Mute and End, and you can say how the call went.
+With Pro, once calling is available, call Kapy and talk in one of five voices, on a phone, Mac or Linux. It comes to Windows later. A ring plays, Mute and End stay on screen, and you can say how the call went.
 
-Link a device reads a code more reliably, and shows a code you can type.
+Link a device reads a code more reliably, and shows one you can type.
 
 On a phone, pages use the space at the bottom. Once calling is available, the microphone sits on the left and the call button on the right.
 

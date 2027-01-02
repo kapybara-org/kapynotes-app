@@ -2,6 +2,7 @@ Kapy Notes 1.44.0
 
 With Pro, once calling is available, you can call Kapy and talk.
 
+- Calling is on iPhone, iPad, Mac and Linux. It comes to Windows later.
 - Pick a voice: Zoe, Nate, Maya, Finn or Ruby.
 - A ring plays as the call starts. A bar stays on screen while you talk, with Mute and End. You can speak at any time to cut in, and change how fast Kapy talks.
 - After the call, you can say how it went.

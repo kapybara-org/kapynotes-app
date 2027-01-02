@@ -24,7 +24,7 @@ Once calling is available, on this Pro account:
 2. Speak. Kapy answers out loud. A ring plays as the call starts. Mute and End stay on screen. You can speak at any time to cut in.
 3. Lock the phone: the talk stays on the lock screen. Unlock and tap End.
 4. After the call, you can say how it went.
-The microphone is on only while the talk is open. The sound is not saved. Without Pro, the same buttons say talking comes with Pro. Do not review calling on Windows: it has not been tried on a real PC, and it may ship turned off.
+The microphone is on only while the talk is open. The sound is not saved. Without Pro, the same buttons say talking comes with Pro. Do not review calling on Windows: this build has it turned off. Calling is on phones, Mac and Linux, and comes to Windows later.
 
 FROM EARLIER VERSIONS
 - A note as a page: in a note, open the menu at the top right and tap Share. Under "Anyone with the link can view", tap Copy link. That makes a read-only page of the note, sealed on the device with a key that is only in the link, so our server can't read it. The link opens in any browser, with no app and no account. Share has Update and Switch off; Settings > Sharing > Pages you share lists them all. Anyone reading a page can report it with Report this page at its foot. Making a page needs an account.

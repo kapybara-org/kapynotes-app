@@ -102,8 +102,12 @@ Future<void> _open(
 Finder get _field => find.byKey(const ValueKey('settings-search'));
 
 /// The index a phone's Search on Home borrows from settings.
-Future<SettingsIndex> _phoneIndex(WidgetTester tester, {KapyAi? kapyAi}) async {
-  AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+Future<SettingsIndex> _phoneIndex(
+  WidgetTester tester, {
+  KapyAi? kapyAi,
+  TargetPlatform platform = TargetPlatform.iOS,
+}) async {
+  AppPlatform.debugTargetPlatformOverride = platform;
   addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
   late SettingsIndex index;
   await tester.pumpWidget(
@@ -798,6 +802,39 @@ void main() {
         _found(index, 'connected apps'),
         contains('kapy-ai-connected-apps'),
       );
+    });
+
+    testWidgets('on Windows, calling off hides the voice picker', (
+      tester,
+    ) async {
+      final available = kapyAiAvailable;
+      kapyAiAvailable = true;
+      addTearDown(() => kapyAiAvailable = available);
+      final index = await _phoneIndex(
+        tester,
+        kapyAi: FakeKapyAi(),
+        platform: TargetPlatform.windows,
+      );
+      final offered = index().map((entry) => entry.target);
+      expect(offered, isNot(contains('kapy-ai-voice')));
+      expect(offered, isNot(contains('kapy-ai-sensitivity')));
+      expect(_found(index, 'Zoe'), isEmpty);
+      expect(_found(index, 'Mic sensitivity'), isEmpty);
+    });
+
+    testWidgets('on a Mac, the voice picker is there once calling is offered', (
+      tester,
+    ) async {
+      final available = kapyAiAvailable;
+      kapyAiAvailable = true;
+      addTearDown(() => kapyAiAvailable = available);
+      final index = await _phoneIndex(
+        tester,
+        kapyAi: FakeKapyAi(),
+        platform: TargetPlatform.macOS,
+      );
+      expect(_found(index, 'Zoe'), contains('kapy-ai-voice'));
+      expect(_found(index, 'Mic sensitivity'), contains('kapy-ai-sensitivity'));
     });
 
     testWidgets('offers nothing a phone does not have', (tester) async {

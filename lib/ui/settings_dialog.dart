@@ -8,6 +8,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../ai/kapy_ai.dart';
+import '../ai/talk/platform_talk_audio.dart' show platformTalks;
 import '../ai/talk/talk_protocol.dart';
 import '../audio/voice_player.dart';
 import '../ai/kapy_memory.dart';
