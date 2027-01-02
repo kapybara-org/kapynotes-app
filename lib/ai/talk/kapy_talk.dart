@@ -130,6 +130,7 @@ class KapyTalk extends ChangeNotifier {
   final String? voice;
 
   /// Whether the connecting ring is playing. Its own player, never a turn.
+  bool get ringing => _ringing;
   bool _ringing = false;
   final TalkAudio _audio;
   final TalkVoice _voice;
@@ -792,6 +793,7 @@ class KapyTalk extends ChangeNotifier {
     if (_recording || _stopped != null || _ringing) return;
     _ringing = true;
     _audio.ring(talkRingPcm());
+    notifyListeners();
   }
 
   void _stopRing() {

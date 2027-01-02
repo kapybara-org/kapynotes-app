@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../ai/kapy_ai.dart';
 import '../../ai/talk/kapy_talk.dart';
 import '../../ai/talk/talk_protocol.dart';
+import '../../ai/talk/talk_ring.dart';
 import '../../audio/in_app_sound.dart';
 import '../../core/platform.dart';
 import '../../data/note.dart' show Note;
@@ -19,6 +20,7 @@ import '../context_menu.dart';
 import '../touch_sheet.dart';
 import 'kapy_ai_change.dart';
 import 'kapy_ai_parts.dart';
+import 'kapy_call_face.dart';
 
 /// Whether the app records, which a call can't start during. Says so.
 bool recordingHoldsTalk(BuildContext context) {
@@ -396,7 +398,8 @@ class _KapyTalkViewState extends State<KapyTalkView> {
       final talk = widget.talk;
       final lines = talk.lines;
       final stop = talk.stopped;
-      final pickedUp = talk.began != null && stop == null;
+      final pickedUp =
+          talk.began != null && (stop == null || stop == TalkStop.ended);
       final ringing =
           talk.phase == TalkPhase.opening &&
           !talk.reconnecting &&
@@ -567,7 +570,13 @@ class _KapyTalkViewState extends State<KapyTalkView> {
                       LayoutId(
                         key: const ValueKey('kapy-talk-portrait'),
                         id: #portrait,
-                        child: IgnorePointer(child: _Portrait(ring: fade)),
+                        child: IgnorePointer(
+                          child: _Portrait(
+                            face: _face(talk),
+                            ring: fade,
+                            ringing: talk.ringing,
+                          ),
+                        ),
                       ),
                   ],
                 );
@@ -861,44 +870,114 @@ class _CallLayout extends MultiChildLayoutDelegate {
       progress != old.progress || title != old.title;
 }
 
-class _Portrait extends StatelessWidget {
-  const _Portrait({required this.ring});
+CallFace _face(KapyTalk talk) => switch (talk.phase) {
+  TalkPhase.opening => CallFace.ringing,
+  TalkPhase.ended => CallFace.bye,
+  _ when talk.reconnecting => CallFace.paused,
+  TalkPhase.thinking => CallFace.thinking,
+  TalkPhase.paused => CallFace.paused,
+  _ when talk.showsMuted || talk.cannotHear => CallFace.muted,
+  TalkPhase.listening => CallFace.listening,
+  TalkPhase.speaking => CallFace.speaking,
+};
 
+class _Portrait extends StatefulWidget {
+  const _Portrait({
+    required this.face,
+    required this.ring,
+    required this.ringing,
+  });
+
+  final CallFace face;
   final double ring;
+  final bool ringing;
 
   @override
-  Widget build(BuildContext context) => Stack(
-    fit: StackFit.expand,
-    children: [
-      if (ring > 0)
-        RepeatingAnimationBuilder<double>(
-          paused: MediaQuery.disableAnimationsOf(context),
-          duration: const Duration(milliseconds: 1200),
-          repeatMode: RepeatMode.reverse,
-          curve: Curves.easeInOut,
-          animatable: Tween(begin: 0.92, end: 1.0),
-          builder: (context, scale, child) =>
-              Transform.scale(scale: scale, child: child),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: context.palette.accent.withValues(alpha: 0.14 * ring),
+  State<_Portrait> createState() => _PortraitState();
+}
+
+class _PortraitState extends State<_Portrait> {
+  Timer? _hello;
+
+  @override
+  void didUpdateWidget(_Portrait oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.face == widget.face) return;
+    _hello?.cancel();
+    _hello = null;
+    if (oldWidget.face == CallFace.ringing &&
+        widget.face == CallFace.listening) {
+      _hello = Timer(const Duration(milliseconds: 1050), () {
+        setState(() => _hello = null);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _hello?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final still = MediaQuery.disableAnimationsOf(context);
+    final accent = context.palette.accent;
+    Widget ripple(double age) {
+      final t = (age / 1450).clamp(0.0, 1.0);
+      final spread = Curves.easeOut.transform(t);
+      final opacity =
+          0.2 * math.min(1, t * 6) * (1 - Curves.easeInOut.transform(t));
+      return Transform.scale(
+        scale: still ? 1 : (72 + 22 * spread) / 84,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: accent.withValues(
+              alpha: widget.ring * (still ? 0.14 : opacity),
             ),
           ),
         ),
-      FractionallySizedBox(
-        widthFactor: 6 / 7,
-        heightFactor: 6 / 7,
-        child: ClipOval(
-          child: Image.asset(
-            'assets/mascot/kapy_call.webp',
-            key: const ValueKey('kapy-talk-photo'),
-            excludeFromSemantics: true,
+      );
+    }
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (widget.ring > 0)
+          RepeatingAnimationBuilder<double>(
+            paused: still || !widget.ringing,
+            duration: talkRingCycle,
+            animatable: Tween(
+              begin: 0,
+              end: talkRingCycle.inMilliseconds.toDouble(),
+            ),
+            builder: (context, ms, _) => Stack(
+              fit: StackFit.expand,
+              children: [
+                ripple(ms),
+                if (!still && ms >= talkRingSecond.inMilliseconds)
+                  ripple(ms - talkRingSecond.inMilliseconds),
+              ],
+            ),
+          ),
+        FractionallySizedBox(
+          widthFactor: 6 / 7,
+          heightFactor: 6 / 7,
+          child: RepaintBoundary(
+            child: ClipOval(
+              child: CustomPaint(
+                key: const ValueKey('kapy-talk-photo'),
+                painter: KapyCallFace(
+                  _hello == null ? widget.face : CallFace.hello,
+                ),
+              ),
+            ),
           ),
         ),
-      ),
-    ],
-  );
+      ],
+    );
+  }
 }
 
 /// Where the talk is, in one shape and a few words: the wave while Kapy

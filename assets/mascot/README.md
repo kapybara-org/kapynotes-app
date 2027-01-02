@@ -1,7 +1,5 @@
 # In-app mascot assets
 
-`kapy_call.webp` is the ringing portrait: the approved `kapy-welcome` master placed at (−60, 24) on a 1000 × 1000 Sand (#EADCC0) square, exported at 432 × 432 for a 144-point circle.
-
 `kapy_cursor_peek.webp` is the compact runtime crop for the cursor-peek
 animation. It comes from the approved `kapy-hero-peek` production master in
 the Kapy Notes brand repository. The crop is 136 x 256 with transparency and
