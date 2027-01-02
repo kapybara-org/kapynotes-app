@@ -475,6 +475,7 @@ class SettingsRow extends StatelessWidget {
     this.destructive = false,
     this.attention = false,
     this.onReset,
+    this.inset,
   });
 
   final String title;
@@ -503,6 +504,10 @@ class SettingsRow extends StatelessWidget {
   /// Puts the setting back to its default. Non-null only while it's off its
   /// default, so its button also says the setting was changed.
   final VoidCallback? onReset;
+
+  /// Side padding. Null keeps the settings inset, so a row in a group lines
+  /// up with its heading. Zero when the row already sits against a card edge.
+  final double? inset;
 
   /// A [wide] control goes under the words in a row narrower than 420, and
   /// every control does at the accessibility text sizes. Other rows measure
@@ -555,7 +560,7 @@ class SettingsRow extends StatelessWidget {
             : SettingsMetrics.minRowHeight,
       ),
       padding: EdgeInsets.symmetric(
-        horizontal: SettingsMetrics.inset,
+        horizontal: inset ?? SettingsMetrics.inset,
         vertical: stacked || subtitle != null ? 8 : 0,
       ),
       child: Column(
@@ -788,6 +793,7 @@ class SettingsToggleRow extends StatelessWidget {
     this.trailing,
     this.leading,
     this.onReset,
+    this.inset,
   });
 
   final String title;
@@ -805,6 +811,9 @@ class SettingsToggleRow extends StatelessWidget {
   /// Flips the switch back to its default; see [SettingsRow.onReset].
   final VoidCallback? onReset;
 
+  /// See [SettingsRow.inset].
+  final double? inset;
+
   @override
   Widget build(BuildContext context) {
     final onChanged = this.onChanged;
@@ -815,6 +824,7 @@ class SettingsToggleRow extends StatelessWidget {
       subtitle: subtitle,
       leading: leading,
       onReset: onReset,
+      inset: inset,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

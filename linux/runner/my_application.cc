@@ -5,6 +5,7 @@
 #include <gdk/gdkx.h>
 #endif
 
+#include "crash_handler.h"
 #include "desktop_session.h"
 #include "flutter/generated_plugin_registrant.h"
 #include "meeting_control_panel.h"
@@ -25,6 +26,7 @@ struct _MyApplication {
   RichClipboard* clipboard;
   MeetingControlPanel* meeting_control;
   SystemRegion* region;
+  CrashChannel* crashes;
   SystemShutdown* shutdown;
   TitleBar* title_bar;
   // The page's colour, for the moment between the window appearing and
@@ -163,6 +165,7 @@ static void my_application_activate(GApplication* application) {
   self->session = desktop_session_new(messenger, GTK_WIDGET(view));
   self->clipboard = rich_clipboard_new(messenger);
   self->region = system_region_new(messenger);
+  self->crashes = crash_channel_new(messenger);
   self->shutdown = system_shutdown_new(messenger, application, window);
   self->title_bar =
       title_bar_new(messenger, use_header_bar, paper_cb, self);
@@ -240,6 +243,7 @@ static void my_application_dispose(GObject* object) {
   g_clear_pointer(&self->session, desktop_session_free);
   g_clear_pointer(&self->clipboard, rich_clipboard_free);
   g_clear_pointer(&self->region, system_region_free);
+  g_clear_pointer(&self->crashes, crash_channel_free);
   g_clear_pointer(&self->title_bar, title_bar_free);
   g_clear_pointer(&self->shutdown, system_shutdown_free);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);

@@ -11,6 +11,7 @@ add_executable(${BINARY_NAME} WIN32
   "audio_decode.cpp"
   "call_watcher.cpp"
   "caption_buttons.cpp"
+  "crash_handler.cpp"
   "flutter_window.cpp"
   "login_item.cpp"
   "rich_clipboard.cpp"
