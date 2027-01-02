@@ -3,6 +3,11 @@ import 'dart:typed_data';
 
 import 'talk_protocol.dart';
 
+const _onMs = 420;
+const _secondMs = _onMs + 200;
+const talkRingSecond = Duration(milliseconds: _secondMs);
+const talkRingCycle = Duration(milliseconds: _secondMs + _onMs + 1350);
+
 /// A quiet phone trill, 24 kHz mono 16-bit, looped while a call connects.
 ///
 /// Two notes, 1320 Hz and 1056 Hz, changing 22 times a second: 0.42 s on,
@@ -16,14 +21,19 @@ Uint8List _make() {
   const high = 1320.0;
   const low = 1056.0;
   const changesPerSecond = 22.0;
-  const on = 0.42;
-  const gap = 0.20;
-  const rest = 1.35;
+  const on = _onMs / 1000;
   const peak = 0.24;
-  final total = ((on + gap + on + rest) * talkOutputRate).toInt();
+  final total = talkRingCycle.inMilliseconds * talkOutputRate ~/ 1000;
   final wave = Float64List(total);
   _burst(wave, 0, on, high, low, changesPerSecond);
-  _burst(wave, on + gap, on, high, low, changesPerSecond);
+  _burst(
+    wave,
+    talkRingSecond.inMilliseconds / 1000,
+    on,
+    high,
+    low,
+    changesPerSecond,
+  );
   var loudest = 0.0;
   for (final sample in wave) {
     final level = sample.abs();

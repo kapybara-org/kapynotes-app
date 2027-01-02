@@ -11,6 +11,7 @@ import 'package:kapy_notes/ui/kapy_ai/kapy_ai_chats.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_conversation.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_talk.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_call_face.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../fake_kapy_ai.dart';
@@ -91,24 +92,29 @@ void main() {
     void Function({required bool saved})? onTalkEnded,
     VoidCallback? onUpgrade,
     bool inSheet = false,
+    bool reduceMotion = true,
     double textScale = 1,
     double width = 380,
+    double height = 720,
+    double keyboard = 0,
+    bool dark = false,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
-        theme: KapyTheme.light(),
+        theme: dark ? KapyTheme.dark() : KapyTheme.light(),
         debugShowCheckedModeBanner: false,
         home: MediaQuery(
           data: MediaQueryData(
             size: const Size(400, 800),
-            disableAnimations: true,
+            disableAnimations: reduceMotion,
+            viewInsets: EdgeInsets.only(bottom: keyboard),
             textScaler: TextScaler.linear(textScale),
           ),
           child: Scaffold(
             body: Center(
               child: SizedBox(
                 width: width,
-                height: 720,
+                height: height,
                 child: KapyAiPanel(
                   kapyAi: ai,
                   controller: controller,
@@ -140,11 +146,406 @@ void main() {
     return controller;
   }
 
+  final photo = find.byKey(const ValueKey('kapy-talk-photo'));
+  CallFace face(WidgetTester tester) =>
+      (tester.widget<CustomPaint>(photo).painter! as KapyCallFace).face;
+  final end = find.byKey(const ValueKey('kapy-talk-end'));
+  final title = find.byKey(const ValueKey('kapy-talk-title'));
+  final subtitle = find.byKey(const ValueKey('kapy-talk-reads'));
+
+  void landed(WidgetTester tester, {required bool sheet}) {
+    expect(photo, findsOneWidget);
+    final portrait = tester.getRect(photo);
+    expect(portrait.size, Size.square(sheet ? 36 : 24));
+    final words = tester.getRect(subtitle);
+    expect(portrait.right, lessThan(words.left));
+    final top = sheet ? tester.getTopLeft(title).dy : words.top;
+    if (sheet) expect(portrait.right, lessThan(tester.getTopLeft(title).dx));
+    expect(portrait.center.dy, closeTo((top + words.bottom) / 2, 1));
+    expect(find.text('Ringing Kapy…'), findsNothing);
+  }
+
+  for (final dark in [false, true]) {
+    final shade = dark ? 'dark' : 'light';
+    testWidgets('the last ripple clears the landscape caption: $shade', (
+      tester,
+    ) async {
+      asDesktop();
+      final talk = await started(ready: false);
+      final ai = FakeKapyAi(pro: true)..talkShown = talk;
+      await pump(
+        tester,
+        ai,
+        panel(),
+        inSheet: true,
+        width: 568,
+        height: 320,
+        reduceMotion: false,
+        dark: dark,
+      );
+      await tester.pump(const Duration(milliseconds: 1800));
+      final ring = find
+          .descendant(
+            of: find.byType(RepeatingAnimationBuilder<double>),
+            matching: find.byType(DecoratedBox),
+          )
+          .last;
+      final circle = tester.getRect(photo);
+      final wave = tester.getRect(ring);
+      expect(wave.width / circle.width, closeTo(1.6, 0.05));
+      expect(wave.top, greaterThan(tester.getBottomLeft(subtitle).dy));
+      expect(
+        wave.bottom,
+        lessThan(tester.getTopLeft(find.text('Ringing Kapy…')).dy),
+      );
+      final paint = tester.widget<CustomPaint>(photo).painter! as KapyCallFace;
+      expect(paint.dark, dark);
+      await talk.end();
+    });
+
+    testWidgets('ringing portrait golden: $shade', (tester) async {
+      asDesktop();
+      final talk = await started(ready: false);
+      final ai = FakeKapyAi(pro: true)..talkShown = talk;
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 720);
+      addTearDown(tester.view.reset);
+      await pump(tester, ai, panel(), inSheet: true, width: 390, dark: dark);
+      await tester.pumpAndSettle();
+      expect(face(tester), CallFace.ringing);
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/ringing_$shade.png'),
+      );
+      connection.say({'t': 'ready', 'usage': _usage});
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 2));
+      expect(face(tester), CallFace.listening);
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/picked_up_$shade.png'),
+      );
+      await talk.end();
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+  }
+
+  testWidgets('ripples wait for the trill and stop when it falls silent', (
+    tester,
+  ) async {
+    asDesktop();
+    final talk = KapyTalk(
+      connect: () async => connection,
+      audio: audio,
+      host: _Host(),
+      now: () => _now,
+    );
+    final ai = FakeKapyAi(pro: true)..talkShown = talk;
+    await pump(tester, ai, panel(), reduceMotion: false);
+    bool still() => tester
+        .widget<RepeatingAnimationBuilder<double>>(
+          find.byType(RepeatingAnimationBuilder<double>),
+        )
+        .paused;
+    expect(still(), isTrue);
+    await talk.start();
+    await tester.pump();
+    expect(audio.ringing, isNotNull);
+    expect(still(), isFalse);
+    talk.giveWay(true);
+    await tester.pump();
+    expect(audio.ringing, isNull);
+    expect(still(), isTrue);
+    await talk.end();
+  });
+
+  testWidgets(
+    'two ripples grow and fade behind a still face, then stop on pickup',
+    (tester) async {
+      asDesktop();
+      final talk = await started(ready: false);
+      final ai = FakeKapyAi(pro: true)..talkShown = talk;
+      await pump(tester, ai, panel(), reduceMotion: false);
+      final ripples = find.descendant(
+        of: find.byType(RepeatingAnimationBuilder<double>),
+        matching: find.byType(Transform),
+      );
+      double scale() =>
+          tester.widget<Transform>(ripples.first).transform.entry(0, 0);
+      double alpha() {
+        final box = tester.widget<DecoratedBox>(
+          find.descendant(
+            of: ripples.first,
+            matching: find.byType(DecoratedBox),
+          ),
+        );
+        return (box.decoration as BoxDecoration).color!.a;
+      }
+
+      expect(face(tester), CallFace.ringing);
+      final circle = tester.getRect(photo);
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(ripples, findsOneWidget);
+      final first = scale();
+      final bright = alpha();
+      expect(bright, greaterThan(0));
+      await tester.pump(const Duration(milliseconds: 550));
+      expect(ripples, findsNWidgets(2));
+      expect(scale(), greaterThan(first));
+      expect(alpha(), inExclusiveRange(0, bright));
+      expect(tester.getRect(photo), circle);
+      final last = alpha();
+      connection.say({'t': 'ready', 'usage': _usage});
+      await tester.pump();
+      expect(face(tester), CallFace.hello);
+      await tester.pump(const Duration(milliseconds: 140));
+      expect(alpha(), inExclusiveRange(0, last));
+      await tester.pump(const Duration(milliseconds: 350));
+      landed(tester, sheet: false);
+      expect(ripples, findsNothing);
+      expect(face(tester), CallFace.hello);
+      await tester.pump(const Duration(milliseconds: 650));
+      expect(face(tester), CallFace.listening);
+      await talk.end();
+    },
+  );
+
+  testWidgets(
+    'one face follows the call, including an interruption and goodbye',
+    (tester) async {
+      asDesktop();
+      final talk = await started(ready: false);
+      final ai = FakeKapyAi(pro: true)..talkShown = talk;
+      await pump(tester, ai, panel(), inSheet: true);
+      connection.say({'t': 'ready', 'usage': _usage});
+      await tester.pump();
+      landed(tester, sheet: true);
+      expect(face(tester), CallFace.hello);
+      talk.mute(true);
+      await tester.pump();
+      expect(face(tester), CallFace.muted);
+      talk.mute(false);
+      await tester.pump();
+      expect(face(tester), CallFace.listening);
+      for (final state in [
+        CallFace.thinking,
+        CallFace.speaking,
+        CallFace.paused,
+        CallFace.listening,
+      ]) {
+        connection.say({'t': 'state', 'state': state.name});
+        await tester.pump();
+        expect(face(tester), state);
+        landed(tester, sheet: true);
+      }
+      connection.say({'t': 'end', 'reason': 'ended', 'usage': _usage});
+      await tester.pump();
+      expect(face(tester), CallFace.bye);
+      expect(end, findsNothing);
+      expect(talk.stopped, TalkStop.ended);
+      await tester.pump(const Duration(seconds: 2));
+      expect(face(tester), CallFace.bye);
+    },
+  );
+
+  testWidgets('a failed call does not wink goodbye', (tester) async {
+    asDesktop();
+    final talk = await started();
+    final ai = FakeKapyAi(pro: true)..talkShown = talk;
+    await pump(tester, ai, panel());
+    expect(face(tester), CallFace.listening);
+    connection.say({'t': 'end', 'reason': 'lost', 'usage': _usage});
+    await tester.pump();
+    expect(talk.stopped, TalkStop.lost);
+    expect(photo, findsNothing);
+  });
+
+  testWidgets('the portrait travels beside the subtitle without moving End', (
+    tester,
+  ) async {
+    asDesktop();
+    final talk = await started(ready: false);
+    final ai = FakeKapyAi(pro: true)..talkShown = talk;
+    await pump(tester, ai, panel(), reduceMotion: false);
+    final before = tester.getRect(end);
+    final initialLeft = tester.getTopLeft(subtitle).dx;
+    final circle = tester.getRect(photo);
+    expect(circle.size, const Size.square(144));
+    expect(circle.center.dx, tester.getCenter(find.text('Ringing Kapy…')).dx);
+    expect(
+      circle.bottom,
+      lessThan(tester.getTopLeft(find.text('Ringing Kapy…')).dy),
+    );
+    final ring = find.descendant(
+      of: find.byType(RepeatingAnimationBuilder<double>),
+      matching: find.byType(Transform),
+    );
+    final start = tester.widget<Transform>(ring).transform;
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(tester.widget<Transform>(ring).transform, isNot(start));
+    expect(tester.getRect(photo), circle);
+    connection.say({'t': 'ready', 'usage': _usage});
+    await tester.pump();
+    expect(find.text('Listening'), findsOneWidget);
+    expect(tester.getRect(photo), circle);
+    await tester.pump(const Duration(milliseconds: 220));
+    final halfway = tester.getRect(photo);
+    expect(halfway.width, inExclusiveRange(24, circle.width));
+    expect(halfway.center.dy, lessThan(circle.center.dy));
+    expect(halfway.center.dx, lessThan(circle.center.dx));
+    final movingLeft = tester.getTopLeft(subtitle).dx;
+    expect(movingLeft, greaterThan(initialLeft));
+    final mute = find.byKey(const ValueKey('kapy-talk-mute'));
+    expect(end.hitTestable(), findsOneWidget);
+    await tester.tap(mute);
+    expect(talk.muted, isTrue);
+    expect(tester.getRect(end), before);
+    await tester.pump(const Duration(milliseconds: 240));
+    landed(tester, sheet: false);
+    expect(tester.getTopLeft(subtitle).dx, greaterThan(movingLeft));
+    expect(tester.getCenter(photo).dy, lessThan(halfway.center.dy));
+    expect(tester.getRect(end), before);
+    await talk.end();
+  }, variant: TargetPlatformVariant.desktop());
+
+  testWidgets('the sheet title and subtitle make room together on pickup', (
+    tester,
+  ) async {
+    asDesktop();
+    final talk = await started(ready: false);
+    final ai = FakeKapyAi(pro: true)..talkShown = talk;
+    await pump(tester, ai, panel(), inSheet: true, reduceMotion: false);
+    final left = tester.getTopLeft(title).dx;
+    connection.say({'t': 'ready', 'usage': _usage});
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 220));
+    final middle = tester.getTopLeft(title).dx;
+    expect(middle, greaterThan(left));
+    expect(tester.getTopLeft(subtitle).dx - middle, 16);
+    await tester.pump(const Duration(milliseconds: 240));
+    landed(tester, sheet: true);
+    expect(tester.getTopLeft(title).dx, greaterThan(middle));
+    await talk.end();
+  });
+
+  testWidgets(
+    'reopening an active call starts with the portrait already in place',
+    (tester) async {
+      asDesktop();
+      final talk = await started();
+      final ai = FakeKapyAi(pro: true)..talkShown = talk;
+      await pump(tester, ai, panel(), inSheet: true, reduceMotion: false);
+      landed(tester, sheet: true);
+      final start = tester.getRect(photo);
+      connection.say({'t': 'state', 'state': 'thinking'});
+      await tester.pump(const Duration(milliseconds: 220));
+      expect(tester.getRect(photo), start);
+      await talk.end();
+    },
+  );
+
+  for (final lost in [false, true]) {
+    testWidgets('no pickup when the ringing call ${lost ? 'fails' : 'ends'}', (
+      tester,
+    ) async {
+      asDesktop();
+      final talk = await started(ready: false);
+      final ai = FakeKapyAi(pro: true)..talkShown = talk;
+      await pump(tester, ai, panel(), reduceMotion: false);
+      expect(photo, findsOneWidget);
+      final left = tester.getTopLeft(subtitle).dx;
+      if (lost) {
+        connection.drop();
+      } else {
+        await talk.end();
+      }
+      await tester.pump();
+      expect(photo, findsNothing);
+      await tester.pump(const Duration(milliseconds: 220));
+      expect(photo, findsNothing);
+      expect(tester.getTopLeft(subtitle).dx, left);
+      await talk.end();
+    });
+  }
+
+  for (final (size, scale, keyboard) in [
+    (const Size(320, 568), 2.0, 0.0),
+    (const Size(568, 320), 1.0, 0.0),
+    (const Size(320, 568), 2.0, 290.0),
+  ]) {
+    testWidgets(
+      'reduced motion pickup at $size, text $scale, keyboard $keyboard',
+      (tester) async {
+        asDesktop();
+        final talk = await started(ready: false);
+        final ai = FakeKapyAi(pro: true)..talkShown = talk;
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = size;
+        addTearDown(tester.view.reset);
+        await pump(
+          tester,
+          ai,
+          panel(),
+          inSheet: true,
+          width: size.width,
+          height: size.height,
+          textScale: scale,
+          keyboard: keyboard,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Ringing Kapy…').hitTestable(), findsOneWidget);
+        expect(end.hitTestable(), findsOneWidget);
+        expect(
+          tester.getBottomLeft(end).dy,
+          lessThanOrEqualTo(size.height - keyboard),
+        );
+        if (keyboard > 0) {
+          expect(tester.getSize(photo).isEmpty, isTrue);
+        } else {
+          expect(tester.getSize(photo).width, lessThan(144));
+        }
+        final before = tester.getRect(end);
+        connection.say({'t': 'ready', 'usage': _usage});
+        await tester.pump();
+        landed(tester, sheet: true);
+        expect(tester.getRect(end), before);
+        await talk.end();
+      },
+    );
+  }
+
+  testWidgets('earlier words take the portrait’s place while connecting', (
+    tester,
+  ) async {
+    asDesktop();
+    final talk = await started(ready: false);
+    final ai = FakeKapyAi(pro: true)..talkShown = talk;
+    connection.say({'t': 'final', 'turn': 1, 'text': 'When is my train?'});
+    await pump(tester, ai, panel(), reduceMotion: false);
+    expect(photo, findsNothing);
+    expect(find.text('When is my train?'), findsOneWidget);
+    expect(find.text('Ringing Kapy…'), findsOneWidget);
+    connection.say({'t': 'ready', 'usage': _usage});
+    await tester.pump();
+    landed(tester, sheet: false);
+    expect(find.text('When is my train?'), findsOneWidget);
+    await talk.end();
+  });
+
   testWidgets('connecting says Ringing Kapy, not Starting', (tester) async {
     asDesktop();
     final talk = await started(ready: false);
     final ai = FakeKapyAi(pro: true)..talkShown = talk;
     await pump(tester, ai, panel());
+    await tester.pumpAndSettle();
+    expect(photo, findsOneWidget);
+    expect(
+      tester
+          .widget<RepeatingAnimationBuilder<double>>(
+            find.byType(RepeatingAnimationBuilder<double>),
+          )
+          .paused,
+      isTrue,
+    );
     expect(find.text('Ringing Kapy…'), findsOneWidget);
     expect(find.textContaining('Starting'), findsNothing);
     await talk.end();
@@ -448,6 +849,7 @@ void main() {
     connection.drop();
     await tester.pump();
     expect(find.text('Reconnecting'), findsOneWidget);
+    expect(face(tester), CallFace.paused);
     expect(talk.stopped, isNull);
     await talk.end();
   });
@@ -462,6 +864,7 @@ void main() {
     connection.say({'t': 'state', 'state': 'listening'});
     await tester.pump(const Duration(seconds: 6));
     expect(find.text('Kapy can’t hear your microphone'), findsOneWidget);
+    expect(face(tester), CallFace.muted);
     audio.mic.add(Uint8List(640));
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('Listening'), findsOneWidget);

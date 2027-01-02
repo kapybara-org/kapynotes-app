@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../ai/kapy_ai.dart';
 import '../../ai/talk/kapy_talk.dart';
 import '../../ai/talk/talk_protocol.dart';
+import '../../ai/talk/talk_ring.dart';
 import '../../audio/in_app_sound.dart';
 import '../../core/platform.dart';
 import '../../data/note.dart' show Note;
@@ -19,6 +20,7 @@ import '../context_menu.dart';
 import '../touch_sheet.dart';
 import 'kapy_ai_change.dart';
 import 'kapy_ai_parts.dart';
+import 'kapy_call_face.dart';
 
 /// Whether the app records, which a call can't start during. Says so.
 bool recordingHoldsTalk(BuildContext context) {
@@ -396,6 +398,13 @@ class _KapyTalkViewState extends State<KapyTalkView> {
       final talk = widget.talk;
       final lines = talk.lines;
       final stop = talk.stopped;
+      final pickedUp =
+          talk.began != null && (stop == null || stop == TalkStop.ended);
+      final ringing =
+          talk.phase == TalkPhase.opening &&
+          !talk.reconnecting &&
+          lines.isEmpty &&
+          talk.hearing.isEmpty;
       final day = talk.opening == TalkOpening.day;
       final problem = stop == null
           ? null
@@ -440,8 +449,8 @@ class _KapyTalkViewState extends State<KapyTalkView> {
           if (talk.hearing.isNotEmpty) _Said(text: talk.hearing, hearing: true),
         ],
       );
-      return Column(
-        key: const ValueKey('kapy-talk-view'),
+      final header = Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (widget.header)
@@ -487,23 +496,96 @@ class _KapyTalkViewState extends State<KapyTalkView> {
               ],
             ),
           ),
+        ],
+      );
+      Widget status(Widget child) => AnimatedOpacity(
+        opacity: _choosingSpeed ? 0 : 1,
+        duration: const Duration(milliseconds: 150),
+        child: child,
+      );
+      return Column(
+        key: const ValueKey('kapy-talk-view'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
           Expanded(
-            child: problem == null
-                ? transcript
-                : LayoutBuilder(
-                    builder: (context, box) => Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(child: transcript),
-                        ConstrainedBox(
-                          constraints: BoxConstraints(maxHeight: box.maxHeight),
-                          child: SingleChildScrollView(
-                            child: _Problem(problem: problem),
+            child: TweenAnimationBuilder<double>(
+              key: ringing || pickedUp ? ObjectKey(talk) : null,
+              tween: Tween(end: pickedUp ? 1 : 0),
+              duration: !pickedUp || MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 440),
+              curve: Curves.easeInOutCubic,
+              child: ringing
+                  ? null
+                  : LayoutBuilder(
+                      builder: (context, box) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(child: transcript),
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxHeight: box.maxHeight,
+                            ),
+                            child: SingleChildScrollView(
+                              child: problem == null
+                                  ? status(_Where(talk: talk))
+                                  : _Problem(problem: problem),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+              builder: (context, progress, conversation) {
+                final fade = (1 - progress * 2).clamp(0.0, 1.0);
+                return CustomMultiChildLayout(
+                  delegate: _CallLayout(
+                    progress,
+                    title: widget.header,
+                    still: MediaQuery.disableAnimationsOf(context),
+                  ),
+                  children: [
+                    LayoutId(id: #header, child: header),
+                    if (conversation != null)
+                      LayoutId(id: #conversation, child: conversation),
+                    if ((ringing || pickedUp) && progress < 1)
+                      LayoutId(
+                        id: #caption,
+                        child: ExcludeSemantics(
+                          excluding: pickedUp,
+                          child: Opacity(
+                            opacity: fade,
+                            child: status(
+                              Text(
+                                'Ringing Kapy…',
+                                key: ringing
+                                    ? const ValueKey('kapy-talk-where')
+                                    : null,
+                                textAlign: TextAlign.center,
+                                style: TextRole.title.inColor(
+                                  palette.textPrimary,
+                                  touch: false,
+                                ),
+                              ),
+                            ),
                           ),
                         ),
-                      ],
-                    ),
-                  ),
+                      ),
+                    if (ringing || pickedUp)
+                      LayoutId(
+                        key: const ValueKey('kapy-talk-portrait'),
+                        id: #portrait,
+                        child: IgnorePointer(
+                          child: _Portrait(
+                            face: _face(talk),
+                            ring: fade,
+                            ringing: talk.ringing,
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
           ),
           if (problem?.way case final way?)
             _WayOn(
@@ -511,12 +593,6 @@ class _KapyTalkViewState extends State<KapyTalkView> {
               onWayOn: widget.onWayOn,
               day: day,
               onWrite: writeFirst ? widget.onType : null,
-            )
-          else if (problem == null)
-            AnimatedOpacity(
-              opacity: _choosingSpeed ? 0 : 1,
-              duration: const Duration(milliseconds: 150),
-              child: _Where(talk: talk),
             ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
@@ -734,6 +810,185 @@ class _KapyLine extends StatelessWidget {
             onOpenNote: onOpenNote,
           ),
         ],
+      ],
+    );
+  }
+}
+
+const _rippleScale = 1.625;
+const _stillScale = 7 / 6;
+
+class _CallLayout extends MultiChildLayoutDelegate {
+  _CallLayout(this.progress, {required this.title, required this.still});
+
+  final double progress;
+  final bool title;
+  final bool still;
+
+  @override
+  void performLayout(Size size) {
+    final small = title ? 36.0 : 24.0;
+    final across = const Interval(
+      0,
+      0.9,
+      curve: Curves.easeOut,
+    ).transform(progress);
+    final inset = (small + 10) * across;
+    final header = layoutChild(
+      #header,
+      BoxConstraints.tightFor(width: math.max(0, size.width - inset)),
+    );
+    positionChild(#header, Offset(inset, 0));
+    final room = Size(size.width, math.max(0, size.height - header.height));
+    if (hasChild(#conversation)) {
+      layoutChild(#conversation, BoxConstraints.tight(room));
+      positionChild(#conversation, Offset(0, header.height));
+    }
+    if (!hasChild(#portrait)) return;
+    final dock = Offset(20 + small / 2, header.height / 2 + (title ? 2 : 3));
+    var center = dock;
+    var diameter = small;
+    if (hasChild(#caption)) {
+      final caption = layoutChild(#caption, BoxConstraints.loose(room));
+      final scale = still ? _stillScale : _rippleScale;
+      final padding = still ? 12.0 : 8.0;
+      final face = math.min(
+        math.min(144.0, room.shortestSide * 0.41),
+        (room.height - caption.height - padding) / scale,
+      );
+      final fits = face >= 48;
+      final side = face * scale;
+      final gap = fits ? side + padding : 0.0;
+      final top = header.height + (room.height - gap - caption.height) / 2;
+      positionChild(
+        #caption,
+        Offset((room.width - caption.width) / 2, top + gap),
+      );
+      if (fits) {
+        center = Offset(
+          room.width / 2 * (1 - across) + dock.dx * across,
+          (top + side / 2) * (1 - progress) + dock.dy * progress,
+        );
+        diameter = face * (1 - across) + small * across;
+      } else {
+        diameter = small * progress;
+      }
+    }
+    final box = Size.square(diameter);
+    layoutChild(#portrait, BoxConstraints.tight(box));
+    positionChild(#portrait, center - box.center(Offset.zero));
+  }
+
+  @override
+  bool shouldRelayout(_CallLayout old) =>
+      progress != old.progress || title != old.title || still != old.still;
+}
+
+CallFace _face(KapyTalk talk) => switch (talk.phase) {
+  TalkPhase.opening => CallFace.ringing,
+  TalkPhase.ended => CallFace.bye,
+  _ when talk.reconnecting => CallFace.paused,
+  TalkPhase.thinking => CallFace.thinking,
+  TalkPhase.paused => CallFace.paused,
+  _ when talk.showsMuted || talk.cannotHear => CallFace.muted,
+  TalkPhase.listening => CallFace.listening,
+  TalkPhase.speaking => CallFace.speaking,
+};
+
+class _Portrait extends StatefulWidget {
+  const _Portrait({
+    required this.face,
+    required this.ring,
+    required this.ringing,
+  });
+
+  final CallFace face;
+  final double ring;
+  final bool ringing;
+
+  @override
+  State<_Portrait> createState() => _PortraitState();
+}
+
+class _PortraitState extends State<_Portrait> {
+  Timer? _hello;
+
+  @override
+  void didUpdateWidget(_Portrait oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.face == widget.face) return;
+    _hello?.cancel();
+    _hello = null;
+    if (oldWidget.face == CallFace.ringing &&
+        widget.face == CallFace.listening) {
+      _hello = Timer(const Duration(milliseconds: 1050), () {
+        setState(() => _hello = null);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _hello?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final still = MediaQuery.disableAnimationsOf(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    Widget ripple(double age) {
+      final t = (age / 1450).clamp(0.0, 1.0);
+      final spread = Curves.easeOut.transform(t);
+      final opacity =
+          (dark ? 0.22 : 0.3) *
+          math.min(1, t * 6) *
+          (1 - Curves.easeInOut.transform(t * t));
+      return Transform.scale(
+        scale: still ? _stillScale : 1 + (_rippleScale - 1) * spread,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: const Color(
+              0xFFFF940E,
+            ).withValues(alpha: widget.ring * (still ? 0.2 : opacity)),
+          ),
+        ),
+      );
+    }
+
+    return Stack(
+      fit: StackFit.expand,
+      clipBehavior: Clip.none,
+      children: [
+        if (widget.ring > 0)
+          RepeatingAnimationBuilder<double>(
+            paused: still || !widget.ringing,
+            duration: talkRingCycle,
+            animatable: Tween(
+              begin: 0,
+              end: talkRingCycle.inMilliseconds.toDouble(),
+            ),
+            builder: (context, ms, _) => Stack(
+              fit: StackFit.expand,
+              children: [
+                ripple(ms),
+                if (!still && ms >= talkRingSecond.inMilliseconds)
+                  ripple(ms - talkRingSecond.inMilliseconds),
+              ],
+            ),
+          ),
+        RepaintBoundary(
+          child: ClipOval(
+            child: CustomPaint(
+              key: const ValueKey('kapy-talk-photo'),
+              painter: KapyCallFace(
+                _hello == null ? widget.face : CallFace.hello,
+                dark: dark,
+              ),
+            ),
+          ),
+        ),
       ],
     );
   }
