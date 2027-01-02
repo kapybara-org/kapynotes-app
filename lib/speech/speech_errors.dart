@@ -67,7 +67,7 @@ String _outOfMinutes(Map<String, Object?> body) {
 
 String _outOfSummaries(Map<String, Object?> body) {
   final resetsAt = DateTime.tryParse('${body['resetsAt']}')?.toLocal();
-  if (resetsAt == null) return 'Monthly cloud summary limit reached.';
+  if (resetsAt == null) return 'No online summaries left.';
   return 'Cloud summaries reset on ${_shortDate(resetsAt)}.';
 }
 

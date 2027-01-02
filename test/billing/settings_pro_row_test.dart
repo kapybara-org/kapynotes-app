@@ -162,11 +162,48 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.textContaining('Then sync, sharing and online voice stop.'),
+      find.text(
+        'Then sync, sharing and online voice stop. Minutes start again each '
+        'month. Summaries are for the whole trial, and rewriting one counts '
+        'as one. Extra minutes you buy never run out.',
+      ),
       findsOneWidget,
     );
 
     // Cancel the real trial-end timer before Flutter checks for leaked timers.
+    final billing = account.billing;
+    account.billing = null;
+    billing?.dispose();
+  });
+
+  testWidgets('a trial with a reset date still keeps summaries for the trial', (
+    tester,
+  ) async {
+    final account = await pumpSettings(
+      tester,
+      purchases: FakePurchaseStore(),
+      answer: () => Entitlements(
+        plan: 'free',
+        storageBytes: 100 * 1024 * 1024,
+        storageUsedBytes: 0,
+        speechSecondsPerMonth: 900,
+        speechCreditSeconds: 10 * 60,
+        speechResetsAt: DateTime(2026, 2, 1),
+        sync: true,
+        sharing: true,
+        trialEndsAt: DateTime.now().add(const Duration(days: 8, hours: 3)),
+      ),
+    );
+
+    expect(
+      find.text(
+        'Then sync, sharing and online voice stop. Minutes start again on '
+        '1 Feb. Summaries are for the whole trial, and rewriting one counts '
+        'as one. Your 10 extra minutes never run out.',
+      ),
+      findsOneWidget,
+    );
+
     final billing = account.billing;
     account.billing = null;
     billing?.dispose();

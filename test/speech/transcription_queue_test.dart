@@ -1108,6 +1108,33 @@ void main() {
     );
   });
 
+  test('a spent summary allowance says none are left, or when they return', () {
+    // Free and a trial send no date. The note chip keeps only the code and
+    // the language, so it says the same thing.
+    expect(
+      describeSpeechError(
+        const SyncRefusedException(409, SpeechCodes.summariesExhausted, {}),
+      ),
+      'No online summaries left.',
+    );
+    expect(
+      describeSpeechError(
+        const SyncRefusedException(400, SpeechCodes.summariesExhausted, {
+          'lang': 'en',
+        }),
+      ),
+      'No online summaries left.',
+    );
+    expect(
+      describeSpeechError(
+        const SyncRefusedException(409, SpeechCodes.summariesExhausted, {
+          'resetsAt': '2026-10-01T12:00:00.000Z',
+        }),
+      ),
+      'Cloud summaries reset on 1 Oct.',
+    );
+  });
+
   test('enqueueing the same recording twice does not queue it twice', () {
     queue.enqueue(noteId, 'v1');
     queue.enqueue(noteId, 'v1');
