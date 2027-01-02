@@ -2606,6 +2606,9 @@ extension on Sidebar {
             NotesGroupHeading(
               key: ValueKey('sidebar-group-${group.label}'),
               label: group.label,
+              firstNoteId: grouping == NotesGrouping.byTag
+                  ? group.notes.first.id
+                  : null,
               detail: group.detail,
               strong: group.day != null && group.day == openDay,
             ),

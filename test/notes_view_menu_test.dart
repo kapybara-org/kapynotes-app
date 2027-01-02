@@ -428,6 +428,37 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
+  testWidgets('in landscape the touch menu scrolls and Drawings omits Media', (
+    tester,
+  ) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
+    NotesShow? chosen;
+    await pumpView(
+      tester,
+      window: const Size(844, 360),
+      media: null,
+      onShowChanged: (show) => chosen = show,
+    );
+    await tester.tap(view);
+    await tester.pumpAndSettle();
+    final menu = find.byKey(const ValueKey('notes-filter-popover'));
+    expect(tester.getRect(menu).bottom, lessThanOrEqualTo(348));
+    expect(find.text('All drawings'), findsOneWidget);
+    expect(find.text('Media'), findsNothing);
+    final last = find.byKey(const ValueKey('notes-grouping-aToZ'));
+    await tester.ensureVisible(last);
+    await tester.pumpAndSettle();
+    expect(last.hitTestable(), findsOneWidget);
+    expect(find.text('Done').hitTestable(), findsOneWidget);
+    final trash = find.byKey(const ValueKey('notes-filter-trash'));
+    await tester.ensureVisible(trash);
+    await tester.pumpAndSettle();
+    await tester.tap(trash);
+    await tester.pumpAndSettle();
+    expect(chosen, NotesShow.trash);
+    expect(menu, findsNothing);
+  });
+
   testWidgets("a phone's filter row has no Group by", (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;

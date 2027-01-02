@@ -59,6 +59,7 @@ abstract final class NotebookPageLayout {
           child: NotesGroupHeading(
             key: ValueKey('notebook-group-${each.label}'),
             label: each.label,
+            firstNoteId: each.notes.firstOrNull?.id,
             detail: each.detail,
           ),
         ),

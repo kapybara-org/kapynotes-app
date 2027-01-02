@@ -2110,6 +2110,13 @@ class _CommandMenuState extends State<CommandMenu> {
         key: _rowKeys.putIfAbsent(index, GlobalKey.new),
         behavior: HitTestBehavior.opaque,
         onTap: () => _choose(index),
+        onLongPress: switch (line.choice) {
+          FilterTagChoice(:final tagId) => widget.tags?.hold(
+            tagId,
+            close: () => Navigator.of(context).pop(),
+          ),
+          _ => null,
+        },
         child: Container(
           key: ValueKey('command-menu-row-${line.title}'),
           constraints: BoxConstraints(
@@ -2352,6 +2359,7 @@ class _CommandMenuState extends State<CommandMenu> {
             String? count,
             bool ticked = false,
             required VoidCallback onTap,
+            VoidCallback? onLongPress,
           }) => KeepsKeyboard(
             child: MouseRegion(
               onEnter: (_) => picker.at = index,
@@ -2359,8 +2367,11 @@ class _CommandMenuState extends State<CommandMenu> {
                 key: key,
                 behavior: HitTestBehavior.opaque,
                 onTap: onTap,
+                onLongPress: onLongPress,
                 child: Container(
-                  height: 40,
+                  constraints: AppPlatform.isMobile
+                      ? const BoxConstraints(minHeight: 44)
+                      : const BoxConstraints.tightFor(height: 40),
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   decoration: BoxDecoration(
                     color: index == picker.at ? palette.menuHighlight : null,
@@ -2431,6 +2442,10 @@ class _CommandMenuState extends State<CommandMenu> {
                     count: '${entry.count}',
                     ticked: picker.isOn(entry.tag.id) == true,
                     onTap: () => picker.toggle(entry.tag.id),
+                    onLongPress: picker.shelf.hold(
+                      entry.tag.id,
+                      close: () => Navigator.of(context).pop(),
+                    ),
                   ),
                 if (matches.isEmpty && name.isNotEmpty)
                   row(
