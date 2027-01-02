@@ -6323,6 +6323,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void _editTag(String id) {
     final entry = _listedTags().where((e) => e.tag.id == id).firstOrNull;
     if (entry == null) return;
+    Haptics.held();
     showTagActions(
       context,
       store: widget.tags!,

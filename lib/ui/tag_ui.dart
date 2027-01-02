@@ -987,6 +987,7 @@ Future<void> showTagActions(
             ],
           ),
           title: entry.tag.name.v,
+          titleLeading: TagDot(tagColourOf(entry.tag.colour.v), size: 12),
           key: key,
         )
       : await showKapyContextMenu<String>(
@@ -1088,10 +1089,7 @@ Future<String?> _pickColour(BuildContext context, Tag tag, Offset? position) {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-                child: Text('Tag colour', style: TextRole.title.style(palette)),
-              ),
+              const KapyMenuSheetHeader('Tag colour'),
               for (final key in colours)
                 Semantics(
                   selected: key == tag.colour.v,

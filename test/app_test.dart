@@ -139,6 +139,7 @@ import 'support/ask_bar.dart' show openPageFilters;
 import 'support/back_forward.dart';
 import 'support/clock.dart';
 import 'support/confirm_buttons.dart';
+import 'support/haptics.dart';
 import 'support/note_driver.dart';
 import 'sync/fake_server.dart';
 import 'test_fonts.dart';
@@ -3166,8 +3167,10 @@ void main() {
       }
 
       Future<void> hold(WidgetTester tester, String name) async {
+        final played = listenForHaptics(busy: false);
         await tester.longPress(key(name));
         await tester.pumpAndSettle();
+        expect(played, [AppPlatform.isAndroid ? Felt.longPress : Felt.medium]);
         for (final action in ['rename', 'colour', 'manage', 'delete']) {
           expect(key('tag-action-$action'), findsOneWidget);
         }
@@ -3236,7 +3239,18 @@ void main() {
         await tester.pumpAndSettle();
         await hold(tester, pill);
         expect(phoneFilteredChip, findsNothing);
+        final header = find.byType(KapyMenuSheetHeader);
+        expect(
+          find.descendant(of: header, matching: find.byType(TagDot)),
+          findsOneWidget,
+        );
+        final height = tester.getSize(header).height;
         await tap(tester, 'tag-action-colour');
+        expect(tester.getSize(header).height, height);
+        expect(
+          find.descendant(of: header, matching: find.text('Tag colour')),
+          findsOneWidget,
+        );
         await tap(tester, 'tag-colour-plum');
         expect(tags.byId(travel.id)!.colour.v, 'plum');
         expect(tester.getCenter(key(pill)).dx, lessThanOrEqualTo(before.dx));

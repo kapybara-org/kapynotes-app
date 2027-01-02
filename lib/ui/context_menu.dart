@@ -834,6 +834,58 @@ List<PopupMenuEntry<String>> kapyMenuItems(
   ];
 }
 
+class KapyMenuSheetHeader extends StatelessWidget {
+  const KapyMenuSheetHeader(this.title, {super.key, this.leading});
+
+  final String title;
+  final Widget? leading;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final label = Text(
+      title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: AppTypeScale.body,
+        fontWeight: AppWeight.font(AppWeight.regular),
+        fontVariations: AppWeight.wght(AppWeight.regular),
+        color: palette.textPrimary,
+      ),
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!inTouchCard(context))
+          Center(
+            child: Container(
+              width: 34,
+              height: 4,
+              decoration: BoxDecoration(
+                color: palette.controlBorder,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
+          child: leading == null
+              ? label
+              : Row(
+                  spacing: 10,
+                  children: [
+                    leading!,
+                    Expanded(child: label),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+}
+
 /// [menu] as a sheet from the bottom, for a touch screen: [title], what it
 /// acts on unless the menu names its own, over every line of it. [key] names
 /// a line by its action's value, and [useRootNavigator] lays it over the
@@ -844,6 +896,7 @@ Future<String?> showKapyMenuSheet(
   KapyMenu menu, {
   required String title,
   required String Function(String value) key,
+  Widget? titleLeading,
   bool useRootNavigator = false,
   double? rowHeight,
 }) => showTouchSheet<String>(
@@ -867,30 +920,9 @@ Future<String?> showKapyMenuSheet(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (!inTouchCard(sheetContext))
-                  Center(
-                    child: Container(
-                      width: 34,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: palette.controlBorder,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
-                  child: Text(
-                    menu.heading ?? title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: AppTypeScale.body,
-                      fontWeight: AppWeight.font(AppWeight.regular),
-                      fontVariations: AppWeight.wght(AppWeight.regular),
-                      color: palette.textPrimary,
-                    ),
-                  ),
+                KapyMenuSheetHeader(
+                  menu.heading ?? title,
+                  leading: titleLeading,
                 ),
                 for (final action in menu.groups.expand((group) => group))
                   InkWell(
