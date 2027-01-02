@@ -396,6 +396,7 @@ class _KapyTalkViewState extends State<KapyTalkView> {
       final talk = widget.talk;
       final lines = talk.lines;
       final stop = talk.stopped;
+      final pickedUp = talk.began != null && stop == null;
       final ringing =
           talk.phase == TalkPhase.opening &&
           !talk.reconnecting &&
@@ -445,13 +446,8 @@ class _KapyTalkViewState extends State<KapyTalkView> {
           if (talk.hearing.isNotEmpty) _Said(text: talk.hearing, hearing: true),
         ],
       );
-      Widget status(Widget child) => AnimatedOpacity(
-        opacity: _choosingSpeed ? 0 : 1,
-        duration: const Duration(milliseconds: 150),
-        child: child,
-      );
-      return Column(
-        key: const ValueKey('kapy-talk-view'),
+      final header = Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (widget.header)
@@ -497,16 +493,29 @@ class _KapyTalkViewState extends State<KapyTalkView> {
               ],
             ),
           ),
+        ],
+      );
+      Widget status(Widget child) => AnimatedOpacity(
+        opacity: _choosingSpeed ? 0 : 1,
+        duration: const Duration(milliseconds: 150),
+        child: child,
+      );
+      return Column(
+        key: const ValueKey('kapy-talk-view'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
           Expanded(
-            child: LayoutBuilder(
-              builder: (context, box) => AnimatedSwitcher(
-                duration: MediaQuery.disableAnimationsOf(context)
-                    ? Duration.zero
-                    : const Duration(milliseconds: 200),
-                child: ringing
-                    ? status(_Ringing(space: box.biggest))
-                    : Column(
-                        key: const ValueKey('kapy-talk-conversation'),
+            child: TweenAnimationBuilder<double>(
+              key: ringing || pickedUp ? ObjectKey(talk) : null,
+              tween: Tween(end: pickedUp ? 1 : 0),
+              duration: !pickedUp || MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 440),
+              curve: Curves.easeInOutCubic,
+              child: ringing
+                  ? null
+                  : LayoutBuilder(
+                      builder: (context, box) => Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Expanded(child: transcript),
@@ -522,7 +531,47 @@ class _KapyTalkViewState extends State<KapyTalkView> {
                           ),
                         ],
                       ),
-              ),
+                    ),
+              builder: (context, progress, conversation) {
+                final fade = (1 - progress * 2).clamp(0.0, 1.0);
+                return CustomMultiChildLayout(
+                  delegate: _CallLayout(progress, title: widget.header),
+                  children: [
+                    LayoutId(id: #header, child: header),
+                    if (conversation != null)
+                      LayoutId(id: #conversation, child: conversation),
+                    if ((ringing || pickedUp) && progress < 1)
+                      LayoutId(
+                        id: #caption,
+                        child: ExcludeSemantics(
+                          excluding: pickedUp,
+                          child: Opacity(
+                            opacity: fade,
+                            child: status(
+                              Text(
+                                'Ringing Kapy…',
+                                key: ringing
+                                    ? const ValueKey('kapy-talk-where')
+                                    : null,
+                                textAlign: TextAlign.center,
+                                style: TextRole.title.inColor(
+                                  palette.textPrimary,
+                                  touch: false,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (ringing || pickedUp)
+                      LayoutId(
+                        key: const ValueKey('kapy-talk-portrait'),
+                        id: #portrait,
+                        child: IgnorePointer(child: _Portrait(ring: fade)),
+                      ),
+                  ],
+                );
+              },
             ),
           ),
           if (problem?.way case final way?)
@@ -753,69 +802,103 @@ class _KapyLine extends StatelessWidget {
   }
 }
 
-class _Ringing extends StatelessWidget {
-  const _Ringing({required this.space});
+class _CallLayout extends MultiChildLayoutDelegate {
+  _CallLayout(this.progress, {required this.title});
 
-  final Size space;
+  final double progress;
+  final bool title;
 
   @override
-  Widget build(BuildContext context) {
-    final side = math.min(168.0, space.shortestSide * 0.48);
-    return Center(
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (side >= 56) ...[
-              SizedBox.square(
-                dimension: side,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    RepeatingAnimationBuilder<double>(
-                      paused: MediaQuery.disableAnimationsOf(context),
-                      duration: const Duration(milliseconds: 1200),
-                      repeatMode: RepeatMode.reverse,
-                      curve: Curves.easeInOut,
-                      animatable: Tween(begin: 0.92, end: 1.0),
-                      builder: (context, scale, child) =>
-                          Transform.scale(scale: scale, child: child),
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: context.palette.accent.withValues(alpha: 0.14),
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: EdgeInsets.all(side / 14),
-                      child: ClipOval(
-                        child: Image.asset(
-                          'assets/mascot/kapy_call.webp',
-                          key: const ValueKey('kapy-talk-photo'),
-                          excludeFromSemantics: true,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-            ],
-            Text(
-              'Ringing Kapy…',
-              key: const ValueKey('kapy-talk-where'),
-              textAlign: TextAlign.center,
-              style: TextRole.title.inColor(
-                context.palette.textPrimary,
-                touch: false,
-              ),
+  void performLayout(Size size) {
+    final small = title ? 36.0 : 24.0;
+    final across = const Interval(
+      0,
+      0.9,
+      curve: Curves.easeOut,
+    ).transform(progress);
+    final inset = (small + 10) * across;
+    final header = layoutChild(
+      #header,
+      BoxConstraints.tightFor(width: math.max(0, size.width - inset)),
+    );
+    positionChild(#header, Offset(inset, 0));
+    final room = Size(size.width, math.max(0, size.height - header.height));
+    if (hasChild(#conversation)) {
+      layoutChild(#conversation, BoxConstraints.tight(room));
+      positionChild(#conversation, Offset(0, header.height));
+    }
+    if (!hasChild(#portrait)) return;
+    final dock = Offset(20 + small / 2, header.height / 2 + (title ? 2 : 3));
+    var center = dock;
+    var diameter = small;
+    if (hasChild(#caption)) {
+      final caption = layoutChild(#caption, BoxConstraints.loose(room));
+      final side = math.min(168.0, room.shortestSide * 0.48);
+      final fits = side >= 56 && side + 12 + caption.height <= room.height;
+      final gap = fits ? side + 12 : 0.0;
+      final top = header.height + (room.height - gap - caption.height) / 2;
+      positionChild(
+        #caption,
+        Offset((room.width - caption.width) / 2, top + gap),
+      );
+      if (fits) {
+        center = Offset(
+          room.width / 2 * (1 - across) + dock.dx * across,
+          (top + side / 2) * (1 - progress) + dock.dy * progress,
+        );
+        diameter = side * 6 / 7 * (1 - across) + small * across;
+      } else {
+        diameter = small * progress;
+      }
+    }
+    final box = Size.square(diameter * 7 / 6);
+    layoutChild(#portrait, BoxConstraints.tight(box));
+    positionChild(#portrait, center - box.center(Offset.zero));
+  }
+
+  @override
+  bool shouldRelayout(_CallLayout old) =>
+      progress != old.progress || title != old.title;
+}
+
+class _Portrait extends StatelessWidget {
+  const _Portrait({required this.ring});
+
+  final double ring;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      if (ring > 0)
+        RepeatingAnimationBuilder<double>(
+          paused: MediaQuery.disableAnimationsOf(context),
+          duration: const Duration(milliseconds: 1200),
+          repeatMode: RepeatMode.reverse,
+          curve: Curves.easeInOut,
+          animatable: Tween(begin: 0.92, end: 1.0),
+          builder: (context, scale, child) =>
+              Transform.scale(scale: scale, child: child),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: context.palette.accent.withValues(alpha: 0.14 * ring),
             ),
-          ],
+          ),
+        ),
+      FractionallySizedBox(
+        widthFactor: 6 / 7,
+        heightFactor: 6 / 7,
+        child: ClipOval(
+          child: Image.asset(
+            'assets/mascot/kapy_call.webp',
+            key: const ValueKey('kapy-talk-photo'),
+            excludeFromSemantics: true,
+          ),
         ),
       ),
-    );
-  }
+    ],
+  );
 }
 
 /// Where the talk is, in one shape and a few words: the wave while Kapy

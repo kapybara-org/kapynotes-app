@@ -386,7 +386,12 @@ void main() {
     deviceShots = !Platform.isIOS;
     await wait(1800);
     hostLog('PHONE-TALK listening');
-    expect(photo, findsNothing);
+    expect(
+      tester.getRect(photo).right,
+      lessThan(
+        tester.getTopLeft(find.byKey(const ValueKey('kapy-talk-reads'))).dx,
+      ),
+    );
     await screenshot('phone-talk-listening', device: deviceShots);
 
     for (final words in [

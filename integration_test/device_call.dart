@@ -584,7 +584,13 @@ void main() {
       await wait(600);
       expect(find.textContaining('Hello.'), findsOneWidget);
       callLine('hello');
-      expect(photo, findsNothing);
+      expect(
+        tester.getRect(photo).right,
+        lessThan(
+          tester.getTopLeft(find.byKey(const ValueKey('kapy-talk-reads'))).dx,
+        ),
+      );
+      if (Platform.isMacOS && kDebugMode) await screenshot('call-picked-up');
       connection.say({
         't': 'done',
         'turn': 1,
